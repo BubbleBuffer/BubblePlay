@@ -63,13 +63,43 @@ are an error. Every validation error names the field it is about.
 | `token` | required | The first-registration ticket, at least 32 bytes (`MIN_SECRET_BYTES`). `BP_RELAY_TOKEN` overrides it. |
 | `admin_token` | required | Bearer token for `/healthz` from outside loopback and the admin API, at least 32 bytes. `BP_RELAY_ADMIN_TOKEN` overrides it. |
 | `max_connections` | `32` | At least 1. Enforced by the relay core. Pending sockets are capped separately (see below). |
+| `upgrade_rate_per_prefix` | `30` | At least 1. Upgrade attempts per client prefix in 60 seconds, counted before the WebSocket is accepted. |
+| `ntfy_publish_limit` / `ntfy_publish_window_s` | `10` / `600` | Positive integers. Approval notifications the relay publishes in a window, shared across prefixes. Past it, a new navigation is dropped without a publish. |
+| `auth_failure_limit` / `auth_failure_window_s` | `5` / `600` | Positive integers. Failed bearer or token checks per client prefix in a window, shared by `/healthz`, the admin API and the registration and version-probe tokens. A prefix over the limit is refused even with a valid credential until the window ends. |
 | `approval_ttl_s` | `90` | Must be 30 to 120 seconds. |
 | `trusted_proxy_cidrs` | `[]` | CIDR ranges of reverse proxies. `X-Forwarded-For` is read only when the direct peer is in one of them. |
 | `turn` | none | Optional. `host`, `secret` (at least 32 bytes) and `ttl_s` (default `21600`, 300 to 86400). |
 | `ntfy` | none | Optional. `url` (http or https), `topic` and `token`. Without it the gate has no approval path and an unapproved navigation is dropped. Approval messages carry the approve and deny bearers in their action headers. Publishes use rustls with the bundled webpki roots and a 10 s timeout. |
 
 Environment values win over the file. An empty value is an error. Secrets never appear in
-logs or in `Debug` output.
+logs or in `Debug` output. `bp-relay init <path>` generates fresh 256-bit secrets.
+
+**Configure `trusted_proxy_cidrs` when running behind a reverse proxy.** List only the actual
+proxy networks (required behind Caddy or Coolify): otherwise forwarded client addresses are ignored and visitors share the proxy's
+prefix budgets; forwarding headers from an untrusted peer produce a rate-limited warning.
+A peer in `trusted_proxy_cidrs` must present the `/healthz` admin bearer even on loopback;
+the `healthcheck` subcommand supplies the configured admin token; `GET /presence` remains public under its separate limits.
+
+Native HTTP headers and request bodies each have a 10 s deadline. A native WebSocket reads
+at most 64 KiB per frame and per message until the relay authenticates it, then the route's limit
+(512 KiB signaling, 8 MiB plus 28 bytes media, 64 KiB plus 16 bytes files); hello JSON stays at
+16 KiB. Cloudflare delivers complete WebSocket messages, so its adapter applies the same checks
+after delivery and cannot lower the platform's receive-buffer limit.
+
+The Worker reads `MAX_CONNECTIONS`, `UPGRADE_RATE_PER_PREFIX`, `NTFY_PUBLISH_LIMIT`,
+`NTFY_PUBLISH_WINDOW_S`, `AUTH_FAILURE_LIMIT` and `AUTH_FAILURE_WINDOW_S` with the same defaults.
+Rate counters live in memory and reset on restart or Durable Object hibernation. On the Worker the
+failure budget of `/healthz` and the admin API lives in the front object; the registration and
+version-probe token failures count in the budget of the PC's own object (see "Two Durable Object
+classes" below), so the two do not share one allowance there.
+
+**The gate binds an approval to the browser that asked for it.** An unapproved navigation (a GET
+with `Sec-Fetch-Mode: navigate` and `Sec-Fetch-Dest: document`; anything else gets a plain 403)
+that opens an approval is answered with a 302 to the same URL and a random `__Host-bp_wait`
+cookie (Secure, HttpOnly, SameSite=Strict). The approval keeps the cookie's SHA-256 and the
+client prefix. The browser's follow-up request, which carries the cookie, is held. Joining the
+waiting approval and claiming an approved one after the hold both need the cookie and the original
+prefix, so another browser behind the same NAT is dropped, not admitted.
 
 ## State files
 

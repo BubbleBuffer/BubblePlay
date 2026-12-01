@@ -1,5 +1,7 @@
 //! The front object's admin API, behind the admin bearer.
 
+use std::net::IpAddr;
+
 use serde_json::{Value, json};
 use worker::{Method, Request, RequestInit, Response, Result};
 
@@ -15,13 +17,10 @@ impl crate::Relay {
         method: &Method,
         path: &str,
         authorization: Option<&str>,
+        client: IpAddr,
     ) -> Result<Response> {
-        let allowed = {
-            let guard = self.live.borrow();
-            let Some(live) = guard.as_ref() else {
-                return server_error();
-            };
-            http::bearer_matches(authorization, &live.admin_token)
+        let Some(allowed) = self.bearer_allowed(authorization, Some(client)) else {
+            return server_error();
         };
         if !allowed {
             return not_found();
@@ -106,5 +105,44 @@ impl crate::Relay {
             Ok(_) => http::status(204),
             Err(_) => http::status(503),
         }
+    }
+}
+
+impl crate::Relay {
+    /// Whether `/healthz` may answer: the public host and the admin bearer. `None` when the
+    /// relay is not ready.
+    pub(crate) fn healthz_allowed(
+        &self,
+        host: Option<&str>,
+        authorization: Option<&str>,
+        client: Option<IpAddr>,
+    ) -> Option<bool> {
+        let host_ok = {
+            let guard = self.live.borrow();
+            http::host_allowed(host, &guard.as_ref()?.public_host)
+        };
+        if !host_ok {
+            return Some(false);
+        }
+        self.bearer_allowed(authorization, client)
+    }
+
+    /// Checks the admin bearer against the per-prefix auth-failure budget; a wrong bearer counts
+    /// as a failure. Platform requests carry a client address; a local health probe may omit it,
+    /// still needs the bearer, and never creates a budget entry. `None` when not ready.
+    fn bearer_allowed(&self, authorization: Option<&str>, client: Option<IpAddr>) -> Option<bool> {
+        let mut guard = self.live.borrow_mut();
+        let live = guard.as_mut()?;
+        let now = now_ms();
+        if client.is_some_and(|client| !live.gate.auth_allowed(client, now)) {
+            return Some(false);
+        }
+        if http::bearer_matches(authorization, &live.admin_token) {
+            return Some(true);
+        }
+        if let Some(client) = client {
+            live.gate.record_auth_failure(client, now);
+        }
+        Some(false)
     }
 }

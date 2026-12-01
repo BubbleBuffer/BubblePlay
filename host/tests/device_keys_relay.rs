@@ -42,7 +42,7 @@ use bp_device_key::phase2::{
     Side, Transcript,
 };
 use bp_device_key::{DeviceId, DeviceIdentity as ViewerIdentity, Role};
-use bp_relay_server::config::{Config, Secret};
+use bp_relay_server::config::{Budgets, Config, Secret};
 use bubbleplay_host::device_key::DeviceIdentity as HostIdentity;
 use bubbleplay_host::devices_ui_api::{channel, DevicesCommand, DevicesEvent, UiEnds};
 use bubbleplay_host::signaling::{SignalEvent, Signaling};
@@ -664,8 +664,7 @@ impl Relay {
             .enable_all()
             .build()
             .context("relay runtime")?;
-        // Bound before the relay starts, so the port is never released and taken by another
-        // process in between.
+        // Bound before the relay starts, so the port is never released and taken in between.
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         listener.set_nonblocking(true)?;
         let addr = listener.local_addr()?;
@@ -683,6 +682,7 @@ impl Relay {
             token: Secret::new(token.clone()),
             admin_token: Secret::new(random_hex()),
             max_connections: 32,
+            budgets: Budgets::default(),
             turn: None,
             ntfy: None,
             approval_ttl_s: 90,

@@ -94,8 +94,16 @@ NTFY_URL = "https://ntfy.example.com"
 NTFY_TOPIC = "replace-with-your-topic"
 # Approval window in seconds, 30 to 120.
 APPROVAL_TTL_S = "90"
-# At least 1.
+# Authenticated socket cap. Every cap, rate limit and window below must be positive.
 MAX_CONNECTIONS = "32"
+# Upgrade attempts per client prefix per minute.
+UPGRADE_RATE_PER_PREFIX = "30"
+# Relay-wide approval prompt budget; exhausted navigations are dropped without publishing.
+NTFY_PUBLISH_LIMIT = "10"
+NTFY_PUBLISH_WINDOW_S = "600"
+# Shared per-prefix allowance for invalid health/admin/decision/registration/probe bearers.
+AUTH_FAILURE_LIMIT = "5"
+AUTH_FAILURE_WINDOW_S = "600"
 
 # Static files from the JS Worker's public directory, the same block as wrangler.toml. Relative to this file.
 [assets]

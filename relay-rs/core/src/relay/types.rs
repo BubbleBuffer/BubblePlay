@@ -157,6 +157,8 @@ pub struct CoreConfig {
     pub token: String,
     /// Maximum sockets in the relay (default `DEFAULT_MAX_CONNECTIONS`).
     pub max_connections: usize,
+    /// Upgrade attempts per client prefix in 60 seconds (default 30).
+    pub upgrade_rate_per_prefix: u32,
     /// Optional TURN settings.
     pub turn: Option<TurnConfig>,
     /// Protocol timings.

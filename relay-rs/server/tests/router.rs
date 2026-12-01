@@ -14,7 +14,7 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use bp_relay_core::gate::GATE_HOLD_MS;
 use bp_relay_server::app::router;
-use bp_relay_server::config::{Config, Secret};
+use bp_relay_server::config::{Budgets, Config, Secret};
 use bp_relay_server::runtime::{Shared, cookie_hash};
 use tower::ServiceExt;
 
@@ -51,6 +51,10 @@ fn site() -> Site {
 /// The router over `assets`, with state files in a sibling `state/` directory and a gate cookie
 /// that every request carries.
 fn app(assets: &Path) -> Router {
+    app_with_proxies(assets, Vec::new())
+}
+
+fn app_with_proxies(assets: &Path, trusted_proxy_cidrs: Vec<ipnet::IpNet>) -> Router {
     let state_dir = assets.parent().unwrap().join("state");
     fs::create_dir_all(&state_dir).unwrap();
     let cookie = URL_SAFE_NO_PAD.encode(cookie_hash("testcookie"));
@@ -67,10 +71,11 @@ fn app(assets: &Path) -> Router {
         token: Secret::new("tok-test"),
         admin_token: Secret::new(ADMIN),
         max_connections: 32,
+        budgets: Budgets::default(),
         turn: None,
         ntfy: None,
         approval_ttl_s: 90,
-        trusted_proxy_cidrs: Vec::new(),
+        trusted_proxy_cidrs,
         gate_hold_ms: GATE_HOLD_MS,
     };
     router(Arc::new(Shared::new(&cfg).unwrap()))
@@ -475,26 +480,4 @@ async fn presence_rate_limit_is_per_prefix() {
     assert_eq!(response.status(), StatusCode::OK);
 }
 
-#[tokio::test]
-async fn presence_foreign_origin_and_other_methods_keep_gate_answers() {
-    let site = site();
-    let router = app(&site.assets);
-    let uri = format!("/presence?ids={}", presence_id(1));
-    let req = with_header(
-        cookieless("GET", &uri, "203.0.113.9:5000"),
-        "origin",
-        "https://evil.example",
-    );
-    assert_eq!(
-        send(router.clone(), req).await.status(),
-        StatusCode::NOT_FOUND
-    );
-    let req = with_header(
-        cookieless("GET", &uri, "203.0.113.9:5000"),
-        "origin",
-        "https://relay.test",
-    );
-    assert_eq!(send(router.clone(), req).await.status(), StatusCode::OK);
-    let response = send(router.clone(), cookieless("POST", &uri, "203.0.113.9:5000")).await;
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
-}
+mod budgets;

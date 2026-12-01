@@ -8,8 +8,9 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 use bp_device_key::relay_origin;
-use bp_relay_core::gate::GATE_HOLD_MS;
+use bp_relay_core::gate::{GATE_HOLD_MS, GateConfig, NtfyConfig, RateLimit};
 use bp_relay_core::limits::MIN_SECRET_BYTES;
+use bp_relay_core::relay::{CoreConfig, TurnConfig};
 use ipnet::IpNet;
 use serde::Deserialize;
 use url::Url;
@@ -59,6 +60,28 @@ pub struct Ntfy {
     pub token: Option<Secret>,
 }
 
+/// Per-prefix and ntfy budgets, each with a default that `Budgets::default()` returns.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Budgets {
+    pub upgrade_rate_per_prefix: u32,
+    pub ntfy_publish_limit: u32,
+    pub ntfy_publish_window_s: u32,
+    pub auth_failure_limit: u32,
+    pub auth_failure_window_s: u32,
+}
+
+impl Default for Budgets {
+    fn default() -> Self {
+        Budgets {
+            upgrade_rate_per_prefix: 30,
+            ntfy_publish_limit: 10,
+            ntfy_publish_window_s: 600,
+            auth_failure_limit: 5,
+            auth_failure_window_s: 600,
+        }
+    }
+}
+
 /// The validated relay configuration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
@@ -69,6 +92,8 @@ pub struct Config {
     pub token: Secret,
     pub admin_token: Secret,
     pub max_connections: u32,
+    pub budgets: Budgets,
+
     pub turn: Option<Turn>,
     pub ntfy: Option<Ntfy>,
     pub approval_ttl_s: u32,
@@ -103,6 +128,53 @@ impl fmt::Display for ConfigError {
 
 impl std::error::Error for ConfigError {}
 
+impl Config {
+    /// The core's settings: tokens, connection cap, upgrade rate and TURN.
+    pub fn core_config(&self) -> CoreConfig {
+        let mut core = CoreConfig::new(self.public_origin.clone(), self.token.expose());
+        core.max_connections = self.max_connections as usize;
+        core.upgrade_rate_per_prefix = self.budgets.upgrade_rate_per_prefix;
+        core.turn = self.turn.as_ref().map(|turn| TurnConfig {
+            host: turn.host.clone(),
+            secret: turn.secret.expose().to_string(),
+            ttl_s: u64::from(turn.ttl_s),
+        });
+        core
+    }
+
+    /// The gate's settings: approval lifetime, ntfy and the ntfy and auth-failure budgets.
+    pub fn gate_config(&self) -> GateConfig {
+        let rate = |limit, window_s: u32| RateLimit {
+            limit,
+            window_ms: u64::from(window_s) * 1000,
+        };
+        GateConfig {
+            public_origin: self.public_origin.clone(),
+            approval_ttl_secs: u64::from(self.approval_ttl_s),
+            ntfy_rate: rate(
+                self.budgets.ntfy_publish_limit,
+                self.budgets.ntfy_publish_window_s,
+            ),
+            auth_failure_rate: rate(
+                self.budgets.auth_failure_limit,
+                self.budgets.auth_failure_window_s,
+            ),
+            ntfy: self.ntfy.as_ref().map(|ntfy| NtfyConfig {
+                url: ntfy.url.clone(),
+                topic: ntfy.topic.clone(),
+                token: ntfy.token.as_ref().map(|t| t.expose().to_string()),
+            }),
+        }
+    }
+}
+
+fn positive(field: &str, value: Option<u32>, default: u32) -> Result<u32, ConfigError> {
+    value
+        .filter(|v| *v > 0)
+        .or_else(|| value.is_none().then_some(default))
+        .ok_or_else(|| invalid(field, "must be at least 1"))
+}
+
 fn invalid(field: &str, reason: impl Into<String>) -> ConfigError {
     ConfigError::Invalid {
         field: field.to_string(),
@@ -120,6 +192,12 @@ struct RawConfig {
     token: Option<String>,
     admin_token: Option<String>,
     max_connections: Option<u32>,
+    upgrade_rate_per_prefix: Option<u32>,
+    ntfy_publish_limit: Option<u32>,
+    ntfy_publish_window_s: Option<u32>,
+    auth_failure_limit: Option<u32>,
+    auth_failure_window_s: Option<u32>,
+
     turn: Option<RawTurn>,
     ntfy: Option<RawNtfy>,
     approval_ttl_s: Option<u32>,
@@ -186,6 +264,35 @@ pub fn parse_config(
         return Err(invalid("max_connections", "must be at least 1"));
     }
 
+    let defaults = Budgets::default();
+    let budgets = Budgets {
+        upgrade_rate_per_prefix: positive(
+            "upgrade_rate_per_prefix",
+            raw.upgrade_rate_per_prefix,
+            defaults.upgrade_rate_per_prefix,
+        )?,
+        ntfy_publish_limit: positive(
+            "ntfy_publish_limit",
+            raw.ntfy_publish_limit,
+            defaults.ntfy_publish_limit,
+        )?,
+        ntfy_publish_window_s: positive(
+            "ntfy_publish_window_s",
+            raw.ntfy_publish_window_s,
+            defaults.ntfy_publish_window_s,
+        )?,
+        auth_failure_limit: positive(
+            "auth_failure_limit",
+            raw.auth_failure_limit,
+            defaults.auth_failure_limit,
+        )?,
+        auth_failure_window_s: positive(
+            "auth_failure_window_s",
+            raw.auth_failure_window_s,
+            defaults.auth_failure_window_s,
+        )?,
+    };
+
     let approval_ttl_s = raw.approval_ttl_s.unwrap_or(DEFAULT_APPROVAL_TTL_S);
     if !(30..=120).contains(&approval_ttl_s) {
         return Err(invalid("approval_ttl_s", "must be 30..120 seconds"));
@@ -213,6 +320,8 @@ pub fn parse_config(
         token,
         admin_token,
         max_connections,
+        budgets,
+
         turn,
         ntfy,
         approval_ttl_s,
@@ -336,213 +445,4 @@ fn parse_ntfy(raw: RawNtfy) -> Result<Ntfy, ConfigError> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn base() -> String {
-        r#"{"public_origin":"https://relay.example.com","token":"tok-one-0123456789012345678901234567","admin_token":"adm-one-0123456789012345678901234567"}"#
-            .to_string()
-    }
-
-    fn no_env(_: &str) -> Option<String> {
-        None
-    }
-
-    fn parse(text: &str) -> Result<Config, ConfigError> {
-        parse_config(text, &no_env)
-    }
-
-    fn error_text(result: Result<Config, ConfigError>) -> String {
-        match result {
-            Ok(_) => panic!("expected a validation error"),
-            Err(error) => error.to_string(),
-        }
-    }
-
-    #[test]
-    fn defaults_fill_in_missing_fields() {
-        let cfg = parse(&base()).expect("minimal config parses");
-        assert_eq!(cfg.listen, "0.0.0.0:8080".parse::<SocketAddr>().unwrap());
-        assert_eq!(cfg.assets_dir, PathBuf::from("/assets"));
-        assert_eq!(cfg.state_dir, PathBuf::from("/data"));
-        assert_eq!(cfg.max_connections, 32);
-        assert_eq!(cfg.approval_ttl_s, 90);
-        assert!(cfg.turn.is_none());
-        assert!(cfg.ntfy.is_none());
-        assert!(cfg.trusted_proxy_cidrs.is_empty());
-    }
-
-    #[test]
-    fn public_origin_is_canonicalised() {
-        let text = base().replace(
-            "https://relay.example.com",
-            "wss://Relay.Example.com:443/some/path",
-        );
-        let cfg = parse(&text).expect("wss origin is accepted");
-        assert_eq!(cfg.public_origin, "https://relay.example.com");
-    }
-
-    #[test]
-    fn plain_http_origin_needs_loopback() {
-        let text = base().replace("https://relay.example.com", "http://relay.example.com");
-        assert!(error_text(parse(&text)).starts_with("public_origin:"));
-        let local = base().replace("https://relay.example.com", "http://127.0.0.1:8080");
-        assert_eq!(
-            parse(&local).unwrap().public_origin,
-            "http://127.0.0.1:8080"
-        );
-    }
-
-    #[test]
-    fn missing_public_origin_names_the_field() {
-        let text = r#"{"token":"a","admin_token":"b"}"#;
-        assert!(error_text(parse(text)).starts_with("public_origin:"));
-    }
-
-    #[test]
-    fn unknown_field_is_an_error() {
-        let text = base().replace('{', r#"{"bogus_field":1,"#);
-        assert!(error_text(parse(&text)).contains("bogus_field"));
-    }
-
-    #[test]
-    fn env_overrides_both_secrets() {
-        let env = |name: &str| match name {
-            ENV_TOKEN => Some("env-token-0123456789012345678901234567".to_string()),
-            ENV_ADMIN_TOKEN => Some("env-admin-0123456789012345678901234567".to_string()),
-            _ => None,
-        };
-        let cfg = parse_config(&base(), &env).unwrap();
-        assert_eq!(cfg.token.expose(), "env-token-0123456789012345678901234567");
-        assert_eq!(
-            cfg.admin_token.expose(),
-            "env-admin-0123456789012345678901234567"
-        );
-    }
-
-    #[test]
-    fn empty_env_secret_is_refused_by_name() {
-        let env = |name: &str| (name == ENV_TOKEN).then(String::new);
-        let message = error_text(parse_config(&base(), &env));
-        assert!(message.contains(ENV_TOKEN), "{message}");
-    }
-
-    #[test]
-    fn a_secret_below_the_minimum_length_is_refused_by_field() {
-        let short = base().replace("tok-one-0123456789012345678901234567", "short");
-        let message = error_text(parse(&short));
-        assert!(message.starts_with("token:"), "{message}");
-        assert!(message.contains(&MIN_SECRET_BYTES.to_string()), "{message}");
-    }
-
-    #[test]
-    fn missing_token_names_the_field() {
-        let text = r#"{"public_origin":"https://relay.example.com","admin_token":"adm"}"#;
-        assert!(error_text(parse(text)).starts_with("token:"));
-    }
-
-    #[test]
-    fn debug_output_never_shows_secrets() {
-        let cfg = parse(&base()).unwrap();
-        let shown = format!("{cfg:?}");
-        assert!(
-            !shown.contains("tok-one-0123456789012345678901234567"),
-            "{shown}"
-        );
-        assert!(
-            !shown.contains("adm-one-0123456789012345678901234567"),
-            "{shown}"
-        );
-    }
-
-    #[test]
-    fn approval_ttl_range_is_enforced() {
-        let low = base().replace('{', r#"{"approval_ttl_s":29,"#);
-        let high = base().replace('{', r#"{"approval_ttl_s":121,"#);
-        assert!(error_text(parse(&low)).starts_with("approval_ttl_s:"));
-        assert!(error_text(parse(&high)).starts_with("approval_ttl_s:"));
-        let edge = base().replace('{', r#"{"approval_ttl_s":120,"#);
-        assert_eq!(parse(&edge).unwrap().approval_ttl_s, 120);
-    }
-
-    #[test]
-    fn max_connections_must_be_positive() {
-        let text = base().replace('{', r#"{"max_connections":0,"#);
-        assert!(error_text(parse(&text)).starts_with("max_connections:"));
-    }
-
-    #[test]
-    fn bad_listen_names_the_field() {
-        let text = base().replace('{', r#"{"listen":"not-an-address","#);
-        assert!(error_text(parse(&text)).starts_with("listen:"));
-    }
-
-    #[test]
-    fn bad_trusted_proxy_cidr_names_the_field() {
-        let text = base().replace('{', r#"{"trusted_proxy_cidrs":["10.0.0.1"],"#);
-        assert!(error_text(parse(&text)).starts_with("trusted_proxy_cidrs:"));
-        let good = base().replace('{', r#"{"trusted_proxy_cidrs":["10.0.0.0/8","fd00::/8"],"#);
-        assert_eq!(parse(&good).unwrap().trusted_proxy_cidrs.len(), 2);
-    }
-
-    #[test]
-    fn turn_secret_needs_32_bytes() {
-        let short = base().replace(
-            '{',
-            r#"{"turn":{"host":"turn.example.com","secret":"short"},"#,
-        );
-        assert!(error_text(parse(&short)).starts_with("turn.secret:"));
-        let long = "x".repeat(32);
-        let ok = base().replace(
-            '{',
-            &format!(r#"{{"turn":{{"host":"turn.example.com","secret":"{long}"}},"#),
-        );
-        let cfg = parse(&ok).unwrap();
-        let turn = cfg.turn.expect("turn parsed");
-        assert_eq!(turn.ttl_s, 21_600);
-        assert_eq!(turn.host, "turn.example.com");
-    }
-
-    #[test]
-    fn turn_ttl_range_is_enforced() {
-        let secret = "y".repeat(32);
-        let text = base().replace(
-            '{',
-            &format!(r#"{{"turn":{{"host":"t.example.com","secret":"{secret}","ttl_s":299}},"#),
-        );
-        assert!(error_text(parse(&text)).starts_with("turn.ttl_s:"));
-    }
-
-    #[test]
-    fn ntfy_block_parses_and_validates() {
-        let text = base().replace(
-            '{',
-            r#"{"ntfy":{"url":"https://ntfy.example.com","topic":"bp","token":"nt-1"},"#,
-        );
-        let cfg = parse(&text).unwrap();
-        let ntfy = cfg.ntfy.expect("ntfy parsed");
-        assert_eq!(ntfy.topic, "bp");
-        assert_eq!(ntfy.token.as_ref().map(Secret::expose), Some("nt-1"));
-        let bad = base().replace('{', r#"{"ntfy":{"url":"ftp://x","topic":"bp"},"#);
-        assert!(error_text(parse(&bad)).starts_with("ntfy.url:"));
-    }
-
-    #[test]
-    fn empty_assets_dir_is_refused() {
-        let text = base().replace('{', r#"{"assets_dir":"  ","#);
-        assert!(error_text(parse(&text)).starts_with("assets_dir:"));
-    }
-
-    #[test]
-    fn load_config_reports_a_missing_file_with_its_path() {
-        let missing = Path::new("definitely-missing-relay.json");
-        let message = match load_config(missing) {
-            Ok(_) => panic!("missing file must fail"),
-            Err(error) => error.to_string(),
-        };
-        assert!(
-            message.contains("definitely-missing-relay.json"),
-            "{message}"
-        );
-    }
-}
+mod tests;

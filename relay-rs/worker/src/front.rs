@@ -129,18 +129,11 @@ impl crate::Relay {
         let authorization = headers.get("Authorization")?;
 
         if path == "/healthz" && (method == Method::Get || method == Method::Head) {
-            let allowed = {
-                let guard = self.live.borrow();
-                let Some(live) = guard.as_ref() else {
-                    return server_error();
-                };
-                http::host_allowed(host.as_deref(), &live.public_host)
-                    && http::bearer_matches(authorization.as_deref(), &live.admin_token)
-            };
-            return if allowed {
-                http::healthz(method == Method::Head)
-            } else {
-                not_found()
+            let client = client_ip(&req);
+            return match self.healthz_allowed(host.as_deref(), authorization.as_deref(), client) {
+                None => server_error(),
+                Some(true) => http::healthz(method == Method::Head),
+                Some(false) => not_found(),
             };
         }
 
@@ -153,6 +146,7 @@ impl crate::Relay {
         let origin = headers.get("Origin")?;
         let cookie = headers.get("Cookie")?;
         let sec_fetch_dest = headers.get("Sec-Fetch-Dest")?;
+        let sec_fetch_mode = headers.get("Sec-Fetch-Mode")?;
         let websocket = headers
             .get("Upgrade")?
             .is_some_and(|value| value.eq_ignore_ascii_case("websocket"));
@@ -166,6 +160,7 @@ impl crate::Relay {
             cookie: cookie.as_deref(),
             authorization: authorization.as_deref(),
             sec_fetch_dest: sec_fetch_dest.as_deref(),
+            sec_fetch_mode: sec_fetch_mode.as_deref(),
             body: &body,
             client_ip: client,
             now_ms: now_ms(),
@@ -246,7 +241,9 @@ impl crate::Relay {
             return http::gate_response(response);
         }
         if path.starts_with("/__gate/manage/") {
-            return self.admin(&method, &path, authorization.as_deref()).await;
+            return self
+                .admin(&method, &path, authorization.as_deref(), client)
+                .await;
         }
         if websocket {
             // The gate let a browser socket through. The Worker forwards it to the PC's object.
