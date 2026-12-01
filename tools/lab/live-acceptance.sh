@@ -18,7 +18,7 @@ relay_up() {
   "$ssh_bin" -o BatchMode=yes "$BP_LAB_DOCKER_SSH" "docker rm -f bp-relay-acceptance bp-ntfy-stub-acceptance >/dev/null 2>&1 || true
     mkdir -p ~/bp-acceptance/data
     docker run -d --name bp-ntfy-stub-acceptance --network host -v ~/bp-acceptance/src/tools/lab/live:/stub:ro node:22-alpine node /stub/ntfy-approve-stub.mjs 19999
-    echo 'write ~/bp-acceptance/data/relay.json (public_origin http://127.0.0.1:$port, listen 127.0.0.1:$port, ntfy url http://127.0.0.1:19999/ntfy), then:'
+    echo 'write ~/bp-acceptance/data/relay.json (public_origin http://127.0.0.1:$port, listen 127.0.0.1:$port, ntfy url http://127.0.0.1:19999/ntfy, and ntfy_prefix_limit 200 + ntfy_publish_limit 400: every lab browser shares one address and the default allows two approvals per address), then:'
     docker run -d --name bp-relay-acceptance --network host -v ~/bp-acceptance/data:/data bp-relay-acceptance:local"
 }
 tunnels() {

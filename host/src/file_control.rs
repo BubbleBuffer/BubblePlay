@@ -115,6 +115,28 @@ impl VersionMismatch {
 /// The `file-batch-ack` error for a viewer that speaks another file protocol version.
 pub const ERR_VERSION_MISMATCH: &str = "version-mismatch";
 
+/// A file control (`file-*`) from a viewer on another protocol version. Only a `file-batch`
+/// can be answered (see `Mismatch`); the rest, such as a v2 `file-batch-cancel`, are ignored.
+fn is_other_version_file_control(text: &str) -> bool {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
+        return false;
+    };
+    let kind = value.get("type").and_then(serde_json::Value::as_str);
+    let protocol = value.get("protocol").and_then(serde_json::Value::as_u64);
+    kind.is_some_and(|kind| kind.starts_with("file-"))
+        && protocol.is_some_and(|protocol| protocol != u64::from(PROTOCOL_VERSION))
+}
+
+/// Logs a sealed control text that matched no known message: quietly at debug for an older or
+/// newer file protocol, as a warning for anything else.
+pub fn log_unparsable_signal(error: &serde_json::Error, text: &str) {
+    if is_other_version_file_control(text) {
+        tracing::debug!("ignoring file control from another protocol version");
+    } else {
+        tracing::warn!(%error, bytes = text.len(), "ignoring unparsable signal message");
+    }
+}
+
 /// Parses a decrypted control text; `None` when it is not a file control or is malformed.
 pub fn parse_client_control(text: &str) -> Option<ClientControl> {
     if !text.contains("\"file-") || text.len() > MAX_BATCH_TEXT_BYTES {
@@ -320,6 +342,22 @@ mod tests {
                 file_batch_ack_message(wire["batchId"].as_str().unwrap(), wire["error"].as_str());
             assert_eq!(serde_json::from_str::<Value>(&ours).unwrap(), wire);
         }
+    }
+
+    #[test]
+    fn other_version_file_controls_are_recognised_so_they_are_ignored_quietly() {
+        let other = u64::from(PROTOCOL_VERSION) + 1;
+        let cancel = |protocol: u64| {
+            format!(r#"{{"type":"file-batch-cancel","protocol":{protocol},"batchId":"x"}}"#)
+        };
+        assert!(is_other_version_file_control(&cancel(other)));
+        assert!(!is_other_version_file_control(&cancel(u64::from(
+            PROTOCOL_VERSION
+        ))));
+        assert!(!is_other_version_file_control(
+            r#"{"type":"nonsense","protocol":99}"#
+        ));
+        assert!(!is_other_version_file_control("not json"));
     }
 
     #[test]

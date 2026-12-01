@@ -1628,7 +1628,7 @@ impl Signaling {
                         let parsed: SignalMsg = match serde_json::from_str(&text) {
                             Ok(m) => m,
                             Err(e) => {
-                                warn!(%e, bytes = text.len(), "ignoring unparsable signal message");
+                                crate::file_control::log_unparsable_signal(&e, &text);
                                 continue;
                             }
                         };
