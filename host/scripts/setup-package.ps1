@@ -126,7 +126,7 @@ function Get-InstallIncompleteText {
 # private package copy, which the parent reads before it removes that copy.
 function Set-SetupFailureNote([string]$Text) {
     if (-not $SourceDir -or (Test-SamePath $SourceDir $MachineDir)) { return }
-    try { [IO.File]::WriteAllText((Join-Path $SourceDir 'setup-failure.txt'), $Text, [Text.UTF8Encoding]::new($false)) } catch { }
+    try { [IO.File]::WriteAllText((Join-Path $SourceDir 'setup-failure.txt'), $Text, [Text.UTF8Encoding]::new($false)) } catch { Write-Verbose "could not leave the failure note: $($_.Exception.Message)" }
 }
 
 function Get-SetupFailureNote([string]$Stage) {

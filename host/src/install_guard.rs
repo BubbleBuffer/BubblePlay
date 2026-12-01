@@ -24,7 +24,7 @@ pub fn refuse_if_incomplete(exe: &Path) -> Result<()> {
 /// Exit code of a program that has no window before it is running: an `Err` (an incomplete
 /// install, for one) is written to its log, with the same text the secure helper logs, instead
 /// of ending the process without a trace.
-pub fn exit_code_logging(result: Result<i32>, name: &str, logs: &Path) -> i32 {
+pub fn exit_code_logging(result: Result<i32>, name: &'static str, logs: &Path) -> i32 {
     result.unwrap_or_else(|error| {
         let _guard = crate::logging::global().is_none().then(|| {
             crate::logging::init(crate::logging::LogConfig::new(name, logs.to_path_buf()))
