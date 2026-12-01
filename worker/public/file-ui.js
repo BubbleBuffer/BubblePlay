@@ -208,7 +208,7 @@ export function installFileTransferUi({ client, root, veil, resolveDrop = () => 
       detail.textContent = `${count ? `${count} ${count === 1 ? "file" : "files"} · ` : ""}Release to send to this spot.`;
     } else {
       title.textContent = "Drop to send to the PC";
-      detail.textContent = "Saved in Downloads\\BubblePlay and put on the PC clipboard.";
+      detail.textContent = "Saved in Downloads\\BubblePlay.";
     }
     marker.hidden = !preview;
     if (preview) {
@@ -380,7 +380,7 @@ export function statusText(row) {
     case "done":
       if (!upload) return "Downloaded";
       if (row.purpose === "drop") return "Dropped on PC";
-      return row.purpose === "paste" ? "Saved and pasted on the PC" : "Saved in Downloads\\BubblePlay · on the PC clipboard";
+      return row.purpose === "paste" ? "Saved and pasted on the PC" : "Saved in Downloads\\BubblePlay";
     case "cancelled": return row.purpose === "drop" ? "File drop cancelled" : "Cancelled; nothing was kept";
     default: return describeFileError(row.error);
   }

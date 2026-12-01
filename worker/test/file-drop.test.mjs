@@ -4,7 +4,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { decodeFilePacket, encodeOffer, validOfferMeta } from "../public/file-transfer.js";
+import { decodeFilePacket, dropGeneration, encodeOffer, validOfferMeta } from "../public/file-transfer.js";
+import { describeFileError } from "../public/file-errors.js";
 import { createFileDragPreviewController, installFileTransferUi, largeDropStatus, LARGE_DROP_BYTES, mapFileDropPoint, positionFileDropBadge, statusText } from "../public/file-ui.js";
 // receiver.js now reports to monitor-previews.js; these vm contexts do not exercise it.
 const noMonitorPreviews = { reset() {}, onFirstFrame() {}, onMonitorList() {}, onMessage() {} };
@@ -19,6 +20,19 @@ test("drop metadata requires bounded q16 coordinates; legacy purposes remain unc
     const legacy = { ...meta, purpose }; delete legacy.drop;
     assert.deepEqual(decodeFilePacket(encodeOffer(1, legacy)).json, legacy);
   }
+});
+
+test("upload status names what happened: saved, or saved and pasted; no clipboard claim the viewer cannot know", () => {
+  const row = { direction: "upload", state: "done" };
+  assert.equal(statusText({ ...row, purpose: "save" }), "Saved in Downloads\\BubblePlay");
+  assert.equal(statusText({ ...row, purpose: "paste" }), "Saved and pasted on the PC");
+  assert.match(describeFileError("version-mismatch"), /differ in version/);
+});
+
+test("a native-video frame has no generation of its own: the drop binds to the one the host admitted", () => {
+  assert.equal(dropGeneration(null, 9), 9);
+  assert.equal(dropGeneration(7, 9), 7);
+  for (const none of [null, 0, -1, 1.5, 2 ** 32]) assert.equal(dropGeneration(none, none), null);
 });
 
 test("drop coordinates map visible full-desktop content through letterbox, zoom and pan", () => {

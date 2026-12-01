@@ -463,7 +463,7 @@
       ]
     },
     "fileBatchAck": {
-      "note": "host -> client; error is one of not-ready, duplicate-batch, busy",
+      "note": "host -> client; error is one of not-ready, duplicate-batch, busy, version-mismatch (the last is answered in the announcing viewer's protocol version)",
       "cases": [
         {
           "text": "{\"type\":\"file-batch-ack\",\"protocol\":3,\"batchId\":\"00000000000000000000000000abcdef\",\"ok\":true}",
@@ -473,6 +473,15 @@
           "text": "{\"type\":\"file-batch-ack\",\"protocol\":3,\"batchId\":\"00000000000000000000000000abcdef\",\"ok\":false,\"error\":\"busy\"}",
           "ok": false,
           "error": "busy"
+        }
+      ]
+    },
+    "fileBatchVersionMismatch": {
+      "note": "client -> host: a file-batch of another protocol version is refused at once, in the viewer's own version, so that viewer can read it; the other sealed messages of that version are ignored",
+      "cases": [
+        {
+          "text": "{\"type\":\"file-batch\",\"protocol\":2,\"batchId\":\"00000000000000000000000000abcdef\",\"purpose\":\"save\",\"files\":[{\"name\":\"a.txt\",\"size\":2,\"mime\":\"text/plain\",\"mtimeMs\":1700000000000,\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}",
+          "ack": "{\"type\":\"file-batch-ack\",\"protocol\":2,\"batchId\":\"00000000000000000000000000abcdef\",\"ok\":false,\"error\":\"version-mismatch\"}"
         }
       ]
     },

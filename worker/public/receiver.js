@@ -48,6 +48,7 @@ import { b64u } from "/dk-crypto.js";
 import { createViewerSession } from "/dk-session.js";
 import { createLogUploader } from "/dk-upload.js";
 import { createMonitorPreviews } from "/monitor-previews.js";
+import { dropGeneration } from "/file-transfer.js";
 import { createFileDragPreviewController, filesFromPaste, installFileTransferUi, mapFileDropPoint } from "/file-ui.js";
 
 const debugTrace = (stage, detail = {}) => window.__bubbleplayDebugTrace?.trace(stage, detail);
@@ -3188,8 +3189,7 @@ function resolveNativeFileDrop(event) {
   const area = streamArea();
   const drop = mapFileDropPoint({ x: event.clientX, y: event.clientY }, videoContentRect(media), area);
   if (!drop) return { purpose: "save" };
-  const generation = sessionState.fileDropPresentedGeneration;
-  if (!Number.isInteger(generation) || generation <= 0 || generation > 0xffff_ffff) return { error: "drop-not-ready" };
+  const generation = dropGeneration(sessionState.fileDropPresentedGeneration, firstFrameHandshake.generation); if (generation === null) return { error: "drop-not-ready" };
   return { purpose: "drop", drop: { ...drop, generation,
     viewportRevision: sessionState.fileDropPresentedViewportRevision ?? (sharpSession.committed.revision || 0) } };
 }

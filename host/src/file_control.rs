@@ -89,7 +89,31 @@ pub enum ClientControl {
     Request(DownloadRequest),
     /// `file-batch-cancel`: the viewer gave up on this batch.
     Cancel(String),
+    /// A `file-batch` announced under another protocol version: refused with `version-mismatch`,
+    /// answered in the viewer's own version so that viewer can read the refusal.
+    Mismatch(VersionMismatch),
 }
+
+/// The batch of a viewer that speaks another protocol version.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VersionMismatch {
+    pub batch_id: String,
+    pub protocol: u8,
+}
+
+impl VersionMismatch {
+    /// The refusal, in the viewer's own protocol version so that viewer can read it.
+    pub fn ack(&self) -> String {
+        tracing::warn!(
+            protocol = self.protocol,
+            "file batch refused: other protocol version"
+        );
+        file_batch_ack_message_for(self.protocol, &self.batch_id, Some(ERR_VERSION_MISMATCH))
+    }
+}
+
+/// The `file-batch-ack` error for a viewer that speaks another file protocol version.
+pub const ERR_VERSION_MISMATCH: &str = "version-mismatch";
 
 /// Parses a decrypted control text; `None` when it is not a file control or is malformed.
 pub fn parse_client_control(text: &str) -> Option<ClientControl> {
@@ -98,8 +122,19 @@ pub fn parse_client_control(text: &str) -> Option<ClientControl> {
     }
     let value: serde_json::Value = serde_json::from_str(text).ok()?;
     let object = value.as_object()?;
-    if object.get("protocol")?.as_u64()? != u64::from(PROTOCOL_VERSION) {
-        return None;
+    let protocol = object.get("protocol")?.as_u64()?;
+    if protocol != u64::from(PROTOCOL_VERSION) {
+        // Only an announcement can be answered: the viewer waits for its ack.
+        if object.get("type")?.as_str()? != "file-batch" {
+            return None;
+        }
+        let batch_id = object.get("batchId")?.as_str()?;
+        return (valid_id128(batch_id) && (1..=255).contains(&protocol)).then(|| {
+            ClientControl::Mismatch(VersionMismatch {
+                batch_id: batch_id.to_owned(),
+                protocol: protocol as u8,
+            })
+        });
     }
     match object.get("type")?.as_str()? {
         "file-batch" => {
@@ -195,9 +230,14 @@ fn announced_file(entry: &serde_json::Value) -> Option<AnnouncedFile> {
 
 /// Host -> client `file-batch-ack`: the batch was admitted (`error` absent) or refused.
 pub fn file_batch_ack_message(batch_id: &str, error: Option<&str>) -> String {
+    file_batch_ack_message_for(PROTOCOL_VERSION, batch_id, error)
+}
+
+/// The ack in the protocol version of the viewer that announced the batch.
+pub fn file_batch_ack_message_for(protocol: u8, batch_id: &str, error: Option<&str>) -> String {
     let mut message = serde_json::json!({
         "type": "file-batch-ack",
-        "protocol": PROTOCOL_VERSION,
+        "protocol": protocol,
         "batchId": batch_id,
         "ok": error.is_none(),
     });
@@ -258,6 +298,21 @@ mod tests {
             let text = case["text"].as_str().unwrap();
             let parsed = matches!(parse_client_control(text), Some(ClientControl::Request(_)));
             assert_eq!(parsed, case["accepted"].as_bool().unwrap(), "{text}");
+        }
+        for case in signaling["fileBatchVersionMismatch"]["cases"]
+            .as_array()
+            .unwrap()
+        {
+            let Some(ClientControl::Mismatch(mismatch)) =
+                parse_client_control(case["text"].as_str().unwrap())
+            else {
+                panic!("not refused as a version mismatch: {}", case["text"]);
+            };
+            let ack = mismatch.ack();
+            assert_eq!(
+                serde_json::from_str::<Value>(&ack).unwrap(),
+                serde_json::from_str::<Value>(case["ack"].as_str().unwrap()).unwrap()
+            );
         }
         for case in signaling["fileBatchAck"]["cases"].as_array().unwrap() {
             let wire: Value = serde_json::from_str(case["text"].as_str().unwrap()).unwrap();

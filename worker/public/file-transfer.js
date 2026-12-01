@@ -107,6 +107,15 @@ export function validDropPoint(point) {
     uint32(point.generation) && point.generation > 0 && uint32(point.viewportRevision);
 }
 
+/**
+ * The media generation a native drop binds to. A frame presented through the browser's own video path
+ * (the normal WebRTC route) carries none, so the generation the host admitted for the stream stands in.
+ */
+export function dropGeneration(presented, admitted) {
+  const usable = value => uint32(value) && value > 0;
+  return usable(presented) ? presented : usable(admitted) ? admitted : null;
+}
+
 export function validOfferMeta(meta) {
   return plainObject(meta) &&
     typeof meta.name === "string" && meta.name.length > 0 && utf8Bytes(meta.name) <= FT_MAX_NAME_BYTES &&

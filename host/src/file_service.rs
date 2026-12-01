@@ -296,11 +296,10 @@ impl FileService {
             ClientControl::Batch(batch) => {
                 let batch_id = batch.batch_id.clone();
                 let refusal = self.announce_batch(batch).err();
-                if let Some(reason) = refusal {
-                    warn!(reason, "file batch announcement refused");
-                }
+                refusal.inspect(|reason| warn!(reason, "file batch announcement refused"));
                 Some(file_batch_ack_message(&batch_id, refusal))
             }
+            ClientControl::Mismatch(mismatch) => Some(mismatch.ack()),
             ClientControl::Request(request) => {
                 self.grant_download(&request);
                 None
