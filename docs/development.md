@@ -301,10 +301,20 @@ host, and a headless Chrome viewer driven by Playwright with a pre-paired device
 key. Site-specific names come from `BP_LAB_*` environment variables; nothing
 about the lab is committed.
 
-Setup in short: snapshot the VM, install the VC++ runtime there, unpack the
-package to `C:\bp-lab\pkg`, copy `tools/lab/live/vm/*.ps1` to `C:\bp-lab`, create
-a viewer and a host identity with `tools/lab/live/identities.mjs`, put the
-viewer in the host's trusted list with `prepare-host.ps1`, and start the relay
-and the approve stub (`relay-up`). The host runs in the VM's interactive
-session with `--encoder mf-sw`. `matrix.mjs` tests: `upload`, `download`,
-`large`, `cancel`, `negative`, `ui`, `keys`. Revert the snapshot afterwards.
+Setup in short: snapshot the VM, unpack the package to `C:\bp-lab\pkg` (a host that
+exits with -1073741515 is missing a DLL: check the imports of the exes), copy
+`tools/lab/live/vm/*.ps1` to `C:\bp-lab`, create a viewer and a host identity with
+`tools/lab/live/identities.mjs`, put the viewer in the host's trusted list with
+`prepare-host.ps1`, and start the relay and the approve stub (`relay-up`). The relay
+config raises `ntfy_prefix_limit` and `ntfy_publish_limit` (every lab browser shares one
+address and the default allows two approvals per address and window). The host runs in
+the VM's interactive session with `--encoder mf-sw`. A relay on plain `http://127.0.0.1`
+is enough for the site gate: Chrome keeps the `__Host-` cookies on loopback. The gate drops
+a navigation that arrives within 15 s of the previous decision for the same address, so
+`matrix.mjs` retries the first navigation of each browser across that cooldown.
+`matrix.mjs` tests: `upload`, `download`, `large`, `cancel`, `negative`, `ui`, `keys`,
+`gate`. The drop cases open an Explorer window on `C:\bp-lab\dropdest` in the desktop
+session (`drop-target.ps1`) so the native drop has a real target, and compare the dropped
+files by hash. `gate` runs the stub in manual mode (`/ctl/mode?manual=1`, see
+`ntfy-approve-stub.mjs`) to check that an approval admits only the browser that holds the
+wait cookie; it needs `BP_LAB_DOCKER_SSH`. Revert the snapshot afterwards.

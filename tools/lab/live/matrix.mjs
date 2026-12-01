@@ -1,6 +1,6 @@
 // Live acceptance matrix: a headless Chromium viewer against a real host and relay (see docs/development.md,
 // "Live acceptance lab"). Needs playwright-core (install it outside the repo and set NODE_PATH or run from a
-// folder that has it). Usage: node matrix.mjs [test ...]   with tests from: upload download large cancel negative ui
+// folder that has it). Usage: node matrix.mjs [test ...]   with tests from: upload download large cancel negative ui keys gate
 //
 // Environment (placeholders, no defaults for machines):
 //   BP_LAB_ORIGIN   relay origin as the viewer and the host both see it (default http://127.0.0.1:18480)
@@ -24,6 +24,8 @@ const OUT = process.env.BP_LAB_OUT || "./live-acceptance-out";
 const IDS = JSON.parse(readFileSync(process.env.BP_LAB_IDS || join(OUT, "lab-ids.json"), "utf8"));
 const LARGE_MIB = Number(process.env.BP_LAB_LARGE_MIB || 1536);
 const RECEIVED = "C:\\bp-lab\\received";
+const DROPDEST = "C:\\bp-lab\\dropdest"; // folder of the Explorer window native drops land in (vm/drop-target.ps1)
+const DOCKER = process.env.BP_LAB_DOCKER_SSH; // only the gate test needs it (it controls the ntfy stub)
 if (!VM) throw new Error("set BP_LAB_VM_SSH to the ssh alias of the Windows test VM");
 mkdirSync(OUT, { recursive: true });
 
@@ -38,8 +40,8 @@ function vm(command, { allowFail = false } = {}) {
   return (run.stdout || "").trim();
 }
 
-function receivedHashes() {
-  const text = vm(`Get-ChildItem '${RECEIVED}' -File -Force | ForEach-Object { '{0} {1} {2}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Length, $_.Name }`);
+function receivedHashes(dir = RECEIVED) {
+  const text = vm(`Get-ChildItem '${dir}' -File -Force | ForEach-Object { '{0} {1} {2}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Length, $_.Name }`);
   return text ? text.split(/\r?\n/).map(line => { const [hash, size, ...name] = line.split(" "); return { hash, size: Number(size), name: name.join(" ") }; }) : [];
 }
 
@@ -64,10 +66,11 @@ async function newViewer(browser, { wss = false, rewrite = null } = {}) {
   if (wss) await page.addInitScript(() => { window.RTCPeerConnection = undefined; window.webkitRTCPeerConnection = undefined; });
   page.on("console", message => consoleLog.push({ t: Date.now(), type: message.type(), text: message.text() }));
   page.on("pageerror", error => consoleLog.push({ t: Date.now(), type: "pageerror", text: error.message }));
-  // The first navigation of a fresh browser is held by the relay's site gate until the ntfy stub approves it;
-  // the connection is sometimes dropped empty once, so retry a few times.
+  // The first navigation of a fresh browser is held by the relay's site gate until the ntfy stub approves it.
+  // The gate drops (empty response) a navigation that arrives within 15 s of the previous decision for the same
+  // address, and every browser here shares one address, so retry across that cooldown.
   for (let attempt = 1; ; attempt += 1) {
-    try { await page.goto(ORIGIN + "/", { timeout: 90000 }); break; } catch (error) { if (attempt >= 4) throw error; await sleep(2000); }
+    try { await page.goto(ORIGIN + "/", { timeout: 90000 }); break; } catch (error) { if (attempt >= 5) throw error; await sleep(5000); }
   }
   // The page creates its own database on boot; wait for it so the seed writes into the real schema.
   await page.waitForFunction(async () => (await indexedDB.databases()).some(db => db.name === "bubbleplay-device"), null, { timeout: 30000 });
@@ -161,8 +164,11 @@ async function testUpload(browser) {
     record("1", "upload via paste (3 files)", ok, { rows, onHost: got.filter(entry => entry.name.startsWith("paste")).map(entry => entry.hash.slice(0, 12)) });
   }
   await context.close();
-  // drop: tried on the default WebRTC video route and on the WSS media route
+  // drop: a native OLE drop onto an Explorer window in the VM's desktop session (drop-target.ps1). The viewer shows
+  // no transfer rows for it; the evidence is the files, with their hashes, in that window's folder.
   for (const route of ["webrtc", "wss"]) {
+    vm(`Remove-Item '${DROPDEST}\\*' -Force -ErrorAction SilentlyContinue; powershell -NoProfile -ExecutionPolicy Bypass -File C:\\bp-lab\\session1.ps1 -Script C:\\bp-lab\\drop-target.ps1 -Name bp-lab-dt -Wait`);
+    await sleep(3000);
     const viewer = await newViewer(browser, { wss: route === "wss" });
     await settle(viewer.page);
     const files = makeFiles(`drop-${route}`, sizes);
@@ -171,10 +177,11 @@ async function testUpload(browser) {
       const target = document.elementFromPoint(600, 300) || document.body;
       for (const type of ["dragenter", "dragover", "drop"]) target.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true, clientX: 600, clientY: 300 }));
     }, dt);
-    const rows = await waitRows(viewer.page, 3, 60000);
-    const got = receivedHashes();
+    let got = [];
+    for (let wait = 0; wait < 20 && !files.every(file => got.some(entry => entry.hash === file.hash && entry.size === file.size)); wait += 1) { await sleep(1000); got = receivedHashes(DROPDEST); }
+    const rows = await viewer.page.$$eval("li.file-row", list => list.map(row => row.querySelector(".file-row-status")?.textContent?.trim())).catch(() => []);
     const ok = files.every(file => got.some(entry => entry.hash === file.hash && entry.size === file.size));
-    record("1", `upload via drop (3 files), ${route} video route`, ok, { rows, onHost: got.filter(entry => entry.name.startsWith("drop")).map(entry => entry.hash.slice(0, 12)) });
+    record("1", `upload via drop (3 files), ${route} video route`, ok, { viewerRows: rows, inDropFolder: got.map(entry => `${entry.name} ${entry.size} ${entry.hash.slice(0, 12)}`), sha256: files.map(file => file.hash.slice(0, 12)), hostLog: await hostLog("native file drop") });
     await viewer.context.close();
   }
 }
@@ -349,7 +356,67 @@ async function testKeys(browser) {
   await context.close();
 }
 
-const tests = { upload: testUpload, download: testDownload, large: testLarge, cancel: testCancel, negative: testNegative, ui: testUi, keys: testKeys };
+// Controls the ntfy stub's manual mode through the Docker host (the stub listens on that host's loopback only).
+function stubCtl(path) {
+  const run = spawnSync(SSH, ["-o", "BatchMode=yes", DOCKER, `docker exec bp-ntfy-stub-acceptance wget -qO- --post-data= 'http://127.0.0.1:19999${path}'`], { encoding: "utf8" });
+  try { return JSON.parse(run.stdout); } catch { return {}; }
+}
+
+// Site gate (relay PR "bound to a __Host-bp_wait cookie"): the first navigation gets a 302 and a Secure, HttpOnly wait
+// cookie; approving that navigation admits that browser only. A second browser context behind the same address, without
+// the cookie, must stay unadmitted until its own approval. The stub runs in manual mode so the test picks what to approve.
+async function testGate(browser) {
+  if (!DOCKER) throw new Error("set BP_LAB_DOCKER_SSH (the gate test drives the ntfy stub)");
+  stubCtl("/ctl/mode?manual=1");
+  const contexts = [];
+  try {
+    const open = async () => {
+      const context = await browser.newContext(); contexts.push(context);
+      const page = await context.newPage(); const hops = [];
+      page.on("response", async response => {
+        const headers = await response.allHeaders().catch(() => ({}));
+        const names = (headers["set-cookie"] || "").split("\n").filter(Boolean).map(line => line.split(";").map(part => part.trim()).map((part, index) => index === 0 ? part.split("=")[0] : part).join("; "));
+        hops.push({ status: response.status(), setCookie: names });
+      });
+      const outcome = { settled: false, status: null, error: null };
+      const done = page.goto(ORIGIN + "/", { timeout: 120000 }).then(response => { outcome.status = response?.status() ?? null; }, error => { outcome.error = String(error.message).split("\n")[0]; }).finally(() => { outcome.settled = true; });
+      return { context, page, hops, outcome, done };
+    };
+    const pendingAtLeast = async count => { for (let wait = 0; wait < 30; wait += 1) { if ((stubCtl("/ctl/pending").pending ?? 0) >= count) return true; await sleep(1000); } return false; };
+    const first = await open();
+    const queuedFirst = await pendingAtLeast(1);
+    await sleep(1000);
+    const cookie = (await first.context.cookies()).find(entry => entry.name === "__Host-bp_wait");
+    const second = await open();
+    await sleep(8000);
+    const secondQueued = (stubCtl("/ctl/pending").pending ?? 0) >= 2;
+    const secondEarly = { settled: second.outcome.settled, status: second.outcome.status, error: second.outcome.error };
+    const approved = stubCtl("/ctl/approve?n=0").status;
+    await Promise.race([first.done, sleep(20000)]);
+    await sleep(6000); // the second browser had every chance to ride on the first approval
+    const secondAfterFirst = { settled: second.outcome.settled, status: second.outcome.status, error: second.outcome.error };
+    let secondAfterOwn = null;
+    if (secondQueued) { stubCtl("/ctl/approve?n=1"); await Promise.race([second.done, sleep(20000)]); secondAfterOwn = { settled: second.outcome.settled, status: second.outcome.status, error: second.outcome.error }; }
+    // After the first browser is admitted, a fresh cookie-less browser from the same address needs its own approval.
+    await sleep(17000); // the relay's per-address cooldown after a decision is 15 s; a navigation inside it is dropped
+    const third = await open();
+    const thirdQueued = await pendingAtLeast(1);
+    await sleep(4000);
+    const thirdBefore = { settled: third.outcome.settled, status: third.outcome.status, error: third.outcome.error };
+    let thirdAfterOwn = null;
+    if (thirdQueued) { stubCtl("/ctl/approve?n=1"); await Promise.race([third.done, sleep(20000)]); thirdAfterOwn = { settled: third.outcome.settled, status: third.outcome.status, error: third.outcome.error }; }
+    const firstStatus = first.outcome.status;
+    const bound = !(secondAfterFirst.settled && secondAfterFirst.status === 200) && thirdQueued && !(thirdBefore.settled && thirdBefore.status === 200) && thirdAfterOwn?.status === 200;
+    record("7", "gate: 302 + wait cookie, approval admits that browser, a cookie-less second context is not admitted by it",
+      firstStatus === 200 && !!cookie && cookie.secure === true && cookie.httpOnly === true && bound,
+      { firstHops: first.hops.slice(0, 3), firstFinal: firstStatus, queuedFirst, waitCookie: cookie ? { secure: cookie.secure, httpOnly: cookie.httpOnly, sameSite: cookie.sameSite, path: cookie.path } : null, approveStatus: approved, secondHops: second.hops, secondQueuedOwnApproval: secondQueued, secondBeforeAnyApproval: secondEarly, secondAfterFirstApproval: secondAfterFirst, secondAfterOwnApproval: secondAfterOwn, thirdHopsHead: third.hops.slice(0, 2), thirdQueuedOwnApproval: thirdQueued, thirdBeforeOwnApproval: thirdBefore, thirdAfterOwnApproval: thirdAfterOwn });
+  } finally {
+    stubCtl("/ctl/mode?manual=0");
+    for (const context of contexts) await context.close().catch(() => {});
+  }
+}
+
+const tests = { gate: testGate, upload: testUpload, download: testDownload, large: testLarge, cancel: testCancel, negative: testNegative, ui: testUi, keys: testKeys };
 const wanted = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(tests);
 const browser = await chromium.launch({ channel: process.env.BP_LAB_CHROME || "chrome", headless: true });
 try {
