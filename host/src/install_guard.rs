@@ -21,6 +21,20 @@ pub fn refuse_if_incomplete(exe: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Exit code of a program that has no window before it is running: an `Err` (an incomplete
+/// install, for one) is written to its log, with the same text the secure helper logs, instead
+/// of ending the process without a trace.
+pub fn exit_code_logging(result: Result<i32>, name: &str, logs: &Path) -> i32 {
+    result.unwrap_or_else(|error| {
+        let _guard = crate::logging::global().is_none().then(|| {
+            crate::logging::init(crate::logging::LogConfig::new(name, logs.to_path_buf()))
+        });
+        tracing::error!(error = %format!("{error:#}"), "{name} did not start");
+        crate::logging::flush();
+        1
+    })
+}
+
 /// First thing in `main` of the elevated programs: later LoadLibrary calls search only the
 /// application folder, System32 and explicitly added folders.
 pub fn restrict_dll_search() {

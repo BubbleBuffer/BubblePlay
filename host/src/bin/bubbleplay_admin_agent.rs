@@ -597,15 +597,15 @@ fn run() -> i32 {
             tracing::error!("dev options are refused while elevated");
             return 1;
         }
-        if let Err(error) = bubbleplay_host::install_guard::refuse_if_incomplete(&exe) {
-            tracing::error!(%error, "refusing to run from an incomplete install");
-            return 1;
-        }
         if helper_trust::protected_install_file(&exe).is_err() {
             tracing::error!(exe = %exe.display(), "refusing to run elevated from a non-Program Files location");
             return 1;
         }
         init_log(dir.join("logs"));
+        if let Err(error) = bubbleplay_host::install_guard::refuse_if_incomplete(&exe) {
+            tracing::error!(%error, "refusing to run from an incomplete install");
+            return 1;
+        }
         None
     } else {
         let (Some(options), Some(dir)) = (options.as_ref(), test_dir.as_ref()) else {

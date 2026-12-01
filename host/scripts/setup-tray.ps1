@@ -406,7 +406,7 @@ function Install-MachineFiles([hashtable]$Sources) {
             Set-InstallIncomplete 'restore-failed' $text
             throw "Installing the package failed ($failure) and $text. BubblePlay will not start until setup is run again."
         }
-        Clear-InstallIncomplete
+        Clear-InstallIncomplete; Set-SetupFailureNote $failure
         throw "Installing the package failed and the previous installation was restored: $failure"
     }
     finally { foreach ($temporary in $staged.Values) { Remove-Item -LiteralPath $temporary -Force -ErrorAction SilentlyContinue } }
@@ -926,10 +926,10 @@ function Invoke-ElevatedMachinePhase([Collections.Generic.List[string]]$Work, [h
     Add-Step 'elevate' 'running' $summary
     try { $child = Start-Process -FilePath $PowerShellExe -ArgumentList $arguments -Verb RunAs -Wait -PassThru -WindowStyle Hidden }
     catch { throw "The administrator prompt was declined or failed: $($_.Exception.Message)" }
-    finally { if ($stage) { Remove-SafeTree $stage } }
+    finally { if ($stage) { $reason = Get-SetupFailureNote $stage; Remove-SafeTree $stage } }
     if ($child.ExitCode -ne 0) {
         $state = Get-InstallIncompleteText
-        $note = if ($state) { " BubblePlay is marked incomplete and will not start until setup has run to the end ($state)." } else { ' The previous files are in place.' }
+        $note = if ($state) { " BubblePlay is marked incomplete and will not start until setup has run to the end ($state)." } elseif ($reason) { " The previous files are in place; the install failed because: $reason." } else { ' The previous files are in place.' }
         throw "The elevated install failed (exit code $($child.ExitCode)).$note Files are replaced one by one; on a failure the old ones are put back and any that cannot be restored are reported in the marker. Run setup again. There is no rollback of later registration steps: to go back, run setup from the older release package."
     }
     Add-Step 'elevate' 'done' 'Protected machine install completed.'
@@ -967,7 +967,7 @@ try {
                 if ($KeepServices) { $parameters.KeepServices = $true }
                 if ($AppOnly) { $parameters.AppOnly = $true }
                 & $protected @parameters
-                Clear-InstallIncomplete
+                Clear-InstallIncomplete; Remove-InstallLeftovers
             }
         }
     }

@@ -62,11 +62,11 @@ use bubbleplay_host::admin_agent::demand::{active_from_env, publish_failure_in, 
 use bubbleplay_host::admin_agent::protocol::{
     pipe_name, scoped_name, ENV_ALLOW_DEV_AGENT, ENV_PIPE, PROTOCOL_MAX, PROTOCOL_MIN,
 };
-use bubbleplay_host::admin_agent::trust::current_session_id;
 use bubbleplay_host::secure_helper::client::{probe as probe_secure_helper, LinkError};
 use bubbleplay_host::secure_helper::protocol::{
     PROTOCOL_MAX as SECURE_PROTOCOL_MAX, PROTOCOL_MIN as SECURE_PROTOCOL_MIN,
 };
+use bubbleplay_host::{admin_agent::trust::current_session_id, install_guard::exit_code_logging};
 use logic::{
     admin_menu_enabled, admin_mode_line, menu_layout, run_key_command, running_probe_status,
     secure_helper_should_launch, start_secure_helper_for_viewer, startup_probe_failure,
@@ -114,7 +114,7 @@ fn main() {
         Some("--send-files") => send_files(args.map(PathBuf::from).collect()),
         Some(_) => Ok(2),
     };
-    std::process::exit(code.unwrap_or(1));
+    std::process::exit(exit_code_logging(code, "tray", &logs_dir(&data_dir())));
 }
 
 /// Named-object / window-class name for this instance. With

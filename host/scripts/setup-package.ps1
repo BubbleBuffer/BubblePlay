@@ -122,6 +122,27 @@ function Get-InstallIncompleteText {
     try { $state = Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json; return "$($state.state): $($state.detail)" } catch { return 'unreadable marker' }
 }
 
+# The elevated child cannot show text, and the marker is gone after a full restore. It leaves the reason in its
+# private package copy, which the parent reads before it removes that copy.
+function Set-SetupFailureNote([string]$Text) {
+    if (-not $SourceDir -or (Test-SamePath $SourceDir $MachineDir)) { return }
+    try { [IO.File]::WriteAllText((Join-Path $SourceDir 'setup-failure.txt'), $Text, [Text.UTF8Encoding]::new($false)) } catch { }
+}
+
+function Get-SetupFailureNote([string]$Stage) {
+    $note = Join-Path $Stage 'setup-failure.txt'
+    if ($Stage -and (Test-Path -LiteralPath $note -PathType Leaf)) { return (Get-Content -LiteralPath $note -Raw).Trim() }
+    return $null
+}
+
+# After a verified install with the marker cleared: backups and staged copies that an earlier failed run left behind.
+function Remove-InstallLeftovers {
+    if (-not (Test-Path -LiteralPath $MachineDir -PathType Container)) { return }
+    Get-ChildItem -LiteralPath $MachineDir -Recurse -Force -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^[.](previous|install)-[0-9a-f]{32}[.]tmp$' -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } |
+        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
+}
+
 # Puts every swapped file back, newest first. Tries every file, never stops at the first error, and
 # returns the failures (empty when the previous installation is fully back).
 function Restore-Swaps($Swaps) {

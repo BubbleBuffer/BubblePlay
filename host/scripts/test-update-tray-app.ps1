@@ -16,7 +16,7 @@ $asts = foreach ($file in 'setup-tray.ps1', 'setup-package.ps1') {
     $parsed
 }
 $names = 'Assert-NoReparse', 'Get-SafeTreeFiles', 'Remove-SafeTree', 'Test-AppPayloadPath', 'Get-PackageSources', 'Install-MachineFiles', 'Get-Sha256', 'Get-Sha256OrNull', 'ConvertTo-Hex', 'Test-SamePath',
-'Get-WriteMask', 'Get-AclWriteFindings', 'Assert-TrustedPackageSources', 'New-StagedPackage', 'Restore-Swaps', 'Get-InstallMarkerPath', 'Set-InstallIncomplete', 'Clear-InstallIncomplete', 'Get-InstallIncompleteText'
+'Get-WriteMask', 'Get-AclWriteFindings', 'Assert-TrustedPackageSources', 'New-StagedPackage', 'Restore-Swaps', 'Get-InstallMarkerPath', 'Set-InstallIncomplete', 'Clear-InstallIncomplete', 'Get-InstallIncompleteText', 'Set-SetupFailureNote', 'Get-SetupFailureNote', 'Remove-InstallLeftovers'
 foreach ($name in $names) {
     $node = $asts | ForEach-Object { $_.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true) } | Select-Object -First 1
     if (-not $node) { throw "Missing tested function $name." }
@@ -102,6 +102,7 @@ try {
     $UserBinaries = @(); $UserScripts = @(); $AppOnly = $false
     $ProgramFilesRoot = $fixture
     $MachineDir = Join-Path $fixture 'machine'
+    $SourceDir = Join-Path $fixture 'stage'; New-Item -ItemType Directory -Path $SourceDir | Out-Null
     function Invoke-Install {
         [CmdletBinding(SupportsShouldProcess = $true)]
         param([hashtable]$Sources)
@@ -119,6 +120,7 @@ try {
     Remove-Item Function:\Move-Item
     Assert ($failure -like '*previous installation was restored*') "A failed update says it was restored: $failure"
     Assert (-not (Test-Path -LiteralPath (Get-InstallMarkerPath))) 'A fully restored update leaves no incomplete marker.'
+    Assert ((Get-SetupFailureNote $SourceDir) -like '*injected failure*') 'A fully restored update still carries the failure to the parent.'
     foreach ($name in $names) { Assert ([IO.File]::ReadAllText((Join-Path $MachineDir $name)) -eq "old $name") "Failed update left the previous $name in place." }
     Assert (@(Get-ChildItem -LiteralPath $MachineDir -Force | Where-Object Name -like '.*.tmp').Count -eq 0) 'Failed update left no staged or backup files.'
     # A restore that cannot put one file back still tries the others, says so, and marks the install incomplete.
@@ -135,6 +137,9 @@ try {
     Invoke-Install $new -Confirm:$false
     foreach ($name in $names) { Assert ([IO.File]::ReadAllText((Join-Path $MachineDir $name)) -eq "new $name") "Retried update installed $name." }
     Assert (Test-Path -LiteralPath (Get-InstallMarkerPath)) 'The marker stays until the whole setup (agent included) has finished.'
+    Assert (@(Get-ChildItem -LiteralPath $MachineDir -Force | Where-Object Name -like '.previous-*.tmp').Count -eq 1) 'The unrestorable backup is still lying around.'
+    Remove-InstallLeftovers
+    Assert (@(Get-ChildItem -LiteralPath $MachineDir -Force | Where-Object Name -like '.*.tmp').Count -eq 0) 'A finished setup removes leftover backups and staged copies.'
     Clear-InstallIncomplete
     Assert (-not (Test-Path -LiteralPath (Get-InstallMarkerPath))) 'The marker is removed when setup completes.'
 }
