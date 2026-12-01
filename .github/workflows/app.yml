@@ -56,9 +56,6 @@ jobs:
   flutter:
     name: Flutter analyze, tests, Android APK
     runs-on: ubuntu-latest
-    # Only the manual golden update pushes a commit. GitHub gives fork pull requests a read-only token regardless.
-    permissions:
-      contents: write
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -107,19 +104,6 @@ jobs:
           else
             flutter test
           fi
-      - name: Commit golden pictures
-        # Artifacts can hit the account quota, so the pictures are also pushed back to the branch.
-        if: ${{ inputs.update_goldens }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          git config user.name "BubblePlay CI"
-          git config user.email "ci@users.noreply.github.com"
-          git add app/test/screens/goldens
-          if git diff --cached --quiet; then echo "goldens unchanged"; else
-            git commit -m "App: golden pictures rendered on CI"
-            git push "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" "HEAD:${{ github.ref_name }}"
-          fi
       - name: Upload golden pictures
         if: ${{ inputs.update_goldens }}
         continue-on-error: true
@@ -153,3 +137,51 @@ jobs:
           path: app/test/**/failures/
           if-no-files-found: ignore
           retention-days: 7
+
+  commit-goldens:
+    name: Commit golden pictures
+    # Only the manual golden update pushes a commit, and only this job holds a write token:
+    # the main job above runs with the read-only token that the workflow sets.
+    if: ${{ inputs.update_goldens }}
+    needs: flutter
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Flutter SDK
+        # Not subosito/flutter-action: its cache step uses actions/cache@v5, which the repository's
+        # pin-to-SHA policy rejects. Same install as flutter-apk.yml: one copy per version in the home.
+        run: |
+          dir="$HOME/flutter-$FLUTTER_VERSION"
+          if [ ! -x "$dir/bin/flutter" ]; then
+            tmp="$(mktemp -d)"
+            curl --proto '=https' --tlsv1.2 -sSfL -o "$tmp/flutter.tar.xz"               "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz"
+            tar -xJf "$tmp/flutter.tar.xz" -C "$tmp"
+            rm -rf "$dir"
+            mv "$tmp/flutter" "$dir"
+            rm -rf "$tmp"
+          fi
+          echo "$dir/bin" >> "$GITHUB_PATH"
+          echo "PUB_CACHE=$HOME/.pub-cache" >> "$GITHUB_ENV"
+      - name: Render golden pictures
+        working-directory: app
+        run: |
+          rm -rf .dart_tool
+          flutter pub get
+          flutter test --update-goldens
+      - name: Commit golden pictures
+        # Artifacts can hit the account quota, so the pictures are also pushed back to the branch.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "BubblePlay CI"
+          git config user.email "ci@users.noreply.github.com"
+          git add app/test/screens/goldens
+          if git diff --cached --quiet; then echo "goldens unchanged"; else
+            git commit -m "App: golden pictures rendered on CI"
+            git push "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" "HEAD:${{ github.ref_name }}"
+          fi
