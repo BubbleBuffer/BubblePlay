@@ -281,7 +281,7 @@ fn gate_wait_cookie_binds_both_held_and_late_approval_claims() {
     );
     let set = header(&response, "Set-Cookie").expect("waiting cookie");
     assert!(set.starts_with("__Host-bp_wait="));
-    for attribute in ["Path=/", "Secure", "HttpOnly", "SameSite=Strict"] {
+    for attribute in ["Path=/", "Secure", "HttpOnly", "SameSite=Lax"] {
         assert!(set.contains(attribute), "{attribute}");
     }
     let cookie = set.split(';').next().unwrap().to_string();

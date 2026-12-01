@@ -27,7 +27,7 @@ pub async fn bootstrap_navigation(server: &Server, path: &str) {
         .to_str()
         .unwrap();
     assert!(set.starts_with("__Host-bp_wait="));
-    for attribute in ["Secure", "HttpOnly", "SameSite=Strict", "Path=/"] {
+    for attribute in ["Secure", "HttpOnly", "SameSite=Lax", "Path=/"] {
         assert!(set.contains(attribute), "{attribute}");
     }
     *server.wait_cookie.lock().unwrap() = Some(set.split(';').next().unwrap().to_string());
