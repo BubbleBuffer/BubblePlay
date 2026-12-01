@@ -49,6 +49,9 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# Package-trust helpers (source folder checks, admin-only staging copy, install marker, rollback). In the
+# elevated child this file sits in the private staging copy, next to this script.
+. (Join-Path $PSScriptRoot 'setup-package.ps1')
 if (-not [Environment]::Is64BitProcess) { throw 'Use 64-bit PowerShell for the Windows x64 BubblePlay package.' }
 if ($IncludeAgent -and $SkipAgent) { throw '-IncludeAgent and -SkipAgent cannot be combined.' }
 $SystemDirectory = [Environment]::GetFolderPath('System')
@@ -92,7 +95,7 @@ $TransportServiceName = 'BubblePlayTransport'
 $ServiceProcessNames = @('bubbleplay_broker', 'bubbleplay_transport', 'bubbleplay_agent',
     'bubbleplay_input_proxy', 'bubbleplay_lab_helper', 'bubbleplay_lab_activity_guard', 'bubbleplay-host')
 $UserBinaries = @('bubbleplay-host.exe', 'bubbleplay_tray.exe') + $PrivilegedBinaries
-$UserScripts = @('setup-tray.ps1', 'setup-user.ps1', 'update-tray.ps1', 'uninstall-tray.ps1')
+$UserScripts = @('setup-tray.ps1', 'setup-package.ps1', 'setup-user.ps1', 'update-tray.ps1', 'uninstall-tray.ps1')
 $TaskPath = '\BubblePlay\'
 $AgentTaskName = 'AdminAgent'
 $HelperTaskName = 'SecureDesktop'
@@ -318,6 +321,13 @@ function Get-PackageSources {
         Assert-NoReparse $path
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing $path (build first)." }
     }
+    # Both the user's session (before the copy to the private staging folder) and the elevated child (for the
+    # folder it was given) refuse files that other users could swap.
+    Assert-TrustedPackageSources $sources @($SourceDir, $PSScriptRoot, $AppDir)
+    # A flat release package must bring its manifest; deleting it would otherwise skip the hash check.
+    if (-not $AppOnly -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'bubbleplay-host.exe')) -and -not $sources.ContainsKey('release-manifest.json')) {
+        throw 'release-manifest.json is missing from the package folder; download and extract the package again.'
+    }
     # The manifest is an inventory, not a signing authority. The package the user
     # selected is the trust root. Check its complete allowlist and hashes before
     # copying so truncation, unexpected entries and stale mixed builds fail closed.
@@ -373,6 +383,7 @@ function Install-MachineFiles([hashtable]$Sources) {
             Reset-ToInheritedAcl $temporary
             if ((Get-Sha256 $temporary) -ne $hashes[$relative]) { throw "Package changed while copying $relative." }
         }
+        if ($staged.Count) { Set-InstallIncomplete 'installing' 'files are being replaced; setup did not finish' }
         foreach ($relative in @($staged.Keys)) {
             $target = Join-Path $MachineDir $relative
             $swap = [pscustomobject]@{ Target = $target; Backup = $null; Placed = $false }
@@ -389,11 +400,13 @@ function Install-MachineFiles([hashtable]$Sources) {
     }
     catch {
         $failure = $_.Exception.Message
-        for ($i = $swaps.Count - 1; $i -ge 0; $i--) {
-            $swap = $swaps[$i]
-            if ($swap.Placed) { Remove-Item -LiteralPath $swap.Target -Force -ErrorAction SilentlyContinue }
-            if ($swap.Backup -and (Test-Path -LiteralPath $swap.Backup)) { Move-Item -LiteralPath $swap.Backup -Destination $swap.Target -Force }
+        $unrestored = @(Restore-Swaps $swaps)
+        if ($unrestored.Count) {
+            $text = "the previous installation is only partly back; these files could not be restored: $($unrestored -join '; ')"
+            Set-InstallIncomplete 'restore-failed' $text
+            throw "Installing the package failed ($failure) and $text. BubblePlay will not start until setup is run again."
         }
+        Clear-InstallIncomplete
         throw "Installing the package failed and the previous installation was restored: $failure"
     }
     finally { foreach ($temporary in $staged.Values) { Remove-Item -LiteralPath $temporary -Force -ErrorAction SilentlyContinue } }
@@ -430,34 +443,6 @@ function Install-MachineFiles([hashtable]$Sources) {
 }
 
 # --- Machine part: what needs the (single) elevation ---------------------------------
-$WriteRights = [int64]([Security.AccessControl.FileSystemRights]::WriteData -bor
-    [Security.AccessControl.FileSystemRights]::AppendData -bor
-    [Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor
-    [Security.AccessControl.FileSystemRights]::WriteAttributes -bor
-    [Security.AccessControl.FileSystemRights]::Delete -bor
-    [Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor
-    [Security.AccessControl.FileSystemRights]::ChangePermissions -bor
-    [Security.AccessControl.FileSystemRights]::TakeOwnership) -bor 0x40000000 -bor 0x10000000 # GENERIC_WRITE, GENERIC_ALL
-
-function Get-UnsafeAclFindings([string]$Path) {
-    $findings = @()
-    $item = Get-Item -LiteralPath $Path -Force
-    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { $findings += "$Path is a reparse point" }
-    $acl = Get-Acl -LiteralPath $Path
-    $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
-    if ($TrustedSids -notcontains $owner) { $findings += "$Path owner $owner is not SYSTEM/Administrators/TrustedInstaller" }
-    foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
-        if ($rule.AccessControlType -ne 'Allow') { continue }
-        $sid = $rule.IdentityReference.Value
-        # CREATOR OWNER only applies to objects owned by the (trusted) creator.
-        if ($TrustedSids -contains $sid -or $sid -eq 'S-1-3-0') { continue }
-        if (([int64]$rule.FileSystemRights -band $WriteRights) -ne 0) {
-            $findings += "$Path grants $($rule.FileSystemRights) to $sid"
-        }
-    }
-    return , $findings
-}
-
 function Get-AgentAclFindings {
     $findings = @()
     foreach ($path in @($MachineDir, $AgentDir, $AgentExe, $HelperExe, (Join-Path $AgentDir 'logs'))) {
@@ -916,7 +901,7 @@ function Invoke-MachineSteps([bool]$ConfigNeedsMachine) {
     }
 }
 
-function Invoke-ElevatedMachinePhase([Collections.Generic.List[string]]$Work) {
+function Invoke-ElevatedMachinePhase([Collections.Generic.List[string]]$Work, [hashtable]$Sources) {
     $summary = 'One UAC prompt: ' + ($Work -join '; ')
     if (-not $PSCmdlet.ShouldProcess($MachineDir, $summary)) {
         Add-Step 'elevate' 'planned' $summary
@@ -924,13 +909,16 @@ function Invoke-ElevatedMachinePhase([Collections.Generic.List[string]]$Work) {
     }
     # Agent repair must not elevate a source/downloaded script. Full setup uses
     # the explicitly selected package as its initial trusted bootstrap only.
-    $script = if ($AgentOnly) { Join-Path $MachineDir 'setup-tray.ps1' } else { $PSCommandPath }
+    # The elevated child never runs from the folder the user picked: it runs a private copy that only the user,
+    # SYSTEM and the administrators can write (the copy is checked and removed again below).
+    $stage = $null
+    $script = Join-Path $MachineDir 'setup-tray.ps1'
     if ($AgentOnly) { Assert-ProtectedFiles }
+    else { $stage = New-StagedPackage $Sources $PSScriptRoot; $script = Join-Path $stage 'setup-tray.ps1' }
     $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script`"", '-MachinePhase')
     if ($AgentOnly) { $arguments += '-AgentOnly' }
     else {
-        $arguments += @('-SourceDir', "`"$($SourceDir.TrimEnd('\'))`"")
-        if ($AppDir) { $arguments += @('-AppDir', "`"$([IO.Path]::GetFullPath($AppDir).TrimEnd('\'))`"") }
+        $arguments += @('-SourceDir', "`"$stage`"")
         if ($AppOnly) { $arguments += '-AppOnly' }
     }
     if ($SkipAgent) { $arguments += '-SkipAgent' }
@@ -938,7 +926,12 @@ function Invoke-ElevatedMachinePhase([Collections.Generic.List[string]]$Work) {
     Add-Step 'elevate' 'running' $summary
     try { $child = Start-Process -FilePath $PowerShellExe -ArgumentList $arguments -Verb RunAs -Wait -PassThru -WindowStyle Hidden }
     catch { throw "The administrator prompt was declined or failed: $($_.Exception.Message)" }
-    if ($child.ExitCode -ne 0) { throw "The elevated install failed (exit code $($child.ExitCode)). Program files are replaced as a unit and restored on failure, so the previous installation is intact unless a later registration step failed; run setup again. Updates have no automatic rollback: to go back, run setup from the older release package." }
+    finally { if ($stage) { Remove-SafeTree $stage } }
+    if ($child.ExitCode -ne 0) {
+        $state = Get-InstallIncompleteText
+        $note = if ($state) { " BubblePlay is marked incomplete and will not start until setup has run to the end ($state)." } else { ' The previous files are in place.' }
+        throw "The elevated install failed (exit code $($child.ExitCode)).$note Files are replaced one by one; on a failure the old ones are put back and any that cannot be restored are reported in the marker. Run setup again. There is no rollback of later registration steps: to go back, run setup from the older release package."
+    }
     Add-Step 'elevate' 'done' 'Protected machine install completed.'
 }
 
@@ -974,6 +967,7 @@ try {
                 if ($KeepServices) { $parameters.KeepServices = $true }
                 if ($AppOnly) { $parameters.AppOnly = $true }
                 & $protected @parameters
+                Clear-InstallIncomplete
             }
         }
     }
@@ -987,7 +981,7 @@ try {
             $SourceDir = $MachineDir
             Assert-ProtectedFiles
             $work = Get-MachineWork $false
-            if ($work.Count) { Invoke-ElevatedMachinePhase $work }
+            if ($work.Count) { Invoke-ElevatedMachinePhase $work $null }
             else { Add-Step 'agent' 'unchanged' 'Protected helpers and their tasks are current.' }
         }
         else {
@@ -1007,7 +1001,7 @@ try {
             $trayWasRunning = [bool](Get-Process bubbleplay_tray -ErrorAction SilentlyContinue | Where-Object { $_.Path -and (Test-InstalledTrayPath $_.Path) })
             if (@(Get-Process bubbleplay_tray -ErrorAction SilentlyContinue | Where-Object { $_.Path -and (Test-SamePath $_.Path (Join-Path $LegacyUserDir 'bubbleplay_tray.exe')) }).Count) { Stop-RunningTray }
             $work = Get-MachineWork $false
-            Invoke-ElevatedMachinePhase $work
+            Invoke-ElevatedMachinePhase $work $sources
             Stop-RunningTray
             if (-not $IsWhatIf) {
                 Assert-ProtectedFiles
@@ -1034,7 +1028,7 @@ catch {
     $receipt.result = 'failed'
     $receipt.error = $_.Exception.Message
     # A remote user must not be left without a host: bring back the tray that was running before the failure.
-    if ($trayWasRunning -and -not $IsWhatIf -and -not $NoLaunch) { Restore-Tray }
+    if ($trayWasRunning -and -not $IsWhatIf -and -not $NoLaunch -and -not (Test-Path -LiteralPath (Get-InstallMarkerPath))) { Restore-Tray }
     throw
 }
 finally {

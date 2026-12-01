@@ -8,17 +8,29 @@
 #>
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$setup = Join-Path $PSScriptRoot 'setup-tray.ps1'
-$tokens = $null; $errors = $null
-$ast = [Management.Automation.Language.Parser]::ParseFile($setup, [ref]$tokens, [ref]$errors)
-if ($errors.Count) { throw 'Setup has syntax errors.' }
-foreach ($name in @('Assert-NoReparse', 'Get-SafeTreeFiles', 'Remove-SafeTree', 'Test-AppPayloadPath', 'Get-PackageSources', 'Install-MachineFiles', 'Get-Sha256', 'Get-Sha256OrNull', 'ConvertTo-Hex', 'Test-SamePath')) {
-    $node = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
+# The setup scripts share functions: the package-trust helpers live in setup-package.ps1.
+$asts = foreach ($file in 'setup-tray.ps1', 'setup-package.ps1') {
+    $tokens = $null; $errors = $null
+    $parsed = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $file), [ref]$tokens, [ref]$errors)
+    if ($errors.Count) { throw "$file has syntax errors." }
+    $parsed
+}
+$names = 'Assert-NoReparse', 'Get-SafeTreeFiles', 'Remove-SafeTree', 'Test-AppPayloadPath', 'Get-PackageSources', 'Install-MachineFiles', 'Get-Sha256', 'Get-Sha256OrNull', 'ConvertTo-Hex', 'Test-SamePath',
+'Get-WriteMask', 'Get-AclWriteFindings', 'Assert-TrustedPackageSources', 'New-StagedPackage', 'Restore-Swaps', 'Get-InstallMarkerPath', 'Set-InstallIncomplete', 'Clear-InstallIncomplete', 'Get-InstallIncompleteText'
+foreach ($name in $names) {
+    $node = $asts | ForEach-Object { $_.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true) } | Select-Object -First 1
     if (-not $node) { throw "Missing tested function $name." }
     Invoke-Expression $node.Extent.Text
 }
 function Assert([bool]$Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
+$TrustedSids = @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+$UserSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
+# The temp root itself may grant other accounts access (sandbox users, for example); it is not under test, so
+# whoever its ACL (and its parents') already names counts as trusted here. The fixtures below add their own entries.
+for ($ancestor = $tempRoot; $ancestor; $ancestor = [IO.Path]::GetDirectoryName($ancestor)) {
+    $TrustedSids += @((Get-Acl -LiteralPath $ancestor).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value })
+}
 $fixture = Join-Path $tempRoot ('bubbleplay-app-test-' + [Guid]::NewGuid().ToString('N'))
 $AppDir = Join-Path $fixture 'Release'
 $AppOnly = $true
@@ -45,6 +57,26 @@ try {
         Assert (-not (Test-Path -LiteralPath (Join-Path $fixture 'Install'))) 'A rejected install root was not created.'
     }
 
+    # The elevated child must not run from, or copy out of, a folder that other users can write.
+    $open = Join-Path $fixture 'open'; $closed = Join-Path $fixture 'closed'
+    foreach ($folder in $open, $closed) { [void][IO.Directory]::CreateDirectory($folder); [IO.File]::WriteAllText((Join-Path $folder 'tool.bin'), 'synthetic') }
+    $acl = Get-Acl -LiteralPath $open
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]'S-1-5-32-546', 'Modify', 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
+    Set-Acl -LiteralPath $open -AclObject $acl
+    Assert-TrustedPackageSources @{ 'tool.bin' = (Join-Path $closed 'tool.bin') } @($closed)
+    $refused = $null
+    try { Assert-TrustedPackageSources @{ 'tool.bin' = (Join-Path $open 'tool.bin') } @($open) } catch { $refused = $_.Exception.Message }
+    Assert ($refused -like "*$open*can be changed by other users*") 'A package folder writable by another group is refused and named.'
+    $refused = $null
+    try { Assert-TrustedPackageSources @{ 'tool.bin' = '\\server\share\tool.bin' } @('\\server\share') } catch { $refused = $_.Exception.Message }
+    Assert ($refused -like '*network or device path*') 'A network path is refused.'
+    # The staging copy holds only the selected files and no entry for other users, so it passes the same check.
+    $savedLocal = $env:LOCALAPPDATA; $env:LOCALAPPDATA = Join-Path $fixture 'local'
+    try { $stage = New-StagedPackage @{ 'tool.bin' = (Join-Path $closed 'tool.bin') } $PSScriptRoot } finally { $env:LOCALAPPDATA = $savedLocal }
+    Assert ((Get-Acl -LiteralPath $stage).AreAccessRulesProtected) 'The staging folder does not inherit permissions.'
+    Assert ((Get-AclWriteFindings $stage (Get-WriteMask) ($TrustedSids + $UserSid)).Count -eq 0) 'Only the user, SYSTEM and administrators can write the staging folder.'
+    Assert ((Test-Path -LiteralPath (Join-Path $stage 'tool.bin')) -and (Test-Path -LiteralPath (Join-Path $stage 'setup-package.ps1'))) 'The staging copy has the files and the setup scripts.'
+
     # A failed update must restore the previous installation, never leave a half-copied one. The
     # permission steps are stubbed; the third move (the second file's swap) fails.
     function Assert-FixedInstallPath { }
@@ -69,11 +101,26 @@ try {
     $failure = $null
     try { Invoke-Install $new -Confirm:$false } catch { $failure = $_.Exception.Message }
     Remove-Item Function:\Move-Item
-    Assert ($failure -like '*previous installation was restored*') 'A failed update says it was restored.'
+    Assert ($failure -like '*previous installation was restored*') "A failed update says it was restored: $failure"
+    Assert (-not (Test-Path -LiteralPath (Get-InstallMarkerPath))) 'A fully restored update leaves no incomplete marker.'
     foreach ($name in $names) { Assert ([IO.File]::ReadAllText((Join-Path $MachineDir $name)) -eq "old $name") "Failed update left the previous $name in place." }
     Assert (@(Get-ChildItem -LiteralPath $MachineDir -Force | Where-Object Name -like '.*.tmp').Count -eq 0) 'Failed update left no staged or backup files.'
+    # A restore that cannot put one file back still tries the others, says so, and marks the install incomplete.
+    $moves = 0
+    function Move-Item { param($LiteralPath, $Destination, [switch]$Force) $script:moves++; if ($script:moves -eq 3 -or $script:moves -eq 4) { throw 'injected failure' }; Microsoft.PowerShell.Management\Move-Item @PSBoundParameters }
+    $failure = $null
+    try { Invoke-Install $new -Confirm:$false } catch { $failure = $_.Exception.Message }
+    Remove-Item Function:\Move-Item
+    Assert ($failure -like '*only partly back*could not be restored*') "A partial restore is reported plainly: $failure"
+    Assert ((Get-InstallIncompleteText) -like 'restore-failed:*') 'A partial restore leaves the incomplete marker with the reason.'
+    $missing = @($names | Where-Object { -not (Test-Path -LiteralPath (Join-Path $MachineDir $_)) })
+    Assert ($missing.Count -eq 1 -and $failure -like "*$($missing[0])*") 'Exactly the file that could not be moved back is missing, and it is named.'
+    foreach ($name in $names | Where-Object { $_ -ne $missing[0] }) { Assert ([IO.File]::ReadAllText((Join-Path $MachineDir $name)) -eq "old $name") "The restore still put $name back." }
     Invoke-Install $new -Confirm:$false
     foreach ($name in $names) { Assert ([IO.File]::ReadAllText((Join-Path $MachineDir $name)) -eq "new $name") "Retried update installed $name." }
+    Assert (Test-Path -LiteralPath (Get-InstallMarkerPath)) 'The marker stays until the whole setup (agent included) has finished.'
+    Clear-InstallIncomplete
+    Assert (-not (Test-Path -LiteralPath (Get-InstallMarkerPath))) 'The marker is removed when setup completes.'
 }
 finally {
     $absolute = [IO.Path]::GetFullPath($fixture)

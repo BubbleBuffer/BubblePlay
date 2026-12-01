@@ -38,7 +38,7 @@ try {
         [BitConverter]::GetBytes([uint16]0x20b).CopyTo($bytes, 152)
         [IO.File]::WriteAllBytes((Join-Path $binaryDir $name), $bytes)
     }
-    foreach ($name in @('setup-tray.ps1', 'setup-user.ps1', 'update-tray.ps1', 'uninstall-tray.ps1')) { Write-Fixture (Join-Path $scriptDir $name) '# synthetic script; never run' }
+    foreach ($name in @('setup-tray.ps1', 'setup-package.ps1', 'setup-user.ps1', 'update-tray.ps1', 'uninstall-tray.ps1')) { Write-Fixture (Join-Path $scriptDir $name) '# synthetic script; never run' }
     Write-Fixture (Join-Path $docs 'quickstart.md') 'Public synthetic quickstart.'
     Write-Fixture (Join-Path $docs 'notices.md') 'Public synthetic dependency notices.'
     Write-Fixture (Join-Path $docs 'license') 'Explicit synthetic license.'
@@ -56,7 +56,7 @@ try {
     $first = & $Builder @parameters
     $zip = [IO.Compression.ZipFile]::OpenRead($first.path)
     try {
-        $expected = @('bubbleplay-host.exe', 'bubbleplay_tray.exe', 'bubbleplay_admin_agent.exe', 'bubbleplay_secure_helper.exe', 'setup-tray.ps1', 'setup-user.ps1', 'update-tray.ps1', 'uninstall-tray.ps1', 'QUICKSTART.md', 'THIRD-PARTY-NOTICES.md', 'release-manifest.json')
+        $expected = @('bubbleplay-host.exe', 'bubbleplay_tray.exe', 'bubbleplay_admin_agent.exe', 'bubbleplay_secure_helper.exe', 'setup-tray.ps1', 'setup-package.ps1', 'setup-user.ps1', 'update-tray.ps1', 'uninstall-tray.ps1', 'QUICKSTART.md', 'THIRD-PARTY-NOTICES.md', 'release-manifest.json')
         Assert ($zip.Entries.Count -eq $expected.Count) 'Only the explicit public allowlist is packaged.'
         foreach ($entry in $zip.Entries) {
             Assert ($expected -ccontains $entry.FullName) "Entry excluded from allowlist: $($entry.FullName)"
@@ -67,7 +67,7 @@ try {
         try { $manifest = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
         Assert ($manifest.sourceDirty -eq $true -and $manifest.sourceState -eq 'uncommitted') 'Dirty candidate is explicitly identified.'
         Assert ($manifest.releaseIntent -eq 'candidate' -and -not $manifest.productLicenseIncluded) 'Candidate does not imply product licensing.'
-        Assert ($manifest.files.Count -eq 10) 'Manifest inventories every payload file.'
+        Assert ($manifest.files.Count -eq 11) 'Manifest inventories every payload file.'
         Assert ($manifest.profile -eq 'per-machine-tray') 'Release declares the protected machine install layout.'
     }
     finally { $zip.Dispose() }
@@ -111,7 +111,7 @@ try {
     Expect-Failure { & $Builder @parameters -PublicRelease } 'requires.*LicensePath'
     $parameters.LicensePath = Join-Path $docs 'license'
     $public = & $Builder @parameters -PublicRelease
-    Assert ($public.entries -eq 12) 'Explicit supplied license is included for public release intent.'
+    Assert ($public.entries -eq 13) 'Explicit supplied license is included for public release intent.'
     $count++
 
     $parameters.OutputDir = Join-Path $fixture 'hash-mismatch'
@@ -144,7 +144,7 @@ try {
         }
         $reader = New-Object IO.StreamReader($zip.GetEntry('release-manifest.json').Open())
         try { $manifest = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
-        Assert ($manifest.files.Count -eq 16) 'Manifest covers the licensed base payload and every Flutter runtime file.'
+        Assert ($manifest.files.Count -eq 17) 'Manifest covers the licensed base payload and every Flutter runtime file.'
     }
     finally { $zip.Dispose() }
     $count++

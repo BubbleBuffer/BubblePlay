@@ -52,8 +52,8 @@ impl StoredHostConfig {
                 .context("host config has no file name")?
                 .to_os_string();
             backup_name.push(".bak");
-            write_atomic(&path.with_file_name(backup_name), &bytes)
-                .context("backing up legacy relay credential")?;
+            let backup = path.with_file_name(backup_name);
+            write_atomic(&backup, &bytes).context("backing up legacy relay credential")?;
             write_atomic(path, &migrated).context("migrating legacy relay credential")?;
             let verified = (|| -> Result<()> {
                 let saved = fs::read(path).context("reading migrated relay credential")?;
@@ -80,6 +80,8 @@ impl StoredHostConfig {
                 return Err(error)
                     .context("verifying migrated relay credential; original restored");
             }
+            // Verified: the old (DPAPI-sealed) copy has no further use, so it does not linger.
+            fs::remove_file(&backup).context("removing the legacy relay credential backup")?;
         }
         Ok((config, token))
     }
@@ -218,7 +220,7 @@ mod tests {
         assert_eq!(stored.token_dpapi_hex, "6E6577");
         assert_eq!(stored.monitor.as_deref(), Some("primary"));
         assert_eq!(token, "relay token");
-        assert_eq!(fs::read(&backup).unwrap(), before);
+        assert!(!backup.exists(), "a verified migration removes the backup");
         let migrated = fs::read(&path).unwrap();
         let mut expected = legacy;
         expected["tokenDpapiHex"] = "6E6577".into();
@@ -236,7 +238,6 @@ mod tests {
         assert_eq!(reloaded, stored);
         assert_eq!(reloaded_token, token);
         assert_eq!(fs::read(&path).unwrap(), migrated);
-        assert_eq!(fs::read(&backup).unwrap(), before);
         assert!(fs::read_dir(&dir).unwrap().all(|entry| !entry
             .unwrap()
             .file_name()

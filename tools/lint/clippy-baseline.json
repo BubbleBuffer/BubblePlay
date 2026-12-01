@@ -518,7 +518,7 @@
     "clippy::let_underscore_must_use": 1
   },
   "host/src/trusted_devices.rs": {
-    "clippy::let_underscore_must_use": 2
+    "clippy::let_underscore_must_use": 1
   },
   "host/src/vdd.rs": {
     "clippy::cognitive_complexity": 1,

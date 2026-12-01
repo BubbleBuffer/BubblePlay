@@ -139,9 +139,21 @@ user (local DXGI capture + SendInput). The relay token reaches the host only as
   every update is one UAC prompt. That prompt comes first, while the old host
   still runs, so a remote user can confirm it; the tray is stopped only
   afterwards. If the prompt is declined or times out, nothing changes. The
-  elevated step stages and verifies the new files, then swaps them in; if a
-  swap fails, the previous installation is restored and the error says so, so an
-  install is never left half copied. A legacy per-user install under
+  parent first checks the package folder (`Assert-TrustedPackageSources`: no
+  UNC or non-NTFS volume, nothing writable by others in the files, their
+  folders or the folders above) and copies the package into a private
+  `%LOCALAPPDATA%\BubblePlay\setup-<id>` folder (only the user, SYSTEM and
+  Administrators); the elevated child runs from that copy and checks the
+  folder again. A flat package must carry `release-manifest.json`. The
+  child stages and verifies the new files, then swaps them in one by one and writes
+  `install-incomplete.json` into the install folder first. If a swap fails, the old
+  files are put back; a file that cannot be put back is collected and
+  reported (the restore tries every file), and the marker keeps the reason. The
+  marker is removed only after every step, the agent included; until then the tray,
+  the admin agent and the secure helper refuse to start
+  (`host/src/install_guard.rs`), and the parent does not restart the tray. A
+  failed update can therefore leave an install that does not run until setup is rerun, never
+  one that runs half copied. The helper code is in `setup-package.ps1`. A legacy per-user install under
   `%LOCALAPPDATA%\Programs\BubblePlay` is migrated: setup verifies the protected
   copy, keeps config, pairing and device keys (they stay in
   `%LOCALAPPDATA%\BubblePlay`), and removes the old program folder, its Run

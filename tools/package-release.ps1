@@ -122,7 +122,7 @@ foreach ($name in @('bubbleplay-host.exe', 'bubbleplay_tray.exe', 'bubbleplay_ad
     }
     $sources[$name] = $path
 }
-foreach ($name in @('setup-tray.ps1', 'setup-user.ps1', 'update-tray.ps1', 'uninstall-tray.ps1')) {
+foreach ($name in @('setup-tray.ps1', 'setup-package.ps1', 'setup-user.ps1', 'update-tray.ps1', 'uninstall-tray.ps1')) {
     $sources[$name] = Join-Path $ScriptDir $name
 }
 if ($AppDir) {

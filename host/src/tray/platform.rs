@@ -111,6 +111,8 @@ impl KillOnCloseJob {
 
 /// Named mutex held for the process lifetime. `None` means another instance owns it.
 pub fn acquire_single_instance(name: &str) -> Result<Option<Handle>> {
+    // An unfinished install or update must not start (setup completes or restores it).
+    bubbleplay_host::install_guard::refuse_if_incomplete(&std::env::current_exe()?)?;
     let name = wide(name);
     // SAFETY: name is NUL-terminated.
     let handle =

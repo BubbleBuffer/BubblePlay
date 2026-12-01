@@ -1,5 +1,6 @@
 //! Optional console-session LocalSystem helper. No development trust bypass.
 pub mod client;
+pub mod client_process;
 mod desktop;
 mod mapping;
 mod pipe;

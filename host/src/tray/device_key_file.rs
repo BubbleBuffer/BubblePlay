@@ -97,6 +97,11 @@ fn handoff_with_migrating_codec(
         let migrated =
             protect(&bytes).context("protecting legacy PC key with application entropy")?;
         write_atomic(path, &migrated, true).context("migrating legacy PC key")?;
+        let back = unprotect(&fs::read(path).unwrap_or_default());
+        if !back.is_ok_and(|(plain, again)| !again && plain == *bytes) {
+            write_atomic(path, &protected, true).context("restoring the original PC key")?;
+            anyhow::bail!("the migrated PC key did not read back; the original was restored");
+        }
     }
     Ok(Zeroizing::new(text.to_owned()))
 }
@@ -151,8 +156,7 @@ fn unprotect_text(
 }
 
 /// Renames a key file that cannot be read to `device-key.bpkey.unreadable-<UTC time>` in the same
-/// folder. The bytes are kept, never deleted; a copy already under that name is not overwritten.
-/// Logs the new path only, never the contents.
+/// folder. The bytes are kept, never deleted, and a copy under that name is not overwritten.
 pub fn quarantine_unreadable(path: &Path) -> Result<PathBuf> {
     let stamp = now_rfc3339().replace(['-', ':'], "");
     let base = format!("{FILE_NAME}.unreadable-{stamp}");
@@ -167,8 +171,7 @@ pub fn quarantine_unreadable(path: &Path) -> Result<PathBuf> {
     Ok(target)
 }
 
-/// Moves a file made by `quarantine_unreadable` back to `path`. Used only when the replacement
-/// failed, so that no PC key is silently created in its place.
+/// Moves a quarantined file back to `path` when its replacement failed.
 pub fn restore_quarantined(quarantined: &Path, path: &Path) -> Result<()> {
     fs::rename(quarantined, path).context("restoring unreadable PC key")
 }
@@ -323,6 +326,9 @@ mod tests {
             }
         };
         assert!(handoff_with_migrating_codec(&path, "PC", CREATED, fail, unprotect).is_err());
+        assert_eq!(fs::read(&path).unwrap(), legacy);
+        let unreadable = |_: &[u8]| Ok(vec![]);
+        assert!(handoff_with_migrating_codec(&path, "PC", CREATED, unreadable, unprotect).is_err());
         assert_eq!(fs::read(&path).unwrap(), legacy);
         let first =
             handoff_with_migrating_codec(&path, "unused", CREATED, seal, unprotect).unwrap();
