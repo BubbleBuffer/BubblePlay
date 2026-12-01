@@ -18,15 +18,9 @@ import {
   RESTART_TIMEOUT_MS,
   SYNC_PING,
   TOKEN,
-  approveBrowser,
   b64,
-  decide,
-  gateCookieOf,
-  expectDropped,
-  heldNavigation,
   browserJoin,
   dataSocket,
-  freshClientIp,
   httpRequest,
   identity,
   openOk,
@@ -39,6 +33,7 @@ import {
   viewerIdentity,
   viewerJoin,
 } from './m3-support.mjs';
+import { approveBrowser, browserWaitCookie, decide, expectDropped, freshClientIp, gateCookieOf, heldNavigation } from './m3-browser.mjs';
 
 // The shared instance holds an unapproved navigation this long instead of 30 s, so a dropped
 // navigation does not take a whole case timeout.
@@ -509,7 +504,8 @@ test('m3 a held viewer opens one ntfy approval naming only the client prefix, an
   assert.ok(!sent.includes(ip), 'ntfy names the prefix, not the client address');
 
   // A second navigation from the prefix joins the same approval: no second publish.
-  const joined = heldNavigation(relay.port, { path: '/', ip });
+  const cookie = await browserWaitCookie(relay.port, ip);
+  const joined = heldNavigation(relay.port, { path: '/', ip, cookie });
   joined.catch(() => {});
   const deny = publish.body.actions[1].headers.Authorization.replace(/^Bearer /, '');
   await decide(relay.port, deny, 'deny', ip);
@@ -520,7 +516,7 @@ test('m3 a held viewer opens one ntfy approval naming only the client prefix, an
   assert.equal(ntfy.count() - before, 1, 'the joined navigation opened no second approval');
 });
 
-test('m3 an approval after the hold is claimed once by the next navigation', { timeout: CASE_TIMEOUT_MS }, async () => {
+test('m3 an approval after the hold is claimed once by the bound browser', { timeout: CASE_TIMEOUT_MS }, async () => {
   const ip = freshClientIp();
   const before = ntfy.count();
   const first = heldNavigation(relay.port, { path: '/', ip });
@@ -533,6 +529,9 @@ test('m3 an approval after the hold is claimed once by the next navigation', { t
   await expectDropped(first);
   const approve = publish.body.actions[0].headers.Authorization.replace(/^Bearer /, '');
   await decide(relay.port, approve, 'approve', ip);
+  const headers = { 'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Mode': 'navigate' };
+  const stolen = httpRequest(relay.port, { path: '/?a=stolen', ip, headers });
+  await expectDropped(stolen.then((response) => ({ response, ms: 0 })));
   const { response, ms } = await heldNavigation(relay.port, { path: '/?a=1', ip });
   assert.equal(response.status, 302);
   assert.ok(ms < GATE_HOLD_MS, 'the claim is answered at once');

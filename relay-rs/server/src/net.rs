@@ -16,6 +16,7 @@ const MAX_FORWARDED_HOPS: usize = 16;
 pub fn client_ip(peer: SocketAddr, headers: &HeaderMap, trusted_proxy_cidrs: &[IpNet]) -> IpAddr {
     let peer_ip = unmap(peer.ip());
     if !trusted_proxy_cidrs.iter().any(|net| net.contains(&peer_ip)) {
+        warn_untrusted_forwarding(peer_ip, headers);
         return peer_ip;
     }
     // A proxy may append its own header line instead of extending the first one, so every
@@ -54,6 +55,29 @@ fn unmap(ip: IpAddr) -> IpAddr {
     match ip {
         IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, IpAddr::V4),
         v4 => v4,
+    }
+}
+
+/// A global one-per-minute warning avoids turning an untrusted header into a log flood.
+fn warn_untrusted_forwarding(peer: IpAddr, headers: &HeaderMap) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT_WARNING_MS: AtomicU64 = AtomicU64::new(0);
+    if !headers.contains_key("x-forwarded-for") && !headers.contains_key("forwarded") {
+        return;
+    }
+    let now = crate::runtime::now_ms();
+    let next = NEXT_WARNING_MS.load(Ordering::Relaxed);
+    if now >= next
+        && NEXT_WARNING_MS
+            .compare_exchange(
+                next,
+                now.saturating_add(60_000),
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            )
+            .is_ok()
+    {
+        tracing::warn!(peer_ip = %peer, setting = "trusted_proxy_cidrs", "forwarding header from untrusted peer; configure trusted_proxy_cidrs behind a reverse proxy");
     }
 }
 

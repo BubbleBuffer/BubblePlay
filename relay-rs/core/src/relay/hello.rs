@@ -172,6 +172,9 @@ impl Relay {
     /// the log class and picks the reason a viewer is told (see `viewer_reason`).
     /// Hosts and the version probe keep Go's "invalid hello".
     pub(super) fn hello_refused(&mut self, id: ConnId, class: &'static str, out: &mut Vec<Action>) {
+        if class == "hello.bad-token" {
+            self.bad_token_failure = Some(id);
+        }
         let reason = match (self.conns.get(&id).map(|c| c.role), class) {
             (Some(Role::Viewer), _) => viewer_reason(class),
             (_, "timeout.hello") => reasons::TIMED_OUT,

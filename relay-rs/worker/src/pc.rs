@@ -174,11 +174,29 @@ impl crate::PcRelay {
                 return Ok(());
             }
             let now = now_ms();
-            match message {
-                WebSocketIncomingMessage::String(text) => {
-                    live.core.on_text(id, &text, now, &mut WebCrypto)
+            // Cloudflare materializes the full event before this callback; its hibernation API
+            // has no configurable receive cap. Reject before the core parses or forwards it.
+            let size = match &message {
+                WebSocketIncomingMessage::String(text) => text.len(),
+                WebSocketIncomingMessage::Binary(bytes) => bytes.len(),
+            };
+            if live.core.read_limit(id).is_some_and(|limit| size > limit) {
+                bp_relay_core::log::emit(
+                    bp_relay_core::log::Level::Warn,
+                    now,
+                    "relay",
+                    "socket closed",
+                    None,
+                    serde_json::json!({"class": "packet.too-large", "status": 1009, "reason": "message too large"}),
+                );
+                vec![Action::Close(id, 1009, "message too large".to_owned())]
+            } else {
+                match message {
+                    WebSocketIncomingMessage::String(text) => {
+                        live.core.on_text(id, &text, now, &mut WebCrypto)
+                    }
+                    WebSocketIncomingMessage::Binary(bytes) => live.core.on_binary(id, &bytes, now),
                 }
-                WebSocketIncomingMessage::Binary(bytes) => live.core.on_binary(id, &bytes, now),
             }
         };
         // A batch of plain sends (every forwarded media frame) changes no deadline that is not
