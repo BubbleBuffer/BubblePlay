@@ -117,7 +117,7 @@
   "host/src/wss_v4.rs": 3501,
   "host/tests/device_keys_relay.rs": 812,
   "host/tests/hung_foreground_input.rs": 552,
-  "relay-rs/core/src/gate.rs": 900,
+  "relay-rs/core/src/gate.rs": 899,
   "relay-rs/core/tests/relay_m2.rs": 1299,
   "relay-rs/core/tests/relay_m3.rs": 615,
   "relay-rs/server/src/runtime.rs": 525,
