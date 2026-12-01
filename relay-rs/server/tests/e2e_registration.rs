@@ -315,7 +315,7 @@ async fn e2e_http_header_and_body_reads_have_ten_second_deadlines() {
     let (header_response, body_response) =
         tokio::time::timeout(std::time::Duration::from_secs(12), async {
             let mut first = Vec::new();
-            let _ = headers.read_to_end(&mut first).await;
+            drop(headers.read_to_end(&mut first).await);
             let mut second = [0u8; 4096];
             let count = body.read(&mut second).await.unwrap();
             (first, second[..count].to_vec())

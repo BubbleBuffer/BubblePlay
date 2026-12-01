@@ -98,8 +98,9 @@ pub fn accept_refused(parts: &mut Parts) -> Response {
                 code: 1008.into(),
                 reason: bp_relay_core::relay::reasons::NOT_APPROVED.into(),
             };
-            let _ =
-                tokio::time::timeout(CLOSE_TIMEOUT, socket.send(Message::Close(Some(frame)))).await;
+            drop(
+                tokio::time::timeout(CLOSE_TIMEOUT, socket.send(Message::Close(Some(frame)))).await,
+            );
         }
     });
     response
@@ -325,8 +326,12 @@ impl<S: tokio::io::AsyncRead + Unpin> tokio::io::AsyncRead for FrameLimit<S> {
                     }
                 }
                 let length = match this.header[1] & 127 {
-                    126 => u16::from_be_bytes(this.header[2..4].try_into().unwrap()) as u64,
-                    127 => u64::from_be_bytes(this.header[2..10].try_into().unwrap()),
+                    126 => u64::from(u16::from_be_bytes([this.header[2], this.header[3]])),
+                    127 => {
+                        let mut eight = [0u8; 8];
+                        eight.copy_from_slice(&this.header[2..10]);
+                        u64::from_be_bytes(eight)
+                    }
                     length => u64::from(length),
                 };
                 let opcode = this.header[0] & 15;

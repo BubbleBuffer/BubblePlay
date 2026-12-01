@@ -55,7 +55,7 @@ pub async fn run(cfg: &Config, listener: TcpListener) -> Result<(), ServeError> 
                 connections.spawn(async move {
                     let mut builder = http1::Builder::new();
                     builder.timer(TokioTimer::new()).header_read_timeout(Duration::from_secs(10));
-                    let _ = builder.serve_connection(TokioIo::new(socket), service).with_upgrades().await;
+                    drop(builder.serve_connection(TokioIo::new(socket), service).with_upgrades().await);
                 });
             }
         }

@@ -30,12 +30,12 @@ impl TestRng {
 
     /// Simulate the same browser moving to another address.
     pub fn copy_wait_cookie(&mut self, from: &str, to: &str) {
-        let cookie = self.1.get(&ip(from)).expect("waiting cookie").clone();
+        let cookie = self.1.get(&ip(from)).cloned().unwrap_or_default();
         self.1.insert(ip(to), cookie);
     }
 
     pub fn wait_cookie(&self, client: &str) -> &str {
-        self.1.get(&ip(client)).expect("waiting cookie")
+        self.1.get(&ip(client)).map_or("", String::as_str)
     }
 
     fn next_u64(&mut self) -> u64 {

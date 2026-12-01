@@ -168,6 +168,37 @@ impl Config {
     }
 }
 
+fn parse_budgets(raw: &RawConfig) -> Result<Budgets, ConfigError> {
+    let defaults = Budgets::default();
+    Ok(Budgets {
+        ntfy_publish_limit: positive(
+            "ntfy_publish_limit",
+            raw.ntfy_publish_limit,
+            defaults.ntfy_publish_limit,
+        )?,
+        ntfy_publish_window_s: positive(
+            "ntfy_publish_window_s",
+            raw.ntfy_publish_window_s,
+            defaults.ntfy_publish_window_s,
+        )?,
+        ntfy_prefix_limit: positive(
+            "ntfy_prefix_limit",
+            raw.ntfy_prefix_limit,
+            defaults.ntfy_prefix_limit,
+        )?,
+        auth_failure_limit: positive(
+            "auth_failure_limit",
+            raw.auth_failure_limit,
+            defaults.auth_failure_limit,
+        )?,
+        auth_failure_window_s: positive(
+            "auth_failure_window_s",
+            raw.auth_failure_window_s,
+            defaults.auth_failure_window_s,
+        )?,
+    })
+}
+
 fn positive(field: &str, value: Option<u32>, default: u32) -> Result<u32, ConfigError> {
     value
         .filter(|v| *v > 0)
@@ -264,34 +295,7 @@ pub fn parse_config(
         return Err(invalid("max_connections", "must be at least 1"));
     }
 
-    let defaults = Budgets::default();
-    let budgets = Budgets {
-        ntfy_publish_limit: positive(
-            "ntfy_publish_limit",
-            raw.ntfy_publish_limit,
-            defaults.ntfy_publish_limit,
-        )?,
-        ntfy_publish_window_s: positive(
-            "ntfy_publish_window_s",
-            raw.ntfy_publish_window_s,
-            defaults.ntfy_publish_window_s,
-        )?,
-        ntfy_prefix_limit: positive(
-            "ntfy_prefix_limit",
-            raw.ntfy_prefix_limit,
-            defaults.ntfy_prefix_limit,
-        )?,
-        auth_failure_limit: positive(
-            "auth_failure_limit",
-            raw.auth_failure_limit,
-            defaults.auth_failure_limit,
-        )?,
-        auth_failure_window_s: positive(
-            "auth_failure_window_s",
-            raw.auth_failure_window_s,
-            defaults.auth_failure_window_s,
-        )?,
-    };
+    let budgets = parse_budgets(&raw)?;
 
     let approval_ttl_s = raw.approval_ttl_s.unwrap_or(DEFAULT_APPROVAL_TTL_S);
     if !(30..=120).contains(&approval_ttl_s) {

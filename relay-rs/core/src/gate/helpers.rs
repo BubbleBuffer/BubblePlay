@@ -47,7 +47,7 @@ pub(super) fn ntfy_publish(
     GateEffect::NtfyPublish {
         url: ntfy.url.clone(),
         headers,
-        body: serde_json::to_vec(&body).expect("serializing a JSON object cannot fail"),
+        body: serde_json::to_vec(&body).unwrap_or_default(),
     }
 }
 
@@ -223,9 +223,25 @@ pub(crate) fn count_failure(table: &mut BTreeMap<Prefix, (u64, u32)>, prefix: Pr
     entry.1 = entry.1.saturating_add(1);
 }
 
-/// Whether `prefix` has already used `limit` events in its current window.
-pub(super) fn at_limit(table: &BTreeMap<Prefix, (u64, u32)>, prefix: Prefix, limit: u32) -> bool {
-    table.get(&prefix).is_some_and(|(_, count)| *count >= limit)
+impl Gate {
+    /// Takes one approval prompt from the relay-wide and the per-prefix budgets. `false` when
+    /// either is spent; nothing is counted then.
+    pub(super) fn take_ntfy_budget(&mut self, prefix: Prefix, now_ms: u64) -> bool {
+        let global_spent = self
+            .ntfy_rate
+            .is_some_and(|(_, count)| count >= self.config.ntfy_rate.limit);
+        let prefix_spent = self
+            .ntfy_prefixes
+            .get(&prefix)
+            .is_some_and(|(_, count)| *count >= self.config.ntfy_prefix_limit);
+        if global_spent || prefix_spent {
+            return false;
+        }
+        count_failure(&mut self.ntfy_prefixes, prefix, now_ms);
+        let entry = self.ntfy_rate.get_or_insert((now_ms, 0));
+        entry.1 = entry.1.saturating_add(1);
+        true
+    }
 }
 
 /// Drops entries whose window has ended.

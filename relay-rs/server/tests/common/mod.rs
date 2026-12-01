@@ -166,6 +166,22 @@ impl Server {
     }
 }
 
+/// Unwraps a result, panicking with its error.
+pub fn must<T, E: std::fmt::Debug>(result: Result<T, E>) -> T {
+    match result {
+        Ok(value) => value,
+        Err(error) => panic!("{error:?}"),
+    }
+}
+
+/// Unwraps an option, panicking when it is empty.
+pub fn some<T>(option: Option<T>) -> T {
+    match option {
+        Some(value) => value,
+        None => panic!("expected a value"),
+    }
+}
+
 pub fn base(addr: SocketAddr) -> String {
     format!("http://{addr}")
 }

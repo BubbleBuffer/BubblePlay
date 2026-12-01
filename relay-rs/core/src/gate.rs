@@ -38,7 +38,7 @@ use crate::rng::RelayRng;
 mod helpers;
 pub(crate) use helpers::count_failure;
 use helpers::{
-    at_limit, common_headers, cookie_hashes, expire, forbidden, hashes_equal, is_canonical_origin,
+    common_headers, cookie_hashes, expire, forbidden, hashes_equal, is_canonical_origin,
     is_navigation, no_content, ntfy_publish, random_string, random_token, set_cookie, sha256,
     too_many_requests, validate_rates, wait_cookie_hash,
 };
@@ -770,16 +770,9 @@ impl Gate {
         if waiting >= MAX_PENDING || cooling || cooldowns_full || pending_full {
             return Verdict::Drop;
         }
-        if self
-            .ntfy_rate
-            .is_some_and(|(_, count)| count >= self.config.ntfy_rate.limit)
-        {
+        if !self.take_ntfy_budget(prefix, req.now_ms) {
             return Verdict::Drop;
         }
-        if at_limit(&self.ntfy_prefixes, prefix, self.config.ntfy_prefix_limit) {
-            return Verdict::Drop;
-        }
-        count_failure(&mut self.ntfy_prefixes, prefix, req.now_ms);
         let id = random_string(rng, 16);
         let approve = random_token(rng);
         let deny = random_token(rng);
@@ -794,8 +787,6 @@ impl Gate {
             decided_ms: req.now_ms,
             state: State::Waiting,
         });
-        let entry = self.ntfy_rate.get_or_insert((req.now_ms, 0));
-        entry.1 = entry.1.saturating_add(1);
         let effect = ntfy_publish(&ntfy, &self.config.public_origin, prefix, &approve, &deny);
         let mut headers = common_headers();
         headers.push(("Location".into(), location));
