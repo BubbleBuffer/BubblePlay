@@ -351,8 +351,12 @@ mod tests {
             format!(r#"{{"type":"file-batch-cancel","protocol":{protocol},"batchId":"x"}}"#)
         };
         assert!(is_other_version_file_control(&cancel(other)));
-        assert!(!is_other_version_file_control(&cancel(u64::from(PROTOCOL_VERSION))));
-        assert!(!is_other_version_file_control(r#"{"type":"nonsense","protocol":99}"#));
+        assert!(!is_other_version_file_control(&cancel(u64::from(
+            PROTOCOL_VERSION
+        ))));
+        assert!(!is_other_version_file_control(
+            r#"{"type":"nonsense","protocol":99}"#
+        ));
         assert!(!is_other_version_file_control("not json"));
     }
 

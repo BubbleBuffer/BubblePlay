@@ -40,11 +40,23 @@ mod tests {
         let wss = Some("fedcba9876543210fedcba9876543210");
         // WebRTC: no WSS media or epoch; ready once ICE is up, bound to the viewer epoch.
         let rtc = drop_media_binding(false, None, true, viewer);
-        assert_eq!(rtc, DropMediaBinding { ready: true, epoch: viewer });
+        assert_eq!(
+            rtc,
+            DropMediaBinding {
+                ready: true,
+                epoch: viewer
+            }
+        );
         // Not connected yet: not ready.
         assert!(!drop_media_binding(false, None, false, viewer).ready);
         // WSS: the WSS epoch wins and the viewer epoch is not used.
         let on_wss = drop_media_binding(true, wss, false, viewer);
-        assert_eq!(on_wss, DropMediaBinding { ready: true, epoch: wss });
+        assert_eq!(
+            on_wss,
+            DropMediaBinding {
+                ready: true,
+                epoch: wss
+            }
+        );
     }
 }
