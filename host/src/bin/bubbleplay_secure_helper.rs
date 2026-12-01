@@ -41,6 +41,7 @@ fn run() -> anyhow::Result<()> {
     std::mem::forget(bubbleplay_host::logging::init(
         bubbleplay_host::logging::LogConfig::new("helper", dir.to_path_buf()),
     ));
+    bubbleplay_host::install_guard::refuse_if_incomplete(&std::env::current_exe()?)?;
     match command {
         Command::Launch => bubbleplay_host::secure_helper::runtime::launch(),
         Command::Serve => bubbleplay_host::secure_helper::runtime::serve(),
@@ -48,6 +49,7 @@ fn run() -> anyhow::Result<()> {
     }
 }
 fn main() {
+    bubbleplay_host::install_guard::restrict_dll_search();
     if let Err(e) = run() {
         eprintln!("secure helper stopped: {e}");
         tracing::error!(error = %format!("{e:#}"), "secure helper stopped");

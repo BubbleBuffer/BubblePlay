@@ -32,26 +32,23 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use windows::core::{PCWSTR, PWSTR};
+use windows::core::PCWSTR;
 use windows::Win32::Foundation::{
     CloseHandle, GetLastError, LocalFree, ERROR_ALREADY_EXISTS, ERROR_PIPE_BUSY,
     ERROR_PIPE_CONNECTED, HANDLE, HLOCAL, WAIT_OBJECT_0,
 };
 use windows::Win32::Security::Authorization::{
-    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
-use windows::Win32::Security::{
-    GetTokenInformation, TokenUser, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY,
-    TOKEN_USER,
-};
+use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX};
 use windows::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientProcessId,
     PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
 };
 use windows::Win32::System::Threading::{
-    CreateMutexW, GetCurrentProcess, GetCurrentProcessId, OpenEventW, OpenMutexW, OpenProcessToken,
-    WaitForSingleObject, SYNCHRONIZATION_SYNCHRONIZE,
+    CreateMutexW, GetCurrentProcessId, OpenEventW, OpenMutexW, WaitForSingleObject,
+    SYNCHRONIZATION_SYNCHRONIZE,
 };
 use windows::Win32::System::IO::CancelIoEx;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -59,6 +56,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOUSEINPUT, MOUSE_EVENT_FLAGS, VIRTUAL_KEY,
 };
 
+use bubbleplay_host::secure_helper::client_process::ClientProcess;
+use bubbleplay_host::secure_helper::trust as helper_trust;
 use protocol::{
     read_frame, scoped_name, write_agent, Record, AGENT_MUTEX, AGENT_STOP_EVENT, TRAY_MUTEX,
 };
@@ -176,38 +175,6 @@ impl SecurityDescriptor {
             bInheritHandle: false.into(),
         }
     }
-}
-
-fn current_user_sid() -> anyhow::Result<String> {
-    let mut token = HANDLE::default();
-    // SAFETY: out-pointer valid; handle closed by Handle.
-    unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }?;
-    let token = Handle(token);
-    let mut buffer = vec![0u8; 256];
-    let mut returned = 0u32;
-    // SAFETY: buffer is writable for its length.
-    unsafe {
-        GetTokenInformation(
-            token.0,
-            TokenUser,
-            Some(buffer.as_mut_ptr().cast()),
-            buffer.len() as u32,
-            &mut returned,
-        )
-    }?;
-    // SAFETY: GetTokenInformation filled a TOKEN_USER at the buffer start.
-    let user = unsafe { &*(buffer.as_ptr() as *const TOKEN_USER) };
-    let mut text = PWSTR::null();
-    // SAFETY: valid SID; text freed with LocalFree.
-    unsafe { ConvertSidToStringSidW(user.User.Sid, &mut text) }?;
-    // SAFETY: NUL-terminated string from the API.
-    let sid = unsafe { text.to_string() }?;
-    // SAFETY: allocated by ConvertSidToStringSidW.
-    let _ = unsafe { LocalFree(Some(HLOCAL(text.0.cast()))) };
-    if !sid.starts_with("S-1-5-21-") && !sid.starts_with("S-1-12-1-") {
-        anyhow::bail!("unexpected user SID {sid}");
-    }
-    Ok(sid)
 }
 
 fn named_object_exists(name: &str, event: bool) -> bool {
@@ -430,14 +397,20 @@ impl Agent {
             }
             // SAFETY: connected pipe handle and out-pointer.
             let _ = unsafe { GetNamedPipeClientProcessId(instance.0, &mut client_pid) };
-            let image = trust::process_image_path(client_pid);
-            let client_session = trust::process_session_id(client_pid);
-            if client_session != Some(trust::current_session_id()) {
-                tracing::warn!(
-                    client_pid,
-                    ?client_session,
-                    "rejecting client from another session"
-                );
+            // One handle for session, image and liveness (no PID-reuse window between checks).
+            let client = ClientProcess::open(client_pid).ok();
+            let image = client.as_ref().and_then(|c| c.image().ok());
+            let client_session = client.as_ref().and_then(|c| c.session().ok());
+            // Unelevated --dev instances admit target/ images; elevated ones never.
+            let admitted = client.as_ref().is_some_and(|c| {
+                c.alive()
+                    && (!self.elevated
+                        || image
+                            .as_deref()
+                            .is_some_and(|i| helper_trust::protected_client_image(i).is_ok()))
+            });
+            if client_session != Some(trust::current_session_id()) || !admitted {
+                tracing::warn!(client_pid, ?client_session, admitted, "rejecting client");
                 // SAFETY: connected pipe handle.
                 let _ = unsafe { DisconnectNamedPipe(instance.0) };
                 continue;
@@ -597,6 +570,7 @@ fn init_log(dir: PathBuf) {
 }
 
 fn main() {
+    bubbleplay_host::install_guard::restrict_dll_search();
     let code = run();
     bubbleplay_host::logging::flush();
     std::process::exit(code);
@@ -615,7 +589,6 @@ fn run() -> i32 {
         let Some(dir) = exe.parent() else {
             return 1;
         };
-        init_log(dir.join("logs"));
         let Some(options) = options.as_ref() else {
             tracing::error!("unknown arguments");
             return 2;
@@ -624,8 +597,13 @@ fn run() -> i32 {
             tracing::error!("dev options are refused while elevated");
             return 1;
         }
-        if !trust::is_under_program_files(&exe) {
+        if helper_trust::protected_install_file(&exe).is_err() {
             tracing::error!(exe = %exe.display(), "refusing to run elevated from a non-Program Files location");
+            return 1;
+        }
+        init_log(dir.join("logs"));
+        if let Err(error) = bubbleplay_host::install_guard::refuse_if_incomplete(&exe) {
+            tracing::error!(%error, "refusing to run from an incomplete install");
             return 1;
         }
         None
@@ -647,7 +625,13 @@ fn run() -> i32 {
         .unwrap_or((protocol::PROTOCOL_MIN, protocol::PROTOCOL_MAX));
     let scoped = |base: &str| scoped_name(base, scope.as_deref());
 
-    let sid = match current_user_sid() {
+    let sid = match helper_trust::process_sid(None).and_then(|sid| {
+        anyhow::ensure!(
+            sid.starts_with("S-1-5-21-") || sid.starts_with("S-1-12-1-"),
+            "unexpected user SID {sid}"
+        );
+        Ok(sid)
+    }) {
         Ok(sid) => sid,
         Err(error) => {
             tracing::error!(%error, "cannot resolve the user SID");

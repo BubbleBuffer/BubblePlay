@@ -15,7 +15,7 @@ Use infrastructure you trust: TLS protects each WebSocket connection, but the re
 
 ## Install the candidate ZIP
 
-Extract the complete ZIP into a folder. Keep its scripts beside the three executables. Open a normal PowerShell in that folder and enter your own relay address and TOKEN:
+Extract the complete ZIP into a new folder inside your own user folder (for example under Downloads), keeping all executables, scripts and runtime assets together. Setup refuses a folder that other users can write (a new folder directly under `C:\`, a second drive's root, a USB stick formatted FAT or exFAT, a network share) and tells you which one. Open a normal PowerShell as the desktop user in that folder and enter your own relay address and TOKEN:
 
 ```powershell
 $relay = Read-Host 'Your relay host WebSocket URL, for example wss://bubbleplay.example.com/host-ws'
@@ -32,7 +32,11 @@ Preview installation, then install without the optional elevated input helper:
 Remove-Variable registration
 ```
 
-`-SkipAgent` installs the normal per-user host and tray. Do not use it to downgrade an existing installation that relies on the elevated helper: it also removes an installed helper. For a new installation that needs input in elevated apps, omit `-SkipAgent`; setup requests one UAC prompt for the optional input helper and any necessary legacy cleanup. This helper only injects validated Windows input; it is separate from the private Node companion.
+Setup requests one UAC prompt to install all shipped executables, scripts and runtime assets under `%ProgramFiles%\BubblePlay`; the privileged helpers remain in its `agent` subfolder. Configuration, user data, autostart registration and receipts are written by the original unelevated desktop user under `%LOCALAPPDATA%\BubblePlay` or HKCU. Approve UAC using the same account, and start setup from the newly extracted release you chose to install.
+
+The setup package you choose to run is the trust root. Setup copies it into a private folder under `%LOCALAPPDATA%\BubblePlay` that only you, SYSTEM and the administrators can write, checks every file against `release-manifest.json` (a package without it is refused), and runs the elevated step from that copy, so a swap during the UAC prompt by another user does not reach the install. That does not stop code already running as your own user: it can still change files you own, and the client image check does not stop code injected into the tray by the same user. With Admin mode on, such code can still send elevated and secure-desktop input; with Admin mode off it has only your user's rights. Keep Admin mode off unless you need it. Tray repair and uninstall use only the protected Program Files copy.
+
+`-SkipAgent` leaves out the optional privileged helpers. Do not use it to downgrade an existing installation that relies on them: it also removes installed helpers. For secure desktop capture or input in elevated apps, omit `-SkipAgent`. The input helper only injects validated Windows input; it is separate from the private Node companion. When migrating an older `%LOCALAPPDATA%\Programs\BubblePlay` installation, setup verifies the protected machine copy before removing the old program files; it retains the user's data.
 
 Windows may warn about the unsigned binaries. The candidate does not bypass those warnings. Compare the ZIP's SHA256 with the published receipt before running it once a release exists.
 
@@ -54,12 +58,16 @@ Extract a newer ZIP and run from that extracted folder:
 .\update-tray.ps1 -SourceDir $PWD.Path
 ```
 
-The tray keeps the previous host for rollback. Admin input is a separate optional component; update only installs it when `-IncludeAgent` is supplied. That one UAC prompt appears first, while the old host still runs, so you can confirm it from a remote session; if it is declined or times out, nothing is changed. A candidate ZIP is not an automatic updater service.
+The updater uses the new release's setup script and requests one UAC prompt for the protected machine files, while user settings and receipts remain unelevated. The prompt appears first, while the old host still runs, so you can confirm it from a remote session; if it is declined or times out, nothing is changed. Existing installs retain their autostart preference; only a fresh install enables it by default. Full updates refresh both privileged helpers; `-IncludeAgent` remains accepted for compatibility.
+
+Updates have no automatic rollback: the unelevated tray cannot replace Program Files binaries. Setup replaces the files one by one. If a step fails, it puts the old files back and says so; if a file cannot be put back, it tries all the others, reports which one failed, and leaves `install-incomplete.json` in `%ProgramFiles%\BubblePlay`. While that file exists the tray, the admin agent and the secure helper do not start (the log says why); run setup again from a release package to finish, which removes it. The file is also left when a step after the file swap, such as installing the agent, fails. To restore an older version, run setup from that trusted release. Tray helper repair can only use the setup source already protected under Program Files; if that source is unavailable or untrusted, extract a new release and run its `setup-tray.ps1`. A candidate ZIP is not an automatic updater service.
 
 ## Remove or diagnose
 
 Remove BubblePlay through Windows Settings > Apps, or run `uninstall-tray.ps1` from its install folder. The uninstall retains user configuration unless `-RemoveData` is explicitly supplied.
 
-Installed executables live in `%LOCALAPPDATA%\Programs\BubblePlay`. Configuration and bounded logs live in `%LOCALAPPDATA%\BubblePlay`. Host credentials are protected with CurrentUser DPAPI. Keep raw configuration, relay secrets and unrelated desktop/file content out of bug reports.
+`bubbleplay_tray.exe --quit` requests shutdown without waiting for the tray to finish. Setup limits its quit command to 10 seconds and can then stop a remaining tray only after matching its exact installed executable path.
 
-This guide has been checked against source and a locally built package. A clean second-PC installation remains a release acceptance check.
+Installed executables, scripts and runtime assets live in `%ProgramFiles%\BubblePlay`, with privileged helpers in `agent`. Configuration, bounded logs and receipts live in `%LOCALAPPDATA%\BubblePlay`. Host credentials use CurrentUser DPAPI with fixed BubblePlay application entropy; valid legacy blobs migrate on their next successful load. Keep raw configuration, relay secrets and unrelated desktop/file content out of bug reports.
+
+A clean second-PC installation and update of the protected Program Files layout remain release acceptance checks.

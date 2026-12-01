@@ -1,6 +1,6 @@
 //! Platform-independent tray logic: restart backoff, child-output log classification,
 //! persisted settings, stored host configuration and host argument building.
-//! Everything here is unit-tested; Win32 glue lives in the tray binary.
+//! Durable file replacement uses Win32 write-through on Windows.
 
 use std::ffi::OsString;
 use std::fs;
@@ -9,6 +9,10 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+
+#[path = "config_io.rs"]
+mod config_io;
+pub use config_io::write_atomic;
 
 pub const BACKOFF_MIN: Duration = Duration::from_secs(1);
 pub const BACKOFF_MAX: Duration = Duration::from_secs(30);
@@ -150,6 +154,7 @@ pub struct StoredHostConfig {
 }
 
 impl StoredHostConfig {
+    #[cfg(test)]
     pub fn load(path: &Path) -> Result<Self> {
         let bytes = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
         let config: Self = serde_json::from_slice(&bytes)
@@ -515,16 +520,6 @@ impl ViewerGate {
                 .idle_since
                 .is_some_and(|since| now.saturating_duration_since(since) < AGENT_IDLE_GRACE)
     }
-}
-
-pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
-    }
-    let temporary = path.with_extension("tmp");
-    fs::write(&temporary, bytes).with_context(|| format!("writing {}", temporary.display()))?;
-    fs::rename(&temporary, path).with_context(|| format!("replacing {}", path.display()))?;
-    Ok(())
 }
 
 /// Quote a path for the HKCU Run value.

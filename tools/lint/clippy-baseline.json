@@ -243,7 +243,7 @@
     "clippy::let_underscore_must_use": 2
   },
   "host/src/bin/bubbleplay_tray.rs": {
-    "clippy::let_underscore_must_use": 28,
+    "clippy::let_underscore_must_use": 27,
     "clippy::cognitive_complexity": 7,
     "clippy::unwrap_used": 1,
     "clippy::too_many_lines": 1
@@ -518,7 +518,7 @@
     "clippy::let_underscore_must_use": 1
   },
   "host/src/trusted_devices.rs": {
-    "clippy::let_underscore_must_use": 2
+    "clippy::let_underscore_must_use": 1
   },
   "host/src/vdd.rs": {
     "clippy::cognitive_complexity": 1,

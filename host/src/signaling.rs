@@ -2667,7 +2667,7 @@ fn connect_with_timeout(
         .context("set signaling handshake read timeout")?;
     tcp.set_write_timeout(Some(SIGNALING_HANDSHAKE_TIMEOUT))
         .context("set signaling handshake write timeout")?;
-    client_tls_with_config(request, tcp, None, None)
+    client_tls_with_config(request, tcp, Some(crate::ws_limits::config()), None)
         .map_err(|error| anyhow::anyhow!("websocket handshake failed: {error:?}"))
 }
 

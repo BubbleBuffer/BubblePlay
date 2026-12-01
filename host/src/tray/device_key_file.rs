@@ -5,10 +5,10 @@
 use std::fs;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{anyhow, Context, Result};
 use bp_device_key::{DeviceKeyError, KeyFile};
+use bubbleplay_host::dpapi::dpapi_unprotect_bytes_with_migration;
 use rand_core::{OsRng, RngCore};
 use windows::core::{HRESULT, PCWSTR};
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_FILE_EXISTS};
@@ -17,7 +17,11 @@ use windows::Win32::Storage::FileSystem::{
 };
 use zeroize::Zeroizing;
 
-use super::platform::{dpapi_protect_bytes, dpapi_unprotect_bytes, wide};
+use super::platform::{dpapi_protect_bytes, wide};
+
+#[path = "key_time.rs"]
+mod key_time;
+pub use key_time::now_rfc3339;
 
 pub const HANDOFF_ENV: &str = bubbleplay_host::device_key::HANDOFF_ENV;
 const FILE_NAME: &str = "device-key.bpkey";
@@ -28,17 +32,19 @@ pub fn path_beside(host_config: &Path) -> PathBuf {
 
 /// Load or create the PC key and return validated plain JSON for the child command only.
 /// Existing files are never replaced by this operation, including a file created concurrently,
-/// except a file that unprotects to a key file in another format: that counts as no key.
+/// except a validated legacy DPAPI blob is migrated with application entropy, or a file that
+/// unprotects to a key file in another format: that counts as no key.
 pub fn handoff(path: &Path, label: &str, created: &str) -> Result<Zeroizing<String>> {
-    handoff_with_codec(
+    handoff_with_migrating_codec(
         path,
         label,
         created,
         dpapi_protect_bytes,
-        dpapi_unprotect_bytes,
+        dpapi_unprotect_bytes_with_migration,
     )
 }
 
+#[cfg(test)]
 fn handoff_with_codec(
     path: &Path,
     label: &str,
@@ -46,10 +52,22 @@ fn handoff_with_codec(
     protect: impl Fn(&[u8]) -> Result<Vec<u8>>,
     unprotect: impl Fn(&[u8]) -> Result<Vec<u8>>,
 ) -> Result<Zeroizing<String>> {
+    handoff_with_migrating_codec(path, label, created, protect, |bytes| {
+        unprotect(bytes).map(|plain| (plain, false))
+    })
+}
+
+fn handoff_with_migrating_codec(
+    path: &Path,
+    label: &str,
+    created: &str,
+    protect: impl Fn(&[u8]) -> Result<Vec<u8>>,
+    unprotect: impl Fn(&[u8]) -> Result<(Vec<u8>, bool)>,
+) -> Result<Zeroizing<String>> {
     let mut replace = false;
     let stored = match fs::read(path) {
         Ok(bytes) => {
-            if is_other_format(&bytes, &unprotect) {
+            if is_other_format(&bytes, &|bytes| unprotect(bytes).map(|(plain, _)| plain)) {
                 tracing::warn!("the stored PC key is in an unsupported format; creating a new one");
                 replace = true;
                 None
@@ -71,9 +89,20 @@ fn handoff_with_codec(
             fs::read(path).context("reading newly created PC key")?
         }
     };
-    let bytes = Zeroizing::new(unprotect(&protected).context("unprotecting PC key")?);
+    let (plain, legacy) = unprotect(&protected).context("unprotecting PC key")?;
+    let bytes = Zeroizing::new(plain);
     let text = std::str::from_utf8(&bytes).context("PC key is not UTF-8")?;
     validate_plain(text)?;
+    if legacy {
+        let migrated =
+            protect(&bytes).context("protecting legacy PC key with application entropy")?;
+        write_atomic(path, &migrated, true).context("migrating legacy PC key")?;
+        let back = unprotect(&fs::read(path).unwrap_or_default());
+        if !back.is_ok_and(|(plain, again)| !again && plain == *bytes) {
+            write_atomic(path, &protected, true).context("restoring the original PC key")?;
+            anyhow::bail!("the migrated PC key did not read back; the original was restored");
+        }
+    }
     Ok(Zeroizing::new(text.to_owned()))
 }
 
@@ -127,8 +156,7 @@ fn unprotect_text(
 }
 
 /// Renames a key file that cannot be read to `device-key.bpkey.unreadable-<UTC time>` in the same
-/// folder. The bytes are kept, never deleted; a copy already under that name is not overwritten.
-/// Logs the new path only, never the contents.
+/// folder. The bytes are kept, never deleted, and a copy under that name is not overwritten.
 pub fn quarantine_unreadable(path: &Path) -> Result<PathBuf> {
     let stamp = now_rfc3339().replace(['-', ':'], "");
     let base = format!("{FILE_NAME}.unreadable-{stamp}");
@@ -143,8 +171,7 @@ pub fn quarantine_unreadable(path: &Path) -> Result<PathBuf> {
     Ok(target)
 }
 
-/// Moves a file made by `quarantine_unreadable` back to `path`. Used only when the replacement
-/// failed, so that no PC key is silently created in its place.
+/// Moves a quarantined file back to `path` when its replacement failed.
 pub fn restore_quarantined(quarantined: &Path, path: &Path) -> Result<()> {
     fs::rename(quarantined, path).context("restoring unreadable PC key")
 }
@@ -208,15 +235,6 @@ fn write_atomic(path: &Path, bytes: &[u8], replace: bool) -> Result<bool> {
         Err(error) => Err(error).context("renaming PC key temporary file"),
     }
 }
-/// The current time as RFC 3339 UTC, the `created` field of a new key.
-pub fn now_rfc3339() -> String {
-    let seconds = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_secs())
-        .unwrap_or(0);
-    format_utc(i64::try_from(seconds).unwrap_or(i64::MAX))
-}
-
 /// The computer name used as the label of a new key.
 pub fn default_label() -> String {
     std::env::var("COMPUTERNAME")
@@ -225,41 +243,10 @@ pub fn default_label() -> String {
         .unwrap_or_else(|| "BubblePlay PC".to_owned())
 }
 
-/// Formats Unix seconds as `YYYY-MM-DDTHH:MM:SSZ` (proleptic Gregorian, UTC).
-fn format_utc(unix_seconds: i64) -> String {
-    let days = unix_seconds.div_euclid(86_400);
-    let second_of_day = unix_seconds.rem_euclid(86_400);
-    let (year, month, day) = civil_from_days(days);
-    format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
-        second_of_day / 3_600,
-        second_of_day % 3_600 / 60,
-        second_of_day % 60
-    )
-}
-
-/// Days since 1970-01-01 to (year, month, day). Howard Hinnant's civil_from_days algorithm.
-fn civil_from_days(days: i64) -> (i64, i64, i64) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let day_of_era = z.rem_euclid(146_097);
-    let year_of_era =
-        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_index = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
-    let month = if month_index < 10 {
-        month_index + 3
-    } else {
-        month_index - 9
-    };
-    let year = year_of_era + era * 400 + i64::from(month <= 2);
-    (year, month, day)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bubbleplay_host::dpapi::dpapi_unprotect_bytes;
     use std::cell::Cell;
 
     const CREATED: &str = "2026-10-13T09:30:00Z";
@@ -315,14 +302,6 @@ mod tests {
     }
 
     #[test]
-    fn formats_known_unix_times_as_utc() {
-        assert_eq!(format_utc(0), "1970-01-01T00:00:00Z");
-        assert_eq!(format_utc(951_782_400), "2000-02-29T00:00:00Z");
-        assert_eq!(format_utc(1_000_000_000), "2001-09-09T01:46:40Z");
-        assert_eq!(format_utc(1_700_000_000), "2023-11-14T22:13:20Z");
-    }
-
-    #[test]
     fn dpapi_round_trips_raw_bytes_for_this_user() {
         let protected = dpapi_protect_bytes(b"device key round trip").unwrap();
         assert!(!protected.starts_with(b"device key"));
@@ -330,6 +309,42 @@ mod tests {
             dpapi_unprotect_bytes(&protected).unwrap(),
             b"device key round trip"
         );
+    }
+
+    #[test]
+    fn legacy_pc_key_is_migrated_once_after_validation() {
+        let dir = Scratch::new();
+        let path = dir.key();
+        let original = plain("legacy PC");
+        let legacy = [b"legacy:".as_slice(), original.as_bytes()].concat();
+        fs::write(&path, &legacy).unwrap();
+        let unprotect = |bytes: &[u8]| {
+            if let Some(plain) = bytes.strip_prefix(b"legacy:") {
+                Ok((plain.to_vec(), true))
+            } else {
+                open(bytes).map(|plain| (plain, false))
+            }
+        };
+        assert!(handoff_with_migrating_codec(&path, "PC", CREATED, fail, unprotect).is_err());
+        assert_eq!(fs::read(&path).unwrap(), legacy);
+        let unreadable = |_: &[u8]| Ok(vec![]);
+        assert!(handoff_with_migrating_codec(&path, "PC", CREATED, unreadable, unprotect).is_err());
+        assert_eq!(fs::read(&path).unwrap(), legacy);
+        let first =
+            handoff_with_migrating_codec(&path, "unused", CREATED, seal, unprotect).unwrap();
+        assert_eq!(first.as_str(), original);
+        let migrated = fs::read(&path).unwrap();
+        assert_eq!(migrated, seal(original.as_bytes()).unwrap());
+        let second =
+            handoff_with_migrating_codec(&path, "unused", CREATED, fail, unprotect).unwrap();
+        assert_eq!(first.as_str(), second.as_str());
+        assert_eq!(fs::read(&path).unwrap(), migrated);
+        dir.no_temps();
+
+        let invalid = b"legacy:{not JSON";
+        fs::write(&path, invalid).unwrap();
+        assert!(handoff_with_migrating_codec(&path, "PC", CREATED, seal, unprotect).is_err());
+        assert_eq!(fs::read(&path).unwrap(), invalid);
     }
 
     #[test]

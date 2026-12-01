@@ -7,7 +7,7 @@ BubblePlay has a native Windows host, a relay that serves the browser receiver, 
 | Component | Entry points | Responsibility |
 | --- | --- | --- |
 | Windows host | [`host/src/main.rs`](../../host/src/main.rs), [`host/src/host_capture.rs`](../../host/src/host_capture.rs), [`host/src/host_encode.rs`](../../host/src/host_encode.rs) | DXGI capture, NVIDIA encoding, session state and input |
-| Per-user tray | [`host/src/bin/bubbleplay_tray.rs`](../../host/src/bin/bubbleplay_tray.rs), [`host/src/tray/`](../../host/src/tray) | Host supervision, settings, startup and rollback |
+| Per-user tray | [`host/src/bin/bubbleplay_tray.rs`](../../host/src/bin/bubbleplay_tray.rs), [`host/src/tray/`](../../host/src/tray) | Host supervision, settings and startup |
 | Optional admin-input helper | [`host/src/admin_agent/`](../../host/src/admin_agent) | Validated SendInput through a restricted local pipe for elevated apps |
 | Rust relay | [`relay-rs/server/`](../../relay-rs/server), [`relay-rs/core/`](../../relay-rs/core), [`relay-rs/worker/`](../../relay-rs/worker) | The only relay: site gate with ntfy approval, signaling and packet relay; native server (Docker) and Cloudflare Workers adapter (one Durable Object per PC for session sockets, a front object for the gate and the PC directory) |
 | Browser viewer | [`worker/public/dk-app.js`](../../worker/public/dk-app.js), [`dk-session.js`](../../worker/public/dk-session.js), [`devicekey-store.js`](../../worker/public/devicekey-store.js) | Device-key unlock, pairing, paired-PC list and session handshake ([browser viewer](../browser-viewer.md)) |

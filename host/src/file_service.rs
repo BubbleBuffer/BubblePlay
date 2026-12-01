@@ -547,7 +547,7 @@ type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
 
 fn connect_file_socket(worker_url: &str, epoch: &str, route: &RelayRoute) -> Result<Socket> {
     let request = host_socket_request_routed(worker_url, epoch, HostSocket::File, route)?;
-    let (mut ws, _) = tungstenite::connect(request).context("connect file socket")?;
+    let (mut ws, _) = crate::ws_limits::connect(request).context("connect file socket")?;
     ws.send(Message::text(data_hello("file-host", route)))
         .context("send file hello")?;
     ws.flush().context("flush file hello")?;

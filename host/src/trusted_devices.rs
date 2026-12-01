@@ -6,28 +6,27 @@
 //! parsed is an error and is never replaced, and `load` fails, so nothing can be mutated on it.
 //!
 //! Every mutation builds the new list, writes it atomically (a temporary file renamed over the
-//! list, with the previous list kept as `trusted-devices.json.bak`) and only then replaces the
+//! list; the previous list exists as `trusted-devices.json.bak` only until the new one has been
+//! read back) and only then replaces the
 //! in-memory list. A failed write leaves both the file and memory as they were, so a failed save
 //! never admits or revokes a device.
 
 use std::fs;
-use std::io::Write;
-use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{bail, Context, Result};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
-use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
-use windows::core::PCWSTR;
-use windows::Win32::Storage::FileSystem::{
-    MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
-};
+
+mod store_file;
+mod time;
+use store_file::write_atomic;
+use time::{parse_rfc3339, rfc3339, unix_seconds};
 
 use crate::device_key::DeviceId;
-use crate::dpapi::{dpapi_protect_bytes, dpapi_unprotect_bytes};
+use crate::dpapi::{dpapi_protect_bytes, dpapi_unprotect_bytes_with_migration};
 
 pub const VERSION: u32 = 1;
 /// Longest stored device name, in characters.
@@ -99,7 +98,8 @@ pub fn open_default() -> Result<TrustedDevices> {
 }
 
 /// Loads the list at `path`. A missing file is an empty list and nothing is written. Any other
-/// failure is an error, and the file is left as it is.
+/// failure is an error, and the file is left as it is. A valid legacy DPAPI file is atomically
+/// rewritten with application entropy; its previous bytes are removed once the new file reads back.
 pub fn load(path: impl AsRef<Path>) -> Result<TrustedDevices> {
     let path = path.as_ref();
     let protected = match fs::read(path) {
@@ -116,7 +116,7 @@ pub fn load(path: impl AsRef<Path>) -> Result<TrustedDevices> {
             })
         }
     };
-    let plain = dpapi_unprotect_bytes(&protected).with_context(|| {
+    let (plain, legacy) = dpapi_unprotect_bytes_with_migration(&protected).with_context(|| {
         format!(
             "{} cannot be decrypted by this user's DPAPI key; the file was left unchanged",
             path.display()
@@ -159,6 +159,11 @@ pub fn load(path: impl AsRef<Path>) -> Result<TrustedDevices> {
             path.display()
         )
     })?;
+    if legacy {
+        let migrated = dpapi_protect_bytes(&plain)
+            .context("protecting the legacy trusted device list with application entropy")?;
+        write_atomic(path, &migrated).context("migrating the legacy trusted device list")?;
+    }
     Ok(TrustedDevices {
         path: path.to_path_buf(),
         devices,
@@ -373,170 +378,14 @@ fn ensure_unique(devices: &[TrustedDevice]) -> Result<()> {
     Ok(())
 }
 
-fn file_name(path: &Path) -> String {
-    path.file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default()
-}
-
-/// A new, unused name beside `path` for a temporary copy.
-fn unique_temp_beside(path: &Path) -> Result<PathBuf> {
-    let mut random = [0u8; 8];
-    OsRng
-        .try_fill_bytes(&mut random)
-        .map_err(|_| anyhow!("creating a temporary name for the trusted device list failed"))?;
-    Ok(path.with_file_name(format!(
-        "{}.{}.{:016x}.tmp",
-        file_name(path),
-        std::process::id(),
-        u64::from_le_bytes(random)
-    )))
-}
-
-/// Removes a temporary file when dropped. After a successful rename there is nothing to remove,
-/// and the error is ignored.
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
-    }
-}
-
-/// Writes `bytes` to `path` through a temporary file, keeping the previous file as `.bak`.
-///
-/// The backup is copied before the list is replaced, so a failed backup stops the save with the
-/// list still in place. Renames use `MoveFileExW` with write-through, as the tray's key file does.
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
-    if let Some(parent) = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-    {
-        fs::create_dir_all(parent).context("creating the trusted device folder")?;
-    }
-    let temp = Scratch(unique_temp_beside(path)?);
-    {
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp.0)
-            .context("creating the temporary trusted device file")?;
-        file.write_all(bytes)
-            .context("writing the temporary trusted device file")?;
-        file.sync_all()
-            .context("syncing the temporary trusted device file")?;
-    }
-    if path.exists() {
-        let backup_temp = Scratch(unique_temp_beside(path)?);
-        fs::copy(path, &backup_temp.0).context("copying the trusted device list to its backup")?;
-        let backup = path.with_file_name(format!("{}.bak", file_name(path)));
-        replace_file(&backup_temp.0, &backup)?;
-    }
-    replace_file(&temp.0, path)
-}
-
-/// Renames `source` over `target`, replacing it, and waits until the rename is on disk.
-fn replace_file(source: &Path, target: &Path) -> Result<()> {
-    let source = wide(source);
-    let target = wide(target);
-    // SAFETY: both null-terminated buffers outlive this synchronous call.
-    let result = unsafe {
-        MoveFileExW(
-            PCWSTR(source.as_ptr()),
-            PCWSTR(target.as_ptr()),
-            MOVEFILE_WRITE_THROUGH | MOVEFILE_REPLACE_EXISTING,
-        )
-    };
-    result.context("replacing the trusted device list")
-}
-
-fn wide(path: &Path) -> Vec<u16> {
-    path.as_os_str().encode_wide().chain(Some(0)).collect()
-}
-
-fn unix_seconds(now: SystemTime) -> i64 {
-    match now.duration_since(UNIX_EPOCH) {
-        Ok(elapsed) => i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX),
-        Err(_) => 0,
-    }
-}
-
-/// Formats Unix seconds as `YYYY-MM-DDTHH:MM:SSZ`, the only form this module writes.
-fn rfc3339(unix_seconds: i64) -> String {
-    let days = unix_seconds.div_euclid(86_400);
-    let second_of_day = unix_seconds.rem_euclid(86_400);
-    let (year, month, day) = civil_from_days(days);
-    format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
-        second_of_day / 3_600,
-        second_of_day % 3_600 / 60,
-        second_of_day % 60
-    )
-}
-
-/// Parses the form [`rfc3339`] writes. The text must round-trip exactly, which also rejects
-/// dates such as February 30 and any other spelling.
-fn parse_rfc3339(text: &str) -> Option<i64> {
-    let bytes = text.as_bytes();
-    let separators_ok = bytes.len() == 20
-        && bytes[4] == b'-'
-        && bytes[7] == b'-'
-        && bytes[10] == b'T'
-        && bytes[13] == b':'
-        && bytes[16] == b':'
-        && bytes[19] == b'Z';
-    if !separators_ok {
-        return None;
-    }
-    let field = |range: std::ops::Range<usize>| -> Option<i64> { text.get(range)?.parse().ok() };
-    let (year, month, day) = (field(0..4)?, field(5..7)?, field(8..10)?);
-    let (hour, minute, second) = (field(11..13)?, field(14..16)?, field(17..19)?);
-    if !(1..=12).contains(&month)
-        || !(1..=31).contains(&day)
-        || hour > 23
-        || minute > 59
-        || second > 59
-    {
-        return None;
-    }
-    let seconds = days_from_civil(year, month, day) * 86_400 + hour * 3_600 + minute * 60 + second;
-    (rfc3339(seconds) == text).then_some(seconds)
-}
-
-/// Days since 1970-01-01 for a proleptic Gregorian date (Howard Hinnant's algorithm).
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = year.div_euclid(400);
-    let year_of_era = year - era * 400;
-    let month_from_march = (month + 9) % 12;
-    let day_of_year = (153 * month_from_march + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    era * 146_097 + day_of_era - 719_468
-}
-
-/// The inverse of [`days_from_civil`].
-fn civil_from_days(days: i64) -> (i64, i64, i64) {
-    let shifted = days + 719_468;
-    let era = shifted.div_euclid(146_097);
-    let day_of_era = shifted - era * 146_097;
-    let year_of_era =
-        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_from_march = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * month_from_march + 2) / 5 + 1;
-    let month = if month_from_march < 10 {
-        month_from_march + 3
-    } else {
-        month_from_march - 9
-    };
-    let year = year_of_era + era * 400 + i64::from(month <= 2);
-    (year, month, day)
-}
-
 #[cfg(test)]
 mod tests {
+    use super::store_file::file_name;
     use super::*;
+    use crate::dpapi::{dpapi_unprotect_bytes, protect_legacy_for_test};
+    use rand_core::{OsRng, RngCore};
     use std::time::Duration;
+    use std::time::UNIX_EPOCH;
 
     /// A unique scratch folder under the system temp directory, removed on drop.
     struct TestDir(PathBuf);
@@ -592,6 +441,28 @@ mod tests {
     }
 
     #[test]
+    fn legacy_dpapi_list_is_migrated_once_on_load() {
+        let dir = TestDir::new("legacy-dpapi");
+        let file = dir.file();
+        let plain = br#"{"version":1,"devices":[]}"#;
+        let legacy = protect_legacy_for_test(plain).expect("protect legacy list");
+        fs::write(&file, &legacy).expect("write legacy list");
+
+        assert!(load(&file).expect("load legacy list").devices().is_empty());
+        let migrated = fs::read(&file).expect("read migrated list");
+        assert_ne!(migrated, legacy);
+        let (decoded, still_legacy) =
+            dpapi_unprotect_bytes_with_migration(&migrated).expect("read with application entropy");
+        assert_eq!(decoded, plain);
+        assert!(!still_legacy, "migrated file must use application entropy");
+        assert!(!dir.0.join("trusted-devices.json.bak").exists());
+
+        load(&file).expect("reload migrated list");
+        assert_eq!(fs::read(&file).unwrap(), migrated, "migrate only once");
+        assert!(temp_files(&dir.0).is_empty());
+    }
+
+    #[test]
     fn dpapi_round_trips_and_the_saved_file_is_not_plaintext() {
         let protected = dpapi_protect_bytes(b"trusted round trip").expect("protect");
         assert_ne!(protected.as_slice(), b"trusted round trip");
@@ -628,19 +499,15 @@ mod tests {
     }
 
     #[test]
-    fn saves_are_atomic_and_keep_the_previous_list_as_bak() {
+    fn a_verified_save_leaves_no_bak_behind() {
         let dir = TestDir::new("bak");
         let mut list = load(dir.file()).expect("load");
-        let first = list
-            .add(&id_of(&key(1)), &key(1), "First", at(1_700_000_000))
+        list.add(&id_of(&key(1)), &key(1), "First", at(1_700_000_000))
             .expect("add first");
-        assert!(!dir.0.join("trusted-devices.json.bak").exists());
-
         list.add(&id_of(&key(2)), &key(2), "Second", at(1_700_000_100))
             .expect("add second");
 
-        let backup = load(dir.0.join("trusted-devices.json.bak")).expect("backup loads");
-        assert_eq!(backup.devices(), &[first]);
+        assert!(!dir.0.join("trusted-devices.json.bak").exists());
         assert_eq!(load(dir.file()).expect("current").devices().len(), 2);
         assert!(
             temp_files(&dir.0).is_empty(),
@@ -658,6 +525,10 @@ mod tests {
             (
                 "protected non-json",
                 dpapi_protect_bytes(b"not json").expect("protect"),
+            ),
+            (
+                "legacy protected non-json",
+                protect_legacy_for_test(b"not json").expect("protect legacy"),
             ),
             (
                 "unknown version",
