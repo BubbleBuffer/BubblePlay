@@ -60,7 +60,6 @@ pub struct Relay {
     /// Failed pairing attempts per client prefix (M2 section 3).
     pair_failures: BTreeMap<Prefix, PairFailures>,
     /// Upgrade attempt windows, separate from authenticated connection capacity.
-    upgrade_attempts: BTreeMap<Prefix, (u64, u32)>,
     /// Default token budget for standalone callers without a deployment gate.
     auth_failures: BTreeMap<Prefix, (u64, u32)>,
     bad_token_failure: Option<ConnId>,
@@ -90,7 +89,6 @@ impl Relay {
             rooms: BTreeMap::new(),
             pair_windows: BTreeMap::new(),
             pair_failures: BTreeMap::new(),
-            upgrade_attempts: BTreeMap::new(),
             auth_failures: BTreeMap::new(),
             bad_token_failure: None,
             next_id: 1,
@@ -151,9 +149,6 @@ impl Relay {
         let role = req.route.role();
         let kind = role.kind();
         let prefix = Prefix::of(client);
-        if !self.allow_upgrade(prefix, now_ms) {
-            return Err(self.upgrade_refused("upgrade.rate-limited", role, None));
-        }
         if req.route.needs_viewer() && !req.viewer_authorized {
             return Err(self.upgrade_refused("upgrade.gate", role, None));
         }
@@ -205,20 +200,6 @@ impl Relay {
             },
         );
         Ok(Upgraded { id, evicted })
-    }
-
-    /// Counts attempts before accepting the WebSocket, including refused upgrades.
-    fn allow_upgrade(&mut self, prefix: Prefix, now_ms: u64) -> bool {
-        self.upgrade_attempts
-            .retain(|_, (start, _)| now_ms.saturating_sub(*start) < 60_000);
-        if !self.upgrade_attempts.contains_key(&prefix)
-            && self.upgrade_attempts.len() >= MAX_TRACKED_PREFIXES
-        {
-            return false;
-        }
-        let (_, attempts) = self.upgrade_attempts.entry(prefix).or_insert((now_ms, 0));
-        *attempts = attempts.saturating_add(1);
-        *attempts <= self.config.upgrade_rate_per_prefix
     }
 
     /// The current transport read limit. Adapters apply this before reassembly.

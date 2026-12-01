@@ -76,9 +76,6 @@ pub fn load(env: &Env) -> Result<Settings, String> {
 
     let mut core = CoreConfig::new(public_origin.clone(), token);
     core.max_connections = max_connections;
-    core.upgrade_rate_per_prefix =
-        u32::try_from(positive_usize(env, "UPGRADE_RATE_PER_PREFIX", 30)?)
-            .map_err(|_| "UPGRADE_RATE_PER_PREFIX is too large".to_owned())?;
     core.turn = turn;
     let gate = GateConfig {
         public_origin,

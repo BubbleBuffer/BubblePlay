@@ -96,8 +96,6 @@ NTFY_TOPIC = "replace-with-your-topic"
 APPROVAL_TTL_S = "90"
 # Authenticated socket cap. Every cap, rate limit and window below must be positive.
 MAX_CONNECTIONS = "32"
-# Upgrade attempts per client prefix per minute.
-UPGRADE_RATE_PER_PREFIX = "30"
 # Relay-wide approval prompt budget; exhausted navigations are dropped without publishing.
 NTFY_PUBLISH_LIMIT = "10"
 NTFY_PUBLISH_WINDOW_S = "600"

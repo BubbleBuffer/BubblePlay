@@ -60,10 +60,9 @@ pub struct Ntfy {
     pub token: Option<Secret>,
 }
 
-/// Per-prefix and ntfy budgets, each with a default that `Budgets::default()` returns.
+/// The ntfy and auth-failure budgets, each with a default that `Budgets::default()` returns.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Budgets {
-    pub upgrade_rate_per_prefix: u32,
     pub ntfy_publish_limit: u32,
     pub ntfy_publish_window_s: u32,
     pub auth_failure_limit: u32,
@@ -73,7 +72,6 @@ pub struct Budgets {
 impl Default for Budgets {
     fn default() -> Self {
         Budgets {
-            upgrade_rate_per_prefix: 30,
             ntfy_publish_limit: 10,
             ntfy_publish_window_s: 600,
             auth_failure_limit: 5,
@@ -129,11 +127,10 @@ impl fmt::Display for ConfigError {
 impl std::error::Error for ConfigError {}
 
 impl Config {
-    /// The core's settings: tokens, connection cap, upgrade rate and TURN.
+    /// The core's settings: tokens, connection cap and TURN.
     pub fn core_config(&self) -> CoreConfig {
         let mut core = CoreConfig::new(self.public_origin.clone(), self.token.expose());
         core.max_connections = self.max_connections as usize;
-        core.upgrade_rate_per_prefix = self.budgets.upgrade_rate_per_prefix;
         core.turn = self.turn.as_ref().map(|turn| TurnConfig {
             host: turn.host.clone(),
             secret: turn.secret.expose().to_string(),
@@ -192,7 +189,6 @@ struct RawConfig {
     token: Option<String>,
     admin_token: Option<String>,
     max_connections: Option<u32>,
-    upgrade_rate_per_prefix: Option<u32>,
     ntfy_publish_limit: Option<u32>,
     ntfy_publish_window_s: Option<u32>,
     auth_failure_limit: Option<u32>,
@@ -266,11 +262,6 @@ pub fn parse_config(
 
     let defaults = Budgets::default();
     let budgets = Budgets {
-        upgrade_rate_per_prefix: positive(
-            "upgrade_rate_per_prefix",
-            raw.upgrade_rate_per_prefix,
-            defaults.upgrade_rate_per_prefix,
-        )?,
         ntfy_publish_limit: positive(
             "ntfy_publish_limit",
             raw.ntfy_publish_limit,

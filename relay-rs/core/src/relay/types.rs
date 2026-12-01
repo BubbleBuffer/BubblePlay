@@ -106,8 +106,6 @@ pub struct PcListing {
 
 /// The default for `CoreConfig::max_connections`: sockets per PC object.
 pub const DEFAULT_MAX_CONNECTIONS: usize = 32;
-/// Upgrade attempts per client prefix in 60 seconds.
-pub const DEFAULT_UPGRADE_RATE_PER_PREFIX: u32 = 30;
 
 /// Protocol timings. Defaults are the settled values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -159,8 +157,6 @@ pub struct CoreConfig {
     pub token: String,
     /// Maximum sockets in the relay (default `DEFAULT_MAX_CONNECTIONS`).
     pub max_connections: usize,
-    /// Upgrade attempts per client prefix in 60 seconds (default `DEFAULT_UPGRADE_RATE_PER_PREFIX`).
-    pub upgrade_rate_per_prefix: u32,
     /// Optional TURN settings.
     pub turn: Option<TurnConfig>,
     /// Protocol timings.
@@ -174,7 +170,6 @@ impl CoreConfig {
             public_origin: public_origin.into(),
             token: token.into(),
             max_connections: DEFAULT_MAX_CONNECTIONS,
-            upgrade_rate_per_prefix: DEFAULT_UPGRADE_RATE_PER_PREFIX,
             turn: None,
             timings: Timings::default(),
         }

@@ -345,7 +345,7 @@ fn m2_unlisted_viewer_is_refused_with_a_reason() {
 }
 
 #[test]
-fn m2_challenge_expires_at_10_seconds() {
+fn m2_challenge_expires_after_30_seconds() {
     let mut h = Harness::new();
     let host = host_up(&mut h);
     let (id, _) = viewer_start(
@@ -353,7 +353,7 @@ fn m2_challenge_expires_at_10_seconds() {
         &host.pc,
         &viewer_hello_msg(&viewer_identity(), false),
     );
-    let actions = h.advance(10_000);
+    let actions = h.advance(30_001);
     assert!(refused(&actions, id, "timed out"));
 }
 
@@ -389,7 +389,7 @@ fn m2_hello_without_a_challenge_answer_is_closed_1008_with_a_reason() {
     let id = h.upgrade(req(Route::Ws, Some(&host.pc), None, true));
     let hello_actions = h.text(id, &viewer_hello_msg(&viewer_identity(), false));
     assert!(challenge_nonce(&hello_actions, id).is_some());
-    let timeout_actions = h.advance(10_000);
+    let timeout_actions = h.advance(30_000);
     assert_eq!(
         timeout_actions,
         vec![Action::Close(id, 1008, "timed out".to_owned())]
@@ -408,7 +408,7 @@ fn m2_host_challenge_timeout_keeps_the_invalid_hello_reason() {
     let mut h = Harness::new();
     let (id, actions) = h.host_hello(&identity(1), Some(TOKEN));
     assert!(challenge_nonce(&actions, id).is_some());
-    let out = h.advance(10_000);
+    let out = h.advance(30_000);
     assert_eq!(
         out,
         vec![Action::Close(id, 1008, "invalid hello".to_owned())]
@@ -819,9 +819,9 @@ fn m2_full_prefix_map_refuses_new_prefixes_and_keeps_tracked_ones() {
     let host = host_up(&mut h);
     let pc = host.pc.clone();
     send_pair_open(&mut h, host.id, &PAIR_VALUE);
-    // 4096 prefixes, one failure each; the window reopens every 19 attempts (the 20th drops it).
+    // 4096 distinct prefixes, one failure each. The window is reopened every
+    // 19 attempts so the twentieth failure never drops it.
     for i in 0..4096u16 {
-        h.now += 20; // spread over 80 s: the upgrade-rate table never holds every prefix
         if i.is_multiple_of(19) {
             send_pair_open(&mut h, host.id, &PAIR_VALUE);
         }

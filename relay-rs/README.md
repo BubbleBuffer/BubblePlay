@@ -63,7 +63,6 @@ are an error. Every validation error names the field it is about.
 | `token` | required | The first-registration ticket, at least 32 bytes (`MIN_SECRET_BYTES`). `BP_RELAY_TOKEN` overrides it. |
 | `admin_token` | required | Bearer token for `/healthz` from outside loopback and the admin API, at least 32 bytes. `BP_RELAY_ADMIN_TOKEN` overrides it. |
 | `max_connections` | `32` | At least 1. Enforced by the relay core. Pending sockets are capped separately (see below). |
-| `upgrade_rate_per_prefix` | `30` | At least 1. Upgrade attempts per client prefix in 60 seconds, counted before the WebSocket is accepted. |
 | `ntfy_publish_limit` / `ntfy_publish_window_s` | `10` / `600` | Positive integers. Approval notifications the relay publishes in a window, shared across prefixes. Past it, a new navigation is dropped without a publish. |
 | `auth_failure_limit` / `auth_failure_window_s` | `5` / `600` | Positive integers. Failed bearer or token checks per client prefix in a window, shared by `/healthz`, the admin API and the registration and version-probe tokens. A prefix over the limit is refused even with a valid credential until the window ends. |
 | `approval_ttl_s` | `90` | Must be 30 to 120 seconds. |
@@ -86,8 +85,7 @@ at most 64 KiB per frame and per message until the relay authenticates it, then 
 16 KiB. Cloudflare delivers complete WebSocket messages, so its adapter applies the same checks
 after delivery and cannot lower the platform's receive-buffer limit.
 
-The Worker reads `MAX_CONNECTIONS`, `UPGRADE_RATE_PER_PREFIX`, `NTFY_PUBLISH_LIMIT`,
-`NTFY_PUBLISH_WINDOW_S`, `AUTH_FAILURE_LIMIT` and `AUTH_FAILURE_WINDOW_S` with the same defaults.
+The Worker reads `MAX_CONNECTIONS`, `NTFY_PUBLISH_LIMIT`, `NTFY_PUBLISH_WINDOW_S`, `AUTH_FAILURE_LIMIT` and `AUTH_FAILURE_WINDOW_S` with the same defaults.
 Rate counters live in memory and reset on restart or Durable Object hibernation. On the Worker the
 failure budget of `/healthz` and the admin API lives in the front object; the registration and
 version-probe token failures count in the budget of the PC's own object (see "Two Durable Object

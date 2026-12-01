@@ -1,5 +1,5 @@
-//! The relay's authentication and upgrade budgets: the per-prefix upgrade rate, the proof deadline
-//! checked before any tick, and the shared token-failure allowance.
+//! The relay's authentication budgets: the proof deadline checked before any tick, and the
+//! shared token-failure allowance.
 
 mod relay_harness;
 
@@ -9,29 +9,6 @@ use serde_json::json;
 
 fn refused() -> Option<(u16, String)> {
     Some((1008, "invalid hello".to_owned()))
-}
-
-#[test]
-fn upgrades_are_limited_to_thirty_per_minute_before_acceptance() {
-    let mut h = Harness::new();
-    for _ in 0..30 {
-        let id = h.upgrade(req(Route::HostVersionWs, None, None, false));
-        h.close(id);
-    }
-    assert!(
-        h.try_upgrade(req(Route::HostVersionWs, None, None, false))
-            .is_err()
-    );
-    h.advance(59_999);
-    assert!(
-        h.try_upgrade(req(Route::HostVersionWs, None, None, false))
-            .is_err()
-    );
-    h.advance(1);
-    assert!(
-        h.try_upgrade(req(Route::HostVersionWs, None, None, false))
-            .is_ok()
-    );
 }
 
 #[test]
