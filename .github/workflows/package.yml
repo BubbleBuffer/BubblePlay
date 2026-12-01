@@ -55,7 +55,10 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "lib.exe failed for $name" }
           }
       - name: Build host binaries
-        run: cargo build --locked --release --manifest-path host/Cargo.toml
+        # Cargo reads .cargo/config.toml (the +crt-static rustflag) from the working directory,
+        # not from the manifest's directory, so the build must run from host/.
+        working-directory: host
+        run: cargo build --locked --release
       - name: Package release ZIP
         shell: pwsh
         run: |
@@ -65,6 +68,29 @@ jobs:
             -OutputDir "$PWD/package-out"
           $result | Format-List
           Get-ChildItem package-out | Format-Table Name, Length
+      - name: Check packaged executables do not need the VC++ runtime
+        # A clean Windows has no VCRUNTIME140.dll / MSVCP140.dll: the host would exit 0xC0000135.
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $msvc = Get-ChildItem (Join-Path $vsPath 'VC\Tools\MSVC') -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          $dumpbin = Join-Path $msvc.FullName 'bin\Hostx64\x64\dumpbin.exe'
+          $zip = Get-ChildItem package-out -Filter *.zip | Select-Object -First 1
+          $dir = Join-Path $env:RUNNER_TEMP 'pkg-check'
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dir -Force
+          $exes = @(Get-ChildItem $dir -Recurse -Filter *.exe)
+          if ($exes.Count -eq 0) { throw 'No exe found in the package.' }
+          $bad = @()
+          foreach ($exe in $exes) {
+            $deps = & $dumpbin /dependents $exe.FullName | Out-String
+            if ($LASTEXITCODE -ne 0) { throw "dumpbin failed for $($exe.Name)" }
+            $hits = @($deps -split "`r?`n" | Where-Object { $_ -match '(?i)^\s*(VCRUNTIME140\w*|MSVCP140\w*)\.dll\s*$' })
+            Write-Host "$($exe.Name): $(if ($hits) { $hits -join ', ' } else { 'no VC++ runtime import' })"
+            if ($hits) { $bad += $exe.Name }
+          }
+          if ($bad) { throw "These executables import the VC++ runtime DLLs: $($bad -join ', ')" }
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
           name: bubbleplay-windows-package

@@ -81,6 +81,7 @@ build tools and the NVIDIA Video Codec SDK, or generate local import libraries
 with `host/scripts/make-nvenc-stubs.ps1` (requires the NVIDIA driver and lib.exe).
 Set `NVIDIA_VIDEO_CODEC_SDK_PATH` to a real SDK to override `host/sdk-stub`.
 Keep the trailing `/` on `sdk-stub/` in `host/.cargo/config.toml`: without it rust-lld drops `/OUT` and writes `*.rcgu.o.rcgu.exe` files into `host/`.
+Cargo reads `host/.cargo/config.toml` (SDK path, `+crt-static`) from the working directory, not from the manifest's, so build release binaries from `host/` (the package workflow and `update-tray.ps1 -Build` do); the package workflow fails if a packaged exe imports `VCRUNTIME140.dll` or `MSVCP140.dll`.
 Run `cargo fetch --locked --manifest-path host/Cargo.toml` and install the locked
 Worker dependencies with `npm --prefix worker ci` once during setup.
 
