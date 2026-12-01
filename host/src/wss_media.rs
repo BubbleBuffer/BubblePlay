@@ -23,7 +23,7 @@ use serde::Deserialize;
 use tungstenite::client::IntoClientRequest;
 use tungstenite::http::Request;
 use tungstenite::stream::MaybeTlsStream;
-use tungstenite::{connect, Message, WebSocket};
+use tungstenite::{Message, WebSocket};
 use zeroize::{Zeroize, Zeroizing};
 
 /// Data-socket ticket from a keyed host's signaling `hello-ok`: 32 random bytes in unpadded
@@ -309,7 +309,7 @@ fn connect_media_socket(
     route: &RelayRoute,
 ) -> Result<WebSocket<MaybeTlsStream<TcpStream>>> {
     let request = media_request(worker_url, epoch, route)?;
-    let (mut ws, _) = connect(request).context("connect media socket")?;
+    let (mut ws, _) = crate::ws_limits::connect(request).context("connect media socket")?;
     set_socket_timeouts(&mut ws, Duration::from_millis(500))?;
     ws.send(Message::text(data_hello("media-host", route)))
         .context("send media hello")?;

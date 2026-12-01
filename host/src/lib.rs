@@ -68,6 +68,7 @@ pub mod video_encoder;
 pub mod window_list;
 pub mod window_list_capture;
 pub mod window_list_service;
+pub mod ws_limits;
 pub mod wss_media;
 pub mod wss_v4;
 

@@ -83,6 +83,9 @@ jobs:
       - name: Fresh-install credential validation
         shell: pwsh
         run: ./host/scripts/test-setup-credentials.ps1
+      - name: Update install is transactional
+        shell: pwsh
+        run: ./host/scripts/test-update-tray-app.ps1
       - name: Windows PowerShell compatibility
         shell: powershell
         run: |

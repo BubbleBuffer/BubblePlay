@@ -8,7 +8,7 @@
   },
   "host": {
     "#[allow(": 43,
-    "empty catch": 7
+    "empty catch": 6
   },
   "relay-rs": {
     "#[allow(": 8

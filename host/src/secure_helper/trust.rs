@@ -170,12 +170,36 @@ pub fn protected_image(path: &Path) -> Result<()> {
             .eq_ignore_ascii_case(&expected.to_string_lossy()),
         "unexpected helper image"
     );
+    protected_install_file(path)
+}
+/// Verify a shipped file and each directory up to Program Files. Neither
+/// reparse points nor user-writable ownership/ACLs can authorize elevation or
+/// a privileged pipe client.
+pub fn protected_install_file(path: &Path) -> Result<()> {
     let root = crate::admin_agent::trust::program_files()
         .ok_or_else(|| anyhow::anyhow!("Program Files missing"))?;
+    let install = root.join("BubblePlay");
+    let prefix = format!("{}\\", install.display());
+    ensure!(
+        path.is_absolute()
+            && path
+                .to_string_lossy()
+                .to_ascii_lowercase()
+                .starts_with(&prefix.to_ascii_lowercase())
+            && !path.components().any(|c| matches!(
+                c,
+                std::path::Component::ParentDir | std::path::Component::CurDir
+            )),
+        "image is outside Program Files\\BubblePlay"
+    );
+    ensure!(
+        std::fs::symlink_metadata(path)?.is_file(),
+        "installed file missing"
+    );
     for part in image_chain(path, &root)? {
         ensure!(
             std::fs::symlink_metadata(part)?.file_attributes() & 0x400 == 0,
-            "reparse point in helper image path"
+            "reparse point in protected install path"
         );
         protected_acl(part)?;
     }
@@ -198,7 +222,22 @@ fn image_chain<'a>(path: &'a Path, root: &Path) -> Result<Vec<&'a Path>> {
         }
         part = current.parent();
     }
-    bail!("helper image is not under Program Files")
+    bail!("protected path does not reach Program Files")
+}
+/// Shared admission rule for both privileged servers. Session and SID checks
+/// are performed independently by their pipe servers.
+pub fn protected_client_image(path: &Path) -> Result<()> {
+    protected_install_file(path)
+}
+/// Admits a pipe client only when its image sits in the protected install.
+pub fn admit_client(image: Option<&Path>, pid: u32) -> Result<()> {
+    let checked = image
+        .ok_or_else(|| anyhow::anyhow!("client image unavailable"))
+        .and_then(protected_client_image);
+    if let Err(error) = &checked {
+        tracing::warn!(client_pid = pid, ?image, %error, "refusing unprotected client");
+    }
+    checked
 }
 pub fn guard() -> Result<()> {
     ensure!(
@@ -298,6 +337,17 @@ mod tests {
     }
 
     use super::*;
+    #[test]
+    fn client_image_outside_protected_install_is_refused() {
+        // Exercise the same public validator used by both production servers,
+        // with a real image under target/ rather than a synthetic ACL predicate.
+        let image = std::env::current_exe().unwrap();
+        assert!(
+            protected_client_image(&image).is_err(),
+            "{}",
+            image.display()
+        );
+    }
     #[test]
     fn object_acls_grant_only_required_console_rights() {
         let sid = "S-1-5-21-1-2-3-1001";

@@ -59,6 +59,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOUSEINPUT, MOUSE_EVENT_FLAGS, VIRTUAL_KEY,
 };
 
+use bubbleplay_host::secure_helper::trust as helper_trust;
 use protocol::{
     read_frame, scoped_name, write_agent, Record, AGENT_MUTEX, AGENT_STOP_EVENT, TRAY_MUTEX,
 };
@@ -432,12 +433,11 @@ impl Agent {
             let _ = unsafe { GetNamedPipeClientProcessId(instance.0, &mut client_pid) };
             let image = trust::process_image_path(client_pid);
             let client_session = trust::process_session_id(client_pid);
-            if client_session != Some(trust::current_session_id()) {
-                tracing::warn!(
-                    client_pid,
-                    ?client_session,
-                    "rejecting client from another session"
-                );
+            // Unelevated --dev instances admit target/ images; elevated ones never.
+            let admitted =
+                !self.elevated || helper_trust::admit_client(image.as_deref(), client_pid).is_ok();
+            if client_session != Some(trust::current_session_id()) || !admitted {
+                tracing::warn!(client_pid, ?client_session, admitted, "rejecting client");
                 // SAFETY: connected pipe handle.
                 let _ = unsafe { DisconnectNamedPipe(instance.0) };
                 continue;
@@ -615,7 +615,6 @@ fn run() -> i32 {
         let Some(dir) = exe.parent() else {
             return 1;
         };
-        init_log(dir.join("logs"));
         let Some(options) = options.as_ref() else {
             tracing::error!("unknown arguments");
             return 2;
@@ -624,10 +623,11 @@ fn run() -> i32 {
             tracing::error!("dev options are refused while elevated");
             return 1;
         }
-        if !trust::is_under_program_files(&exe) {
+        if helper_trust::protected_install_file(&exe).is_err() {
             tracing::error!(exe = %exe.display(), "refusing to run elevated from a non-Program Files location");
             return 1;
         }
+        init_log(dir.join("logs"));
         None
     } else {
         let (Some(options), Some(dir)) = (options.as_ref(), test_dir.as_ref()) else {

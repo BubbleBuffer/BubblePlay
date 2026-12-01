@@ -134,27 +134,27 @@ user (local DXGI capture + SendInput). The relay token reaches the host only as
   `host.json` exists. Old service binaries in `%ProgramFiles%\BubblePlay` are
   deleted only if they match `installed-hashes.json`; ProgramData is left as
   is. `-SkipAgent` installs no agent; `-AgentOnly` does just the agent part.
-- Updates, non-elevated: `host/scripts/update-tray.ps1 [-Build]`. It never
-  prompts for UAC; `-IncludeAgent` also installs the privileged agent and
-  helper from the new build (one UAC prompt). That prompt comes first, while the
-  old host still runs, so a remote user can confirm it; the host is stopped only
-  afterwards. If the prompt is declined or times out, nothing else changes. If a
-  later step fails, the tray is started again before the error is raised. Host
-  changes never need a new agent. `setup-tray.ps1 -AgentOnly` by hand without
-  `-SourceDir` uses the install folder's staged copies when there is no build
-  output, and a missing source fails before the prompt.
+- Updates: `host/scripts/update-tray.ps1 [-Build]` runs the new release's
+  `setup-tray.ps1`. All program files live in `%ProgramFiles%\BubblePlay`, so
+  every update is one UAC prompt. That prompt comes first, while the old host
+  still runs, so a remote user can confirm it; the tray is stopped only
+  afterwards. If the prompt is declined or times out, nothing changes. The
+  elevated step stages and verifies the new files, then swaps them in; if a
+  swap fails, the previous installation is restored and the error says so, so an
+  install is never left half copied. A legacy per-user install under
+  `%LOCALAPPDATA%\Programs\BubblePlay` is migrated: setup verifies the protected
+  copy, keeps config, pairing and device keys (they stay in
+  `%LOCALAPPDATA%\BubblePlay`), and removes the old program folder, its Run
+  entry and scheduled tasks. `setup-tray.ps1 -AgentOnly` repairs the helpers
+  from the protected copy only; a missing source fails before the prompt.
 - Uninstall: Settings > Apps > BubblePlay, or `uninstall-tray.ps1` in the
   install folder. It removes the agent and old elevated leftovers first (one
   UAC prompt, only if present), then the per-user install. `%LOCALAPPDATA%\BubblePlay`
   is kept unless `-RemoveData` is given.
-- Host rollback: update-tray moves the replaced binaries to
-  `<install>\previous\` and marks a new host `pending` in
-  `%LOCALAPPDATA%\BubblePlay\update-state.json`. The tray restores the
-  previous host (once, never twice in a row) if the new one does not log
-  "signaling registered as host" within 120 s or exits 3 times in 5 min, and
-  marks it `good` after 10 healthy minutes. The menu shows the host build and
-  status, plus "Roll back host" while a different previous build exists. This
-  works the same with Admin mode on, since the host always runs as the user.
+- No automatic host rollback: the unelevated tray cannot write to Program
+  Files, so it neither restores a previous host nor offers "Roll back host"
+  there. To go back, run `setup-tray.ps1` from the older trusted release. The
+  tray's rollback code stays for portable per-user layouts.
 - Admin mode (tray menu, default off) runs the admin input agent
   (`bubbleplay_admin_agent.exe`) through the on-demand `\BubblePlay\AdminAgent`
   task. The agent is a small elevated pipe server that only calls SendInput.
