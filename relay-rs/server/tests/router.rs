@@ -480,4 +480,5 @@ async fn presence_rate_limit_is_per_prefix() {
     assert_eq!(response.status(), StatusCode::OK);
 }
 
+#[path = "router/budgets.rs"]
 mod budgets;
