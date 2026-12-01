@@ -753,24 +753,7 @@ impl Gate {
             };
             return Verdict::Hold(hold, Vec::new());
         }
-        let waiting = self
-            .pending
-            .iter()
-            .filter(|pending| pending.state == State::Waiting)
-            .count();
-        let cooling = self
-            .cooldowns
-            .get(&prefix)
-            .is_some_and(|until| *until > req.now_ms);
-        // A new prefix needs room in the cooldown map and the pending list.
-        // Expired cooldowns and claim windows were pruned by `sweep`.
-        let cooldowns_full =
-            !self.cooldowns.contains_key(&prefix) && self.cooldowns.len() >= MAX_TRACKED_PREFIXES;
-        let pending_full = self.pending.len() >= MAX_TRACKED_PREFIXES;
-        if waiting >= MAX_PENDING || cooling || cooldowns_full || pending_full {
-            return Verdict::Drop;
-        }
-        if !self.take_ntfy_budget(prefix, req.now_ms) {
+        if !self.has_room(prefix, req.now_ms) || !self.take_ntfy_budget(prefix, req.now_ms) {
             return Verdict::Drop;
         }
         let id = random_string(rng, 16);
@@ -788,21 +771,7 @@ impl Gate {
             state: State::Waiting,
         });
         let effect = ntfy_publish(&ntfy, &self.config.public_origin, prefix, &approve, &deny);
-        let mut headers = common_headers();
-        headers.push(("Location".into(), location));
-        headers.push((
-            "Set-Cookie".into(),
-            format!(
-                "{WAIT_COOKIE_NAME}={wait}; Max-Age={}; Path=/; Secure; HttpOnly; SameSite=Lax",
-                self.config.approval_ttl_secs.saturating_mul(2)
-            ),
-        ));
-        let response = Response {
-            status: 302,
-            headers,
-            body: Vec::new(),
-        };
-        Verdict::Handled(response, vec![effect])
+        Verdict::Handled(self.wait_redirect(location, &wait), vec![effect])
     }
 
     /// The absolute URL a navigation asked for, on the public origin. It is

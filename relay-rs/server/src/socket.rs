@@ -289,6 +289,39 @@ impl<S> FrameLimit<S> {
             message_bytes: 0,
         }
     }
+
+    /// Checks a complete frame header against the receive limit and arms the payload count.
+    fn admit_header(&mut self) -> std::io::Result<()> {
+        let length = match self.header[1] & 127 {
+            126 => u64::from(u16::from_be_bytes([self.header[2], self.header[3]])),
+            127 => {
+                let mut eight = [0u8; 8];
+                eight.copy_from_slice(&self.header[2..10]);
+                u64::from_be_bytes(eight)
+            }
+            length => u64::from(length),
+        };
+        let opcode = self.header[0] & 15;
+        if opcode < 8 {
+            if opcode != 0 {
+                self.message_bytes = 0;
+            }
+            self.message_bytes = self.message_bytes.saturating_add(length);
+        }
+        let limit = self.limit.load(Ordering::SeqCst) as u64;
+        if length > limit || (opcode < 8 && self.message_bytes > limit) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "WebSocket receive limit exceeded",
+            ));
+        }
+        if opcode < 8 && self.header[0] & 128 != 0 {
+            self.message_bytes = 0;
+        }
+        self.remaining = length;
+        self.ready = true;
+        Ok(())
+    }
 }
 
 impl<S: tokio::io::AsyncRead + Unpin> tokio::io::AsyncRead for FrameLimit<S> {
@@ -325,35 +358,7 @@ impl<S: tokio::io::AsyncRead + Unpin> tokio::io::AsyncRead for FrameLimit<S> {
                             } + if this.header[1] & 128 != 0 { 4 } else { 0 };
                     }
                 }
-                let length = match this.header[1] & 127 {
-                    126 => u64::from(u16::from_be_bytes([this.header[2], this.header[3]])),
-                    127 => {
-                        let mut eight = [0u8; 8];
-                        eight.copy_from_slice(&this.header[2..10]);
-                        u64::from_be_bytes(eight)
-                    }
-                    length => u64::from(length),
-                };
-                let opcode = this.header[0] & 15;
-                if opcode < 8 {
-                    if opcode != 0 {
-                        this.message_bytes = 0;
-                    }
-                    this.message_bytes = this.message_bytes.saturating_add(length);
-                }
-                if length > this.limit.load(Ordering::SeqCst) as u64
-                    || (opcode < 8 && this.message_bytes > this.limit.load(Ordering::SeqCst) as u64)
-                {
-                    return Poll::Ready(Err(std::io::Error::new(
-                        std::io::ErrorKind::InvalidData,
-                        "WebSocket receive limit exceeded",
-                    )));
-                }
-                if opcode < 8 && this.header[0] & 128 != 0 {
-                    this.message_bytes = 0;
-                }
-                this.remaining = length;
-                this.ready = true;
+                this.admit_header()?;
             }
             if this.emitted < this.have {
                 let count = out.remaining().min(this.have - this.emitted);

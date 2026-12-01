@@ -224,6 +224,42 @@ pub(crate) fn count_failure(table: &mut BTreeMap<Prefix, (u64, u32)>, prefix: Pr
 }
 
 impl Gate {
+    /// Whether a new approval fits: under the waiting cap, the prefix not cooling down, and room
+    /// in the cooldown map and the pending list. `sweep` pruned expired entries.
+    pub(super) fn has_room(&self, prefix: Prefix, now_ms: u64) -> bool {
+        let waiting = self
+            .pending
+            .iter()
+            .filter(|pending| pending.state == State::Waiting)
+            .count();
+        let cooling = self
+            .cooldowns
+            .get(&prefix)
+            .is_some_and(|until| *until > now_ms);
+        let cooldowns_full =
+            !self.cooldowns.contains_key(&prefix) && self.cooldowns.len() >= MAX_TRACKED_PREFIXES;
+        let pending_full = self.pending.len() >= MAX_TRACKED_PREFIXES;
+        waiting < MAX_PENDING && !cooling && !cooldowns_full && !pending_full
+    }
+
+    /// The 302 back to the same URL that sets the waiting cookie.
+    pub(super) fn wait_redirect(&self, location: String, wait: &str) -> Response {
+        let mut headers = common_headers();
+        headers.push(("Location".into(), location));
+        headers.push((
+            "Set-Cookie".into(),
+            format!(
+                "{WAIT_COOKIE_NAME}={wait}; Max-Age={}; Path=/; Secure; HttpOnly; SameSite=Lax",
+                self.config.approval_ttl_secs.saturating_mul(2)
+            ),
+        ));
+        Response {
+            status: 302,
+            headers,
+            body: Vec::new(),
+        }
+    }
+
     /// Takes one approval prompt from the relay-wide and the per-prefix budgets. `false` when
     /// either is spent; nothing is counted then.
     pub(super) fn take_ntfy_budget(&mut self, prefix: Prefix, now_ms: u64) -> bool {
