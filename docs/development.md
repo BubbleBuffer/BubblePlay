@@ -291,3 +291,20 @@ Before further optimization, build an isolated candidate and compare it with a
 same-machine baseline. Cover: WSS, WebRTC Gaming, H264 fallback,
 relay/child recovery, ten-minute soak, then helper/display/QoS/browser cleanup
 and idle recovery. Keep production deployment separate from candidate validation.
+
+## Live acceptance lab (file transfer)
+
+`tools/lab/live-acceptance.sh` runs the file-transfer v3 matrix against real
+components: the CI package (`package.yml`, manual dispatch, uploads the zip and
+`SHA256SUMS`) on a throwaway Windows VM, `relay-rs` in a container on the Docker
+host, and a headless Chrome viewer driven by Playwright with a pre-paired device
+key. Site-specific names come from `BP_LAB_*` environment variables; nothing
+about the lab is committed.
+
+Setup in short: snapshot the VM, install the VC++ runtime there, unpack the
+package to `C:\bp-lab\pkg`, copy `tools/lab/live/vm/*.ps1` to `C:\bp-lab`, create
+a viewer and a host identity with `tools/lab/live/identities.mjs`, put the
+viewer in the host's trusted list with `prepare-host.ps1`, and start the relay
+and the approve stub (`relay-up`). The host runs in the VM's interactive
+session with `--encoder mf-sw`. `matrix.mjs` tests: `upload`, `download`,
+`large`, `cancel`, `negative`, `ui`, `keys`. Revert the snapshot afterwards.
