@@ -168,32 +168,20 @@ impl Config {
     }
 }
 
-fn parse_budgets(raw: &RawConfig) -> Result<Budgets, ConfigError> {
+fn parse_budgets(raw: [Option<u32>; 5]) -> Result<Budgets, ConfigError> {
     let defaults = Budgets::default();
     Ok(Budgets {
-        ntfy_publish_limit: positive(
-            "ntfy_publish_limit",
-            raw.ntfy_publish_limit,
-            defaults.ntfy_publish_limit,
-        )?,
+        ntfy_publish_limit: positive("ntfy_publish_limit", raw[0], defaults.ntfy_publish_limit)?,
         ntfy_publish_window_s: positive(
             "ntfy_publish_window_s",
-            raw.ntfy_publish_window_s,
+            raw[1],
             defaults.ntfy_publish_window_s,
         )?,
-        ntfy_prefix_limit: positive(
-            "ntfy_prefix_limit",
-            raw.ntfy_prefix_limit,
-            defaults.ntfy_prefix_limit,
-        )?,
-        auth_failure_limit: positive(
-            "auth_failure_limit",
-            raw.auth_failure_limit,
-            defaults.auth_failure_limit,
-        )?,
+        ntfy_prefix_limit: positive("ntfy_prefix_limit", raw[2], defaults.ntfy_prefix_limit)?,
+        auth_failure_limit: positive("auth_failure_limit", raw[3], defaults.auth_failure_limit)?,
         auth_failure_window_s: positive(
             "auth_failure_window_s",
-            raw.auth_failure_window_s,
+            raw[4],
             defaults.auth_failure_window_s,
         )?,
     })
@@ -295,7 +283,13 @@ pub fn parse_config(
         return Err(invalid("max_connections", "must be at least 1"));
     }
 
-    let budgets = parse_budgets(&raw)?;
+    let budgets = parse_budgets([
+        raw.ntfy_publish_limit,
+        raw.ntfy_publish_window_s,
+        raw.ntfy_prefix_limit,
+        raw.auth_failure_limit,
+        raw.auth_failure_window_s,
+    ])?;
 
     let approval_ttl_s = raw.approval_ttl_s.unwrap_or(DEFAULT_APPROVAL_TTL_S);
     if !(30..=120).contains(&approval_ttl_s) {
