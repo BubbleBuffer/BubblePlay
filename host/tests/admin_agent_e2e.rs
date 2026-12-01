@@ -180,7 +180,7 @@ fn tray_quit_only_signals_an_existing_tray_and_exits_promptly() {
             }
         }
         drop(tray);
-        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
 
@@ -194,9 +194,9 @@ fn isolated_tray_observes_quit_event_and_exits() {
     impl Drop for ReapChild {
         fn drop(&mut self) {
             if !matches!(self.0.try_wait(), Ok(Some(_))) {
-                let _ = self.0.kill();
+                self.0.kill().ok();
             }
-            let _ = self.0.wait();
+            self.0.wait().ok();
         }
     }
 
@@ -223,7 +223,7 @@ fn isolated_tray_observes_quit_event_and_exits() {
     // RAII reaps only these two test children, including on assertion failure.
     drop(quitter);
     drop(tray);
-    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::remove_dir_all(&dir).ok();
     assert_eq!(quit_code, Some(0), "--quit did not exit promptly");
     assert_eq!(tray_code, Some(0), "tray did not observe the quit event");
 }
