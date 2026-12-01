@@ -20,6 +20,8 @@ Development-only tools in the Rust tree are excluded from the public Windows ZIP
 
 The `/host-ws` and `/ws` sockets carry registration and the auth and pairing handshake. After that, session signaling, desktop state, cursor/clipboard controls and input travel inside `ctl`. WebRTC carries media directly or through separately configured TURN. WSS uses `/host-media-ws` and `/media-ws`, paired by the current session epoch; files have separate `/host-file-ws` and `/file-ws` sockets. A reconnect or changed epoch invalidates old sockets and input state. [Reconnect order](reconnect.md) describes what happens when a relay reset drops every socket.
 
+The relay caps sockets that have not finished their hello or proof apart from authenticated ones, limits upgrade attempts per client prefix, and starts every WebSocket with a 64 KiB receive limit that widens only after authentication; the numbers and the Cloudflare differences are in the [relay configuration](../../relay-rs/README.md#configuration-relayjson).
+
 WSS v4 sends one encoded access unit per binary message, with a 28-byte header describing codec, generation, sequence, capture time and dimensions. The receiver returns frame ACKs and keyframe requests on that media socket. Generation/sequence gates prevent stale deltas from being presented after recovery or a monitor switch. Host feedback controls capture/encoding admission instead of accumulating a queue of old frames.
 
 The browser WebCodecs receiver identifies H.264 or HEVC from Annex B keyframe NAL headers and immediately reconfigures on a codec change, decoding that same keyframe even when the WSS header still names the previous codec. WebRTC offers H.264 after HEVC when HEVC is preferred, so an H.264-only host can answer.

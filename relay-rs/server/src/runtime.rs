@@ -16,12 +16,11 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use bp_relay_core::RelayRng;
 use bp_relay_core::gate::{
-    COOKIE_NAME, Gate, GateConfig, GateEffect, GateRecord, GateSnapshot, NtfyConfig,
-    Response as GateResponse,
+    COOKIE_NAME, Gate, GateEffect, GateRecord, GateSnapshot, Response as GateResponse,
 };
 use bp_relay_core::limits::{QUEUE_BYTE_LIMIT, QUEUE_FRAMES};
 use bp_relay_core::presence;
-use bp_relay_core::relay::{Action, ConnId, CoreConfig, PcRecord, PcTable, Relay, TurnConfig};
+use bp_relay_core::relay::{Action, ConnId, PcRecord, PcTable, Relay};
 use ipnet::IpNet;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -150,22 +149,8 @@ impl Shared {
             Some(value) => gate_from_json(&value)?,
             None => GateSnapshot::default(),
         };
-        let mut core = CoreConfig::new(cfg.public_origin.clone(), cfg.token.expose());
-        core.max_connections = cfg.max_connections as usize;
-        core.turn = cfg.turn.as_ref().map(|turn| TurnConfig {
-            host: turn.host.clone(),
-            secret: turn.secret.expose().to_string(),
-            ttl_s: u64::from(turn.ttl_s),
-        });
-        let gate_config = GateConfig {
-            public_origin: cfg.public_origin.clone(),
-            approval_ttl_secs: u64::from(cfg.approval_ttl_s),
-            ntfy: cfg.ntfy.as_ref().map(|ntfy| NtfyConfig {
-                url: ntfy.url.clone(),
-                topic: ntfy.topic.clone(),
-                token: ntfy.token.as_ref().map(|t| t.expose().to_string()),
-            }),
-        };
+        let core = cfg.core_config();
+        let gate_config = cfg.gate_config();
         let mut gate = Gate::new(gate_config, snapshot, now_ms())
             .map_err(|e| format!("gate configuration: {e:?}"))?;
         gate.set_hold_ms(cfg.gate_hold_ms);

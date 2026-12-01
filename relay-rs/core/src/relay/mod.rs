@@ -27,8 +27,8 @@ use std::collections::BTreeMap;
 use std::net::IpAddr;
 
 use crate::RelayRng;
-use crate::gate::Prefix;
-use crate::limits::HELLO_LIMIT;
+use crate::gate::{Gate, Prefix};
+use crate::limits::{HELLO_LIMIT, PREAUTH_READ_LIMIT};
 use crate::protocol::validate_epoch;
 use pairing::{PairFailures, PairWindow};
 use state::{Conn, Kind, Phase, Role, Room, key_for, read_limit};
@@ -59,6 +59,10 @@ pub struct Relay {
     pair_windows: BTreeMap<String, PairWindow>,
     /// Failed pairing attempts per client prefix (M2 section 3).
     pair_failures: BTreeMap<Prefix, PairFailures>,
+    /// Upgrade attempt windows, separate from authenticated connection capacity.
+    /// Default token budget for standalone callers without a deployment gate.
+    auth_failures: BTreeMap<Prefix, (u64, u32)>,
+    bad_token_failure: Option<ConnId>,
     next_id: u64,
     /// The latest `now_ms` an entry point saw: the timestamp of log lines.
     clock_ms: u64,
@@ -85,6 +89,8 @@ impl Relay {
             rooms: BTreeMap::new(),
             pair_windows: BTreeMap::new(),
             pair_failures: BTreeMap::new(),
+            auth_failures: BTreeMap::new(),
+            bad_token_failure: None,
             next_id: 1,
             clock_ms: 0,
             client_log_dropped: 0,
@@ -195,6 +201,73 @@ impl Relay {
         Ok(Upgraded { id, evicted })
     }
 
+    /// The current transport read limit. Adapters apply this before reassembly.
+    pub fn read_limit(&self, id: ConnId) -> Option<usize> {
+        let conn = self.conns.get(&id).filter(|c| !c.closing)?;
+        Some(if conn.phase == Phase::Live {
+            read_limit(conn.role.kind())
+        } else {
+            PREAUTH_READ_LIMIT
+        })
+    }
+
+    /// Processes text using the deployment's shared gate authentication budget.
+    /// Adapters must use this entry point so HTTP and WebSocket token failures
+    /// consume the same per-prefix allowance.
+    pub fn on_text_with_gate(
+        &mut self,
+        id: ConnId,
+        text: &str,
+        now_ms: u64,
+        rng: &mut dyn RelayRng,
+        gate: &mut Gate,
+    ) -> Vec<Action> {
+        let Some(conn) = self.open_conn(id) else {
+            return Vec::new();
+        };
+        let token_attempt = Self::token_attempt(&conn, text);
+        let over_budget = token_attempt && !gate.auth_prefix_allowed(conn.prefix, now_ms);
+        if let Some(out) = self.refuse_over_budget(id, text, over_budget, now_ms) {
+            return out;
+        }
+        let out = self.on_text_unchecked(id, text, now_ms, rng);
+        if token_attempt && self.bad_token_failure == Some(id) {
+            gate.record_auth_prefix_failure(conn.prefix, now_ms);
+        }
+        out
+    }
+
+    /// A failed token attempt from a prefix past its failure budget is refused here without
+    /// further work. A correct token always goes on to the hello, whatever the budget.
+    fn refuse_over_budget(
+        &mut self,
+        id: ConnId,
+        text: &str,
+        over_budget: bool,
+        now_ms: u64,
+    ) -> Option<Vec<Action>> {
+        if !over_budget || self.supplied_token_matches(text) {
+            return None;
+        }
+        self.clock_ms = self.clock_ms.max(now_ms);
+        let mut out = Vec::new();
+        self.hello_refused(id, "hello.auth-rate-limited", &mut out);
+        Some(out)
+    }
+
+    fn supplied_token_matches(&self, text: &str) -> bool {
+        util::parse_object(text).is_some_and(|m| self.token_matches(util::text_of(&m, "token")))
+    }
+
+    fn token_attempt(conn: &Conn, text: &str) -> bool {
+        conn.phase == Phase::Hello
+            && (conn.role == Role::VersionProbe
+                || (conn.role == Role::Host
+                    && text.len() <= HELLO_LIMIT
+                    && util::parse_object(text)
+                        .is_some_and(|m| !util::text_of(&m, "token").is_empty())))
+    }
+
     /// Logs an upgrade the relay answers with HTTP 404.
     fn upgrade_refused(&self, class: &'static str, role: Role, pc: Option<&str>) -> Reject {
         self.log(
@@ -208,6 +281,8 @@ impl Relay {
 
     /// A text frame arrived on `id`. `rng` supplies the register challenge,
     /// tickets, the viewer epoch and TURN credential suffixes.
+    /// Standalone callers get the default token-failure budget; deployments use
+    /// [`Self::on_text_with_gate`] to share it with HTTP authentication.
     pub fn on_text(
         &mut self,
         id: ConnId,
@@ -215,12 +290,50 @@ impl Relay {
         now_ms: u64,
         rng: &mut dyn RelayRng,
     ) -> Vec<Action> {
+        let Some(conn) = self.open_conn(id) else {
+            return Vec::new();
+        };
+        let token_attempt = Self::token_attempt(&conn, text);
+        self.auth_failures
+            .retain(|_, (start, _)| now_ms.saturating_sub(*start) < 600_000);
+        let over_budget = token_attempt
+            && self
+                .auth_failures
+                .get(&conn.prefix)
+                .is_some_and(|(_, failures)| *failures >= 5);
+        if let Some(out) = self.refuse_over_budget(id, text, over_budget, now_ms) {
+            return out;
+        }
+        let out = self.on_text_unchecked(id, text, now_ms, rng);
+        if token_attempt && self.bad_token_failure == Some(id) {
+            crate::gate::count_failure(&mut self.auth_failures, conn.prefix, now_ms);
+        }
+        out
+    }
+
+    fn on_text_unchecked(
+        &mut self,
+        id: ConnId,
+        text: &str,
+        now_ms: u64,
+        rng: &mut dyn RelayRng,
+    ) -> Vec<Action> {
         let mut out = Vec::new();
+        self.bad_token_failure = None;
         self.clock_ms = self.clock_ms.max(now_ms);
         let Some(conn) = self.open_conn(id) else {
             return out;
         };
         let pre_auth = conn.phase != Phase::Live;
+        if pre_auth && now_ms >= conn.deadline_ms {
+            let class = if conn.phase == Phase::Hello {
+                "timeout.hello"
+            } else {
+                "timeout.proof"
+            };
+            self.hello_refused(id, class, &mut out);
+            return out;
+        }
         if pre_auth && text.len() > HELLO_LIMIT {
             self.hello_refused(id, "hello.oversize", &mut out);
             return out;
