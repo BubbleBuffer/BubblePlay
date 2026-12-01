@@ -2,7 +2,7 @@
 # host/tests/hung_foreground_input.rs can drive the real host -> helper path.
 # Refuses to run outside GitHub Actions: it writes Program Files, HKLM and a
 # SYSTEM scheduled task.
-param([Parameter(Mandatory)][string]$Exe)
+param([Parameter(Mandatory)][string]$Exe, [string]$ClientExe)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'ci-install-secure-helper.ps1 runs on GitHub-hosted runners only.' }
 
@@ -37,6 +37,13 @@ $helper = Join-Path $agent 'bubbleplay_secure_helper.exe'
 Copy-Item -LiteralPath $Exe -Destination $helper -Force
 New-Item -ItemType Directory -Force $logs | Out-Null
 Set-AdministratorsOwner $helper
+# The helper admits clients only from the protected install, so the test client runs from a protected copy.
+if ($ClientExe) {
+    $client = Join-Path $machine 'hung_foreground_input.exe'
+    Copy-Item -LiteralPath $ClientExe -Destination $client -Force
+    Set-AdministratorsOwner $client
+    if ($env:GITHUB_ENV) { "HUNG_FOREGROUND_TEST_EXE=$client" | Add-Content -Path $env:GITHUB_ENV }
+}
 Set-AdministratorsOwner $logs
 
 $action = New-ScheduledTaskAction -Execute $helper -Argument '--launch' -WorkingDirectory $agent

@@ -276,12 +276,23 @@ jobs:
         run: |
           cargo build --locked --offline --manifest-path host/Cargo.toml --bin bubbleplay_secure_helper
           if ($LASTEXITCODE -ne 0) { throw 'secure helper build failed' }
-          ./host/scripts/ci-install-secure-helper.ps1 -Exe host/target/debug/bubbleplay_secure_helper.exe
+          # The helper admits clients only from the protected install, so the test runs from a protected copy.
+          $built = cargo test --locked --offline --manifest-path host/Cargo.toml --test hung_foreground_input --no-run --message-format=json
+          if ($LASTEXITCODE -ne 0) { throw 'building hung_foreground_input failed' }
+          $client = ($built | ForEach-Object { try { $_ | ConvertFrom-Json } catch { } } |
+            Where-Object { $_.executable -and $_.target.name -eq 'hung_foreground_input' } | Select-Object -Last 1).executable
+          if (-not $client) { throw 'hung_foreground_input executable not found' }
+          ./host/scripts/ci-install-secure-helper.ps1 -Exe host/target/debug/bubbleplay_secure_helper.exe -ClientExe $client
       - name: Host tests and cargo check
-        env:
-          # host/tests/hung_foreground_input.rs drives this runner's interactive desktop.
-          BUBBLEPLAY_FOREGROUND_TESTS: "1"
         run: node tools/check.mjs host
+      - name: Hung foreground input through the secure helper
+        # Drives this runner's interactive desktop, from the protected copy of the test.
+        shell: pwsh
+        env:
+          BUBBLEPLAY_FOREGROUND_TESTS: "1"
+        run: |
+          & $env:HUNG_FOREGROUND_TEST_EXE --nocapture
+          if ($LASTEXITCODE -ne 0) { throw 'hung_foreground_input failed' }
       - name: Admin agent e2e (basic-user token)
         # Creates a local user: runs on the hosted runner only.
         # The hosted runner account is an elevated administrator and the dev agent refuses to run
