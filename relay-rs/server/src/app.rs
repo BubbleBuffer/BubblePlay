@@ -115,7 +115,7 @@ async fn dispatch(
                 && header_str(&parts.headers, "origin") == Some(state.public_origin.as_str())
                 && route_for_path(path).is_some();
             if browser_socket {
-                return refused_socket(&state, &mut parts, client);
+                return refused_socket(&mut parts);
             }
             StatusCode::NOT_FOUND.into_response()
         }
@@ -214,7 +214,7 @@ fn dropped() -> Response {
 /// Accepts a refused browser socket and closes it 1008 "not approved". A failed upgrade
 /// reaches the browser as a bare 1006, and the browser reconnects in a loop. A 1008 tells it to
 /// stop.
-fn refused_socket(state: &AppState, parts: &mut Parts, client: std::net::IpAddr) -> Response {
+fn refused_socket(parts: &mut Parts) -> Response {
     bp_relay_core::log::emit(
         bp_relay_core::log::Level::Warn,
         now_ms(),
@@ -223,18 +223,10 @@ fn refused_socket(state: &AppState, parts: &mut Parts, client: std::net::IpAddr)
         None,
         json!({"class": "gate.refused", "status": 1008, "reason": REFUSED_REASON}),
     );
-    let Some(route) = route_for_path(parts.uri.path()) else {
+    if route_for_path(parts.uri.path()).is_none() {
         return StatusCode::NOT_FOUND.into_response();
-    };
-    let (pc, epoch) = query_values(parts.uri.query());
-    // This slot can only send the refusal close. It never processes a hello.
-    let req = UpgradeRequest {
-        route,
-        pc,
-        epoch,
-        viewer_authorized: true,
-    };
-    crate::socket::accept_refused(state.clone(), parts, req, client)
+    }
+    crate::socket::accept_refused(parts)
 }
 
 /// What a browser the gate did not approve is told.
@@ -293,13 +285,9 @@ fn healthz(state: &Shared, peer: SocketAddr, headers: &HeaderMap, head: bool) ->
         return StatusCode::NOT_FOUND.into_response();
     }
     let local = peer.ip().is_loopback() && !trusted_proxy;
-    let mut gate = state.gate();
-    let allowed = local
-        || (gate.auth_allowed(client, now_ms()) && bearer_matches(headers, &state.admin_token));
-    if !allowed && !bearer_matches(headers, &state.admin_token) {
-        gate.record_auth_failure(client, now_ms());
-    }
-    if !allowed {
+    // The credential is checked first: a correct bearer passes whatever the prefix's failures.
+    if !local && !bearer_matches(headers, &state.admin_token) {
+        state.gate().record_auth_failure(client, now_ms());
         return StatusCode::NOT_FOUND.into_response();
     }
     let body = if head { "" } else { "ok" };
@@ -349,12 +337,8 @@ async fn admin(
     client: std::net::IpAddr,
 ) -> Response {
     {
-        let mut gate = state.gate();
-        if !gate.auth_allowed(client, now_ms()) {
-            return StatusCode::NOT_FOUND.into_response();
-        }
         if !bearer_matches(headers, &state.admin_token) {
-            gate.record_auth_failure(client, now_ms());
+            state.gate().record_auth_failure(client, now_ms());
             return StatusCode::NOT_FOUND.into_response();
         }
     }

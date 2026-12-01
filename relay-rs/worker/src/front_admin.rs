@@ -127,21 +127,18 @@ impl crate::Relay {
         self.bearer_allowed(authorization, client)
     }
 
-    /// Checks the admin bearer against the per-prefix auth-failure budget; a wrong bearer counts
-    /// as a failure. Platform requests carry a client address; a local health probe may omit it,
-    /// still needs the bearer, and never creates a budget entry. `None` when not ready.
+    /// Checks the admin bearer first: a correct one passes whatever the prefix's failures. A wrong
+    /// one counts against the shared per-prefix budget. Platform requests carry a client address;
+    /// a local health probe may omit it, still needs the bearer, and never creates a budget entry.
+    /// `None` when not ready.
     fn bearer_allowed(&self, authorization: Option<&str>, client: Option<IpAddr>) -> Option<bool> {
         let mut guard = self.live.borrow_mut();
         let live = guard.as_mut()?;
-        let now = now_ms();
-        if client.is_some_and(|client| !live.gate.auth_allowed(client, now)) {
-            return Some(false);
-        }
         if http::bearer_matches(authorization, &live.admin_token) {
             return Some(true);
         }
         if let Some(client) = client {
-            live.gate.record_auth_failure(client, now);
+            live.gate.record_auth_failure(client, now_ms());
         }
         Some(false)
     }

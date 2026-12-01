@@ -45,7 +45,7 @@ async function withRelay(dir, fn, options = {}) {
   }
 }
 
-test('m3 health and admin bearer failures share one prefix budget', { timeout: CASE_TIMEOUT_MS }, async () => {
+test('m3 health and admin bearer failures share one prefix budget and never block a correct bearer', { timeout: CASE_TIMEOUT_MS }, async () => {
   const ip = freshClientIp();
   const targets = ['/healthz', '/__gate/manage/pcs', '/healthz', '/__gate/manage/pcs', '/healthz'];
   for (const target of targets) {
@@ -56,7 +56,7 @@ test('m3 health and admin bearer failures share one prefix budget', { timeout: C
   for (const target of ['/healthz', '/__gate/manage/pcs']) {
     assert.equal((await httpRequest(relay.port, {
       path: target, ip, headers: { Authorization: `Bearer ${ADMIN}` },
-    })).status, 404, 'valid credentials remain blocked until this prefix budget resets');
+    })).status, 200, 'a correct credential passes whatever the failure count');
   }
   const other = await httpRequest(relay.port, {
     path: '/healthz', ip: freshClientIp(), headers: { Authorization: `Bearer ${ADMIN}` },

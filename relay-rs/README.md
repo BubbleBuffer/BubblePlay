@@ -63,8 +63,9 @@ are an error. Every validation error names the field it is about.
 | `token` | required | The first-registration ticket, at least 32 bytes (`MIN_SECRET_BYTES`). `BP_RELAY_TOKEN` overrides it. |
 | `admin_token` | required | Bearer token for `/healthz` from outside loopback and the admin API, at least 32 bytes. `BP_RELAY_ADMIN_TOKEN` overrides it. |
 | `max_connections` | `32` | At least 1. Enforced by the relay core. Pending sockets are capped separately (see below). |
-| `ntfy_publish_limit` / `ntfy_publish_window_s` | `10` / `600` | Positive integers. Approval notifications the relay publishes in a window, shared across prefixes. Past it, a new navigation is dropped without a publish. |
-| `auth_failure_limit` / `auth_failure_window_s` | `5` / `600` | Positive integers. Failed bearer or token checks per client prefix in a window, shared by `/healthz`, the admin API and the registration and version-probe tokens. A prefix over the limit is refused even with a valid credential until the window ends. |
+| `ntfy_publish_limit` / `ntfy_publish_window_s` | `30` / `600` | Positive integers. Approval notifications the relay publishes in a window, shared across prefixes. Past it, a new navigation is dropped without a publish. |
+| `ntfy_prefix_limit` | `2` | Positive integer. How many of those notifications one client prefix may cause in the window, so one or two prefixes cannot use up the owner's notifications. |
+| `auth_failure_limit` / `auth_failure_window_s` | `5` / `600` | Positive integers. Failed bearer or token checks per client prefix in a window, shared by `/healthz`, the admin API and the registration and version-probe tokens. A correct credential always passes; only failed attempts count, and a prefix past the limit gets a cheap refusal for further failed attempts until the window ends. A full table evicts the oldest window and never refuses a prefix for lack of room. |
 | `approval_ttl_s` | `90` | Must be 30 to 120 seconds. |
 | `trusted_proxy_cidrs` | `[]` | CIDR ranges of reverse proxies. `X-Forwarded-For` is read only when the direct peer is in one of them. |
 | `turn` | none | Optional. `host`, `secret` (at least 32 bytes) and `ttl_s` (default `21600`, 300 to 86400). |
@@ -85,16 +86,21 @@ at most 64 KiB per frame and per message until the relay authenticates it, then 
 16 KiB. Cloudflare delivers complete WebSocket messages, so its adapter applies the same checks
 after delivery and cannot lower the platform's receive-buffer limit.
 
-The Worker reads `MAX_CONNECTIONS`, `NTFY_PUBLISH_LIMIT`, `NTFY_PUBLISH_WINDOW_S`, `AUTH_FAILURE_LIMIT` and `AUTH_FAILURE_WINDOW_S` with the same defaults.
+The Worker reads `MAX_CONNECTIONS`, `NTFY_PUBLISH_LIMIT`, `NTFY_PUBLISH_WINDOW_S`, `NTFY_PREFIX_LIMIT`, `AUTH_FAILURE_LIMIT` and `AUTH_FAILURE_WINDOW_S` with the same defaults.
 Rate counters live in memory and reset on restart or Durable Object hibernation. On the Worker the
 failure budget of `/healthz` and the admin API lives in the front object; the registration and
 version-probe token failures count in the budget of the PC's own object (see "Two Durable Object
-classes" below), so the two do not share one allowance there.
+classes" below), so the two do not share one allowance there. The per-PC objects hold no gate, so
+`AUTH_FAILURE_LIMIT` and `AUTH_FAILURE_WINDOW_S` apply to `/healthz` and the admin API only. The
+WebSocket token failures use a fixed allowance inside each PC's object (5 per 10 minutes), because
+that object has no gate to share.
+
+The native server speaks HTTP/1.1 only. Put a reverse proxy in front of it for HTTP/2.
 
 **The gate binds an approval to the browser that asked for it.** An unapproved navigation (a GET
 with `Sec-Fetch-Mode: navigate` and `Sec-Fetch-Dest: document`; anything else gets a plain 403)
 that opens an approval is answered with a 302 to the same URL and a random `__Host-bp_wait`
-cookie (Secure, HttpOnly, SameSite=Strict). The approval keeps the cookie's SHA-256 and the
+cookie (Secure, HttpOnly, SameSite=Lax, so a first visit from a link on another site still carries it after the redirect). The approval keeps the cookie's SHA-256 and the
 client prefix. The browser's follow-up request, which carries the cookie, is held. Joining the
 waiting approval and claiming an approved one after the hold both need the cookie and the original
 prefix, so another browser behind the same NAT is dropped, not admitted.

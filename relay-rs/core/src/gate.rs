@@ -36,10 +36,11 @@ use crate::presence::PRESENCE_PATH;
 use crate::rng::RelayRng;
 
 mod helpers;
+pub(crate) use helpers::count_failure;
 use helpers::{
-    common_headers, cookie_hashes, forbidden, hashes_equal, is_canonical_origin, is_navigation,
-    no_content, ntfy_publish, random_string, random_token, set_cookie, sha256, too_many_requests,
-    wait_cookie_hash,
+    at_limit, common_headers, cookie_hashes, expire, forbidden, hashes_equal, is_canonical_origin,
+    is_navigation, no_content, ntfy_publish, random_string, random_token, set_cookie, sha256,
+    too_many_requests, validate_rates, wait_cookie_hash,
 };
 
 /// Name of the gate cookie. The `__Host-` prefix forces Secure and Path=/.
@@ -76,9 +77,11 @@ pub struct RateLimit {
 }
 
 pub const DEFAULT_NTFY_RATE: RateLimit = RateLimit {
-    limit: 10,
+    limit: 30,
     window_ms: 600_000,
 };
+/// Approval notifications one client prefix may cause per ntfy window.
+pub const DEFAULT_NTFY_PREFIX_LIMIT: u32 = 2;
 pub const DEFAULT_AUTH_FAILURE_RATE: RateLimit = RateLimit {
     limit: 5,
     window_ms: 600_000,
@@ -118,6 +121,8 @@ pub struct GateConfig {
     pub approval_ttl_secs: u64,
     pub ntfy: Option<NtfyConfig>,
     pub ntfy_rate: RateLimit,
+    /// Notifications per client prefix in the `ntfy_rate` window.
+    pub ntfy_prefix_limit: u32,
     pub auth_failure_rate: RateLimit,
 }
 
@@ -367,6 +372,7 @@ pub struct Gate {
     decision_rates: BTreeMap<Prefix, (u64, u32)>,
     auth_failures: BTreeMap<Prefix, (u64, u32)>,
     ntfy_rate: Option<(u64, u32)>,
+    ntfy_prefixes: BTreeMap<Prefix, (u64, u32)>,
 }
 
 impl Gate {
@@ -377,14 +383,7 @@ impl Gate {
         persisted: GateSnapshot,
         now_ms: u64,
     ) -> Result<Self, ConfigError> {
-        for (name, rate) in [
-            ("ntfy_rate", config.ntfy_rate),
-            ("auth_failure_rate", config.auth_failure_rate),
-        ] {
-            if rate.limit == 0 || rate.window_ms == 0 {
-                return Err(ConfigError::InvalidRateLimit(name));
-            }
-        }
+        validate_rates(&config)?;
         if !(MIN_APPROVAL_TTL_SECS..=MAX_APPROVAL_TTL_SECS).contains(&config.approval_ttl_secs) {
             return Err(ConfigError::ApprovalTtlOutOfRange(config.approval_ttl_secs));
         }
@@ -425,6 +424,7 @@ impl Gate {
             decision_rates: BTreeMap::new(),
             auth_failures: BTreeMap::new(),
             ntfy_rate: None,
+            ntfy_prefixes: BTreeMap::new(),
         })
     }
 
@@ -442,10 +442,9 @@ impl Gate {
 
     pub fn auth_prefix_allowed(&mut self, prefix: Prefix, now_ms: u64) -> bool {
         self.sweep(now_ms);
-        match self.auth_failures.get(&prefix) {
-            Some((_, count)) => *count < self.config.auth_failure_rate.limit,
-            None => self.auth_failures.len() < MAX_TRACKED_PREFIXES,
-        }
+        self.auth_failures
+            .get(&prefix)
+            .is_none_or(|(_, count)| *count < self.config.auth_failure_rate.limit)
     }
 
     /// Record only an actual failed credential check, sharing the same prefix
@@ -456,13 +455,7 @@ impl Gate {
 
     pub fn record_auth_prefix_failure(&mut self, prefix: Prefix, now_ms: u64) {
         self.sweep(now_ms);
-        if !self.auth_failures.contains_key(&prefix)
-            && self.auth_failures.len() >= MAX_TRACKED_PREFIXES
-        {
-            return;
-        }
-        let entry = self.auth_failures.entry(prefix).or_insert((now_ms, 0));
-        entry.1 = entry.1.saturating_add(1);
+        count_failure(&mut self.auth_failures, prefix, now_ms);
     }
 
     /// The cookie records to persist. Pending approvals are not included.
@@ -783,6 +776,10 @@ impl Gate {
         {
             return Verdict::Drop;
         }
+        if at_limit(&self.ntfy_prefixes, prefix, self.config.ntfy_prefix_limit) {
+            return Verdict::Drop;
+        }
+        count_failure(&mut self.ntfy_prefixes, prefix, req.now_ms);
         let id = random_string(rng, 16);
         let approve = random_token(rng);
         let deny = random_token(rng);
@@ -805,7 +802,7 @@ impl Gate {
         headers.push((
             "Set-Cookie".into(),
             format!(
-                "{WAIT_COOKIE_NAME}={wait}; Max-Age={}; Path=/; Secure; HttpOnly; SameSite=Strict",
+                "{WAIT_COOKIE_NAME}={wait}; Max-Age={}; Path=/; Secure; HttpOnly; SameSite=Lax",
                 self.config.approval_ttl_secs.saturating_mul(2)
             ),
         ));
@@ -887,9 +884,12 @@ impl Gate {
         self.cooldowns.retain(|_, until| *until > now_ms);
         self.decision_rates
             .retain(|_, (start, _)| now_ms.saturating_sub(*start) < DECISION_WINDOW_MS);
-        self.auth_failures.retain(|_, (start, _)| {
-            now_ms.saturating_sub(*start) < self.config.auth_failure_rate.window_ms
-        });
+        expire(
+            &mut self.auth_failures,
+            now_ms,
+            self.config.auth_failure_rate,
+        );
+        expire(&mut self.ntfy_prefixes, now_ms, self.config.ntfy_rate);
         if self.ntfy_rate.is_some_and(|(start, _)| {
             now_ms.saturating_sub(start) >= self.config.ntfy_rate.window_ms
         }) {

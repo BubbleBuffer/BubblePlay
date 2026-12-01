@@ -33,8 +33,13 @@ fn standalone_token_failures_are_limited_without_blocking_registered_host_proofs
         assert_eq!(closed(&out, id), refused());
         h.close(id);
     }
-    let (id, out) = h.host_hello(&a, Some(TOKEN));
+    // Past the budget a wrong token gets the cheap refusal, but the correct one still passes.
+    let (id, out) = h.host_hello(&a, Some("wrong"));
     assert_eq!(closed(&out, id), refused());
+    h.close(id);
+    let (id, out) = h.host_hello(&a, Some(TOKEN));
+    assert!(challenge_nonce(&out, id).is_some());
+    h.close(id);
     let (_, out) = h.register_host(&a, None);
     assert!(
         out.iter()
@@ -48,7 +53,8 @@ fn standalone_token_failures_are_limited_without_blocking_registered_host_proofs
 #[test]
 fn hello_bad_token_consumes_the_same_gate_budget_as_http_failures() {
     use bp_relay_core::gate::{
-        DEFAULT_AUTH_FAILURE_RATE, DEFAULT_NTFY_RATE, Gate, GateConfig, GateSnapshot,
+        DEFAULT_AUTH_FAILURE_RATE, DEFAULT_NTFY_PREFIX_LIMIT, DEFAULT_NTFY_RATE, Gate, GateConfig,
+        GateSnapshot,
     };
     let mut h = Harness::new();
     let mut gate = Gate::new(
@@ -57,6 +63,7 @@ fn hello_bad_token_consumes_the_same_gate_budget_as_http_failures() {
             approval_ttl_secs: 90,
             ntfy: None,
             ntfy_rate: DEFAULT_NTFY_RATE,
+            ntfy_prefix_limit: DEFAULT_NTFY_PREFIX_LIMIT,
             auth_failure_rate: DEFAULT_AUTH_FAILURE_RATE,
         },
         GateSnapshot::default(),
@@ -85,15 +92,6 @@ fn hello_bad_token_consumes_the_same_gate_budget_as_http_failures() {
         &mut h.rng,
         &mut gate,
     );
-    assert_eq!(closed(&out, id), refused());
-    h.client = "203.0.113.1".parse().unwrap();
-    let id = h.upgrade(req(Route::HostVersionWs, None, None, false));
-    let out = h.relay.on_text_with_gate(
-        id,
-        &json!({"type":"hello","role":"version-probe","token":TOKEN}).to_string(),
-        h.now,
-        &mut h.rng,
-        &mut gate,
-    );
+    // The correct token passes whatever the prefix's failure count.
     hello_ok(&out, id);
 }

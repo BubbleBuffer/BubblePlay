@@ -7,8 +7,8 @@ use std::net::IpAddr;
 
 use bp_relay_core::RelayRng;
 use bp_relay_core::gate::{
-    DEFAULT_AUTH_FAILURE_RATE, DEFAULT_NTFY_RATE, GATE_HOLD_MS, Gate, GateConfig, GateEffect,
-    GateSnapshot, Hold, HoldCheck, NtfyConfig, Request, Response, Verdict,
+    DEFAULT_AUTH_FAILURE_RATE, DEFAULT_NTFY_PREFIX_LIMIT, DEFAULT_NTFY_RATE, GATE_HOLD_MS, Gate,
+    GateConfig, GateEffect, GateSnapshot, Hold, HoldCheck, NtfyConfig, Request, Response, Verdict,
 };
 
 pub const ORIGIN: &str = "https://relay.example";
@@ -61,6 +61,7 @@ pub fn config(ntfy: bool) -> GateConfig {
         public_origin: ORIGIN.to_string(),
         approval_ttl_secs: 90,
         ntfy_rate: DEFAULT_NTFY_RATE,
+        ntfy_prefix_limit: DEFAULT_NTFY_PREFIX_LIMIT,
         auth_failure_rate: DEFAULT_AUTH_FAILURE_RATE,
         ntfy: ntfy.then(|| NtfyConfig {
             url: "https://ntfy.example".into(),

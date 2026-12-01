@@ -340,7 +340,7 @@ fn gate_ntfy_budget_is_global_and_resets_after_ten_minutes() {
     let mut rng = TestRng::new(511);
     // Free every pending slot immediately: this tests the publish budget,
     // rather than the simultaneous-pending cap or the per-prefix cooldown.
-    for index in 0..10 {
+    for index in 0..DEFAULT_NTFY_RATE.limit as usize {
         let now = T0 + index as u64;
         let (response, effects) =
             handled_parts(gate.handle(&mut rng, &req("GET", "/", &client(index), now)));
@@ -348,14 +348,14 @@ fn gate_ntfy_budget_is_global_and_resets_after_ten_minutes() {
         let (_, deny) = bearer_tokens(&effects[0]);
         decide(&mut gate, &mut rng, &deny, "deny", DECIDER, now);
     }
-    assert!(gate.pending_ids(T0 + 10).is_empty());
+    assert!(gate.pending_ids(T0 + 100).is_empty());
     assert_eq!(
         gate.handle(
             &mut rng,
             &req(
                 "GET",
                 "/",
-                &client(11),
+                &client(1000),
                 T0 + DEFAULT_NTFY_RATE.window_ms - 1
             )
         ),
@@ -363,7 +363,7 @@ fn gate_ntfy_budget_is_global_and_resets_after_ten_minutes() {
     );
     let (_, effects) = handled_parts(gate.handle(
         &mut rng,
-        &req("GET", "/", &client(11), T0 + DEFAULT_NTFY_RATE.window_ms),
+        &req("GET", "/", &client(1000), T0 + DEFAULT_NTFY_RATE.window_ms),
     ));
     assert_eq!(effects.len(), 1);
 }
@@ -414,7 +414,33 @@ fn gate_auth_failure_default_is_five_per_prefix_for_ten_minutes_and_map_is_bound
     for index in 0..MAX_TRACKED_PREFIXES {
         gate.record_auth_failure(ip(&client(index)), T0 + 600_000);
     }
-    assert!(!gate.auth_allowed(ip(OTHER_PREFIX), T0 + 600_001));
+    // A full table never refuses a fresh prefix: it evicts the oldest window and tracks it.
+    assert!(gate.auth_allowed(ip(OTHER_PREFIX), T0 + 600_001));
     assert!(gate.auth_allowed(ip(&client(0)), T0 + 600_001));
-    assert!(gate.auth_allowed(ip(OTHER_PREFIX), T0 + 1_200_000));
+    for _ in 0..5 {
+        gate.record_auth_failure(ip(OTHER_PREFIX), T0 + 600_001);
+    }
+    assert!(!gate.auth_allowed(ip(OTHER_PREFIX), T0 + 600_002));
+    assert!(gate.auth_allowed(ip(OTHER_PREFIX), T0 + 1_200_001));
+}
+
+#[test]
+fn gate_ntfy_budget_is_two_per_prefix_so_one_prefix_cannot_use_up_the_owner_s_prompts() {
+    let mut gate = new_gate();
+    let mut rng = TestRng::new(513);
+    // Two prompts from one prefix, each denied at once so only the prefix budget remains.
+    for step in 0..2u64 {
+        let now = T0 + step * 100_000;
+        let (_, effects) = handled_parts(gate.handle(&mut rng, &req("GET", "/", CLIENT, now)));
+        assert_eq!(effects.len(), 1);
+        let (_, deny) = bearer_tokens(&effects[0]);
+        decide(&mut gate, &mut rng, &deny, "deny", DECIDER, now);
+    }
+    let later = T0 + 200_000;
+    assert_eq!(
+        gate.handle(&mut rng, &req("GET", "/", CLIENT, later)),
+        Verdict::Drop
+    );
+    let (_, effects) = handled_parts(gate.handle(&mut rng, &req("GET", "/", OTHER_PREFIX, later)));
+    assert_eq!(effects.len(), 1);
 }

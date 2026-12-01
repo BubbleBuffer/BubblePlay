@@ -96,10 +96,14 @@ NTFY_TOPIC = "replace-with-your-topic"
 APPROVAL_TTL_S = "90"
 # Authenticated socket cap. Every cap, rate limit and window below must be positive.
 MAX_CONNECTIONS = "32"
-# Relay-wide approval prompt budget; exhausted navigations are dropped without publishing.
-NTFY_PUBLISH_LIMIT = "10"
+# Relay-wide approval prompt budget, and the share one client prefix may use of it;
+# exhausted navigations are dropped without publishing.
+NTFY_PUBLISH_LIMIT = "30"
 NTFY_PUBLISH_WINDOW_S = "600"
-# Shared per-prefix allowance for invalid health/admin/decision/registration/probe bearers.
+NTFY_PREFIX_LIMIT = "2"
+# Failed health/admin/decision/registration/probe bearers allowed per client prefix. A correct
+# credential always passes. These two settings do not reach the per-PC objects: they hold no
+# gate, so WebSocket token failures use a fixed in-object allowance of 5 per 10 minutes.
 AUTH_FAILURE_LIMIT = "5"
 AUTH_FAILURE_WINDOW_S = "600"
 

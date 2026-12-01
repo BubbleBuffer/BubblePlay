@@ -46,35 +46,9 @@ pub fn accept(
     req: UpgradeRequest,
     client: IpAddr,
 ) -> Response {
-    accept_inner(state, parts, req, client, false)
-}
-
-pub fn accept_refused(
-    state: Arc<Shared>,
-    parts: &mut Parts,
-    req: UpgradeRequest,
-    client: IpAddr,
-) -> Response {
-    accept_inner(state, parts, req, client, true)
-}
-
-fn accept_inner(
-    state: Arc<Shared>,
-    parts: &mut Parts,
-    req: UpgradeRequest,
-    client: IpAddr,
-    refused: bool,
-) -> Response {
-    let mut request = axum::http::Request::new(());
-    *request.method_mut() = parts.method.clone();
-    *request.version_mut() = parts.version;
-    *request.headers_mut() = parts.headers.clone();
-    let response = match create_response(&request) {
-        Ok(response) => response,
-        Err(_) => return StatusCode::BAD_REQUEST.into_response(),
-    };
-    let Some(upgrade) = parts.extensions.remove::<hyper::upgrade::OnUpgrade>() else {
-        return StatusCode::BAD_REQUEST.into_response();
+    let (response, upgrade) = match handshake(parts) {
+        Ok(handshake) => handshake,
+        Err(status) => return status.into_response(),
     };
     let result = state.relay().upgrade(req, client, now_ms());
     let id = match result {
@@ -91,27 +65,58 @@ fn accept_inner(
                 .read_buffer_size(4096)
                 .max_message_size(Some(bp_relay_core::limits::MEDIA_LIMIT))
                 .max_frame_size(Some(bp_relay_core::limits::MEDIA_LIMIT));
-            let mut socket = WebSocketStream::from_raw_socket(
+            let socket = WebSocketStream::from_raw_socket(
                 FrameLimit::new(TokioIo::new(upgraded)),
                 Role::Server,
                 Some(config),
             )
             .await;
-            if refused {
-                let frame = CloseFrame {
-                    code: 1008.into(),
-                    reason: bp_relay_core::relay::reasons::NOT_APPROVED.into(),
-                };
-                let _ =
-                    tokio::time::timeout(CLOSE_TIMEOUT, socket.send(Message::Close(Some(frame))))
-                        .await;
-            } else {
-                run_socket(state.clone(), id, socket, wiring).await;
-            }
+            run_socket(state.clone(), id, socket, wiring).await;
         }
         state.close_socket(id).await;
     });
-    response.map(|_| axum::body::Body::empty())
+    response
+}
+
+/// Accepts a browser socket the gate refused and closes it 1008 "not approved". The relay is not
+/// consulted: the socket takes no pre-auth slot and an unknown pc or stale epoch cannot turn the
+/// answer into a 404, which a browser would retry in a loop.
+pub fn accept_refused(parts: &mut Parts) -> Response {
+    let (response, upgrade) = match handshake(parts) {
+        Ok(handshake) => handshake,
+        Err(status) => return status.into_response(),
+    };
+    tokio::spawn(async move {
+        if let Ok(upgraded) = upgrade.await {
+            let mut socket = WebSocketStream::from_raw_socket(
+                TokioIo::new(upgraded),
+                Role::Server,
+                Some(WebSocketConfig::default().read_buffer_size(4096)),
+            )
+            .await;
+            let frame = CloseFrame {
+                code: 1008.into(),
+                reason: bp_relay_core::relay::reasons::NOT_APPROVED.into(),
+            };
+            let _ =
+                tokio::time::timeout(CLOSE_TIMEOUT, socket.send(Message::Close(Some(frame)))).await;
+        }
+    });
+    response
+}
+
+/// Validates the WebSocket handshake headers before anything is reserved.
+fn handshake(parts: &mut Parts) -> Result<(Response, hyper::upgrade::OnUpgrade), StatusCode> {
+    let mut request = axum::http::Request::new(());
+    *request.method_mut() = parts.method.clone();
+    *request.version_mut() = parts.version;
+    *request.headers_mut() = parts.headers.clone();
+    let response = create_response(&request).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let upgrade = parts
+        .extensions
+        .remove::<hyper::upgrade::OnUpgrade>()
+        .ok_or(StatusCode::BAD_REQUEST)?;
+    Ok((response.map(|_| axum::body::Body::empty()), upgrade))
 }
 
 async fn run_socket(state: Arc<Shared>, id: ConnId, socket: Socket, wiring: Wiring) {

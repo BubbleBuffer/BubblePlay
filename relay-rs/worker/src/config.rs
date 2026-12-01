@@ -3,8 +3,8 @@
 
 use bp_device_key::relay_origin;
 use bp_relay_core::gate::{
-    DEFAULT_AUTH_FAILURE_RATE, DEFAULT_NTFY_RATE, GATE_HOLD_MS, GateConfig, MAX_APPROVAL_TTL_SECS,
-    MIN_APPROVAL_TTL_SECS, NtfyConfig, RateLimit,
+    DEFAULT_AUTH_FAILURE_RATE, DEFAULT_NTFY_PREFIX_LIMIT, DEFAULT_NTFY_RATE, GATE_HOLD_MS,
+    GateConfig, MAX_APPROVAL_TTL_SECS, MIN_APPROVAL_TTL_SECS, NtfyConfig, RateLimit,
 };
 use bp_relay_core::limits::MIN_SECRET_BYTES;
 use bp_relay_core::relay::{CoreConfig, DEFAULT_MAX_CONNECTIONS, TurnConfig};
@@ -82,6 +82,12 @@ pub fn load(env: &Env) -> Result<Settings, String> {
         approval_ttl_secs,
         ntfy,
         ntfy_rate: rate_limit(env, "NTFY_PUBLISH", DEFAULT_NTFY_RATE)?,
+        ntfy_prefix_limit: u32::try_from(positive_usize(
+            env,
+            "NTFY_PREFIX_LIMIT",
+            DEFAULT_NTFY_PREFIX_LIMIT as usize,
+        )?)
+        .map_err(|_| "NTFY_PREFIX_LIMIT is too large".to_string())?,
         auth_failure_rate: rate_limit(env, "AUTH_FAILURE", DEFAULT_AUTH_FAILURE_RATE)?,
     };
     bp_relay_core::log::register_secret(&admin_token);

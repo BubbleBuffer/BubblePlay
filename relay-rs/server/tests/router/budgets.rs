@@ -17,10 +17,10 @@ async fn healthz_trusted_loopback_proxy_requires_bearer() {
 }
 
 #[tokio::test]
-async fn admin_and_healthz_share_five_failure_prefix_lockout() {
+async fn correct_bearer_passes_after_five_bad_ones_from_the_same_prefix() {
     let site = site();
     let app = app(&site.assets);
-    for i in 0..5 {
+    for i in 0..6 {
         let path = if i % 2 == 0 {
             "/__gate/manage/pcs"
         } else {
@@ -36,12 +36,6 @@ async fn admin_and_healthz_share_five_failure_prefix_lockout() {
     for path in ["/healthz", "/__gate/manage/pcs"] {
         let req = with_header(
             request("GET", path, "203.0.113.250:5000"),
-            "authorization",
-            &format!("Bearer {ADMIN}"),
-        );
-        assert_eq!(send(app.clone(), req).await.status(), StatusCode::NOT_FOUND);
-        let req = with_header(
-            request("GET", path, "198.51.100.9:5000"),
             "authorization",
             &format!("Bearer {ADMIN}"),
         );

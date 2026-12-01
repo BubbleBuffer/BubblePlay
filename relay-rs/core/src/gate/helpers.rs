@@ -205,3 +205,47 @@ pub(super) fn random_string(rng: &mut dyn RelayRng, len: usize) -> String {
 pub(super) fn random_token(rng: &mut dyn RelayRng) -> String {
     random_string(rng, 32)
 }
+
+/// Counts one event for `prefix` in a per-prefix table of `(window start, count)`. A full table
+/// evicts the entry with the oldest window first, so a fresh prefix is always tracked and never
+/// refused for lack of room.
+pub(crate) fn count_failure(table: &mut BTreeMap<Prefix, (u64, u32)>, prefix: Prefix, now_ms: u64) {
+    if !table.contains_key(&prefix) && table.len() >= MAX_TRACKED_PREFIXES {
+        let oldest = table
+            .iter()
+            .min_by_key(|(_, (start, _))| *start)
+            .map(|(prefix, _)| *prefix);
+        if let Some(oldest) = oldest {
+            table.remove(&oldest);
+        }
+    }
+    let entry = table.entry(prefix).or_insert((now_ms, 0));
+    entry.1 = entry.1.saturating_add(1);
+}
+
+/// Whether `prefix` has already used `limit` events in its current window.
+pub(super) fn at_limit(table: &BTreeMap<Prefix, (u64, u32)>, prefix: Prefix, limit: u32) -> bool {
+    table.get(&prefix).is_some_and(|(_, count)| *count >= limit)
+}
+
+/// Drops entries whose window has ended.
+pub(super) fn expire(table: &mut BTreeMap<Prefix, (u64, u32)>, now_ms: u64, rate: RateLimit) {
+    table.retain(|_, (start, _)| now_ms.saturating_sub(*start) < rate.window_ms);
+}
+
+/// Rejects zero limits and windows in the gate's budgets.
+pub(super) fn validate_rates(config: &GateConfig) -> Result<(), ConfigError> {
+    let rates = [
+        ("ntfy_rate", config.ntfy_rate),
+        ("auth_failure_rate", config.auth_failure_rate),
+    ];
+    for (name, rate) in rates {
+        if rate.limit == 0 || rate.window_ms == 0 {
+            return Err(ConfigError::InvalidRateLimit(name));
+        }
+    }
+    if config.ntfy_prefix_limit == 0 {
+        return Err(ConfigError::InvalidRateLimit("ntfy_prefix_limit"));
+    }
+    Ok(())
+}

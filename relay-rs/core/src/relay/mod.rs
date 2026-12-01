@@ -27,7 +27,7 @@ use std::collections::BTreeMap;
 use std::net::IpAddr;
 
 use crate::RelayRng;
-use crate::gate::{Gate, MAX_TRACKED_PREFIXES, Prefix};
+use crate::gate::{Gate, Prefix};
 use crate::limits::{HELLO_LIMIT, PREAUTH_READ_LIMIT};
 use crate::protocol::validate_epoch;
 use pairing::{PairFailures, PairWindow};
@@ -227,10 +227,8 @@ impl Relay {
             return Vec::new();
         };
         let token_attempt = Self::token_attempt(&conn, text);
-        if token_attempt && !gate.auth_prefix_allowed(conn.prefix, now_ms) {
-            self.clock_ms = self.clock_ms.max(now_ms);
-            let mut out = Vec::new();
-            self.hello_refused(id, "hello.auth-rate-limited", &mut out);
+        let over_budget = token_attempt && !gate.auth_prefix_allowed(conn.prefix, now_ms);
+        if let Some(out) = self.refuse_over_budget(id, text, over_budget, now_ms) {
             return out;
         }
         let out = self.on_text_unchecked(id, text, now_ms, rng);
@@ -238,6 +236,28 @@ impl Relay {
             gate.record_auth_prefix_failure(conn.prefix, now_ms);
         }
         out
+    }
+
+    /// A failed token attempt from a prefix past its failure budget is refused here without
+    /// further work. A correct token always goes on to the hello, whatever the budget.
+    fn refuse_over_budget(
+        &mut self,
+        id: ConnId,
+        text: &str,
+        over_budget: bool,
+        now_ms: u64,
+    ) -> Option<Vec<Action>> {
+        if !over_budget || self.supplied_token_matches(text) {
+            return None;
+        }
+        self.clock_ms = self.clock_ms.max(now_ms);
+        let mut out = Vec::new();
+        self.hello_refused(id, "hello.auth-rate-limited", &mut out);
+        Some(out)
+    }
+
+    fn supplied_token_matches(&self, text: &str) -> bool {
+        util::parse_object(text).is_some_and(|m| self.token_matches(util::text_of(&m, "token")))
     }
 
     fn token_attempt(conn: &Conn, text: &str) -> bool {
@@ -277,22 +297,17 @@ impl Relay {
         let token_attempt = Self::token_attempt(&conn, text);
         self.auth_failures
             .retain(|_, (start, _)| now_ms.saturating_sub(*start) < 600_000);
-        let blocked = self
-            .auth_failures
-            .get(&conn.prefix)
-            .is_some_and(|(_, n)| *n >= 5)
-            || (!self.auth_failures.contains_key(&conn.prefix)
-                && self.auth_failures.len() >= MAX_TRACKED_PREFIXES);
-        if token_attempt && blocked {
-            self.clock_ms = self.clock_ms.max(now_ms);
-            let mut out = Vec::new();
-            self.hello_refused(id, "hello.auth-rate-limited", &mut out);
+        let over_budget = token_attempt
+            && self
+                .auth_failures
+                .get(&conn.prefix)
+                .is_some_and(|(_, failures)| *failures >= 5);
+        if let Some(out) = self.refuse_over_budget(id, text, over_budget, now_ms) {
             return out;
         }
         let out = self.on_text_unchecked(id, text, now_ms, rng);
         if token_attempt && self.bad_token_failure == Some(id) {
-            let (_, failures) = self.auth_failures.entry(conn.prefix).or_insert((now_ms, 0));
-            *failures = failures.saturating_add(1);
+            crate::gate::count_failure(&mut self.auth_failures, conn.prefix, now_ms);
         }
         out
     }

@@ -65,6 +65,7 @@ pub struct Ntfy {
 pub struct Budgets {
     pub ntfy_publish_limit: u32,
     pub ntfy_publish_window_s: u32,
+    pub ntfy_prefix_limit: u32,
     pub auth_failure_limit: u32,
     pub auth_failure_window_s: u32,
 }
@@ -72,8 +73,9 @@ pub struct Budgets {
 impl Default for Budgets {
     fn default() -> Self {
         Budgets {
-            ntfy_publish_limit: 10,
+            ntfy_publish_limit: 30,
             ntfy_publish_window_s: 600,
+            ntfy_prefix_limit: 2,
             auth_failure_limit: 5,
             auth_failure_window_s: 600,
         }
@@ -152,6 +154,7 @@ impl Config {
                 self.budgets.ntfy_publish_limit,
                 self.budgets.ntfy_publish_window_s,
             ),
+            ntfy_prefix_limit: self.budgets.ntfy_prefix_limit,
             auth_failure_rate: rate(
                 self.budgets.auth_failure_limit,
                 self.budgets.auth_failure_window_s,
@@ -191,6 +194,7 @@ struct RawConfig {
     max_connections: Option<u32>,
     ntfy_publish_limit: Option<u32>,
     ntfy_publish_window_s: Option<u32>,
+    ntfy_prefix_limit: Option<u32>,
     auth_failure_limit: Option<u32>,
     auth_failure_window_s: Option<u32>,
 
@@ -271,6 +275,11 @@ pub fn parse_config(
             "ntfy_publish_window_s",
             raw.ntfy_publish_window_s,
             defaults.ntfy_publish_window_s,
+        )?,
+        ntfy_prefix_limit: positive(
+            "ntfy_prefix_limit",
+            raw.ntfy_prefix_limit,
+            defaults.ntfy_prefix_limit,
         )?,
         auth_failure_limit: positive(
             "auth_failure_limit",

@@ -60,6 +60,18 @@ pub async fn run(cfg: &Config, listener: TcpListener) -> Result<(), ServeError> 
     Ok(())
 }
 
+/// An accept error never stops the relay. A connection that was reset before it was accepted is
+/// skipped at once; any other error (descriptor exhaustion, for one) is logged and waited out
+/// briefly, so a persistent error neither spins nor floods the log.
+async fn accept_failed(error: &std::io::Error) {
+    use std::io::ErrorKind::{ConnectionAborted, ConnectionReset};
+    if matches!(error.kind(), ConnectionAborted | ConnectionReset) {
+        return;
+    }
+    tracing::warn!(%error, "accept failed");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+}
+
 /// Aborts its task when dropped, so the ticker never outlives the server.
 struct AbortOnDrop(JoinHandle<()>);
 
