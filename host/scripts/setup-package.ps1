@@ -6,16 +6,18 @@
     install-incomplete marker and the collecting rollback of a failed file swap.
 #>
 
-# Write rights for a file or folder inside the package. Ancestors only matter if someone can replace or
-# re-permission the child (creating new entries in C:\ or a drive root is normal), so they get the smaller mask.
+# Write rights for a file or folder inside the package. An ancestor only matters if someone can replace or
+# redirect the child: delete-child, change-DAC, take-ownership (creating new entries in C:\, a drive root or
+# the direct parent is normal, the child already exists with its own ACL), so ancestors get the smaller mask.
 function Get-WriteMask([switch]$ReplaceOnly) {
     $r = [Security.AccessControl.FileSystemRights]
-    $replace = [int64]($r::Delete -bor $r::DeleteSubdirectoriesAndFiles -bor $r::ChangePermissions -bor $r::TakeOwnership) -bor 0x40000000 -bor 0x10000000 # GENERIC_WRITE, GENERIC_ALL
+    $replace = [int64]($r::DeleteSubdirectoriesAndFiles -bor $r::ChangePermissions -bor $r::TakeOwnership) -bor 0x40000000 -bor 0x10000000 # GENERIC_WRITE, GENERIC_ALL
     if ($ReplaceOnly) { return $replace }
-    return $replace -bor [int64]($r::WriteData -bor $r::AppendData -bor $r::WriteExtendedAttributes -bor $r::WriteAttributes)
+    return $replace -bor [int64]($r::Delete -bor $r::WriteData -bor $r::AppendData -bor $r::WriteExtendedAttributes -bor $r::WriteAttributes)
 }
 
-# -EffectiveOnly skips inherit-only entries (they apply to children, not to this object).
+# -EffectiveOnly (package source check) skips inherit-only entries (they apply to children, not to this object)
+# and AppContainer/capability SIDs (S-1-15-2-*, S-1-15-3-*: sandboxed apps, not users or groups).
 function Get-AclWriteFindings([string]$Path, [int64]$Mask, [string[]]$Trusted, [switch]$EffectiveOnly) {
     $findings = @()
     $item = Get-Item -LiteralPath $Path -Force
@@ -27,6 +29,7 @@ function Get-AclWriteFindings([string]$Path, [int64]$Mask, [string[]]$Trusted, [
         if ($rule.AccessControlType -ne 'Allow') { continue }
         if ($EffectiveOnly -and ($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly)) { continue }
         $sid = $rule.IdentityReference.Value
+        if ($EffectiveOnly -and $sid -match '^S-1-15-[23]-') { continue }
         # CREATOR OWNER only applies to objects owned by the (trusted) creator.
         if ($Trusted -contains $sid -or $sid -eq 'S-1-3-0') { continue }
         if (([int64]$rule.FileSystemRights -band $Mask) -ne 0) { $findings += "$Path grants $($rule.FileSystemRights) to $sid" }

@@ -67,6 +67,22 @@ try {
     $refused = $null
     try { Assert-TrustedPackageSources @{ 'tool.bin' = (Join-Path $open 'tool.bin') } @($open) } catch { $refused = $_.Exception.Message }
     Assert ($refused -like "*$open*can be changed by other users*") 'A package folder writable by another group is refused and named.'
+    # Ancestors count only for rights that replace or redirect the child. Extra accounts on a parent (a sandbox
+    # AppContainer with full control, add-subfolder) must not refuse the folder; delete-child must.
+    $parent = Join-Path $fixture 'parent'; $child = Join-Path $parent 'child'
+    [void][IO.Directory]::CreateDirectory($child); [IO.File]::WriteAllText((Join-Path $child 'tool.bin'), 'synthetic')
+    $sources = @{ 'tool.bin' = (Join-Path $child 'tool.bin') }
+    $acl = Get-Acl -LiteralPath $parent
+    $sandbox = [Security.Principal.SecurityIdentifier]'S-1-15-3-1-2-3-4-5-6-7'; $guests = [Security.Principal.SecurityIdentifier]'S-1-5-32-546'
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sandbox, 'FullControl', 'None', 'None', 'Allow'))
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($guests, 'CreateDirectories', 'None', 'None', 'Allow'))
+    Set-Acl -LiteralPath $parent -AclObject $acl
+    Assert-TrustedPackageSources $sources @($child)
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($guests, 'DeleteSubdirectoriesAndFiles', 'None', 'None', 'Allow'))
+    Set-Acl -LiteralPath $parent -AclObject $acl
+    $refused = $null
+    try { Assert-TrustedPackageSources $sources @($child) } catch { $refused = $_.Exception.Message }
+    Assert ($refused -like '*can be changed by other users*') 'An account that can delete children of an ancestor is refused.'
     $refused = $null
     try { Assert-TrustedPackageSources @{ 'tool.bin' = '\\server\share\tool.bin' } @('\\server\share') } catch { $refused = $_.Exception.Message }
     Assert ($refused -like '*network or device path*') 'A network path is refused.'
