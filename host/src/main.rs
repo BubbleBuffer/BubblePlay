@@ -2706,21 +2706,33 @@ fn run_serve(
             }
         }
         session_stage!(Files);
+        // A drop binds to the current stream: the WSS epoch, or on WebRTC the viewer epoch.
+        let viewer_epoch = signaling.viewer_epoch().map(str::to_owned);
+        let drop_media = bubbleplay_host::drop_binding::drop_media_binding(
+            wss_media.is_some(),
+            active_wss_epoch.as_deref(),
+            ice_connected,
+            viewer_epoch.as_deref(),
+        );
+        let view = NativeDropView {
+            ready: signaling.application_ready()
+                && remote_input_ready
+                && capture_available
+                && drop_media.ready
+                && pending_first_frame.is_none()
+                && pending_transition_idr.is_none()
+                && pending_viewport_idr.is_none(),
+            epoch: drop_media.epoch,
+            generation: media_generation,
+            revision: viewport_revision,
+        };
         if file_drag_preview.desired.is_some() || file_drag_preview.active.is_some() {
             file_drag_preview.tick(
                 NativeDropView {
-                    ready: signaling.application_ready()
+                    ready: view.ready
                         && file_service.is_some()
-                        && bubbleplay_host::clipboard::input_desktop_is_default()
-                        && remote_input_ready
-                        && capture_available
-                        && wss_media.is_some()
-                        && pending_first_frame.is_none()
-                        && pending_transition_idr.is_none()
-                        && pending_viewport_idr.is_none(),
-                    epoch: active_wss_epoch.as_deref(),
-                    generation: media_generation,
-                    revision: viewport_revision,
+                        && bubbleplay_host::clipboard::input_desktop_is_default(),
+                    ..view
                 },
                 capture.region(),
                 cursor_now,
@@ -2749,18 +2761,6 @@ fn run_serve(
             }
             let desktop = (!outbox.drops.is_empty() || pending_native_drop.is_some())
                 && bubbleplay_host::clipboard::input_desktop_is_default();
-            let view = NativeDropView {
-                ready: signaling.application_ready()
-                    && remote_input_ready
-                    && capture_available
-                    && wss_media.is_some()
-                    && pending_first_frame.is_none()
-                    && pending_transition_idr.is_none()
-                    && pending_viewport_idr.is_none(),
-                epoch: active_wss_epoch.as_deref(),
-                generation: media_generation,
-                revision: viewport_revision,
-            };
             for request in outbox.drops {
                 if pending_native_drop.is_some() {
                     request.reject("busy");
