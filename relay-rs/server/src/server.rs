@@ -44,7 +44,13 @@ pub async fn run(cfg: &Config, listener: TcpListener) -> Result<(), ServeError> 
             () = &mut shutdown => break,
             Some(_) = connections.join_next(), if !connections.is_empty() => {},
             accepted = listener.accept() => {
-                let (socket, peer) = accepted?;
+                let (socket, peer) = match accepted {
+                    Ok(accepted) => accepted,
+                    Err(error) => {
+                        accept_failed(&error).await;
+                        continue;
+                    }
+                };
                 let service = TowerToHyperService::new(app.clone().layer(axum::Extension(ConnectInfo::<SocketAddr>(peer))));
                 connections.spawn(async move {
                     let mut builder = http1::Builder::new();

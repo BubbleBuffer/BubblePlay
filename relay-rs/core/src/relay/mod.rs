@@ -148,7 +148,6 @@ impl Relay {
         self.clock_ms = self.clock_ms.max(now_ms);
         let role = req.route.role();
         let kind = role.kind();
-        let prefix = Prefix::of(client);
         if req.route.needs_viewer() && !req.viewer_authorized {
             return Err(self.upgrade_refused("upgrade.gate", role, None));
         }
