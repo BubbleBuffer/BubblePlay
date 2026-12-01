@@ -466,9 +466,9 @@ fn wide(path: &Path) -> Vec<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::UNIX_EPOCH;
     use crate::dpapi::{dpapi_unprotect_bytes, protect_legacy_for_test};
     use std::time::Duration;
+    use std::time::UNIX_EPOCH;
 
     /// A unique scratch folder under the system temp directory, removed on drop.
     struct TestDir(PathBuf);

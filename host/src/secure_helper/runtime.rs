@@ -147,10 +147,12 @@ impl Server {
             let mut pid = 0;
             unsafe { GetNamedPipeClientProcessId(instance.0, &mut pid) }?;
             let session = crate::admin_agent::trust::process_session_id(pid);
-            let image = crate::admin_agent::trust::process_image_path(pid);
-            tracing::info!(client_pid=pid,?session,image=%image.as_deref().map(|p|p.display().to_string()).unwrap_or_default(),"secure helper client connected");
-            ensure!(session == Some(self.session) && trust::process_sid(Some(pid))? == self.sid, "secure helper client identity mismatch");
-            trust::admit_client(image.as_deref(), pid)?;
+            tracing::info!(client_pid = pid, ?session, "secure helper client connected");
+            ensure!(
+                session == Some(self.session) && trust::process_sid(Some(pid))? == self.sid,
+                "secure helper client identity mismatch"
+            );
+            trust::admit_pid(pid)?;
             let h = instance.0;
             std::mem::forget(instance);
             let mut file = unsafe { File::from_raw_handle(h.0.cast()) };

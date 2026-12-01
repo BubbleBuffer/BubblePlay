@@ -102,7 +102,7 @@
   "host/src/secure_helper/client.rs": 972,
   "host/src/secure_helper/desktop.rs": 1099,
   "host/src/secure_helper/protocol.rs": 746,
-  "host/src/secure_helper/runtime.rs": 569,
+  "host/src/secure_helper/runtime.rs": 571,
   "host/src/signaling.rs": 4805,
   "host/src/temporal_diff.rs": 1874,
   "host/src/tile_quality.rs": 831,

@@ -229,6 +229,13 @@ fn image_chain<'a>(path: &'a Path, root: &Path) -> Result<Vec<&'a Path>> {
 pub fn protected_client_image(path: &Path) -> Result<()> {
     protected_install_file(path)
 }
+/// [`admit_client`] for the image of process `pid`.
+pub fn admit_pid(pid: u32) -> Result<()> {
+    admit_client(
+        crate::admin_agent::trust::process_image_path(pid).as_deref(),
+        pid,
+    )
+}
 /// Admits a pipe client only when its image sits in the protected install.
 pub fn admit_client(image: Option<&Path>, pid: u32) -> Result<()> {
     let checked = image
