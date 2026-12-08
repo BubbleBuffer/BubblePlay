@@ -367,7 +367,7 @@
   "host/src/input.rs": {
     "clippy::expect_used": 2,
     "clippy::let_underscore_must_use": 5,
-    "clippy::too_many_lines": 3,
+    "clippy::too_many_lines": 2,
     "clippy::unwrap_used": 2,
     "clippy::cognitive_complexity": 1
   },

@@ -521,7 +521,7 @@ mod tests {
             FrameError::Clipboard,
             FrameError::Flags {
                 kind: TYPE_CLIPBOARD,
-                flags: 2,
+                flags: 8,
             },
         ];
         assert_eq!(invalid.len(), reasons.len());
