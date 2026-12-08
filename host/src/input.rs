@@ -16,7 +16,7 @@
 //! | 9    | buttons at | u16 seq barrier, u16 x, u16 y, u8 mask |
 //! | 10   | cursor sync | u16 sequence barrier                   |
 //! | 11   | text       | UTF-8 bytes (max 512)                  |
-//! | 12   | clipboard  | u8 flags(1=paste), u16 id, u16 index, u16 count, UTF-8 chunk (max 8 KiB) |
+//! | 12   | clipboard  | u8 flags(1=paste 2=fresh 4=stale), u16 id, u16 index, u16 count, UTF-8 chunk (max 8 KiB) |
 //! | 13   | scan key   | u8 flags(1=up 2=extended), u16 set-1 scan (0 = use vk), u16 vk |
 //! | 128  | cursor state (host -> browser) | u16 ack, x, y, u8 flags |
 //! | 129  | cursor kind (host -> client, reliable) | u8 native kind |

@@ -1,5 +1,6 @@
 // Browser clipboard permissions may require a click. Keep the latest host
 // snapshot available and serialize writes so an older image cannot win later.
+const CLIPBOARD_FLAG_FRESH = 2, CLIPBOARD_FLAG_STALE = 4;
 export class RemoteClipboardWriter {
   constructor({ clipboard, ClipboardItem, onPending, autoCopy = true }) {
     this.clipboard = clipboard;
@@ -30,7 +31,7 @@ export class RemoteClipboardWriter {
   freshnessFlags(text, supported) {
     const fresh = text !== this.sentText && text !== this.hostText;
     this.sentText = text;
-    return supported ? (fresh ? 2 : 4) : 0;
+    return supported ? (fresh ? CLIPBOARD_FLAG_FRESH : CLIPBOARD_FLAG_STALE) : 0;
   }
   receive(content, focused) {
     if (typeof content === "string") this.hostText = content;
