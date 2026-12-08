@@ -33,6 +33,8 @@ class RemoteInput(
         fun queuedBytes(): Long
         /** Host understands type-13 scan-code packets. */
         fun scancodeHost(): Boolean
+        /** Host understands the fresh/stale flags on clipboard text packets. */
+        fun clipboardRecencyHost(): Boolean = false
     }
 
     private var seq = 0
@@ -133,11 +135,12 @@ class RemoteInput(
         return ok
     }
 
-    /** Sets the host clipboard (and pastes when [paste]). */
+    /** Sets the host clipboard (and pastes when [paste]). [fresh]: the user copied this just now, so it beats a newer PC copy. */
     @Synchronized
-    fun clipboard(text: String, paste: Boolean = true): Boolean {
+    fun clipboard(text: String, paste: Boolean = true, fresh: Boolean = false): Boolean {
         clipboardId = (clipboardId + 1) and 0xffff
-        val packets = Clipboard.packets(text, clipboardId, paste) ?: return false
+        val flags = if (fresh && transport.clipboardRecencyHost()) Clipboard.FLAG_FRESH else 0
+        val packets = Clipboard.packets(text, clipboardId, paste, flags) ?: return false
         return packets.all { control(it) }
     }
 

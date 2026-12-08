@@ -3080,7 +3080,7 @@ const remoteClipboardWriter = new RemoteClipboardWriter({ clipboard: navigator.c
 let pasteArmed = null;
 let clipboardTransferId = 0;
 function applyInputCapabilities(msg) {
-  hostInputCapabilities = { scancode: msg?.protocol === 1 && msg.scancode === true, clipboard: msg?.protocol === 1 && msg.clipboard === true };
+  hostInputCapabilities = { scancode: msg?.protocol === 1 && msg.scancode === true, clipboard: msg?.protocol === 1 && msg.clipboard === true, recency: msg?.protocol === 1 && msg.recency === true };
   input.scancode = hostInputCapabilities.scancode;
   if (!hostInputCapabilities.clipboard) clearRemoteClipboard();
 }
@@ -3133,7 +3133,7 @@ document.addEventListener("paste", e => {
   }
   const text = e.clipboardData?.getData("text/plain") || "";
   clipboardTransferId = (clipboardTransferId + 1) & 0xffff;
-  if (!text || !clipboardSyncEnabled() || !input.clipboard(text, clipboardTransferId)) sendPhysicalTap("KeyV");
+  if (!text || !clipboardSyncEnabled() || !input.clipboard(text, clipboardTransferId, { flags: remoteClipboardWriter.freshnessFlags(text, hostInputCapabilities.recency) })) sendPhysicalTap("KeyV");
 }, true);
 // ---- file transfer (hook 5/5) ----------------------------------------------
 // Protocol and state: file-transfer.js / file-client.js; rendering: file-ui.js.

@@ -32,7 +32,7 @@ The Monitors popover marks the current monitor and exposes [Follow active window
 
 Settings opens a slide-over with stream quality, keyboard lock, scroll speed, pointer mode (Work or Game), default monitor, clipboard copying, browser access, diagnostics and version information. Browser support determines whether keyboard lock is available. Browser access offers Switch PC, Lock and Forget this browser. Lock forgets the unlocked device key in memory. Forget this browser clears the site-gate approval; it keeps the device key and the paired PCs.
 
-Copy from the PC automatically defaults on. Turning it off keeps host clipboard updates behind the Copy remote clipboard chip until it is clicked. Ctrl/Cmd+V uses the local clipboard; local paste, copy or cut drops a pending host snapshot.
+Copy from the PC automatically defaults on. Turning it off keeps host clipboard updates behind the Copy remote clipboard chip until it is clicked. Ctrl/Cmd+V uses the local clipboard; local paste, copy or cut drops a pending host snapshot. The most recent copy wins: text the viewer already sent never replaces a newer PC copy ([clipboard](clipboard.md)).
 
 [`settings.js`](../../worker/public/settings.js) stores a versioned `bubbleplay.settings` record in localStorage. Settings apply live; default monitor is requested once per page session. Invalid records fall back to defaults and storage errors leave the session usable. [`chrome.js`](../../worker/public/chrome.js) owns popover focus, shortcuts and fullscreen reveal; [`receiver.js`](../../worker/public/receiver.js) connects those controls to the session. Relay version is shown when supplied by the relay; a host build is not currently carried on the wire.
 

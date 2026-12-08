@@ -16,7 +16,7 @@
 //! | 9    | buttons at | u16 seq barrier, u16 x, u16 y, u8 mask |
 //! | 10   | cursor sync | u16 sequence barrier                   |
 //! | 11   | text       | UTF-8 bytes (max 512)                  |
-//! | 12   | clipboard  | u8 flags(1=paste), u16 id, u16 index, u16 count, UTF-8 chunk (max 8 KiB) |
+//! | 12   | clipboard  | u8 flags(1=paste 2=fresh 4=stale), u16 id, u16 index, u16 count, UTF-8 chunk (max 8 KiB) |
 //! | 13   | scan key   | u8 flags(1=up 2=extended), u16 set-1 scan (0 = use vk), u16 vk |
 //! | 128  | cursor state (host -> browser) | u16 ack, x, y, u8 flags |
 //! | 129  | cursor kind (host -> client, reliable) | u8 native kind |
@@ -35,6 +35,7 @@ use tracing::{debug, info, warn};
 use crate::admin_agent::client::AdminAgentLink;
 use crate::admin_agent::protocol::Record;
 use crate::clipboard;
+use crate::clipboard_assembly::{ClipboardAssembly, ClipboardChunk, ClipboardProgress};
 use crate::clipboard_worker::{ClipboardWorker, Command as ClipboardCommand, Completion};
 pub use crate::input_diagnostics::{
     InputDiagnosticCounters, InputDropReason, InputRoute, InputRoutingStatus, InputStatusReason,
@@ -81,7 +82,6 @@ const TYPE_KEY_SCAN: u8 = 13;
 const MAX_TEXT_BYTES: usize = 512;
 pub const CLIPBOARD_CHUNK_BYTES: usize = 8 * 1024;
 pub const CLIPBOARD_MAX_CHUNKS: u16 = 128;
-const CLIPBOARD_FLAG_PASTE: u8 = 1;
 const SCAN_FLAG_UP: u8 = 1;
 const SCAN_FLAG_EXTENDED: u8 = 2;
 const VK_CONTROL: u16 = 0x11;
@@ -892,15 +892,6 @@ pub enum HeldKey {
     Scan { code: u8, extended: bool },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ClipboardChunk {
-    paste: bool,
-    id: u16,
-    index: u16,
-    count: u16,
-    bytes: Vec<u8>,
-}
-
 pub(crate) fn decode(data: &[u8]) -> Option<Command> {
     match *data.first()? {
         TYPE_KEY_DOWN if data.len() == 3 => {
@@ -966,26 +957,7 @@ pub(crate) fn decode(data: &[u8]) -> Option<Command> {
             };
             Some(Command::ScanKey(key, flags & SCAN_FLAG_UP != 0))
         }
-        TYPE_CLIPBOARD if (8..=8 + CLIPBOARD_CHUNK_BYTES).contains(&data.len()) => {
-            let flags = data[1];
-            let id = u16::from_le_bytes([data[2], data[3]]);
-            let index = u16::from_le_bytes([data[4], data[5]]);
-            let count = u16::from_le_bytes([data[6], data[7]]);
-            if flags & !CLIPBOARD_FLAG_PASTE != 0
-                || count == 0
-                || count > CLIPBOARD_MAX_CHUNKS
-                || index >= count
-            {
-                return None;
-            }
-            Some(Command::Clipboard(ClipboardChunk {
-                paste: flags & CLIPBOARD_FLAG_PASTE != 0,
-                id,
-                index,
-                count,
-                bytes: data[8..].to_vec(),
-            }))
-        }
+        TYPE_CLIPBOARD => ClipboardChunk::decode(data).map(Command::Clipboard),
         _ => None,
     }
 }
@@ -2037,66 +2009,6 @@ impl InputState {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum ClipboardProgress {
-    Pending,
-    Complete { text: String, paste: bool },
-    Rejected,
-}
-
-/// Reassembles chunked browser clipboard text. Chunks arrive in order on a
-/// reliable channel; anything else discards the transfer.
-#[derive(Debug, Default)]
-struct ClipboardAssembly {
-    active: bool,
-    id: u16,
-    next: u16,
-    count: u16,
-    paste: bool,
-    bytes: Vec<u8>,
-}
-
-impl ClipboardAssembly {
-    fn push(&mut self, chunk: ClipboardChunk) -> ClipboardProgress {
-        if chunk.index == 0 {
-            self.active = true;
-            self.id = chunk.id;
-            self.count = chunk.count;
-            self.paste = chunk.paste;
-            self.next = 0;
-            self.bytes.clear();
-        } else if !self.active
-            || chunk.id != self.id
-            || chunk.count != self.count
-            || chunk.index != self.next
-            || chunk.paste != self.paste
-        {
-            self.reset();
-            return ClipboardProgress::Rejected;
-        }
-        if self.bytes.len() + chunk.bytes.len() > clipboard::MAX_CLIPBOARD_BYTES {
-            self.reset();
-            return ClipboardProgress::Rejected;
-        }
-        self.bytes.extend_from_slice(&chunk.bytes);
-        self.next += 1;
-        if self.next < self.count {
-            return ClipboardProgress::Pending;
-        }
-        let bytes = std::mem::take(&mut self.bytes);
-        let paste = self.paste;
-        self.reset();
-        match String::from_utf8(bytes) {
-            Ok(text) if !text.is_empty() => ClipboardProgress::Complete { text, paste },
-            _ => ClipboardProgress::Rejected,
-        }
-    }
-
-    fn reset(&mut self) {
-        *self = Self::default();
-    }
-}
-
 /// The agent-protocol form of one `INPUT` (time/extra info are always 0).
 fn input_record(input: &INPUT) -> Option<Record> {
     // SAFETY: the union member read matches the INPUT type tag.
@@ -2232,12 +2144,13 @@ mod tests {
     }
     use super::{
         cursor_snapshot, decode, keyboard_input, map_monitor_absolute_to_virtual, newer_sequence,
-        normalized_axis_to_pixel, offset_absolute_to_virtual, ClipboardAssembly, ClipboardChunk,
-        ClipboardProgress, Command, CursorState, DesktopRegion, HeldKey, InputApplication,
-        InputFailureLogGate, InputSink, InputState, CLIPBOARD_CHUNK_BYTES, CLIPBOARD_MAX_CHUNKS,
-        INPUT_FAILURE_LOG_INTERVAL, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE,
-        SCAN_LCONTROL, SCAN_LWIN, VK_CONTROL, VK_MASK, VK_V,
+        normalized_axis_to_pixel, offset_absolute_to_virtual, ClipboardChunk, Command, CursorState,
+        DesktopRegion, HeldKey, InputApplication, InputFailureLogGate, InputSink, InputState,
+        CLIPBOARD_CHUNK_BYTES, CLIPBOARD_MAX_CHUNKS, INPUT_FAILURE_LOG_INTERVAL,
+        KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, SCAN_LCONTROL, SCAN_LWIN,
+        VK_CONTROL, VK_MASK, VK_V,
     };
+    use crate::clipboard_recency::Freshness;
     use std::time::Instant;
 
     #[test]
@@ -2375,6 +2288,7 @@ mod tests {
             Command::Text("x".into()),
             Command::Clipboard(ClipboardChunk {
                 paste: true,
+                freshness: Freshness::Unknown,
                 id: 1,
                 index: 0,
                 count: 1,
@@ -2895,6 +2809,7 @@ mod tests {
                     decoded,
                     Some(Command::Clipboard(ClipboardChunk {
                         paste: clip["paste"].as_bool().unwrap(),
+                        freshness: Freshness::Unknown,
                         id: clip["id"].as_u64().unwrap() as u16,
                         index: clip["index"].as_u64().unwrap() as u16,
                         count: clip["count"].as_u64().unwrap() as u16,
@@ -3013,91 +2928,6 @@ mod tests {
         );
         assert!(meta.key(win, false));
         assert!(meta.key(win, true));
-    }
-
-    fn chunk(id: u16, index: u16, count: u16, bytes: &[u8]) -> ClipboardChunk {
-        ClipboardChunk {
-            paste: true,
-            id,
-            index,
-            count,
-            bytes: bytes.to_vec(),
-        }
-    }
-
-    #[test]
-    fn clipboard_assembly_requires_ordered_complete_utf8() {
-        let mut assembly = ClipboardAssembly::default();
-        assert_eq!(
-            assembly.push(chunk(1, 0, 2, &[0xC3])),
-            ClipboardProgress::Pending
-        );
-        assert_eq!(
-            assembly.push(chunk(1, 1, 2, &[0xA9])),
-            ClipboardProgress::Complete {
-                text: "é".into(),
-                paste: true
-            }
-        );
-        assert_eq!(
-            assembly.push(chunk(2, 1, 2, b"x")),
-            ClipboardProgress::Rejected
-        );
-        assert_eq!(
-            assembly.push(chunk(3, 0, 3, b"a")),
-            ClipboardProgress::Pending
-        );
-        assert_eq!(
-            assembly.push(chunk(3, 2, 3, b"c")),
-            ClipboardProgress::Rejected
-        );
-        assert_eq!(
-            assembly.push(chunk(4, 0, 1, &[0xFF])),
-            ClipboardProgress::Rejected
-        );
-        assert_eq!(
-            assembly.push(chunk(5, 0, 1, b"")),
-            ClipboardProgress::Rejected
-        );
-        // A new transfer restarts cleanly after an abandoned one.
-        assembly.push(chunk(6, 0, 2, b"a"));
-        assert_eq!(
-            assembly.push(chunk(7, 0, 1, b"b")),
-            ClipboardProgress::Complete {
-                text: "b".into(),
-                paste: true
-            }
-        );
-    }
-
-    #[test]
-    fn clipboard_assembly_rejects_more_than_one_mebibyte() {
-        let mut assembly = ClipboardAssembly::default();
-        let full = vec![b'x'; CLIPBOARD_CHUNK_BYTES];
-        for index in 0..CLIPBOARD_MAX_CHUNKS - 1 {
-            assert_eq!(
-                assembly.push(chunk(1, index, CLIPBOARD_MAX_CHUNKS, &full)),
-                ClipboardProgress::Pending
-            );
-        }
-        assert!(matches!(
-            assembly.push(chunk(
-                1,
-                CLIPBOARD_MAX_CHUNKS - 1,
-                CLIPBOARD_MAX_CHUNKS,
-                &full
-            )),
-            ClipboardProgress::Complete { .. }
-        ));
-        let mut over = ClipboardAssembly {
-            active: true,
-            id: 1,
-            next: 1,
-            count: 2,
-            paste: true,
-            bytes: vec![b'x'; crate::clipboard::MAX_CLIPBOARD_BYTES],
-        };
-        assert_eq!(over.push(chunk(1, 1, 2, b"y")), ClipboardProgress::Rejected);
     }
 
     #[test]
@@ -4153,14 +3983,18 @@ impl InputSink {
             debug!("clipboard packet ignored: clipboard sync is disabled for this sink");
             return InputApplication::default();
         };
-        let (text, paste) = match sync.assembly.push(chunk) {
+        let (text, paste, freshness) = match sync.assembly.push(chunk) {
             ClipboardProgress::Pending => return InputApplication::default(),
             ClipboardProgress::Rejected => {
                 self.note_packet_drop(InputDropReason::ClipboardRejected);
                 warn!("browser clipboard transfer rejected (out of order, oversized or not UTF-8)");
                 return InputApplication::default();
             }
-            ClipboardProgress::Complete { text, paste } => (text, paste),
+            ClipboardProgress::Complete {
+                text,
+                paste,
+                freshness,
+            } => (text, paste, freshness),
         };
         sync.next_write = sync.next_write.wrapping_add(1);
         let id = sync.next_write;
@@ -4172,6 +4006,7 @@ impl InputSink {
                 id,
                 text,
                 deadline: expires,
+                freshness,
             })
         });
         if !accepted {

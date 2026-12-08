@@ -24,7 +24,9 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::clipboard::{self, ClipboardContent, ClipboardWatcher};
+use crate::clipboard::{ClipboardContent, ClipboardWatcher};
+use crate::clipboard_backend::{ClipboardBackend, SystemBackend};
+use crate::clipboard_recency::Freshness;
 
 const COMMAND_CAPACITY: usize = 4;
 const COMPLETION_CAPACITY: usize = 4;
@@ -45,6 +47,7 @@ pub(crate) enum Command {
         id: u64,
         text: String,
         deadline: Instant,
+        freshness: Freshness,
     },
 }
 
@@ -73,25 +76,6 @@ pub(crate) struct ClipboardWorker {
     completions: Receiver<Completion>,
     stop: Arc<AtomicBool>,
     epoch: Arc<AtomicU64>,
-}
-
-/// Native clipboard operations, replaceable in tests.
-trait ClipboardBackend: Send + 'static {
-    fn poll(&mut self, watcher: &mut ClipboardWatcher, reset: bool) -> Option<ClipboardContent>;
-    /// Returns the clipboard sequence number after a successful write.
-    fn write(&mut self, text: &str) -> anyhow::Result<u32>;
-}
-
-struct SystemBackend;
-
-impl ClipboardBackend for SystemBackend {
-    fn poll(&mut self, watcher: &mut ClipboardWatcher, reset: bool) -> Option<ClipboardContent> {
-        watcher.poll(reset)
-    }
-
-    fn write(&mut self, text: &str) -> anyhow::Result<u32> {
-        clipboard::set_text(text)
-    }
 }
 
 /// One slot of the process-wide worker budget, released when dropped.
@@ -212,6 +196,37 @@ impl Drop for ClipboardWorker {
     }
 }
 
+/// One client text write. A write queued behind a hung renderer must not
+/// replace the clipboard long after its paste was abandoned, and a newer host
+/// copy stays (the paste then pastes that copy, so this still succeeds).
+fn apply_write<B: ClipboardBackend>(
+    backend: &mut B,
+    watcher: &mut ClipboardWatcher,
+    text: &str,
+    freshness: Freshness,
+    deadline: Instant,
+) -> bool {
+    if Instant::now() >= deadline {
+        return false;
+    }
+    if !backend.accepts(watcher, freshness) {
+        tracing::debug!("stale client clipboard text ignored; host copy is newer");
+        return true;
+    }
+    match backend.write(text) {
+        Ok(sequence) => {
+            // Our own write must not be reported back as a copy.
+            watcher.note_own_change(sequence);
+            watcher.recency.note_client_write();
+            true
+        }
+        Err(error) => {
+            tracing::debug!(?error, "host clipboard write failed");
+            false
+        }
+    }
+}
+
 fn run<B: ClipboardBackend>(
     mut backend: B,
     commands: Receiver<Command>,
@@ -244,25 +259,13 @@ fn run<B: ClipboardBackend>(
                 content: backend.poll(&mut watcher, reset),
             },
             Command::Write {
-                id, text, deadline, ..
+                id,
+                text,
+                deadline,
+                freshness,
+                ..
             } => {
-                // A write queued behind a hung renderer must not replace the
-                // clipboard long after its paste was abandoned.
-                let success = if Instant::now() >= deadline {
-                    false
-                } else {
-                    match backend.write(&text) {
-                        Ok(sequence) => {
-                            // Our own write must not be reported back as a copy.
-                            watcher.note_own_change(sequence);
-                            true
-                        }
-                        Err(error) => {
-                            tracing::debug!(?error, "host clipboard write failed");
-                            false
-                        }
-                    }
-                };
+                let success = apply_write(&mut backend, &mut watcher, &text, freshness, deadline);
                 Completion::Written {
                     epoch: command_epoch,
                     id,
@@ -475,6 +478,17 @@ mod tests {
         }
     }
 
+    fn write_cmd(epoch: u64, id: u64, text: &str, deadline: Instant) -> Command {
+        let freshness = Freshness::Unknown;
+        Command::Write {
+            epoch,
+            id,
+            text: text.into(),
+            deadline,
+            freshness,
+        }
+    }
+
     fn wait_for_completion(worker: &ClipboardWorker) -> Option<Completion> {
         let deadline = Instant::now() + WAIT;
         while Instant::now() < deadline {
@@ -500,12 +514,7 @@ mod tests {
         worker.set_epoch(1);
 
         let started = Instant::now();
-        assert!(worker.submit(Command::Write {
-            epoch: 1,
-            id: 7,
-            text: String::from("probe"),
-            deadline: Instant::now() + WAIT,
-        }));
+        assert!(worker.submit(write_cmd(1, 7, "probe", Instant::now() + WAIT)));
         assert!(
             started.elapsed() < INPUT_BUDGET,
             "submit must not wait for the window"
@@ -637,24 +646,14 @@ mod tests {
             .recv_timeout(WAIT)
             .expect("worker entered its native call");
         // Queued behind the held poll, while the worker is still in epoch 1.
-        assert!(worker.submit(Command::Write {
-            epoch: 1,
-            id: 1,
-            text: String::from("old"),
-            deadline: Instant::now() + WAIT,
-        }));
+        assert!(worker.submit(write_cmd(1, 1, "old", Instant::now() + WAIT)));
         worker.set_epoch(2);
         release.send(()).unwrap();
 
         // Commands run in order, so the first completion after this write is
         // the proof that the held poll's and the old write's completions were
         // suppressed.
-        assert!(worker.submit(Command::Write {
-            epoch: 2,
-            id: 2,
-            text: String::from("new"),
-            deadline: Instant::now() + WAIT,
-        }));
+        assert!(worker.submit(write_cmd(2, 2, "new", Instant::now() + WAIT)));
         assert!(matches!(
             wait_for_completion(&worker),
             Some(Completion::Written {
@@ -691,12 +690,7 @@ mod tests {
             (1, "expired", Instant::now() - Duration::from_secs(1)),
             (2, "fresh", Instant::now() + WAIT),
         ] {
-            assert!(worker.submit(Command::Write {
-                epoch: 1,
-                id,
-                text: text.into(),
-                deadline,
-            }));
+            assert!(worker.submit(write_cmd(1, id, text, deadline)));
         }
         assert!(matches!(
             wait_for_completion(&worker),

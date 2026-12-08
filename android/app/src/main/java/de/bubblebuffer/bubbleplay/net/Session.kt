@@ -176,6 +176,7 @@ class Session(
     // Host state.
     @Volatile private var scancode = false
     @Volatile private var clipboardEnabled = false
+    @Volatile private var clipboardRecency = false
     @Volatile private var desktopAvailable = true
     @Volatile private var inputEnabled = true
     @Volatile private var awaitingFrame = true
@@ -414,6 +415,7 @@ class Session(
     }
     override fun queuedBytes(): Long = sig?.queueSize() ?: 0L
     override fun scancodeHost() = scancode
+    override fun clipboardRecencyHost() = clipboardRecency
     fun clipboardEnabled() = clipboardEnabled && desktopKind != "secure"
 
     // ---- signaling ------------------------------------------------------------
@@ -705,6 +707,7 @@ class Session(
             "input-capabilities" -> {
                 scancode = msg.optInt("protocol") == 1 && msg.optBoolean("scancode")
                 clipboardEnabled = msg.optInt("protocol") == 1 && msg.optBoolean("clipboard")
+                clipboardRecency = msg.optInt("protocol") == 1 && msg.optBoolean("recency")
             }
             "desktop-state" -> handleDesktopState(msg)
             "input-status" -> {

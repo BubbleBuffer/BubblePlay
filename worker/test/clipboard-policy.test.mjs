@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { ClipboardReceiver } from "../public/input.js";
+import { ClipboardReceiver, clipboardPackets } from "../public/input.js";
 import { RemoteClipboardWriter, pasteHostClipboard } from "../public/remote-clipboard.js";
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -26,6 +26,21 @@ test("manual mode keeps only the latest PC snapshot armed across focus until a c
   writer.write(); assert.deepEqual(calls, ["latest"]);
   completions.shift()(); await tick();
   assert.equal(writer.pending, null); assert.equal(pending.at(-1), false);
+});
+
+test("text sent to the PC says whether it is a new copy or one the PC already had", () => {
+  const { writer } = writerHarness();
+  assert.equal(writer.freshnessFlags("a", true), 2, "first send is a fresh copy");
+  assert.equal(writer.freshnessFlags("a", true), 4, "pasting the same text again is not");
+  writer.receive("from pc", true);
+  assert.equal(writer.freshnessFlags("a", true), 4, "a PC copy made since does not make old text fresh");
+  assert.equal(writer.freshnessFlags("from pc", true), 4, "the PC's own text coming back is not fresh");
+  assert.equal(writer.freshnessFlags("b", true), 2);
+  writer.clear();
+  assert.equal(writer.freshnessFlags("b", true), 2, "a copy made in this page starts over");
+  assert.equal(writer.freshnessFlags("b", false), 0, "a host without freshness support gets no flags");
+  assert.equal(clipboardPackets("hi", 1, { flags: 4 })[0][1], 1 | 4, "flags travel next to the paste bit");
+  assert.equal(clipboardPackets("hi", 1)[0][1], 1, "no flags by default");
 });
 
 test("turning automatic copying off suppresses a newer snapshot queued behind an active write", async () => {

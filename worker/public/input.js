@@ -7,7 +7,7 @@ export const packet = {
   cursorSync: seq => Uint8Array.of(10, seq & 255, seq >> 8),
   // Physical key: set-1 scan code (0 = use the VK fallback), E0-extended flag.
   scanKey: (scan, extended, vk, up) => Uint8Array.of(13, (up ? 1 : 0) | (extended ? 2 : 0), scan & 255, scan >> 8, vk & 255, vk >> 8),
-  clipboardChunk: (id, index, count, bytes, paste) => { const out = new Uint8Array(8 + bytes.length), v = new DataView(out.buffer); v.setUint8(0, 12); v.setUint8(1, paste ? 1 : 0); v.setUint16(2, id, true); v.setUint16(4, index, true); v.setUint16(6, count, true); out.set(bytes, 8); return out; },
+  clipboardChunk: (id, index, count, bytes, paste, flags = 0) => { const out = new Uint8Array(8 + bytes.length), v = new DataView(out.buffer); v.setUint8(0, 12); v.setUint8(1, (paste ? 1 : 0) | flags); v.setUint16(2, id, true); v.setUint16(4, index, true); v.setUint16(6, count, true); out.set(bytes, 8); return out; },
 };
 
 // ---- keyboard: KeyboardEvent.code -> Windows set-1 scan code -----------------
@@ -110,14 +110,14 @@ export class WheelAccumulator {
 export const CLIPBOARD = Object.freeze({ maxBytes: 1024 * 1024, chunkBytes: 8 * 1024, maxChunks: 128, hostMaxChunks: 64 });
 
 /** Splits UTF-8 clipboard text into binary type-12 packets, or null if unusable. */
-export function clipboardPackets(text, id, { paste = true } = {}) {
+export function clipboardPackets(text, id, { paste = true, flags = 0 } = {}) {
   const bytes = new TextEncoder().encode(String(text ?? ""));
   if (!bytes.length || bytes.length > CLIPBOARD.maxBytes) return null;
   const count = Math.ceil(bytes.length / CLIPBOARD.chunkBytes);
   const packets = [];
   for (let index = 0; index < count; index++) {
     packets.push(packet.clipboardChunk(id & 0xffff, index, count,
-      bytes.subarray(index * CLIPBOARD.chunkBytes, (index + 1) * CLIPBOARD.chunkBytes), paste));
+      bytes.subarray(index * CLIPBOARD.chunkBytes, (index + 1) * CLIPBOARD.chunkBytes), paste, flags));
   }
   return packets;
 }

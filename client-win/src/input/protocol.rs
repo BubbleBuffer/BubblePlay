@@ -691,7 +691,7 @@ mod tests {
             PacketError::Scan,
             PacketError::Clipboard,
             PacketError::Clipboard,
-            PacketError::Flags { kind: 12, flags: 2 },
+            PacketError::Flags { kind: 12, flags: 8 },
         ];
         assert_eq!(invalid.len(), expected.len());
         for (case, want) in invalid.iter().zip(expected) {
