@@ -12,8 +12,10 @@ export class RemoteClipboardWriter {
     this.autoCopy = autoCopy;
     this.focused = false;
     this.requestedVersion = 0;
+    this.sentText = null; // text last sent to the PC
+    this.hostText = null; // text the PC last sent here
   }
-  clear() { this.version++; this.pending = null; this.latest = null; this.onPending(false); }
+  clear() { this.version++; this.pending = null; this.latest = null; this.sentText = this.hostText = null; this.onPending(false); }
   discardPending() {
     if (this.pending !== null) this.latest = null;
     this.version++; this.pending = null; this.onPending(false);
@@ -23,7 +25,15 @@ export class RemoteClipboardWriter {
     this.focused = focused;
     if (this.autoCopy && focused) this.write(true);
   }
+  // Flags for text sent to the PC: 2 = a copy not seen by the PC before, 4 = text it already
+  // had (a repeat, or its own text coming back), so a newer PC copy is kept. 0 = host cannot tell.
+  freshnessFlags(text, supported) {
+    const fresh = text !== this.sentText && text !== this.hostText;
+    this.sentText = text;
+    return supported ? (fresh ? 2 : 4) : 0;
+  }
   receive(content, focused) {
+    if (typeof content === "string") this.hostText = content;
     this.version++;
     this.pending = content;
     this.latest = content;

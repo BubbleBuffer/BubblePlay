@@ -125,13 +125,13 @@ const V2_REDUNDANT_BENCH_FIELDS: [&str; 12] = [
     "main10",
 ];
 
-/// Every host build injects set-1 scan codes and syncs text clipboard (the
-/// browser still disables clipboard on the secure desktop).
+/// Every host build injects set-1 scan codes, syncs clipboard and ranks copies by recency.
 fn input_capabilities_message() -> SignalMsg {
     SignalMsg::InputCapabilities {
         protocol: 1,
         scancode: true,
         clipboard: true,
+        recency: true,
         clipboard_max_bytes: crate::clipboard::MAX_CLIPBOARD_BYTES as u32,
     }
 }
@@ -791,6 +791,8 @@ pub enum SignalMsg {
         protocol: u8,
         scancode: bool,
         clipboard: bool,
+        /// Clipboard text packets may carry the fresh/stale flags.
+        recency: bool,
         #[serde(rename = "clipboardMaxBytes")]
         clipboard_max_bytes: u32,
     },
@@ -2250,12 +2252,7 @@ impl Signaling {
             self.audio_enabled,
         );
         self.send_text(&serde_json::to_string(&msg).unwrap_or_default());
-        self.send_input_capabilities();
-    }
-
-    fn send_input_capabilities(&mut self) {
-        let msg = input_capabilities_message();
-        self.send_text(&serde_json::to_string(&msg).unwrap_or_default());
+        self.send_text(&serde_json::to_string(&input_capabilities_message()).unwrap_or_default());
     }
 
     /// Send one host clipboard chunk (see `clipboard::chunk_text`).
@@ -3799,8 +3796,9 @@ mod tests {
         let encoded = serde_json::to_value(super::input_capabilities_message()).unwrap();
         assert_eq!(encoded["type"], "input-capabilities");
         assert_eq!(encoded["protocol"], 1);
-        assert_eq!(encoded["scancode"], true);
-        assert_eq!(encoded["clipboard"], true);
+        for key in ["scancode", "clipboard", "recency"] {
+            assert_eq!(encoded[key], true, "{key}");
+        }
         assert_eq!(
             encoded["clipboardMaxBytes"],
             contract["clipboardPacket"]["maxBytes"]

@@ -51,9 +51,9 @@ object InputPackets {
         scan.toByte(), (scan ushr 8).toByte(), vk.toByte(), (vk ushr 8).toByte(),
     )
 
-    fun clipboardChunk(id: Int, index: Int, count: Int, bytes: ByteArray, paste: Boolean): ByteArray {
+    fun clipboardChunk(id: Int, index: Int, count: Int, bytes: ByteArray, paste: Boolean, flags: Int = 0): ByteArray {
         val out = ByteArray(8 + bytes.size)
-        out[0] = 12; out[1] = if (paste) 1 else 0
+        out[0] = 12; out[1] = ((if (paste) 1 else 0) or flags).toByte()
         le16(out, 2, id); le16(out, 4, index); le16(out, 6, count)
         bytes.copyInto(out, 8)
         return out
@@ -69,15 +69,17 @@ object Clipboard {
     const val CHUNK_BYTES = 8 * 1024
     const val MAX_CHUNKS = 128
     const val HOST_MAX_CHUNKS = 64
+    /** The text is a copy the PC has not seen; the host keeps a newer PC copy otherwise. */
+    const val FLAG_FRESH = 2
 
     /** Splits UTF-8 text into type-12 packets, or null if empty / over 1 MiB. */
-    fun packets(text: String, id: Int, paste: Boolean = true): List<ByteArray>? {
+    fun packets(text: String, id: Int, paste: Boolean = true, flags: Int = 0): List<ByteArray>? {
         val bytes = text.toByteArray(Charsets.UTF_8)
         if (bytes.isEmpty() || bytes.size > MAX_BYTES) return null
         val count = (bytes.size + CHUNK_BYTES - 1) / CHUNK_BYTES
         return (0 until count).map { index ->
             val chunk = bytes.copyOfRange(index * CHUNK_BYTES, minOf(bytes.size, (index + 1) * CHUNK_BYTES))
-            InputPackets.clipboardChunk(id and 0xffff, index, count, chunk, paste)
+            InputPackets.clipboardChunk(id and 0xffff, index, count, chunk, paste, flags)
         }
     }
 }

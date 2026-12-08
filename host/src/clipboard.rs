@@ -26,6 +26,7 @@ use windows::Win32::System::Memory::{
     GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE,
 };
 
+use crate::clipboard_recency::{current_copy_kind, is_own_write, own_write, Recency};
 use crate::desktop_session::{DesktopKind, InputDesktop};
 
 /// Maximum clipboard text (UTF-8 bytes) carried in either direction.
@@ -133,7 +134,7 @@ pub fn set_text(text: &str) -> Result<u32> {
         let _ = unsafe { GlobalFree(Some(memory)) };
         return Err(error).context("SetClipboardData");
     }
-    Ok(sequence_number())
+    Ok(own_write(sequence_number()))
 }
 
 const CF_HDROP: u32 = 15;
@@ -185,7 +186,7 @@ pub fn set_files(paths: &[std::path::PathBuf]) -> Result<u32> {
         let _ = unsafe { GlobalFree(Some(memory)) };
         return Err(error).context("SetClipboardData(CF_HDROP)");
     }
-    Ok(sequence_number())
+    Ok(own_write(sequence_number()))
 }
 
 /// The clipboard's file list (CF_HDROP), or `None` when it holds no files.
@@ -349,12 +350,21 @@ pub fn read_text() -> Result<ClipboardText> {
 #[derive(Debug, Default)]
 pub struct ClipboardWatcher {
     last_sequence: Option<u32>,
+    /// Host copies (any format) against the client text applied since.
+    pub recency: Recency,
 }
 
 impl ClipboardWatcher {
     /// Record a change this process made so it is not echoed back.
     pub fn note_own_change(&mut self, sequence: u32) {
         self.last_sequence = Some(sequence);
+    }
+
+    /// Count a change the poll has not reported yet as a local host copy.
+    pub fn note_unseen_change(&mut self) {
+        let known = self.last_sequence;
+        self.recency
+            .observe_unseen(known, sequence_number(), current_copy_kind);
     }
 
     /// Decide whether the observed sequence is a new change to report.
@@ -367,8 +377,11 @@ impl ClipboardWatcher {
 
     /// Return changed text or a bounded PNG since the last poll, if any.
     pub fn poll(&mut self, reset: bool) -> Option<ClipboardContent> {
-        let previous = self.last_sequence;
         let sequence = sequence_number();
+        if is_own_write(sequence) {
+            self.last_sequence = Some(sequence);
+        }
+        let previous = self.last_sequence;
         if !self.observe(sequence, reset) {
             return None;
         }
@@ -377,6 +390,8 @@ impl ClipboardWatcher {
             self.last_sequence = previous;
             return None;
         }
+        // Whatever it holds (image, files, text), the host copied it just now.
+        self.recency.note_local_copy(current_copy_kind());
         self.finish_read(previous, result)
     }
 

@@ -1330,7 +1330,7 @@ class StreamActivity : Activity(), Session.Listener, SurfaceHolder.Callback, Key
         val text = item?.coerceToText(this)?.toString()
         if (text.isNullOrEmpty()) { Toast.makeText(this, R.string.clipboard_empty, Toast.LENGTH_SHORT).show(); return }
         val remote = input ?: return
-        val ok = if (session?.clipboardEnabled() == true) remote.clipboard(text, paste = true) else remote.text(text)
+        val ok = if (session?.clipboardEnabled() == true) remote.clipboard(text, paste = true, fresh = true) else remote.text(text)
         if (!ok) Toast.makeText(this, R.string.paste_failed, Toast.LENGTH_SHORT).show()
     }
 
