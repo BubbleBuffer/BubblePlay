@@ -280,7 +280,7 @@ pixels); `snapshots_at_minimum_size` does the same at 760x520 for the
 pairing screens and the step-4 states, as `<state>-min.png`. Snapshots leave
 the demo scene label out of the title bar. After an intended visual change, regenerate them with
 `UPDATE_SNAPSHOTS=1 cargo test --test ui_layout`, look at the new PNGs and
-commit them with the change. The mockup comparison behind the current layout
+commit them with the change. Without a local cargo run, dispatch the Checks workflow on the branch with `update_client_snapshots` set; it uploads the regenerated `client-win/tests/snapshots` as the `client-win-snapshots` artifact (kept 3 days). The mockup comparison behind the current layout
 is in `client-win/src/ui/REFINEMENT.md`.
 
 ## Open questions
