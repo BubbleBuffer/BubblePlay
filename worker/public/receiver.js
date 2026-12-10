@@ -10,6 +10,7 @@ import {
 } from "/recovery.js";
 import { createOnceReporter } from "/report.js";
 import { createSignalingSocket } from "/signaling-socket.js";
+import { createLastFrame } from "/last-frame.js";
 import { createPeer } from "/peer.js";
 import { createKeyboardDraft } from "/keyboard-draft.js";
 import { createModifierLatch } from "/modifier-latch.js";
@@ -78,6 +79,7 @@ const stage = document.getElementById("stage");
 // monitor-previews-v1: the target monitor's snapshot shown over the video until its first live frame.
 const monitorPreviews = createMonitorPreviews({ el: document.getElementById("monitor-preview") });
 const visual = document.getElementById("visual");
+const lastFrame = createLastFrame({ createCanvas: () => document.createElement("canvas"), mount: layer => stage.appendChild(layer), unmount: layer => layer.remove() });
 const inputSurface = document.getElementById("input-surface");
 const hud = document.getElementById("hud");
 const connectionStatus = document.getElementById("connection-status");
@@ -99,6 +101,7 @@ function ensureSharpCanvas() {
 }
 
 function replaceTransferredCanvas() {
+  lastFrame.keep(screen);
   const replacement = document.createElement("canvas");
   replacement.id = "screen";
   screen.replaceWith(replacement);
@@ -123,7 +126,7 @@ function releaseWebRtcVideoSink() {
     replaceTransferredCanvas();
   }
   encodedWorkerStats = null;
-  activeVideo?.remove();
+  lastFrame.keep(activeVideo); activeVideo?.remove();
   activeVideo = null;
   nativePresentation = null;
 }
@@ -209,7 +212,7 @@ function renderDesktopState() {
   desktopState.dataset.state = state;
   desktopState.hidden = state === "ready" || (sessionState.suppressDesktopTransitionOverlay && sessionState.hasPresentedFrame && sessionState.desktopAwaitingFrame);
   desktopStateTitle.textContent = state === "unavailable" ? "Windows desktop unavailable" : state === "failed" ? (sessionState.hasPresentedFrame ? "Stream paused" : "Stream did not start") : state === "retrying" ? (sessionState.hasPresentedFrame ? "Reconnecting…" : "Still starting the stream…") : (sessionState.hasPresentedFrame ? "Refreshing stream…" : "Starting stream…");
-  desktopStateDetail.textContent = state === "unavailable" ? (sessionState.hasPresentedFrame ? "The last frame remains visible. Input is released until the desktop returns." : "The secure or locked desktop cannot be captured right now.") : state === "failed" ? `${sessionState.hasPresentedFrame ? "The last frame remains visible; " : ""}no new frame arrived${firstFrameHandshake.failureReason ? ` (${firstFrameHandshake.failureReason})` : ""}.` : state === "retrying" ? "Input is released while BubblePlay rebuilds the media path." : firstFrameHandshake.phase === "in-flight" ? "The host admitted a keyframe; waiting for browser presentation." : (sessionState.hasPresentedFrame ? "The last frame remains visible while a fresh keyframe arrives." : "Waiting for the first visible frame.");
+  desktopStateDetail.textContent = state === "unavailable" ? (sessionState.hasPresentedFrame ? "Input is released until the desktop returns." : "The secure or locked desktop cannot be captured right now.") : state === "failed" ? `No new frame arrived${firstFrameHandshake.failureReason ? ` (${firstFrameHandshake.failureReason})` : ""}.` : state === "retrying" ? "Input is released while BubblePlay rebuilds the media path." : firstFrameHandshake.phase === "in-flight" ? "The host admitted a keyframe; waiting for browser presentation." : (sessionState.hasPresentedFrame ? "" : "Waiting for the first visible frame.");
 }
 function handleDesktopState(message) {
   if (message?.state !== "unavailable" && message?.state !== "active") return;
@@ -428,6 +431,7 @@ function markFirstFramePresented(presentedGeneration = null, presentedViewportRe
       && presentedGeneration !== firstFrameHandshake.generation) return false;
   if (Number.isInteger(presentedGeneration)) sessionState.fileDropPresentedGeneration = presentedGeneration;
   if (Number.isInteger(presentedGeneration)) sessionState.fileDropPresentedViewportRevision = Number.isInteger(presentedViewportRevision) ? presentedViewportRevision : null;
+  lastFrame.notePresented();
   if (firstFrameHandshake.presented) return true;
   if (sessionState.usingWssMedia) sessionState.wssStartupRecoveries = 0;
   firstFrameHandshake.presented = true;
@@ -603,8 +607,7 @@ function handleMonitorList(message) {
     remoteDesktop.width = selected.width; remoteDesktop.height = selected.height;
     syncViewportAndFollow?.();
   }
-  monitorSwitchPending = null;
-  monitorErrorNotice = null;
+  monitorSwitchPending = null; monitorErrorNotice = null;
   try { monitorPreviews.onMonitorList(monitorList); } catch { /* a picture never blocks a switch */ }
   renderMonitorList();
   applyDefaultMonitor();
@@ -873,7 +876,7 @@ function releaseMediaPipeline() {
     encodedWorker = null;
     replaceTransferredCanvas();
   }
-  activeVideo?.remove();
+  lastFrame.keep(activeVideo); activeVideo?.remove();
   activeVideo = null;
   nativePresentation = null;
   previousInboundStats = null;
@@ -1237,17 +1240,13 @@ function stopWssMedia() {
   wssV4.gate.reset("start");
   sessionState.wssStartedHost = false;
   sessionState.wssPresentedSequence = 0; sessionState.wssDecodeSequenceByTimestamp.clear(); sessionState.wssFrameMeta = new WeakMap();
-  sessionState.debugFirstMediaPacket = false;
-  sessionState.debugFirstDecoderConfigured = false; sessionState.debugFirstDecoderOutput = false;
+  sessionState.debugFirstMediaPacket = false; sessionState.debugFirstDecoderConfigured = false; sessionState.debugFirstDecoderOutput = false;
   sessionState.wssPresentedFrameTraces.clear();
   sessionState.wssLatestFrameTrace = null; sessionState.wssTimestampFallbackLogged = false;
   clearWssHybridCaches();
   requestWssKeyframe.lastAt = 0;
-  sessionState.wssRecoveryPending = false;
-  sessionState.wssRecoveryState = "awaiting-keyframe";
-  sessionState.wssLastRecoveryAt = -Infinity;
-  sharpSession.reset();
-  renderedSharpView = null;
+  sessionState.wssRecoveryPending = false; sessionState.wssRecoveryState = "awaiting-keyframe"; sessionState.wssLastRecoveryAt = -Infinity;
+  sharpSession.reset(); renderedSharpView = null;
   sharpScreen.classList.remove("active");
 }
 
@@ -1818,6 +1817,7 @@ export function startSession({ identity, pc, pinnedPublic, gate = null }) {
 
 /** Ends the session before Lock, Switch PC or Forget this browser leave the page. */
 export function endSession() {
+  lastFrame.drop();
   releaseInput();
   if (document.pointerLockElement) document.exitPointerLock?.();
   sessionState.terminalSignalingFailure = true;

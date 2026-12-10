@@ -13,6 +13,7 @@ export function sessionSandbox(sandbox = {}) {
     if (Object.hasOwn(sandbox, key)) { sessionState[key] = sandbox[key]; delete sandbox[key]; }
   }
   sandbox.sessionState = sandbox.sessionState ?? sessionState;
+  sandbox.lastFrame = sandbox.lastFrame ?? { keep() {}, notePresented() {}, drop() {} };
   for (const key of SESSION_FIELDS) {
     Object.defineProperty(sandbox, key, {
       get: () => sandbox.sessionState[key], set: value => { sandbox.sessionState[key] = value; },
