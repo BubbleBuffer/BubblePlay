@@ -1350,7 +1350,7 @@ fn recovery(ctx: &egui::Context, cx: &Cx, sess: &Session, o: &mut Picks) {
                     ui.add_space(8.0);
                     for text in [
                         "The connection dropped. Apps on the PC keep running, and your sign-in is still valid.",
-                        "Input is paused until the stream is back. The picture behind this card is the last frame, not live.",
+                        "Input is paused until the stream is back.",
                     ] {
                         ui.label(RichText::new(text).font(theme::body(13.5)).color(theme::INK_MUTED));
                         ui.add_space(6.0);
