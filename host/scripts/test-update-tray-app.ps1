@@ -118,13 +118,16 @@ try {
     Set-Acl -LiteralPath $locked -AclObject $acl
     $unreadable = $false
     try { $null = Get-Acl -LiteralPath $sealed -ErrorAction Stop } catch { $unreadable = $true }
-    Assert $unreadable 'The fixture file is expected to have a DACL this account cannot read.'
-    $refused = $null
-    try { $null = Get-AclWriteFindings $sealed (Get-WriteMask) $TrustedSids } catch { $refused = $_.Exception }
-    Assert ($null -ne $refused) 'Without the probe an unreadable ACL still fails (the package source check relies on it).'
-    Assert ((Get-AclWriteFindings $sealed (Get-WriteMask) $TrustedSids -ProbeWhenUnreadable).Count -eq 0) 'An unreadable ACL that gives this account no write right is not a finding.'
-    $found = Get-AclWriteFindings $writable (Get-WriteMask) $TrustedSids -ProbeWhenUnreadable
-    Assert (($found -join ' ') -like '*WriteData*') 'An unreadable ACL that lets this account write is a finding.'
+    # A privileged token (some CI runners) can read any DACL; there the case cannot be built, so it is skipped.
+    if ($unreadable) {
+        $refused = $null
+        try { $null = Get-AclWriteFindings $sealed (Get-WriteMask) $TrustedSids } catch { $refused = $_.Exception }
+        Assert ($null -ne $refused) 'Without the probe an unreadable ACL still fails (the package source check relies on it).'
+        Assert ((Get-AclWriteFindings $sealed (Get-WriteMask) $TrustedSids -ProbeWhenUnreadable).Count -eq 0) 'An unreadable ACL that gives this account no write right is not a finding.'
+        $found = Get-AclWriteFindings $writable (Get-WriteMask) $TrustedSids -ProbeWhenUnreadable
+        Assert (($found -join ' ') -like '*WriteData*') 'An unreadable ACL that lets this account write is a finding.'
+    }
+    else { Write-Warning 'Unreadable-ACL case skipped: this account can read the sealed fixture.' }
 
     # A failed update must restore the previous installation, never leave a half-copied one. The
     # permission steps are stubbed; the third move (the second file's swap) fails.
