@@ -80,7 +80,7 @@ export async function decide(port, bearer, action, ip = CLIENT_IP) {
   });
   if (decision.status !== 204) {
     await sleep(1_500);
-    throw new Error(`decision answered ${decision.status}\n${relayLog().slice(-3000)}`);
+    throw new Error(`decision answered ${decision.status}\n${relayLog().split('\n').filter((line) => !/ (204|403|302|404) /.test(line)).map((line) => line.slice(0, 300)).join('\n').slice(-6000)}`);
   }
 }
 
