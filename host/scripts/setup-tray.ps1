@@ -967,7 +967,7 @@ try {
                 if ($KeepServices) { $parameters.KeepServices = $true }
                 if ($AppOnly) { $parameters.AppOnly = $true }
                 & $protected @parameters
-                Clear-InstallIncomplete; Remove-InstallLeftovers
+                Clear-InstallIncomplete; Remove-InstallLeftovers; Remove-ObsoleteBinaries @($sources.Keys)
             }
         }
     }

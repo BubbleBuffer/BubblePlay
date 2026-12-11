@@ -16,7 +16,7 @@ $asts = foreach ($file in 'setup-tray.ps1', 'setup-package.ps1') {
     $parsed
 }
 $names = 'Assert-NoReparse', 'Get-SafeTreeFiles', 'Remove-SafeTree', 'Test-AppPayloadPath', 'Get-PackageSources', 'Install-MachineFiles', 'Get-Sha256', 'Get-Sha256OrNull', 'ConvertTo-Hex', 'Test-SamePath',
-'Get-WriteMask', 'Get-OpenableWriteRights', 'Get-AclWriteFindings', 'Assert-TrustedPackageSources', 'New-StagedPackage', 'Restore-Swaps', 'Get-InstallMarkerPath', 'Set-InstallIncomplete', 'Clear-InstallIncomplete', 'Get-InstallIncompleteText', 'Set-SetupFailureNote', 'Get-SetupFailureNote', 'Remove-InstallLeftovers'
+'Get-WriteMask', 'Get-OpenableWriteRights', 'Get-AclWriteFindings', 'Assert-TrustedPackageSources', 'New-StagedPackage', 'Restore-Swaps', 'Get-InstallMarkerPath', 'Set-InstallIncomplete', 'Clear-InstallIncomplete', 'Get-InstallIncompleteText', 'Set-SetupFailureNote', 'Get-SetupFailureNote', 'Remove-InstallLeftovers', 'Remove-ObsoleteBinaries'
 foreach ($name in $names) {
     $node = $asts | ForEach-Object { $_.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true) } | Select-Object -First 1
     if (-not $node) { throw "Missing tested function $name." }
@@ -173,6 +173,13 @@ try {
     Assert (@(Get-ChildItem -LiteralPath $MachineDir -Force | Where-Object Name -like '.previous-*.tmp').Count -eq 1) 'The unrestorable backup is still lying around.'
     Remove-InstallLeftovers
     Assert (@(Get-ChildItem -LiteralPath $MachineDir -Force | Where-Object Name -like '.*.tmp').Count -eq 0) 'A finished setup removes leftover backups and staged copies.'
+    # Obsolete service-mode binaries: only the fixed names, only unshipped ones, only plain files in the root.
+    $obsolete = 'bubbleplay_agent.exe', 'bubbleplay_broker.exe', 'bubbleplay_input_proxy.exe', 'bubbleplay_lab_helper.exe', 'bubbleplay_transport.exe'
+    foreach ($name in $obsolete + 'other.exe') { [IO.File]::WriteAllText((Join-Path $MachineDir $name), 'old') }
+    [void][IO.Directory]::CreateDirectory((Join-Path $MachineDir 'sub')); [IO.File]::WriteAllText((Join-Path $MachineDir 'sub\bubbleplay_agent.exe'), 'old')
+    Remove-ObsoleteBinaries @('bubbleplay_transport.exe')
+    Assert (@($obsolete | Where-Object { Test-Path -LiteralPath (Join-Path $MachineDir $_) }) -join ',' -eq 'bubbleplay_transport.exe') 'Obsolete binaries go, a shipped one stays.'
+    Assert ((Test-Path -LiteralPath (Join-Path $MachineDir 'other.exe')) -and (Test-Path -LiteralPath (Join-Path $MachineDir 'sub\bubbleplay_agent.exe'))) 'Other names and subfolders are not touched.'
     Clear-InstallIncomplete
     Assert (-not (Test-Path -LiteralPath (Get-InstallMarkerPath))) 'The marker is removed when setup completes.'
 }

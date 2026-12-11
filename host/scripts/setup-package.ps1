@@ -175,6 +175,22 @@ function Get-SetupFailureNote([string]$Stage) {
     return $null
 }
 
+# Binaries of the retired service-mode layout that older installs left directly in the install root. A fixed
+# list, only files directly in $MachineDir, never anything the current package ships, never a reparse point.
+# A file that cannot be deleted (running, locked) is reported and left; it never fails setup.
+function Remove-ObsoleteBinaries([string[]]$Shipped) {
+    foreach ($name in 'bubbleplay_agent.exe', 'bubbleplay_broker.exe', 'bubbleplay_input_proxy.exe', 'bubbleplay_lab_helper.exe', 'bubbleplay_transport.exe') {
+        if ($Shipped -contains $name) { continue }
+        $path = Join-Path $MachineDir $name
+        try {
+            $item = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+            if (-not $item -or $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+            Remove-Item -LiteralPath $path -Force -ErrorAction Stop
+        }
+        catch { Write-Warning "Obsolete file $path was not removed: $($_.Exception.Message)" }
+    }
+}
+
 # After a verified install with the marker cleared: backups and staged copies that an earlier failed run left behind.
 function Remove-InstallLeftovers {
     if (-not (Test-Path -LiteralPath $MachineDir -PathType Container)) { return }
