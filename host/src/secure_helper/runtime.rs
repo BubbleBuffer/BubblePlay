@@ -1,6 +1,7 @@
 //! One-shot SYSTEM launcher and bounded console-session pipe server.
 use super::{
     desktop::{self, Command, Event, Worker},
+    host_slot::{HostSlot, SlotGuard},
     mapping::Mapping,
     pipe,
     protocol::{self, FrameInfo, Message, Region},
@@ -110,8 +111,7 @@ struct Server {
     session: u32,
     sid: String,
     descriptor: Descriptor,
-    host: AtomicBool,
-    ended: AtomicBool,
+    slot: HostSlot,
     stopping: AtomicBool,
 }
 impl Server {
@@ -170,17 +170,11 @@ impl Server {
                     anyhow::bail!("invalid hello");
                 }
             };
+            // Declared after `file`, so it releases the slot before the pipe closes.
             if role == 1 {
                 ensure!(!self.stopping.load(Ordering::Acquire), "helper stopping");
-                if self
-                    .host
-                    .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-                    .is_err()
-                {
-                    protocol::write(&mut file, &Message::Busy)?;
-                    return Ok(());
-                }
             }
+            let guard = (role == 1).then(|| SlotGuard::take(&self.slot, pid, pipe::handle(&file)));
             let result = protocol::write(
                 &mut file,
                 &Message::Welcome {
@@ -196,17 +190,16 @@ impl Server {
             }
             // Every accepted Host path, including welcome failure, tears down all
             // desktop-bound resources/releases held input before stopping server.
-            let result = result
-                .map_err(anyhow::Error::from)
-                .and_then(|_| self.host_session(&mut file, version));
-            self.ended.store(true, Ordering::Release);
+            let generation = guard.as_ref().map_or(0, |guard| guard.generation);
             result
+                .map_err(anyhow::Error::from)
+                .and_then(|_| self.host_session(&mut file, version, generation))
         })();
         if let Err(e) = result {
             tracing::info!(error=%e,"secure helper connection closed");
         }
     }
-    fn host_session(&self, file: &mut File, version: u16) -> Result<()> {
+    fn host_session(&self, file: &mut File, version: u16, generation: u64) -> Result<()> {
         let elevated = version >= protocol::ELEVATED_FOREGROUND_VERSION;
         let _desktop_switches = desktop::SwitchWatcher::new()?;
         let (mapping, name) = Mapping::create(&self.sid, self.session)?;
@@ -229,6 +222,7 @@ impl Server {
         let mut admin = false;
         loop {
             ensure!(!self.stopping.load(Ordering::Acquire), "helper stopping");
+            ensure!(self.slot.is_current(generation), "host session replaced");
             ensure!(trust::console() == self.session, "active console changed");
             ensure!(
                 last_request.elapsed() < Duration::from_secs(6),
@@ -516,16 +510,14 @@ pub fn serve() -> Result<()> {
         session,
         sid,
         descriptor,
-        host: AtomicBool::new(false),
-        ended: AtomicBool::new(false),
+        slot: HostSlot::default(),
         stopping: AtomicBool::new(false),
     });
     let mut listening = server.instance(true)?;
     let started = Instant::now();
     let result = (|| -> Result<()> {
-        while !server.ended.load(Ordering::Acquire) {
-            if !server.host.load(Ordering::Acquire) && started.elapsed() >= Duration::from_secs(30)
-            {
+        while !server.slot.ended() {
+            if !server.slot.is_held() && started.elapsed() >= Duration::from_secs(30) {
                 break;
             }
             ensure!(trust::console() == session, "console session changed");
@@ -556,10 +548,7 @@ pub fn serve() -> Result<()> {
     // Do not exit underneath a desktop-bound worker during console changes
     // or listener failures. Its bounded cancellation wait is at most 4 s.
     let deadline = Instant::now() + Duration::from_secs(6);
-    while server.host.load(Ordering::Acquire)
-        && !server.ended.load(Ordering::Acquire)
-        && Instant::now() < deadline
-    {
+    while server.slot.is_held() && !server.slot.ended() && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(10));
     }
     drop(mutex);
