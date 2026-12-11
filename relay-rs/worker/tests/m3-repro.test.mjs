@@ -5,14 +5,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { startNtfy, startRelay } from './m3-support.mjs';
-import { decide, expectDropped, freshClientIp, heldNavigation, reportRelayLog } from './m3-browser.mjs';
+import { decide, expectDropped, freshClientIp, heldNavigation } from './m3-browser.mjs';
 
 let relay; let ntfy; let persistDir;
 before(async () => {
   persistDir = mkdtempSync(path.join(tmpdir(), 'bp-relay-repro-'));
   ntfy = await startNtfy();
   relay = await startRelay({ persistDir, ntfy, gateHoldMs: 4_000 });
-  reportRelayLog(() => relay?.log() ?? '');
 });
 after(async () => {
   if (relay) await relay.stop();
