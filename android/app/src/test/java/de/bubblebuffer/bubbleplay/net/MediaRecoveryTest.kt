@@ -84,6 +84,15 @@ class MediaRecoveryTest {
         assertEquals(SurfaceRecovery.Action.NONE, recovery.missed(1))
     }
 
+    @Test fun startupFailureWithoutSurfaceDoesNotReopenMedia() {
+        val recovery = SurfaceRecovery()
+        assertFalse(recovery.canRecoverStartup()) // no surface attached yet
+        recovery.changed(1, true)
+        assertTrue(recovery.canRecoverStartup())
+        recovery.changed(2, false) // backgrounded: the surface is destroyed
+        assertFalse(recovery.canRecoverStartup())
+    }
+
     @Test fun staleOutputAndTimersCannotSatisfyRestoredSurface() {
         val recovery = SurfaceRecovery()
         recovery.changed(1, true)

@@ -65,6 +65,7 @@ The Flutter app has no foreground service, wake lock or Wi-Fi lock (the foregrou
 - **Back within 5 minutes:** media reopens through the media-only path above (same signaling epoch and grant, `media-control start`, first-frame request), with no new authentication or pairing prompt. If signaling dropped meanwhile, the held reconnect runs first.
 - **After 5 minutes:** the session reports `onBackgroundExpired` and `AppBackend` ends it exactly as Disconnect does (`stream.close`, no session, PC list). Nothing reconnects by itself: the phone app has no auto-connect, so the next open is the normal one (the user taps the PC). The clock is `elapsedRealtime`: the timer runs on uptime, which stops in deep sleep, so a return after the grace disconnects even if the timer never fired.
 - A Disconnect or a terminal error during the grace cancels the timer.
+- The native app (`StreamActivity`, no grace) keeps its media socket open without a surface: while none is attached a failed first-frame handshake does not reopen media and the retry backoff grows until a first frame is presented, and the next surface attach starts a new handshake.
 - Logs ([logging](../logging.md)): one info line each for backgrounded, resumed within grace (with `firstFrameMs`) and grace expired.
 - Host side (checked in code, not on a device): a media-socket close with signaling up stops video capture and sends nothing as an error. Host audio capture and Opus encoding keep running until the viewer's signaling ends, and each resume costs one IDR; there is no restart limit.
 

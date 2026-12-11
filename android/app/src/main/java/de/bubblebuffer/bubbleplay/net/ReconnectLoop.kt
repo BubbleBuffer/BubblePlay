@@ -34,7 +34,10 @@ internal class ReconnectLoop {
         return true
     }
 
-    /** The connection came up. */
+    /** The socket opened but proved nothing yet: no retry is owed or posted, the backoff keeps its step. */
+    fun connected() { held = false; scheduled = false }
+
+    /** The connection came up and worked (the caller decides what counts): the backoff starts over. */
     fun succeeded() { backoffMs = 0; held = false; scheduled = false }
 
     /** Next retry starts at the shortest delay (e.g. the host left, not a failure). */
