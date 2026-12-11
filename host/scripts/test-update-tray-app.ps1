@@ -16,7 +16,7 @@ $asts = foreach ($file in 'setup-tray.ps1', 'setup-package.ps1') {
     $parsed
 }
 $names = 'Assert-NoReparse', 'Get-SafeTreeFiles', 'Remove-SafeTree', 'Test-AppPayloadPath', 'Get-PackageSources', 'Install-MachineFiles', 'Get-Sha256', 'Get-Sha256OrNull', 'ConvertTo-Hex', 'Test-SamePath',
-'Get-WriteMask', 'Get-AclWriteFindings', 'Assert-TrustedPackageSources', 'New-StagedPackage', 'Restore-Swaps', 'Get-InstallMarkerPath', 'Set-InstallIncomplete', 'Clear-InstallIncomplete', 'Get-InstallIncompleteText', 'Set-SetupFailureNote', 'Get-SetupFailureNote', 'Remove-InstallLeftovers'
+'Get-WriteMask', 'Get-OpenableWriteRights', 'Get-AclWriteFindings', 'Assert-TrustedPackageSources', 'New-StagedPackage', 'Restore-Swaps', 'Get-InstallMarkerPath', 'Set-InstallIncomplete', 'Clear-InstallIncomplete', 'Get-InstallIncompleteText', 'Set-SetupFailureNote', 'Get-SetupFailureNote', 'Remove-InstallLeftovers', 'Remove-ObsoleteBinaries'
 foreach ($name in $names) {
     $node = $asts | ForEach-Object { $_.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true) } | Select-Object -First 1
     if (-not $node) { throw "Missing tested function $name." }
@@ -93,6 +93,42 @@ try {
     Assert ((Get-AclWriteFindings $stage (Get-WriteMask) ($TrustedSids + $UserSid)).Count -eq 0) 'Only the user, SYSTEM and administrators can write the staging folder.'
     Assert ((Test-Path -LiteralPath (Join-Path $stage 'tool.bin')) -and (Test-Path -LiteralPath (Join-Path $stage 'setup-package.ps1'))) 'The staging copy has the files and the setup scripts.'
 
+    # A file whose DACL this account may not read (an old SYSTEM-only file in the installed tree) must neither
+    # fail the check nor pass it blindly: the package source check still fails, the installed-tree check
+    # judges it by the write rights this account can obtain. OWNER RIGHTS with a narrow mask drops the
+    # owner's implicit READ_CONTROL/WRITE_DAC; Administrators are left out and denied so an elevated runner cannot read it either.
+    $locked = Join-Path $fixture 'locked'; [void][IO.Directory]::CreateDirectory($locked)
+    $sealed = Join-Path $locked 'sealed.exe'; $writable = Join-Path $locked 'writable.exe'
+    foreach ($file in $sealed, $writable) {
+        [IO.File]::WriteAllText($file, 'synthetic')
+        $acl = [Security.AccessControl.FileSecurity]::new()
+        $acl.SetAccessRuleProtection($true, $false)
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]'S-1-5-18', 'FullControl', 'Allow'))
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]'S-1-3-4', 'ReadAttributes', 'Allow'))
+        # An elevated runner (owner: Administrators) would still read its own file; deny it outright.
+        foreach ($sid in $UserSid, 'S-1-5-32-544') { $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]$sid, 'ReadPermissions', 'Deny')) }
+        if ($file -eq $writable) { $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]$UserSid, 'WriteData', 'Allow')) }
+        Set-Acl -LiteralPath $file -AclObject $acl
+    }
+    # Seal the folder too: inherited rights on it (Administrators' delete-child) would count as delete rights on the files.
+    $acl = Get-Acl -LiteralPath $locked
+    $acl.SetAccessRuleProtection($true, $false)
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]'S-1-5-18', 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]$UserSid, 'ReadAndExecute', 'None', 'None', 'Allow'))
+    Set-Acl -LiteralPath $locked -AclObject $acl
+    $unreadable = $false
+    try { $null = Get-Acl -LiteralPath $sealed -ErrorAction Stop } catch { $unreadable = $true }
+    # A privileged token (some CI runners) can read any DACL; there the case cannot be built, so it is skipped.
+    if ($unreadable) {
+        $refused = $null
+        try { $null = Get-AclWriteFindings $sealed (Get-WriteMask) $TrustedSids } catch { $refused = $_.Exception }
+        Assert ($null -ne $refused) 'Without the probe an unreadable ACL still fails (the package source check relies on it).'
+        Assert ((Get-AclWriteFindings $sealed (Get-WriteMask) $TrustedSids -ProbeWhenUnreadable).Count -eq 0) 'An unreadable ACL that gives this account no write right is not a finding.'
+        $found = Get-AclWriteFindings $writable (Get-WriteMask) $TrustedSids -ProbeWhenUnreadable
+        Assert (($found -join ' ') -like '*WriteData*') 'An unreadable ACL that lets this account write is a finding.'
+    }
+    else { Write-Warning 'Unreadable-ACL case skipped: this account can read the sealed fixture.' }
+
     # A failed update must restore the previous installation, never leave a half-copied one. The
     # permission steps are stubbed; the third move (the second file's swap) fails.
     function Assert-FixedInstallPath { }
@@ -140,12 +176,24 @@ try {
     Assert (@(Get-ChildItem -LiteralPath $MachineDir -Force | Where-Object Name -like '.previous-*.tmp').Count -eq 1) 'The unrestorable backup is still lying around.'
     Remove-InstallLeftovers
     Assert (@(Get-ChildItem -LiteralPath $MachineDir -Force | Where-Object Name -like '.*.tmp').Count -eq 0) 'A finished setup removes leftover backups and staged copies.'
+    # Obsolete service-mode binaries: only the fixed names, only unshipped ones, only plain files in the root.
+    $obsolete = 'bubbleplay_agent.exe', 'bubbleplay_broker.exe', 'bubbleplay_input_proxy.exe', 'bubbleplay_lab_helper.exe', 'bubbleplay_transport.exe'
+    foreach ($name in $obsolete + 'other.exe') { [IO.File]::WriteAllText((Join-Path $MachineDir $name), 'old') }
+    [void][IO.Directory]::CreateDirectory((Join-Path $MachineDir 'sub')); [IO.File]::WriteAllText((Join-Path $MachineDir 'sub\bubbleplay_agent.exe'), 'old')
+    Remove-ObsoleteBinaries @('bubbleplay_transport.exe')
+    Assert (@($obsolete | Where-Object { Test-Path -LiteralPath (Join-Path $MachineDir $_) }) -join ',' -eq 'bubbleplay_transport.exe') 'Obsolete binaries go, a shipped one stays.'
+    Assert ((Test-Path -LiteralPath (Join-Path $MachineDir 'other.exe')) -and (Test-Path -LiteralPath (Join-Path $MachineDir 'sub\bubbleplay_agent.exe'))) 'Other names and subfolders are not touched.'
     Clear-InstallIncomplete
     Assert (-not (Test-Path -LiteralPath (Get-InstallMarkerPath))) 'The marker is removed when setup completes.'
 }
 finally {
     $absolute = [IO.Path]::GetFullPath($fixture)
     if (-not $absolute.StartsWith($tempRoot + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Fixture cleanup escaped the temporary directory.' }
+    # The unreadable-ACL fixtures can only be deleted through the folder's delete-child right (granted last, so
+    # it never counts in the checks above), and not by Remove-Item.
+    $lockedDir = Join-Path $fixture 'locked'
+    if (Test-Path -LiteralPath $lockedDir) { $null = & icacls.exe $lockedDir /grant "*${UserSid}:(DC)" }
+    if (Test-Path -LiteralPath $lockedDir) { Get-ChildItem -LiteralPath $lockedDir -File | ForEach-Object { [IO.File]::Delete($_.FullName) } }
     if (Test-Path -LiteralPath $fixture) { Remove-SafeTree $fixture }
 }
 Write-Output 'App payload and protected update boundary checks passed; no apps, installer elevation or machine writes.'

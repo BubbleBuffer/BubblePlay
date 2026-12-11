@@ -16,13 +16,53 @@ function Get-WriteMask([switch]$ReplaceOnly) {
     return $replace -bor [int64]($r::Delete -bor $r::WriteData -bor $r::AppendData -bor $r::WriteExtendedAttributes -bor $r::WriteAttributes)
 }
 
+# The write-class rights of $Mask that this account is actually granted on $Path, found by opening the object
+# with each one (nothing is read or changed). Used where the DACL itself cannot be read: the access check
+# answers for this account whatever the DACL says. A sharing violation (error 32) comes after a passed access
+# check, so it counts as granted; access denied (5) and anything else do not.
+function Get-OpenableWriteRights([string]$Path, [int64]$Mask) {
+    if (-not ('BubblePlaySetup.AccessProbe' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace BubblePlaySetup {
+    public static class AccessProbe {
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+        [DllImport("kernel32.dll")]
+        static extern bool CloseHandle(IntPtr handle);
+        public static bool Granted(string path, uint access) {
+            // BACKUP_SEMANTICS (directories) | OPEN_REPARSE_POINT (never follow a link); share read, write and delete.
+            IntPtr handle = CreateFileW(path, access, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
+            if (handle != (IntPtr)(-1)) { CloseHandle(handle); return true; }
+            return Marshal.GetLastWin32Error() == 32;
+        }
+    }
+}
+'@
+    }
+    $rights = [ordered]@{ WriteData = 0x2; AppendData = 0x4; WriteExtendedAttributes = 0x10; DeleteSubdirectoriesAndFiles = 0x40; WriteAttributes = 0x100; Delete = 0x10000; ChangePermissions = 0x40000; TakeOwnership = 0x80000 }
+    return , @($rights.Keys | Where-Object { ($Mask -band $rights[$_]) -ne 0 -and [BubblePlaySetup.AccessProbe]::Granted($Path, [uint32]$rights[$_]) })
+}
+
 # -EffectiveOnly (package source check) skips inherit-only entries (they apply to children, not to this object)
 # and AppContainer/capability SIDs (S-1-15-2-*, S-1-15-3-*: sandboxed apps, not users or groups).
-function Get-AclWriteFindings([string]$Path, [int64]$Mask, [string[]]$Trusted, [switch]$EffectiveOnly) {
+# -ProbeWhenUnreadable: an entry whose DACL this account may not read (no READ_CONTROL, typical of old
+# SYSTEM-only files) is judged by the write rights this account can actually obtain on it, instead of
+# failing. Only for the installed tree, whose full ACLs the elevated child has already checked; the package
+# source check keeps failing on an unreadable ACL, since it has nobody else to vouch for it.
+function Get-AclWriteFindings([string]$Path, [int64]$Mask, [string[]]$Trusted, [switch]$EffectiveOnly, [switch]$ProbeWhenUnreadable) {
     $findings = @()
     $item = Get-Item -LiteralPath $Path -Force
     if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { $findings += "$Path is a reparse point" }
-    $acl = Get-Acl -LiteralPath $Path
+    try { $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop }
+    catch {
+        $denied = $false
+        for ($e = $_.Exception; $e; $e = $e.InnerException) { if ($e -is [UnauthorizedAccessException]) { $denied = $true } }
+        if (-not ($denied -and $ProbeWhenUnreadable)) { throw }
+        foreach ($right in (Get-OpenableWriteRights $Path $Mask)) { $findings += "$Path cannot be read by this account, which can open it with $right access" }
+        return , $findings
+    }
     $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
     if ($Trusted -notcontains $owner) { $findings += "$Path owner $owner is not SYSTEM/Administrators/TrustedInstaller" }
     foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
@@ -37,7 +77,7 @@ function Get-AclWriteFindings([string]$Path, [int64]$Mask, [string[]]$Trusted, [
     return , $findings
 }
 
-function Get-UnsafeAclFindings([string]$Path) { Get-AclWriteFindings $Path (Get-WriteMask) $TrustedSids }
+function Get-UnsafeAclFindings([string]$Path) { Get-AclWriteFindings $Path (Get-WriteMask) $TrustedSids -ProbeWhenUnreadable }
 
 # The package files are copied and then run as administrator, so nobody but the user, SYSTEM and the
 # administrators may be able to change them, their folders or the folders above them. Refuses network
@@ -133,6 +173,22 @@ function Get-SetupFailureNote([string]$Stage) {
     $note = Join-Path $Stage 'setup-failure.txt'
     if ($Stage -and (Test-Path -LiteralPath $note -PathType Leaf)) { return (Get-Content -LiteralPath $note -Raw).Trim() }
     return $null
+}
+
+# Binaries of the retired service-mode layout that older installs left directly in the install root. A fixed
+# list, only files directly in $MachineDir, never anything the current package ships, never a reparse point.
+# A file that cannot be deleted (running, locked) is reported and left; it never fails setup.
+function Remove-ObsoleteBinaries([string[]]$Shipped) {
+    foreach ($name in 'bubbleplay_agent.exe', 'bubbleplay_broker.exe', 'bubbleplay_input_proxy.exe', 'bubbleplay_lab_helper.exe', 'bubbleplay_transport.exe') {
+        if ($Shipped -contains $name) { continue }
+        $path = Join-Path $MachineDir $name
+        try {
+            $item = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+            if (-not $item -or $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+            Remove-Item -LiteralPath $path -Force -ErrorAction Stop
+        }
+        catch { Write-Warning "Obsolete file $path was not removed: $($_.Exception.Message)" }
+    }
 }
 
 # After a verified install with the marker cleared: backups and staged copies that an earlier failed run left behind.
