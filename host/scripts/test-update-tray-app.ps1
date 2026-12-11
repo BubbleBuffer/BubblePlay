@@ -96,7 +96,7 @@ try {
     # A file whose DACL this account may not read (an old SYSTEM-only file in the installed tree) must neither
     # fail the check nor pass it blindly: the package source check still fails, the installed-tree check
     # judges it by the write rights this account can obtain. OWNER RIGHTS with a narrow mask drops the
-    # owner's implicit READ_CONTROL/WRITE_DAC; Administrators are left out so an elevated runner cannot read it either.
+    # owner's implicit READ_CONTROL/WRITE_DAC; Administrators are left out and denied so an elevated runner cannot read it either.
     $locked = Join-Path $fixture 'locked'; [void][IO.Directory]::CreateDirectory($locked)
     $sealed = Join-Path $locked 'sealed.exe'; $writable = Join-Path $locked 'writable.exe'
     foreach ($file in $sealed, $writable) {
@@ -105,6 +105,8 @@ try {
         $acl.SetAccessRuleProtection($true, $false)
         $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]'S-1-5-18', 'FullControl', 'Allow'))
         $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]'S-1-3-4', 'ReadAttributes', 'Allow'))
+        # An elevated runner (owner: Administrators) would still read its own file; deny it outright.
+        foreach ($sid in $UserSid, 'S-1-5-32-544') { $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]$sid, 'ReadPermissions', 'Deny')) }
         if ($file -eq $writable) { $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]$UserSid, 'WriteData', 'Allow')) }
         Set-Acl -LiteralPath $file -AclObject $acl
     }
