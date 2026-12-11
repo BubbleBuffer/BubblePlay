@@ -32,9 +32,9 @@ async function one() {
   await decide(relay.port, approve, 'approve', ip);
 }
 
-for (let round = 0; round < 6; round += 1) {
+for (let round = 0; round < 14; round += 1) {
   test(`m3 repro round ${round}`, { timeout: 120_000 }, async () => {
-    const results = await Promise.allSettled(Array.from({ length: round % 2 ? 6 : 1 }, one));
+    const results = await Promise.allSettled(Array.from({ length: round < 6 ? 1 : 12 }, one));
     const failed = results.filter((r) => r.status === 'rejected').map((r) => String(r.reason.message));
     assert.deepEqual(failed, []);
   });
