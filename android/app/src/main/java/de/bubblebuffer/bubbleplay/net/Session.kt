@@ -230,6 +230,8 @@ class Session(
     private val ffPresented get() = firstFramePresentation.presented
     private var ffRetries = 0
     private var ffFailed = false
+    /** A first-frame request was due while no surface was attached; the attach sends it. */
+    private var ffDeferred = false
     private var ffWatchdog: Runnable? = null
 
     private var lastStatus: Status? = null
@@ -838,6 +840,9 @@ class Session(
     // ---- first-frame handshake -------------------------------------------------
     private fun startFirstFrame(reason: String, forceNew: Boolean) {
         if (!sigOpen || mediaEpoch == null || !surfaceRecovery.canRestartMedia()) return
+        // No surface (backgrounded): nothing can present, so no request until one attaches.
+        if (!surfaceRecovery.attached) { ffDeferred = true; return }
+        ffDeferred = false
         // Like the browser: an existing request only counts for the same media epoch.
         if (!forceNew && firstFrameRequestReusable(ffRequestId, ffEpoch, mediaEpoch, ffFailed)) return
         cancelFirstFrame()
@@ -860,6 +865,7 @@ class Session(
 
     private fun armFirstFrameWatchdog() {
         ffWatchdog?.let { handler.removeCallbacks(it) }
+        if (!surfaceRecovery.attached) return
         val id = ffRequestId
         val watchdog = Runnable {
             if (id != ffRequestId || ffPresented || !surfaceRecovery.canRestartMedia()) return@Runnable
@@ -889,7 +895,7 @@ class Session(
         cancelFirstFrame()
         ffRequestId = null; ffEpoch = null
         firstFramePresentation.reset()
-        ffRetries = 0; ffFailed = false
+        ffRetries = 0; ffFailed = false; ffDeferred = false
         setAwaiting(true)
     }
 
@@ -929,6 +935,7 @@ class Session(
             BpLog.i(TAG, "recovered after $ms ms, $attempts attempts", pc.id, mapOf("recoveryMs" to ms, "attempts" to attempts))
         }
         cancelFirstFrame()
+        mediaRetry.succeeded()
         monitorHold = false
         val wasAwaiting = awaitingFrame
         setAwaiting(false)
@@ -950,6 +957,13 @@ class Session(
 
     /** The stream did not start: rebuild the media path in the same signaling epoch. */
     private fun recoverStartup(reason: String) {
+        if (!surfaceRecovery.canRecoverStartup() && surfaceRecovery.canRestartMedia()) {
+            // Reopening media cannot help without a surface; it only cycles every few seconds.
+            Log.i(TAG, "startup recovery held until a surface attaches: $reason")
+            cancelFirstFrame()
+            ffFailed = true
+            return
+        }
         if (!surfaceRecovery.canRestartMedia()) {
             Log.w(TAG, "startup recovery blocked after surface exhaustion: $reason")
             cancelFirstFrame()
@@ -1049,7 +1063,7 @@ class Session(
                 link.mediaUp = true
                 mediaEverOpened = true
                 mediaReconnecting = false
-                mediaRetry.succeeded()
+                mediaRetry.connected() // the backoff resets on a presented first frame, not on the hello
                 // Anything in flight on the old socket is gone: restart from a keyframe.
                 gate.reset(if (reconnect) "reconnect" else "connect")
                 decoder.dropPending()
@@ -1155,6 +1169,7 @@ class Session(
                 Log.i(TAG, "surface attached generation=$generation")
                 if (!mediaPaused) armSurfaceWatchdog(generation)
                 if (registered && media == null) startMedia()
+                else if (mediaOpen && (ffDeferred || ffFailed) && !ffPresented) startFirstFrame("surface", true)
             }
         }
     }

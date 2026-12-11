@@ -31,9 +31,20 @@ internal class SurfaceRecovery {
 
     /** All automatic media opens/restarts use the same durable surface limit. */
     fun canRestartMedia() = !exhausted
+
+    /** A decoder surface is attached right now (false before the first attach and after it is destroyed). */
+    var attached = false
+        private set
+
+    /**
+     * A failed first-frame handshake may rebuild the media path only with a surface to show it on.
+     * Without one (app in the background) the socket stays up and the attach restarts the handshake.
+     */
+    fun canRecoverStartup() = !exhausted && attached
     fun waitingGeneration(): Long? = if (waiting) generation else null
 
     fun changed(generation: Long, attached: Boolean) {
+        this.attached = attached
         if (attached && this.generation != generation) exhausted = false
         this.generation = generation
         waiting = attached && !exhausted
