@@ -12,7 +12,7 @@ What runs: the `host` job in [checks.yml](../.github/workflows/checks.yml) on `w
 
 ### Android checks in CI
 Status: in progress — workflow added, first hosted run pending.
-What runs: the `android` job in [checks.yml](../.github/workflows/checks.yml) on `ubuntu-latest`, on every push and pull request: `./gradlew testDebugUnitTest lintDebug` in android/ on Temurin 17. APK builds and publishing stay on build01 and the private repository.
+What runs: the `android` job in [checks.yml](../.github/workflows/checks.yml) on `ubuntu-latest`, on every push and pull request: `./gradlew testDebugUnitTest lintDebug` in android/ on Temurin 17. APK builds run on hosted runners as workflow artifacts; the owner publishes them by pull.
 
 ### Live acceptance runs
 Status: proposed.

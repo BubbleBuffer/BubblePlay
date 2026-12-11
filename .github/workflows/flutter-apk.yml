@@ -1,7 +1,8 @@
-# Phone APK of the Flutter app (app/, de.bubblebuffer.bubbleplay.flutter), same path as android-apk:
-# build01 builds the release APK and streams it over SSH to the publish host, which aligns, re-signs it with
-# the BubblePlay release key (a separate applicationId from the native app) and publishes it to the
-# private F-Droid repo. No keystore, artifact or secret is involved.
+# Phone APK of the Flutter app (app/, de.bubblebuffer.bubbleplay.flutter), same path as android-apk: a GitHub-hosted
+# runner builds the release APK and uploads it as a workflow artifact named
+# bubbleplay-flutter-apk-<commit sha>-<build number>. The owner's apk-repo tooling downloads it and the publish host
+# re-signs it with the BubblePlay release key (a separate applicationId from the native app) and publishes it to the
+# private F-Droid repo. No keystore or secret is involved.
 name: flutter-apk
 
 on:
@@ -25,17 +26,14 @@ env:
 jobs:
   apk:
     # Same guard as android-apk: only a successful Checks push run on this repository's own master.
-    # Private repository only: the job streams the APK to the publish host over SSH, which only build01
-    # reaches, and a public repository must not use build01. A public repository skips it.
     if: >-
-      github.event.repository.private &&
       github.repository == 'BubbleBuffer/BubblePlay' &&
       (github.event_name == 'workflow_dispatch' ||
        (github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.head_branch == 'master' &&
         github.event.workflow_run.head_repository.full_name == 'BubbleBuffer/BubblePlay'))
-    runs-on: [self-hosted, build01]
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -71,21 +69,25 @@ jobs:
           flutter pub get
       - name: Build release APK
         working-directory: app
-        # The Windows-only Rust core is not part of the Android build. The APK is left unsigned here (no keystore on
-        # build01); the publish host signs it. versionCode = epoch minutes, the scheme of the native app.
-        run: flutter build apk --release --build-number="$(( $(date +%s) / 60 ))"
-      - name: Sign and publish
-        env:
-          APK_PUBLISH_SSH: ${{ vars.APK_PUBLISH_SSH }}
-          APK_PUBLISH_KEY: ${{ vars.APK_PUBLISH_KEY_FLUTTER }}
+        # The Windows-only Rust core is not part of the Android build. The APK is left unsigned here (no keystore);
+        # the publish host signs it. versionCode = epoch minutes, the scheme of the native app.
         run: |
-          for name in APK_PUBLISH_SSH APK_PUBLISH_KEY; do
-            if [ -z "${!name}" ]; then echo "::error::Repository variable is empty: $name (set APK_PUBLISH_SSH and APK_PUBLISH_KEY_FLUTTER; see docs/development.md)"; exit 1; fi
-          done
+          build="$(( $(date +%s) / 60 ))"
+          echo "BUILD_NUMBER=$build" >> "$GITHUB_ENV"
+          flutter build apk --release --build-number="$build"
+      - name: Pick the APK
+        id: apk
+        run: |
           dir=app/build/app/outputs/flutter-apk
           apk="$dir/app-release.apk"
           [ -s "$apk" ] || apk="$dir/app-release-unsigned.apk"
           test -s "$apk"
-          ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-            -i "$APK_PUBLISH_KEY" "$APK_PUBLISH_SSH" 'apk-publish bubbleplay-flutter' \
-            < "$apk"
+          echo "path=$apk" >> "$GITHUB_OUTPUT"
+          echo "name=bubbleplay-flutter-apk-$(git rev-parse HEAD)-$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
+      - name: Upload APK
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: ${{ steps.apk.outputs.name }}
+          path: ${{ steps.apk.outputs.path }}
+          if-no-files-found: error
+          retention-days: 14

@@ -111,11 +111,11 @@ Each build's `versionCode` is the build time in minutes since the Unix epoch, so
 
 `.github/workflows/android-apk.yml` runs after every green `Checks` push run on `master`, and on manual dispatch (`gh workflow run android-apk.yml --ref master`). A newer run cancels an older one.
 
-1. The self-hosted `build01` runner builds the release APK with `assembleRelease`. It has no keystore, so the APK is unsigned.
-2. The job streams the APK over SSH to `linux01` with a dedicated key that may only run `apk-publish bubbleplay`.
-3. `linux01` checks the package id, zipaligns, signs with the release key (a copy of the folder above), verifies the signature and publishes the APK to the owner's private F-Droid repository. The repository refuses a versionCode that is not higher than the last one, and a signer that differs from the published builds.
+1. A GitHub-hosted Ubuntu runner builds the release APK with `assembleRelease`. It has no keystore, so the APK is unsigned, and uploads it as the workflow artifact `bubbleplay-android-apk-<sha>-<versionName>` (14 days).
+2. The owner downloads the artifact of a master run with `gh run download` on their own machine, checks that it belongs to `BubbleBuffer/BubblePlay`, branch `master`, a successful run and the commit it names, and hands it to the publish host (`apk-publish bubbleplay`).
+3. The publish host checks the package id, zipaligns, signs with the release key (a copy of the folder above), verifies the signature and publishes the APK to the owner's private F-Droid repository. The repository refuses a versionCode that is not higher than the last one, and a signer that differs from the published builds.
 
-There is no GitHub secret and no GitHub artifact. A failed publish fails the job.
+There is no GitHub secret, and no path from GitHub to the publish host. A failed publish is reported by the pull step.
 
 ## Install
 
