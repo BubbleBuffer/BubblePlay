@@ -1,7 +1,7 @@
-# Phone APK on the home server, same path as Notes: build01 builds the unsigned
-# release APK and streams it over SSH to the publish host, which aligns, release-signs
-# with the BubblePlay key and publishes it to the private F-Droid repo. Neither
-# the PC keystore nor a GitHub artifact or secret is involved.
+# Phone APK: a GitHub-hosted runner builds the unsigned release APK and uploads it as a workflow
+# artifact named bubbleplay-android-apk-<commit sha>-<versionName>. Nothing here signs or publishes it and no
+# secret is involved: the owner's apk-repo tooling downloads the artifact of a master run and the publish
+# host aligns, release-signs it with the BubblePlay key and publishes it to the private F-Droid repo.
 name: android-apk
 
 on:
@@ -24,18 +24,15 @@ jobs:
   apk:
     # workflow_run fires in this repository's context even when the triggering
     # run came from a fork, so require a successful Checks push run on this
-    # repository's own master before anything reaches build01 and the phone.
-    # Private repository only: the job streams the APK to the publish host over SSH, which only build01
-    # reaches, and a public repository must not use build01. A public repository skips it.
+    # repository's own master before an APK is built for publication.
     if: >-
-      github.event.repository.private &&
       github.repository == 'BubbleBuffer/BubblePlay' &&
       (github.event_name == 'workflow_dispatch' ||
        (github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.head_branch == 'master' &&
         github.event.workflow_run.head_repository.full_name == 'BubbleBuffer/BubblePlay'))
-    runs-on: [self-hosted, build01]
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -50,19 +47,23 @@ jobs:
           cache: gradle
       - name: Build unsigned release APK
         working-directory: android
-        # No keystore.properties on build01, so assembleRelease leaves the APK
+        # No keystore.properties here, so assembleRelease leaves the APK
         # unsigned; versionCode defaults to epoch minutes (app/build.gradle.kts).
         # android/gradlew is committed without the executable bit, so run it via bash.
         run: bash ./gradlew --no-daemon assembleRelease
-      - name: Sign and publish
-        working-directory: android
-        env:
-          APK_PUBLISH_SSH: ${{ vars.APK_PUBLISH_SSH }}
-          APK_PUBLISH_KEY: ${{ vars.APK_PUBLISH_KEY }}
+      - name: Name the artifact
+        id: apk
         run: |
-          for name in APK_PUBLISH_SSH APK_PUBLISH_KEY; do
-            if [ -z "${!name}" ]; then echo "::error::Repository variable is empty: $name (set APK_PUBLISH_SSH and APK_PUBLISH_KEY; see docs/development.md)"; exit 1; fi
-          done
-          ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-            -i "$APK_PUBLISH_KEY" "$APK_PUBLISH_SSH" 'apk-publish bubbleplay' \
-            < app/build/outputs/apk/release/app-release-unsigned.apk
+          apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          test -s "$apk"
+          aapt="$(ls "$ANDROID_HOME"/build-tools/*/aapt | sort -V | tail -1)"
+          version="$("$aapt" dump badging "$apk" | sed -n "s/.* versionName='\([^']*\)'.*/\1/p")"
+          test -n "$version"
+          echo "name=bubbleplay-android-apk-$(git rev-parse HEAD)-$version" >> "$GITHUB_OUTPUT"
+      - name: Upload unsigned APK
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: ${{ steps.apk.outputs.name }}
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 14

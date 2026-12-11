@@ -46,12 +46,12 @@ Tests in `app/test/`:
 
 - `contract/` — fixture round trips.
 - `screens/*_test.dart` — widget tests at desktop (1000 px) and phone (390 px) that assert what is shown and which actions are sent.
-- `screens/*_golden_test.dart` (tag `golden`) — pictures per screen at both widths, dark and light. They are rendered on Linux CI (build01), never on a PC; to refresh them run the App workflow with "Update goldens" and commit the artifact.
+- `screens/*_golden_test.dart` (tag `golden`) — pictures per screen at both widths, dark and light. They are rendered on hosted Linux CI, never on a PC; to refresh them run the App workflow with "Update goldens" and commit the artifact.
 
 ## Build and run
 
 - Tests: `cd app; flutter test` (`--exclude-tags golden` off CI).
-- Android debug APK and Kotlin tests: the App workflow (`.github/workflows/app.yml`, runs on build01).
+- Android debug APK and Kotlin tests: the App workflow (`.github/workflows/app.yml`, runs on a hosted Ubuntu runner).
 - Windows: `cd app; flutter build windows`. `app/build` is a junction to `F:\build\targets\BubblePlay-app\build` (output stays off C:). Cargokit builds the Rust core in the CMake step; the Rust target goes to the same F: area. The Rust FFI tests (`cargo test` in `app/rust`) need Windows because the key store uses DPAPI.
 
 
