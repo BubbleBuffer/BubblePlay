@@ -33,7 +33,7 @@ import {
   viewerIdentity,
   viewerJoin,
 } from './m3-support.mjs';
-import { approveBrowser, browserWaitCookie, decide, expectDropped, freshClientIp, gateCookieOf, heldNavigation } from './m3-browser.mjs';
+import { approveBrowser, browserWaitCookie, decide, expectDropped, freshClientIp, gateCookieOf, heldNavigation, reportRelayLog } from './m3-browser.mjs';
 
 // The shared instance holds an unapproved navigation this long instead of 30 s, so a dropped
 // navigation does not take a whole case timeout.
@@ -49,6 +49,7 @@ before(async () => {
   persistDir = mkdtempSync(path.join(tmpdir(), 'bp-relay-m3-'));
   ntfy = await startNtfy();
   relay = await startRelay({ persistDir, ntfy, gateHoldMs: GATE_HOLD_MS });
+  reportRelayLog(() => relay?.log() ?? '');
 });
 
 after(async () => {

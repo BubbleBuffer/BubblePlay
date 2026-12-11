@@ -63,6 +63,12 @@ export async function expectDropped(pending) {
   );
 }
 
+// The relay's console output, so a failed decision reports the Worker's side.
+let relayLog = () => '';
+export function reportRelayLog(read) {
+  relayLog = read;
+}
+
 // The decision POST, as the ntfy action sends it.
 export async function decide(port, bearer, action, ip = CLIENT_IP) {
   const decision = await httpRequest(port, {
@@ -72,7 +78,10 @@ export async function decide(port, bearer, action, ip = CLIENT_IP) {
     headers: { Authorization: `Bearer ${bearer}` },
     body: action,
   });
-  if (decision.status !== 204) throw new Error(`decision answered ${decision.status}`);
+  if (decision.status !== 204) {
+    await sleep(1_500);
+    throw new Error(`decision answered ${decision.status}\n${relayLog().slice(-3000)}`);
+  }
 }
 
 // The `__Host-gate=<value>` pair a response sets, or undefined.
