@@ -63,16 +63,28 @@ export async function expectDropped(pending) {
   );
 }
 
-// The decision POST, as the ntfy action sends it.
+// The decision POST, as the ntfy action sends it. `wrangler dev` fronts workerd with a proxy that
+// answers 500 ("Network connection lost") when the connection it reuses was just torn down by a
+// dropped navigation's failed response stream, so the POST never reaches the Worker. Only that
+// proxy 500 is retried: every Worker response carries the security headers, so a 500 with them is
+// the Worker's own and fails at once.
 export async function decide(port, bearer, action, ip = CLIENT_IP) {
-  const decision = await httpRequest(port, {
-    method: 'POST',
-    path: '/__gate/decision',
-    ip,
-    headers: { Authorization: `Bearer ${bearer}` },
-    body: action,
-  });
-  if (decision.status !== 204) throw new Error(`decision answered ${decision.status}`);
+  let decision;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    decision = await httpRequest(port, {
+      method: 'POST',
+      path: '/__gate/decision',
+      ip,
+      headers: { Authorization: `Bearer ${bearer}` },
+      body: action,
+    });
+    const fromProxy = decision.status === 500 && !decision.headers['x-content-type-options'];
+    if (!fromProxy) break;
+    await sleep(250);
+  }
+  if (decision.status !== 204) {
+    throw new Error(`decision answered ${decision.status} (${JSON.stringify(decision.headers)})`);
+  }
 }
 
 // The `__Host-gate=<value>` pair a response sets, or undefined.
