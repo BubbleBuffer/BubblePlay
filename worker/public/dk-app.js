@@ -273,7 +273,7 @@ export function createApp({
       if (!active()) return;
       attempt.stop();
       blog("warn", "pairing timed out", { stage });
-      gate.showRefusal({ title: "PC not reachable", body: "This PC does not support device keys or is not reachable.",
+      gate.showRefusal({ title: "PC not reachable", body: "This PC is not reachable.",
         actionLabel: "Back to PCs", onAction: async () => {
           const url = new URL(pcListUrl(location.href));
           history.replaceState(null, "", `${url.pathname}${url.search}`);

@@ -100,7 +100,7 @@ test("auth-host timeout is exactly ten seconds and a late reply cannot resume", 
   const timer = [...h.timers.values()][0];
   assert.equal(timer.delay, 10_000);
   timer.fn();
-  assert.deepEqual(h.events.failures, [{ reason: "auth-timeout", title: "PC not reachable", body: "This PC does not support device keys or is not reachable." }]);
+  assert.deepEqual(h.events.failures, [{ reason: "auth-timeout", title: "PC not reachable", body: "This PC is not reachable." }]);
   assert.equal(h.timers.size, 0);
   await h.session.receive(hs.messages.authHost);
   assert.equal(h.events.sent.length, 1);

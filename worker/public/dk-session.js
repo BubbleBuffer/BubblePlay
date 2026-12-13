@@ -39,7 +39,7 @@ const describe = error => {
 
 export function sessionRefusal(reason, message = "") {
   if (reason === "pc-key-changed") return { title: "PC key changed", body: "This PC answered with a different key than the one this browser paired with. The session was closed before anything was sent. If the PC was reinstalled, remove it from the list and pair again." };
-  if (reason === "auth-timeout") return { title: "PC not reachable", body: "This PC does not support device keys or is not reachable." };
+  if (reason === "auth-timeout") return { title: "PC not reachable", body: "This PC is not reachable." };
   if (reason.startsWith("missing-cap:")) return { title: "PC needs an update", body: `This PC does not offer ${reason.slice(12)}. Update BubblePlay on the PC.` };
   if (reason === "dtls-bind-required" || reason === "cap-missing") {
     const body = reason === "dtls-bind-required"

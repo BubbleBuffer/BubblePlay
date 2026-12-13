@@ -30,7 +30,7 @@ pub const CAP_PAIR: &str = "pair-v1";
 /// How long the viewer waits for `auth-host` after `auth-hello` (decision 16).
 pub const AUTH_HOST_TIMEOUT: Duration = Duration::from_secs(10);
 /// The message shown when no `auth-host` arrives in time (decision 16).
-pub const NO_DEVICE_KEYS: &str = "This PC does not support device keys or is not reachable";
+pub const NO_DEVICE_KEYS: &str = "This PC is not reachable";
 
 /// The kind used for the binary input frames inside `ctl` (decision 15).
 pub const INPUT_KIND: &str = "input";

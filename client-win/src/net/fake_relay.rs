@@ -58,7 +58,7 @@ pub(crate) struct Scenario {
     pub media: Vec<Step>,
     /// Stop answering on `/media-ws` after `media`, keeping the socket open.
     pub media_silent: bool,
-    /// The PC never answers `auth-hello` (a PC without device keys).
+    /// The PC never answers `auth-hello`.
     pub no_auth_host: bool,
     /// The PC's caps in its first `ctl` message; `None` sends both mandatory caps.
     pub pc_caps: Option<Vec<String>>,

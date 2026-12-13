@@ -291,7 +291,7 @@ test("1008 before admission gives code guidance, and a missing auth-host reaches
   assert.equal(timer.ms, 10000);
   timer.callback();
   assert.equal(h.gate.last("showRefusal").title, "PC not reachable");
-  assert.equal(h.gate.last("showRefusal").body, "This PC does not support device keys or is not reachable.");
+  assert.equal(h.gate.last("showRefusal").body, "This PC is not reachable.");
   assert.equal(h.socket.closed, true);
   await h.gate.last("showRefusal").onAction();
   assert.ok(h.gate.last("showPcList"));
