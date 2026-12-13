@@ -928,9 +928,8 @@ function Invoke-ElevatedMachinePhase([Collections.Generic.List[string]]$Work, [h
     catch { throw "The administrator prompt was declined or failed: $($_.Exception.Message)" }
     finally { if ($stage) { $reason = Get-SetupFailureNote $stage; Remove-SafeTree $stage } }
     if ($child.ExitCode -ne 0) {
-        $state = Get-InstallIncompleteText
-        $note = if ($state) { " BubblePlay is marked incomplete and will not start until setup has run to the end ($state)." } elseif ($reason) { " The previous files are in place; the install failed because: $reason." } else { ' The previous files are in place.' }
-        throw "The elevated install failed (exit code $($child.ExitCode)).$note Files are replaced one by one; on a failure the old ones are put back and any that cannot be restored are reported in the marker. Run setup again. There is no rollback of later registration steps: to go back, run setup from the older release package."
+        $message = Format-ElevatedFailure $child.ExitCode (Get-InstallIncompleteText) $reason
+        throw "$message Files are replaced one by one; on a failure the old ones are put back and any that cannot be restored are reported in the marker. Run setup again. There is no rollback of later registration steps: to go back, run setup from the older release package."
     }
     Add-Step 'elevate' 'done' 'Protected machine install completed.'
 }
@@ -1027,6 +1026,7 @@ try {
 catch {
     $receipt.result = 'failed'
     $receipt.error = $_.Exception.Message
+    if ($MachinePhase) { Set-SetupFailureNote $_.Exception.Message }  # the unelevated parent reads it from the private copy
     # A remote user must not be left without a host: bring back the tray that was running before the failure.
     if ($trayWasRunning -and -not $IsWhatIf -and -not $NoLaunch -and -not (Test-Path -LiteralPath (Get-InstallMarkerPath))) { Restore-Tray }
     throw

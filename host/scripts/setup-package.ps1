@@ -218,29 +218,74 @@ function Restore-Swaps($Swaps) {
 # Pure check of a scheduled-task object, so the registration contract is testable without a live task.
 # Priority 4 is normal process priority (the default 7 would run the streaming host below normal); the
 # host is the tray's child, so no time limit, no battery/idle stops, and a missed logon start still runs.
-function Test-LogonTaskObject($Task, [string]$ExpectedSid, [string]$ExpectedExe) {
-    if (-not $Task -or $Task.Actions.Count -ne 1 -or @($Task.Triggers).Count -ne 1) { return $false }
-    $trigger = @($Task.Triggers)[0]
-    $settings = $Task.Settings
-    return ($trigger.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger' -and $trigger.Enabled -and
-        (Test-AccountMatchesSid $trigger.UserId $ExpectedSid) -and
-        (Test-AccountMatchesSid $Task.Principal.UserId $ExpectedSid) -and
-        $Task.Principal.RunLevel -eq 'Limited' -and $Task.Principal.LogonType -eq 'Interactive' -and
-        (Test-SamePath $Task.Actions[0].Execute $ExpectedExe) -and -not $Task.Actions[0].Arguments -and
-        $settings.Priority -eq 4 -and $settings.ExecutionTimeLimit -eq 'PT0S' -and
-        -not $settings.DisallowStartIfOnBatteries -and -not $settings.StopIfGoingOnBatteries -and
-        -not $settings.StopOnIdleEnd -and $settings.StartWhenAvailable -and $settings.MultipleInstances -eq 'IgnoreNew')
+# Returns the first failing check with the value found ("name is 'value'"), or $null when every check holds.
+# setup-tray.ps1 runs in strict mode: a property a real task object lacks throws here (and is reported by
+# the caller), it does not read as $null. The idle-end switch lives in Settings.IdleSettings, not Settings.
+function Get-LogonTaskObjectProblem($Task, [string]$ExpectedSid, [string]$ExpectedExe) {
+    if (-not $Task) { return 'the task does not exist' }
+    $actions = @($Task.Actions); $triggers = @($Task.Triggers)
+    if ($actions.Count -ne 1) { return "action count is '$($actions.Count)'" }
+    if ($triggers.Count -ne 1) { return "trigger count is '$($triggers.Count)'" }
+    $trigger = $triggers[0]; $settings = $Task.Settings; $principal = $Task.Principal
+    $checks = [ordered]@{
+        'trigger type'               = @(($trigger.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger'), $trigger.CimClass.CimClassName)
+        'trigger enabled'            = @([bool]$trigger.Enabled, $trigger.Enabled)
+        'trigger user'               = @((Test-AccountMatchesSid $trigger.UserId $ExpectedSid), $trigger.UserId)
+        'principal user'             = @((Test-AccountMatchesSid $principal.UserId $ExpectedSid), $principal.UserId)
+        'run level'                  = @(($principal.RunLevel -eq 'Limited'), $principal.RunLevel)
+        'logon type'                 = @(($principal.LogonType -eq 'Interactive'), $principal.LogonType)
+        'action path'                = @((Test-SamePath $actions[0].Execute $ExpectedExe), $actions[0].Execute)
+        'action arguments'           = @((-not $actions[0].Arguments), $actions[0].Arguments)
+        'priority'                   = @(($settings.Priority -eq 4), $settings.Priority)
+        'execution time limit'       = @(($settings.ExecutionTimeLimit -eq 'PT0S'), $settings.ExecutionTimeLimit)
+        'disallow start on battery'  = @((-not $settings.DisallowStartIfOnBatteries), $settings.DisallowStartIfOnBatteries)
+        'stop on battery'            = @((-not $settings.StopIfGoingOnBatteries), $settings.StopIfGoingOnBatteries)
+        'stop at idle end'           = @((-not $settings.IdleSettings.StopOnIdleEnd), $settings.IdleSettings.StopOnIdleEnd)
+        'start when available'       = @([bool]$settings.StartWhenAvailable, $settings.StartWhenAvailable)
+        'multiple instances'         = @(($settings.MultipleInstances -eq 'IgnoreNew'), $settings.MultipleInstances)
+    }
+    foreach ($name in $checks.Keys) { if (-not $checks[$name][0]) { return "$name is '$($checks[$name][1])'" } }
+    return $null
 }
 
-function Test-LogonTaskCurrent {
+function Test-LogonTaskObject($Task, [string]$ExpectedSid, [string]$ExpectedExe) { -not (Get-LogonTaskObjectProblem $Task $ExpectedSid $ExpectedExe) }
+
+# Why the registered task is not as expected ($null when it is): a failed check, a missing task, or the
+# exception the check itself threw. Never a bare false.
+function Get-LogonTaskCurrentProblem {
     try {
         $task = Get-ScheduledTask -TaskPath $TaskPath -TaskName $LogonTaskName -ErrorAction Stop
-        if (-not (Test-LogonTaskObject $task $UserSid $TrayExe)) { return $false }
+        $problem = Get-LogonTaskObjectProblem $task $UserSid $TrayExe
+        if ($problem) { return $problem }
         $scheduler = New-Object -ComObject Schedule.Service
         $scheduler.Connect()
-        return Test-SecureTaskDacl ($scheduler.GetFolder($TaskPath.TrimEnd('\')).GetTask($LogonTaskName).GetSecurityDescriptor(4))
+        $sddl = $scheduler.GetFolder($TaskPath.TrimEnd('\')).GetTask($LogonTaskName).GetSecurityDescriptor(4)
+        if (-not (Test-SecureTaskDacl $sddl)) { return "DACL is '$sddl' (only SYSTEM and Administrators may hold more than read+execute; the user needs read+execute)" }
+        return $null
     }
-    catch { return $false }
+    catch { return "the check threw $($_.Exception.GetType().Name): $($_.Exception.Message)" }
+}
+
+function Test-LogonTaskCurrent { -not (Get-LogonTaskCurrentProblem) }
+
+# Text for the unelevated parent when the hidden elevated child failed: every reason it has, exit code first.
+function Format-ElevatedFailure([int]$ExitCode, $MarkerState, $Reason) {
+    $text = "The elevated install failed (exit code $ExitCode)."
+    if ($Reason) { $text += " Reason: $Reason." }
+    if ($MarkerState) { $text += " BubblePlay is marked incomplete and will not start until setup has run to the end ($MarkerState)." }
+    else { $text += ' The previous files are in place.' }
+    return $text
+}
+
+# The pieces of the logon task, shared by registration and by the test that builds a real task object from them.
+function Get-LogonTaskParts {
+    @{
+        Action    = New-ScheduledTaskAction -Execute $TrayExe -WorkingDirectory $InstallDir
+        Trigger   = New-ScheduledTaskTrigger -AtLogOn -User $UserName
+        Principal = New-ScheduledTaskPrincipal -UserId $UserName -LogonType Interactive -RunLevel Limited
+        Settings  = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) `
+            -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -DontStopOnIdleEnd -StartWhenAvailable -Priority 4
+    }
 }
 
 function Register-LogonTask {
@@ -250,16 +295,13 @@ function Register-LogonTask {
         return
     }
     if (-not (Test-Path -LiteralPath $TrayExe)) { throw "Missing $TrayExe." }
-    $action = New-ScheduledTaskAction -Execute $TrayExe -WorkingDirectory $InstallDir
-    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $UserName
-    $principal = New-ScheduledTaskPrincipal -UserId $UserName -LogonType Interactive -RunLevel Limited
-    $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) `
-        -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -DontStopOnIdleEnd -StartWhenAvailable -Priority 4
-    Register-ScheduledTask -TaskPath $TaskPath -TaskName $LogonTaskName -Action $action -Trigger $trigger -Principal $principal `
-        -Settings $settings -Description 'Starts the BubblePlay tray at logon (the HKCU Run entry stays as a second path; the tray runs once).' -Force | Out-Null
+    $parts = Get-LogonTaskParts
+    Register-ScheduledTask -TaskPath $TaskPath -TaskName $LogonTaskName @parts `
+        -Description 'Starts the BubblePlay tray at logon (the HKCU Run entry stays as a second path; the tray runs once).' -Force | Out-Null
     $scheduler = New-Object -ComObject Schedule.Service
     $scheduler.Connect()
     $scheduler.GetFolder($TaskPath.TrimEnd('\')).GetTask($LogonTaskName).SetSecurityDescriptor((Get-SecureTaskSddl), 0)
-    if (-not (Test-LogonTaskCurrent)) { throw 'TrayAtLogon task trigger/principal/settings/DACL verification failed.' }
+    $problem = Get-LogonTaskCurrentProblem
+    if ($problem) { throw "The $LogonTaskName task was registered but did not verify: $problem." }
     Add-Step 'logon-task' 'done' "Registered and verified $fullName for $UserName."
 }
