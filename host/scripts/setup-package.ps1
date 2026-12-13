@@ -3,7 +3,7 @@
 .SYNOPSIS
     Package-trust helpers of setup-tray.ps1, dot-sourced at its start in every phase: who may change a
     package folder, the admin-only staging copy the elevated child runs from, ACL findings, the
-    install-incomplete marker and the collecting rollback of a failed file swap.
+    install-incomplete marker, the collecting rollback of a failed file swap and the TrayAtLogon task.
 #>
 
 # Write rights for a file or folder inside the package. An ancestor only matters if someone can replace or
@@ -213,4 +213,53 @@ function Restore-Swaps($Swaps) {
         }
     }
     return $failed
+}
+
+# Pure check of a scheduled-task object, so the registration contract is testable without a live task.
+# Priority 4 is normal process priority (the default 7 would run the streaming host below normal); the
+# host is the tray's child, so no time limit, no battery/idle stops, and a missed logon start still runs.
+function Test-LogonTaskObject($Task, [string]$ExpectedSid, [string]$ExpectedExe) {
+    if (-not $Task -or $Task.Actions.Count -ne 1 -or @($Task.Triggers).Count -ne 1) { return $false }
+    $trigger = @($Task.Triggers)[0]
+    $settings = $Task.Settings
+    return ($trigger.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger' -and $trigger.Enabled -and
+        (Test-AccountMatchesSid $trigger.UserId $ExpectedSid) -and
+        (Test-AccountMatchesSid $Task.Principal.UserId $ExpectedSid) -and
+        $Task.Principal.RunLevel -eq 'Limited' -and $Task.Principal.LogonType -eq 'Interactive' -and
+        (Test-SamePath $Task.Actions[0].Execute $ExpectedExe) -and -not $Task.Actions[0].Arguments -and
+        $settings.Priority -eq 4 -and $settings.ExecutionTimeLimit -eq 'PT0S' -and
+        -not $settings.DisallowStartIfOnBatteries -and -not $settings.StopIfGoingOnBatteries -and
+        -not $settings.StopOnIdleEnd -and $settings.StartWhenAvailable -and $settings.MultipleInstances -eq 'IgnoreNew')
+}
+
+function Test-LogonTaskCurrent {
+    try {
+        $task = Get-ScheduledTask -TaskPath $TaskPath -TaskName $LogonTaskName -ErrorAction Stop
+        if (-not (Test-LogonTaskObject $task $UserSid $TrayExe)) { return $false }
+        $scheduler = New-Object -ComObject Schedule.Service
+        $scheduler.Connect()
+        return Test-SecureTaskDacl ($scheduler.GetFolder($TaskPath.TrimEnd('\')).GetTask($LogonTaskName).GetSecurityDescriptor(4))
+    }
+    catch { return $false }
+}
+
+function Register-LogonTask {
+    $fullName = "$TaskPath$LogonTaskName"
+    if (-not $PSCmdlet.ShouldProcess($fullName, "Register the logon task that starts the tray for $UserName")) {
+        Add-Step 'logon-task' 'planned' "Register $fullName -> `"$TrayExe`" (logon of $UserName, RunLevel Limited, normal priority, no time limit; user read+execute only)."
+        return
+    }
+    if (-not (Test-Path -LiteralPath $TrayExe)) { throw "Missing $TrayExe." }
+    $action = New-ScheduledTaskAction -Execute $TrayExe -WorkingDirectory $InstallDir
+    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $UserName
+    $principal = New-ScheduledTaskPrincipal -UserId $UserName -LogonType Interactive -RunLevel Limited
+    $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) `
+        -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -DontStopOnIdleEnd -StartWhenAvailable -Priority 4
+    Register-ScheduledTask -TaskPath $TaskPath -TaskName $LogonTaskName -Action $action -Trigger $trigger -Principal $principal `
+        -Settings $settings -Description 'Starts the BubblePlay tray at logon (the HKCU Run entry stays as a second path; the tray runs once).' -Force | Out-Null
+    $scheduler = New-Object -ComObject Schedule.Service
+    $scheduler.Connect()
+    $scheduler.GetFolder($TaskPath.TrimEnd('\')).GetTask($LogonTaskName).SetSecurityDescriptor((Get-SecureTaskSddl), 0)
+    if (-not (Test-LogonTaskCurrent)) { throw 'TrayAtLogon task trigger/principal/settings/DACL verification failed.' }
+    Add-Step 'logon-task' 'done' "Registered and verified $fullName for $UserName."
 }

@@ -10,8 +10,10 @@ permissions:
 jobs:
   windows-package:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
+      # Same Flutter version as app.yml.
+      FLUTTER_VERSION: "3.47.5"
       NVIDIA_VIDEO_CODEC_SDK_PATH: ${{ github.workspace }}/host/sdk-stub/
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -59,11 +61,41 @@ jobs:
         # not from the manifest's directory, so the build must run from host/.
         working-directory: host
         run: cargo build --locked --release
+      - name: Flutter SDK
+        # Not subosito/flutter-action: its cache step uses actions/cache@v5, which the repository's
+        # pin-to-SHA policy rejects.
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'flutter.zip'
+          Invoke-WebRequest -Uri "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_$($env:FLUTTER_VERSION)-stable.zip" -OutFile $zip
+          Expand-Archive -LiteralPath $zip -DestinationPath $env:RUNNER_TEMP -Force
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:RUNNER_TEMP 'flutter\bin')
+      - name: Build the Windows app
+        shell: pwsh
+        working-directory: app
+        run: |
+          $ErrorActionPreference = 'Stop'
+          flutter --version
+          flutter config --no-analytics
+          flutter pub get
+          flutter build windows --release
+          if ($LASTEXITCODE -ne 0) { throw "flutter build windows failed with $LASTEXITCODE" }
+          # A clean Windows has no VC++ runtime: ship the redistributable DLLs beside the app (root DLLs are packaged).
+          $release = Join-Path $PWD 'build\windows\x64\runner\Release'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $crt = @(Get-ChildItem (Join-Path $vsPath 'VC\Redist\MSVC') -Recurse -Include vcruntime140.dll, vcruntime140_1.dll, msvcp140.dll |
+              Where-Object { $_.FullName -match '\\x64\\Microsoft\.VC\d+\.CRT\\' })
+          if ($crt.Count -lt 3) { throw 'The VC++ redistributable DLLs were not found on the runner.' }
+          $crt | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $release -Force }
+          Get-ChildItem $release | Format-Table Name, Length
       - name: Package release ZIP
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $result = ./tools/package-release.ps1 -Version '0.1.0-alpha.1' -SourceRevision $env:GITHUB_SHA -SourceState clean `
+            -AppDir "$PWD/app/build/windows/x64/runner/Release" `
             -QuickstartPath docs/windows-quickstart.md -DependencyNoticesPath docs/THIRD-PARTY-NOTICES.md `
             -OutputDir "$PWD/package-out"
           $result | Format-List
@@ -87,10 +119,25 @@ jobs:
             $deps = & $dumpbin /dependents $exe.FullName | Out-String
             if ($LASTEXITCODE -ne 0) { throw "dumpbin failed for $($exe.Name)" }
             $hits = @($deps -split "`r?`n" | Where-Object { $_ -match '(?i)^\s*(VCRUNTIME140\w*|MSVCP140\w*)\.dll\s*$' })
+            # The Flutter app imports the runtime by design; its redistributable DLLs ship beside it instead.
+            if ($exe.Name -eq 'bubbleplay_app.exe') {
+              $hits = @($hits | Where-Object { -not (Test-Path -LiteralPath (Join-Path $exe.DirectoryName $_.Trim())) })
+            }
             Write-Host "$($exe.Name): $(if ($hits) { $hits -join ', ' } else { 'no VC++ runtime import' })"
             if ($hits) { $bad += $exe.Name }
           }
           if ($bad) { throw "These executables import the VC++ runtime DLLs: $($bad -join ', ')" }
+      - name: Check the package carries the app
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $manifest = Get-Content (Join-Path $env:RUNNER_TEMP 'pkg-check\release-manifest.json') -Raw | ConvertFrom-Json
+          $paths = @($manifest.files | ForEach-Object { $_.path })
+          foreach ($need in 'bubbleplay_app.exe', 'flutter_windows.dll', 'vcruntime140.dll', 'data/icudtl.dat') {
+            if ($paths -notcontains $need) { throw "release-manifest.json does not list $need" }
+          }
+          if (@($paths | Where-Object { $_ -like 'data/flutter_assets/*' }).Count -eq 0) { throw 'release-manifest.json lists no data/flutter_assets files' }
+          Write-Host "Package lists $($paths.Count) files, including the app."
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
           name: bubbleplay-windows-package

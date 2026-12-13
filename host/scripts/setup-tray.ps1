@@ -103,7 +103,7 @@ $AdminModeOffTaskName = 'AdminModeOff'
 $AdminModeRegistryPath = 'SOFTWARE\BubblePlay'
 $AdminModeKey = 'HKLM:\SOFTWARE\BubblePlay'
 $LegacyTaskName = 'ElevatedHost'
-$LaunchTaskName = 'LaunchTray'
+$LaunchTaskName = 'LaunchTray'; $LogonTaskName = 'TrayAtLogon'
 $RunKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $RunValue = 'BubblePlayTray'
 $UninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BubblePlay'
@@ -480,6 +480,7 @@ function Get-MachineWork([bool]$ConfigNeedsMachine) {
         if (-not (Test-SystemHelperTaskCurrent $AdminModeOffTaskName '--set-admin-mode off')) { $work.Add("register/repair on-demand task $TaskPath$AdminModeOffTaskName (SYSTEM, --set-admin-mode off; protected DACL: this user read+execute, SYSTEM/Administrators full; verified)") }
         if (-not (Test-AdminModeKeyCurrent)) { $work.Add("create/repair $AdminModeKey (protected DACL: SYSTEM/Administrators full, Users read only; initialise AdminMode DWORD=0; no tray.json migration)") }
     }
+    if (-not $AgentOnly -and -not (Test-LogonTaskCurrent)) { $work.Add("register/repair logon task $TaskPath$LogonTaskName (starts the tray for $UserName at logon, RunLevel Limited; user read+execute only)") }
     if (Test-Task $LegacyTaskName) { $work.Add("remove the old elevated-host task $TaskPath$LegacyTaskName") }
     if (Test-Task $LaunchTaskName) { $work.Add("remove the old tray launch task $TaskPath$LaunchTaskName") }
     if (Test-Path -LiteralPath $LegacyElevatedDir) { $work.Add("remove the old elevated host copy $LegacyElevatedDir") }
@@ -893,12 +894,11 @@ function Invoke-MachineSteps([bool]$ConfigNeedsMachine) {
     Register-SecureTask
     Install-AdminModeKey
     Register-AdminModeOffTask
+    if (-not $AgentOnly) { Register-LogonTask }
     Remove-LegacyElevated
     if (-not $AgentOnly) { Remove-BubblePlayServices }
     # Remove every obsolete task action, including temporary legacy tray launch.
-    if ((Test-Task $LaunchTaskName) -and $PSCmdlet.ShouldProcess("$TaskPath$LaunchTaskName", 'Remove old tray launch task')) {
-        Unregister-ScheduledTask -TaskPath $TaskPath -TaskName $LaunchTaskName -Confirm:$false
-    }
+    if ((Test-Task $LaunchTaskName) -and $PSCmdlet.ShouldProcess("$TaskPath$LaunchTaskName", 'Remove old tray launch task')) { Unregister-ScheduledTask -TaskPath $TaskPath -TaskName $LaunchTaskName -Confirm:$false }
 }
 
 function Invoke-ElevatedMachinePhase([Collections.Generic.List[string]]$Work, [hashtable]$Sources) {

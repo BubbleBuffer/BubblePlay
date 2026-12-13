@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $path = Join-Path $PSScriptRoot 'setup-tray.ps1'
 # Setup is split in two files: the elevated machine half and the unelevated user half.
-$asts = foreach ($file in 'setup-tray.ps1', 'setup-user.ps1') {
+$asts = foreach ($file in 'setup-tray.ps1', 'setup-user.ps1', 'setup-package.ps1') {
     $tokens = $null; $errors = $null
     $parsed = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $file), [ref]$tokens, [ref]$errors)
     if ($errors.Count) { throw "$file has syntax errors." }
@@ -329,3 +329,57 @@ foreach ($quitCompletes in @($false, $true)) {
     }
 }
 Write-Output 'Task SID normalization and bounded, path-verified tray shutdown checks passed without live tasks or processes.'
+# The logon task keeps the streaming host (the tray's child) at normal priority and never stops it on battery,
+# idle end or a time limit. A synthetic task object covers every setting without a live task.
+foreach ($name in @('Test-SamePath', 'Test-LogonTaskObject', 'Remove-LegacyUserFiles')) {
+    $node = $asts | ForEach-Object { $_.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true) } | Select-Object -First 1
+    if (-not $node) { throw "Missing tested function $name." }
+    Invoke-Expression $node.Extent.Text
+}
+function New-FakeLogonTask {
+    [pscustomobject]@{
+        Actions = @([pscustomobject]@{ Execute = $TrayExe; Arguments = '' })
+        Triggers = @([pscustomobject]@{ CimClass = [pscustomobject]@{ CimClassName = 'MSFT_TaskLogonTrigger' }; Enabled = $true; UserId = $testSid })
+        Principal = [pscustomobject]@{ UserId = $testSid; RunLevel = 'Limited'; LogonType = 'Interactive' }
+        Settings = [pscustomobject]@{ Priority = 4; ExecutionTimeLimit = 'PT0S'; DisallowStartIfOnBatteries = $false; StopIfGoingOnBatteries = $false
+            StopOnIdleEnd = $false; StartWhenAvailable = $true; MultipleInstances = 'IgnoreNew' }
+    }
+}
+if (-not (Test-LogonTaskObject (New-FakeLogonTask) $testSid $TrayExe)) { throw 'The expected logon task must verify.' }
+$logonBreaks = [ordered]@{
+    'default priority 7'        = { param($t) $t.Settings.Priority = 7 }
+    'execution time limit'      = { param($t) $t.Settings.ExecutionTimeLimit = 'PT72H' }
+    'stops on battery'          = { param($t) $t.Settings.StopIfGoingOnBatteries = $true }
+    'needs AC'                  = { param($t) $t.Settings.DisallowStartIfOnBatteries = $true }
+    'stops at idle end'         = { param($t) $t.Settings.StopOnIdleEnd = $true }
+    'no start when available'   = { param($t) $t.Settings.StartWhenAvailable = $false }
+    'parallel instances'        = { param($t) $t.Settings.MultipleInstances = 'Parallel' }
+    'elevated'                  = { param($t) $t.Principal.RunLevel = 'Highest' }
+    'other user'                = { param($t) $t.Principal.UserId = 'S-1-5-18' }
+    'no trigger'                = { param($t) $t.Triggers = @() }
+    'boot trigger'              = { param($t) $t.Triggers[0].CimClass.CimClassName = 'MSFT_TaskBootTrigger' }
+    'other exe'                 = { param($t) $t.Actions[0].Execute = (Join-Path $tempRoot 'other\bubbleplay_tray.exe') }
+}
+foreach ($case in $logonBreaks.Keys) {
+    $task = New-FakeLogonTask
+    & $logonBreaks[$case] $task
+    if (Test-LogonTaskObject $task $testSid $TrayExe) { throw "A logon task with '$case' must not verify." }
+}
+
+# A package without the app must not delete the legacy folder that holds the user's only copy.
+$legacyApp = Join-Path $tempRoot 'synthetic-legacy-with-app'
+[void][IO.Directory]::CreateDirectory($legacyApp)
+[IO.File]::WriteAllText((Join-Path $legacyApp 'bubbleplay_app.exe'), 'x')
+$LegacyUserDir = $legacyApp
+$stepDetails.Clear()
+try {
+    function Remove-SafeTree { throw 'The legacy folder must be kept when the package brings no app.' }
+    Remove-LegacyUserFiles @{ 'bubbleplay_tray.exe' = 'x' }
+    if (-not (Test-Path -LiteralPath (Join-Path $legacyApp 'bubbleplay_app.exe'))) { throw 'The legacy app was removed.' }
+    if (@($stepDetails | Where-Object { $_ -like 'legacy-files warning *bubbleplay_app.exe*' }).Count -ne 1) { throw 'Keeping the legacy app must be reported as a warning.' }
+}
+finally {
+    if ([IO.Path]::GetFullPath($legacyApp).StartsWith($tempRoot + '\', [StringComparison]::OrdinalIgnoreCase)) { Remove-Item -LiteralPath $legacyApp -Recurse -Force }
+}
+Write-Output 'Logon task settings and legacy-app retention checks passed with synthetic objects.'
+

@@ -30,7 +30,7 @@ if (-not $InstallDir) { $InstallDir = $MachineDir }
 $InstallDir = [IO.Path]::GetFullPath($InstallDir).TrimEnd('\')
 if ($InstallDir -ine $MachineDir.TrimEnd('\')) { throw "InstallDir must be $MachineDir." }
 $TaskPath = '\BubblePlay\'
-$Tasks = @('AdminAgent', 'SecureDesktop', 'AdminModeOff', 'ElevatedHost', 'LaunchTray')
+$Tasks = @('AdminAgent', 'SecureDesktop', 'AdminModeOff', 'ElevatedHost', 'LaunchTray', 'TrayAtLogon')
 $AdminModeRegistryPath = 'SOFTWARE\BubblePlay'
 $RunKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $UninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BubblePlay'
