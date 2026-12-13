@@ -18,7 +18,7 @@ internal enum class SessionProblem(val resource: String, val text: String) {
     RELAY_REFUSED("session_relay_refused", "The relay refused this device. It may have been removed on the PC; pair again at the PC."),
     DEVICE_REMOVED("session_device_removed", "The PC removed this device. Pair again at the PC to reconnect."),
     PC_KEY_CHANGED("session_pc_key_changed", "This PC's key changed. BubblePlay won't connect until you pair with it again."),
-    AUTH_TIMEOUT("session_auth_timeout", "This PC does not support device keys or is not reachable."),
+    AUTH_TIMEOUT("session_auth_timeout", "This PC is not reachable."),
     CONTROL_FAILED("session_control_failed", "The encrypted control channel failed a check, so the session ended."),
     CAP_REFUSED("session_cap_refused", "The PC refused this viewer: %s"),
     AUTH_FAILED("session_auth_failed", "The PC's device-key authentication failed. Pair again at the PC to reconnect."),

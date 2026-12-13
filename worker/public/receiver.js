@@ -948,7 +948,7 @@ async function handleSignal(socket, generation, ev) {
       if (sessionState.signalingRegistered) return;
       sessionState.signalingPc = typeof msg.pc === "string" && msg.pc ? msg.pc : null;
       sessionState.signalingTicket = typeof msg.ticket === "string" && msg.ticket ? msg.ticket : null;
-      if (sessionState.signalingPc !== sessionState.sessionPc || !sessionState.signalingTicket) return endAuthenticatedSession({ title: "PC not reachable", body: "This PC does not support device keys or is not reachable." });
+      if (sessionState.signalingPc !== sessionState.sessionPc || !sessionState.signalingTicket) return endAuthenticatedSession({ title: "PC not reachable", body: "This PC is not reachable." });
       sessionState.signalingRegistered = true;
       sessionState.signalingRegisteredAtMs = Date.now();
       sessionState.signalingPingSentMs = null;

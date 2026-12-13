@@ -28,7 +28,7 @@ pub enum NetError {
     /// No decoded frame after the first-frame retry (transient).
     FirstFrameTimeout,
     /// The device-key handshake, pairing or `ctl` channel failed, or the PC refused the
-    /// session (fatal): a wrong or unpaired PC, a PC without device keys, a broken `ctl`
+    /// session (fatal): a wrong or unpaired PC, a broken `ctl`
     /// sequence, a missing mandatory capability.
     DeviceKeys(String),
 }
