@@ -212,6 +212,11 @@ function Stop-RunningTray {
 
 function Remove-LegacyUserFiles([hashtable]$Sources) {
     if (-not (Test-Path -LiteralPath $LegacyUserDir)) { return }
+    # A package without the app would leave the user with no app at all: keep the legacy folder (and its app) then.
+    if ((Test-Path -LiteralPath (Join-Path $LegacyUserDir 'bubbleplay_app.exe')) -and -not $Sources.ContainsKey('bubbleplay_app.exe')) {
+        Add-Step 'legacy-files' 'warning' "Kept ${LegacyUserDir}: it holds bubbleplay_app.exe and this package brings no app. Install a package that includes the app (or run update-tray.ps1 -AppOnly -AppDir <app folder>), then run setup again to remove the folder."
+        return
+    }
     if (-not $IsWhatIf) {
         Assert-ProtectedFiles
         foreach ($relative in $Sources.Keys) {
