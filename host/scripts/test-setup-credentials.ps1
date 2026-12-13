@@ -331,7 +331,7 @@ foreach ($quitCompletes in @($false, $true)) {
 Write-Output 'Task SID normalization and bounded, path-verified tray shutdown checks passed without live tasks or processes.'
 # The logon task keeps the streaming host (the tray's child) at normal priority and never stops it on battery,
 # idle end or a time limit. A synthetic task object covers every setting without a live task.
-foreach ($name in @('Test-SamePath', 'Test-LogonTaskObject', 'Remove-LegacyUserFiles')) {
+foreach ($name in @('Test-SamePath', 'Get-LogonTaskObjectProblem', 'Test-LogonTaskObject', 'Get-LogonTaskParts', 'Format-ElevatedFailure', 'Remove-LegacyUserFiles')) {
     $node = $asts | ForEach-Object { $_.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true) } | Select-Object -First 1
     if (-not $node) { throw "Missing tested function $name." }
     Invoke-Expression $node.Extent.Text
@@ -342,7 +342,7 @@ function New-FakeLogonTask {
         Triggers = @([pscustomobject]@{ CimClass = [pscustomobject]@{ CimClassName = 'MSFT_TaskLogonTrigger' }; Enabled = $true; UserId = $testSid })
         Principal = [pscustomobject]@{ UserId = $testSid; RunLevel = 'Limited'; LogonType = 'Interactive' }
         Settings = [pscustomobject]@{ Priority = 4; ExecutionTimeLimit = 'PT0S'; DisallowStartIfOnBatteries = $false; StopIfGoingOnBatteries = $false
-            StopOnIdleEnd = $false; StartWhenAvailable = $true; MultipleInstances = 'IgnoreNew' }
+            IdleSettings = [pscustomobject]@{ StopOnIdleEnd = $false }; StartWhenAvailable = $true; MultipleInstances = 'IgnoreNew' }
     }
 }
 if (-not (Test-LogonTaskObject (New-FakeLogonTask) $testSid $TrayExe)) { throw 'The expected logon task must verify.' }
@@ -351,7 +351,7 @@ $logonBreaks = [ordered]@{
     'execution time limit'      = { param($t) $t.Settings.ExecutionTimeLimit = 'PT72H' }
     'stops on battery'          = { param($t) $t.Settings.StopIfGoingOnBatteries = $true }
     'needs AC'                  = { param($t) $t.Settings.DisallowStartIfOnBatteries = $true }
-    'stops at idle end'         = { param($t) $t.Settings.StopOnIdleEnd = $true }
+    'stops at idle end'         = { param($t) $t.Settings.IdleSettings.StopOnIdleEnd = $true }
     'no start when available'   = { param($t) $t.Settings.StartWhenAvailable = $false }
     'parallel instances'        = { param($t) $t.Settings.MultipleInstances = 'Parallel' }
     'elevated'                  = { param($t) $t.Principal.RunLevel = 'Highest' }
@@ -365,6 +365,21 @@ foreach ($case in $logonBreaks.Keys) {
     & $logonBreaks[$case] $task
     if (Test-LogonTaskObject $task $testSid $TrayExe) { throw "A logon task with '$case' must not verify." }
 }
+
+# The real shape of a task object (what Get-ScheduledTask returns), built offline from the registration's own
+# parts: the check runs under strict mode and used to read a property the real object lacks (Settings.StopOnIdleEnd,
+# which lives in IdleSettings), so a correct task failed verification with a bare false. A failure now names the check.
+$InstallDir = Split-Path -Parent $TrayExe
+$UserName = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+$realSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$parts = Get-LogonTaskParts
+$realTask = New-ScheduledTask -Action $parts.Action -Trigger $parts.Trigger -Principal $parts.Principal -Settings $parts.Settings
+$problem = Get-LogonTaskObjectProblem $realTask $realSid $TrayExe
+if ($problem) { throw "A task built from the registration parts must verify: $problem" }
+$realTask.Settings.Priority = 7
+if ((Get-LogonTaskObjectProblem $realTask $realSid $TrayExe) -ne "priority is '7'") { throw 'A failed check must name itself and the value found.' }
+$failureText = Format-ElevatedFailure 1 $null 'a check said no'
+if ($failureText -notmatch 'exit code 1' -or $failureText -notmatch 'a check said no') { throw 'The parent message must carry the elevated child reason.' }
 
 # A package without the app must not delete the legacy folder that holds the user's only copy.
 $legacyApp = Join-Path $tempRoot 'synthetic-legacy-with-app'
