@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $path = Join-Path $PSScriptRoot 'setup-tray.ps1'
 # Setup is split in two files: the elevated machine half and the unelevated user half.
-$asts = foreach ($file in 'setup-tray.ps1', 'setup-user.ps1') {
+$asts = foreach ($file in 'setup-tray.ps1', 'setup-user.ps1', 'setup-package.ps1') {
     $tokens = $null; $errors = $null
     $parsed = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $file), [ref]$tokens, [ref]$errors)
     if ($errors.Count) { throw "$file has syntax errors." }

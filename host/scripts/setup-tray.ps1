@@ -103,8 +103,7 @@ $AdminModeOffTaskName = 'AdminModeOff'
 $AdminModeRegistryPath = 'SOFTWARE\BubblePlay'
 $AdminModeKey = 'HKLM:\SOFTWARE\BubblePlay'
 $LegacyTaskName = 'ElevatedHost'
-$LaunchTaskName = 'LaunchTray'
-$LogonTaskName = 'TrayAtLogon'
+$LaunchTaskName = 'LaunchTray'; $LogonTaskName = 'TrayAtLogon'
 $RunKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $RunValue = 'BubblePlayTray'
 $UninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BubblePlay'
@@ -688,55 +687,6 @@ function Register-AdminModeOffTask {
     Add-Step 'admin-mode-off-task' 'done' "Registered and verified $fullName (SYSTEM; user read+execute only)."
 }
 
-# Pure check of a scheduled-task object, so the registration contract is testable without a live task.
-# Priority 4 is normal process priority (the default 7 would run the streaming host below normal); the
-# host is the tray's child, so no time limit, no battery/idle stops, and a missed logon start still runs.
-function Test-LogonTaskObject($Task, [string]$ExpectedSid, [string]$ExpectedExe) {
-    if (-not $Task -or $Task.Actions.Count -ne 1 -or @($Task.Triggers).Count -ne 1) { return $false }
-    $trigger = @($Task.Triggers)[0]
-    $settings = $Task.Settings
-    return ($trigger.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger' -and $trigger.Enabled -and
-        (Test-AccountMatchesSid $trigger.UserId $ExpectedSid) -and
-        (Test-AccountMatchesSid $Task.Principal.UserId $ExpectedSid) -and
-        $Task.Principal.RunLevel -eq 'Limited' -and $Task.Principal.LogonType -eq 'Interactive' -and
-        (Test-SamePath $Task.Actions[0].Execute $ExpectedExe) -and -not $Task.Actions[0].Arguments -and
-        $settings.Priority -eq 4 -and $settings.ExecutionTimeLimit -eq 'PT0S' -and
-        -not $settings.DisallowStartIfOnBatteries -and -not $settings.StopIfGoingOnBatteries -and
-        -not $settings.StopOnIdleEnd -and $settings.StartWhenAvailable -and $settings.MultipleInstances -eq 'IgnoreNew')
-}
-
-function Test-LogonTaskCurrent {
-    try {
-        $task = Get-ScheduledTask -TaskPath $TaskPath -TaskName $LogonTaskName -ErrorAction Stop
-        if (-not (Test-LogonTaskObject $task $UserSid $TrayExe)) { return $false }
-        $scheduler = New-Object -ComObject Schedule.Service
-        $scheduler.Connect()
-        return Test-SecureTaskDacl ($scheduler.GetFolder($TaskPath.TrimEnd('\')).GetTask($LogonTaskName).GetSecurityDescriptor(4))
-    }
-    catch { return $false }
-}
-
-function Register-LogonTask {
-    $fullName = "$TaskPath$LogonTaskName"
-    if (-not $PSCmdlet.ShouldProcess($fullName, "Register the logon task that starts the tray for $UserName")) {
-        Add-Step 'logon-task' 'planned' "Register $fullName -> `"$TrayExe`" (logon of $UserName, RunLevel Limited, normal priority, no time limit; user read+execute only)."
-        return
-    }
-    if (-not (Test-Path -LiteralPath $TrayExe)) { throw "Missing $TrayExe." }
-    $action = New-ScheduledTaskAction -Execute $TrayExe -WorkingDirectory $InstallDir
-    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $UserName
-    $principal = New-ScheduledTaskPrincipal -UserId $UserName -LogonType Interactive -RunLevel Limited
-    $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) `
-        -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -DontStopOnIdleEnd -StartWhenAvailable -Priority 4
-    Register-ScheduledTask -TaskPath $TaskPath -TaskName $LogonTaskName -Action $action -Trigger $trigger -Principal $principal `
-        -Settings $settings -Description 'Starts the BubblePlay tray at logon (the HKCU Run entry stays as a second path; the tray runs once).' -Force | Out-Null
-    $scheduler = New-Object -ComObject Schedule.Service
-    $scheduler.Connect()
-    $scheduler.GetFolder($TaskPath.TrimEnd('\')).GetTask($LogonTaskName).SetSecurityDescriptor((Get-SecureTaskSddl), 0)
-    if (-not (Test-LogonTaskCurrent)) { throw 'TrayAtLogon task trigger/principal/settings/DACL verification failed.' }
-    Add-Step 'logon-task' 'done' "Registered and verified $fullName for $UserName."
-}
-
 # Explicit Registry64 matches the protected helper even from 32-bit PowerShell.
 function Open-AdminModeRegistry {
     [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
@@ -948,9 +898,7 @@ function Invoke-MachineSteps([bool]$ConfigNeedsMachine) {
     Remove-LegacyElevated
     if (-not $AgentOnly) { Remove-BubblePlayServices }
     # Remove every obsolete task action, including temporary legacy tray launch.
-    if ((Test-Task $LaunchTaskName) -and $PSCmdlet.ShouldProcess("$TaskPath$LaunchTaskName", 'Remove old tray launch task')) {
-        Unregister-ScheduledTask -TaskPath $TaskPath -TaskName $LaunchTaskName -Confirm:$false
-    }
+    if ((Test-Task $LaunchTaskName) -and $PSCmdlet.ShouldProcess("$TaskPath$LaunchTaskName", 'Remove old tray launch task')) { Unregister-ScheduledTask -TaskPath $TaskPath -TaskName $LaunchTaskName -Confirm:$false }
 }
 
 function Invoke-ElevatedMachinePhase([Collections.Generic.List[string]]$Work, [hashtable]$Sources) {
