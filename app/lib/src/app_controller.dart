@@ -16,6 +16,7 @@ class AppController extends ChangeNotifier {
     this._channel, {
     PresenceService? presence,
     this.presenceInterval = const Duration(seconds: 30),
+    this.waitTick = const Duration(seconds: 1),
   }) : _presence = presence { // ignore: prefer_initializing_formals
     _subscription = _channel.changes.listen((_) => refresh());
   }
@@ -80,7 +81,8 @@ class AppController extends ChangeNotifier {
     final waiting = !_disposed &&
         ((flow is model.PairConfirm && flow.outcome is model.Waiting) ||
             (flow is model.Approval && flow.outcome is model.Waiting));
-    if (!waiting) {
+    final tick = waitTick;
+    if (!waiting || tick == null) {
       _waitTimer?.cancel();
       _waitTimer = null;
       return;
