@@ -157,7 +157,13 @@ void main() {
       final button = tester.widget<PrimaryButton>(
         find.widgetWithText(PrimaryButton, 'Unlock'),
       );
-      expect(button.onTap, isNull);
+      expect(
+        intentHandler(
+          tester.element(find.widgetWithText(PrimaryButton, 'Unlock')),
+          button.intent,
+        ),
+        isNull,
+      );
       await tester.tap(find.text('Unlock'), warnIfMissed: false);
       await tester.pump();
       expect(app.actions, isEmpty);

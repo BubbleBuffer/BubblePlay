@@ -1,12 +1,25 @@
 # bb_ui API cheat sheet
 
-The app is on bb_ui 0.9 (0.8's API with token values from the design repository and the
-weights `regular`, `strong`, `display`, `displayStrong`). The root setup and tokens below are
+The app is on bb_ui 0.15.2 (git tag `v0.15.2`, pinned in `app/pubspec.yaml` and for the `bb_lints`
+plugin in `app/analysis_options.yaml`). The root setup, tokens and "Intents and Actions" below are
 current. The component sections from
 `buttons.dart` on were written against 0.7.0: in 0.8 every size there is a token (`ControlSize`,
-`IconSize`, `Space`, a `context.type` role) instead of a number, `mobile` parameters are gone,
-and [the migration guide](https://github.com/BubbleBuffer/bb-ui/blob/012d9f283b8378fb7197c6238e7068dfd3205c30/docs/migration-0.8.md)
-lists each rename. When a signature here disagrees with the source, the source wins.
+`IconSize`, `Space`, a `context.type` role) instead of a number, `mobile` parameters are gone
+([migration guide](https://github.com/BubbleBuffer/bb-ui/blob/v0.15.2/docs/migration-0.8.md)),
+and since 0.12 controls take an `intent:` instead of `onTap`, `onChanged`, `onSelect` or
+`onDismiss` ([guide](https://github.com/BubbleBuffer/bb-ui/blob/v0.15.2/docs/migration-0.12.md)).
+When a signature here disagrees with the source, the source wins.
+
+## Intents and Actions
+
+A control says what it does with an `Intent`; an `Actions` widget above it runs it. A control with no
+enabled Action draws itself disabled, so a command that is sometimes unavailable is an `IntentAction`
+with an `enabled` guard, not a null callback.
+
+- `ActIntent(action)` (`app/lib/src/app_intents.dart`) carries one of the core's actions (`model/action.dart`). The `Actions` in `BubblePlayApp` sends it through `AppController.act`, so every screen and route sees it. Two are the same action when their JSON forms are equal. The same file holds `DismissErrorIntent` and `RefreshCoreIntent`, the two controller commands that are not core actions.
+- Anything else is an Intent named beside the screen that owns the state, with the `Actions` (using `IntentAction`) in that screen's build. Intents with a payload extend `ValueIntent`, so the control inventory can tell them apart.
+- A button that only closes its route sends Flutter's `DismissIntent`; bb-ui's modal, sheet and screen routes answer it.
+- Routes opened with `showModalPanel`, `showSheet` or `showPickerSheet` also see the `Actions` above the context that opened them.
 
 Source: `packages/bb_ui/lib` of the bb-ui git dependency (pinned in `app/pubspec.lock`) (barrel `bb_ui.dart`).
 Tokens: `packages/bb_tokens/lib/tokens.dart` (re-exported by bb_ui). Every widget class accepts `key` (omitted from the lines below).

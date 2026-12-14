@@ -4,12 +4,43 @@ import 'package:bb_ui/bb_ui.dart';
 import 'package:flutter/widgets.dart' hide Action, Flow;
 
 import '../app.dart';
+import '../app_intents.dart';
 import '../app_tokens.dart';
 import '../model/model.dart';
 import '../devices/devices_controller.dart';
 import 'pc_actions.dart';
 import 'settings_screen.dart';
 import 'this_pc_detail.dart';
+
+/// Selects a PC in the list, to show its details beside it.
+class SelectPcIntent extends ValueIntent {
+  const SelectPcIntent(this.pcId);
+
+  final String pcId;
+
+  @override
+  List<Object?> get props => [pcId];
+}
+
+/// Selects the pinned "This PC" row: its details beside the list, or a pushed page when narrow.
+class SelectThisPcIntent extends Intent {
+  const SelectThisPcIntent();
+}
+
+/// Opens a PC's actions (connect, rename, forget) from its row in a narrow window.
+class ShowPcActionsIntent extends ValueIntent {
+  const ShowPcActionsIntent(this.pcId);
+
+  final String pcId;
+
+  @override
+  List<Object?> get props => [pcId];
+}
+
+/// Opens the Settings panel.
+class OpenSettingsIntent extends Intent {
+  const OpenSettingsIntent();
+}
 
 /// Your PCs, with "This PC" pinned above them on Windows. An expanded window shows the list beside
 /// the selected PC's details; a narrower one (a phone, a small window) shows the list alone and
@@ -72,40 +103,68 @@ class _HomeScreenState extends State<HomeScreen> {
       showThisPc: env.isWindows,
       devices: env.devices,
       thisPcSelected: _thisPcSelected,
-      onSelectThisPc: () {
-        final devices = env.devices;
-        if (compact && devices != null) {
-          // Narrow window: the detail is a pushed page, like a PC's actions.
-          pushScreen<void>(
-            context,
-            (_) => ScreenScaffold(title: 'This PC', body: ThisPcDetail(devices: devices)),
-          );
-          return;
-        }
-        setState(() => _thisPcSelected = true);
-      },
       selectedId: _thisPcSelected ? null : _selected?.id,
-      onSelect: (pc) => setState(() {
-        _selectedId = pc.id;
-        _thisPcSelected = false;
-      }),
       compact: compact,
     );
-    if (compact) return SafeArea(child: list);
-    final selected = _selected;
-    return Row(
-      children: [
-        Expanded(child: list),
-        const VLine(height: double.infinity),
-        SizedBox(
-          width: AppSizes.detailPane,
-          child: _thisPcSelected && env.devices != null
-              ? ThisPcDetail(devices: env.devices!)
-              : selected == null
-              ? const SizedBox.shrink()
-              : PcDetail(key: ValueKey(selected.id), pc: selected),
+    final Widget body;
+    if (compact) {
+      body = SafeArea(child: list);
+    } else {
+      final selected = _selected;
+      body = Row(
+        children: [
+          Expanded(child: list),
+          const VLine(height: double.infinity),
+          SizedBox(
+            width: AppSizes.detailPane,
+            child: _thisPcSelected && env.devices != null
+                ? ThisPcDetail(devices: env.devices!)
+                : selected == null
+                ? const SizedBox.shrink()
+                : PcDetail(key: ValueKey(selected.id), pc: selected),
+          ),
+        ],
+      );
+    }
+    return Actions(
+      actions: {
+        SelectPcIntent: IntentAction<SelectPcIntent>(
+          (intent, context) => setState(() {
+            _selectedId = intent.pcId;
+            _thisPcSelected = false;
+          }),
         ),
-      ],
+        SelectThisPcIntent: IntentAction<SelectThisPcIntent>((intent, context) {
+          final devices = env.devices;
+          if (compact && devices != null) {
+            // Narrow window: the detail is a pushed page, like a PC's actions.
+            pushScreen<void>(
+              context,
+              (_) => ScreenScaffold(
+                title: 'This PC',
+                body: ThisPcDetail(devices: devices),
+              ),
+            );
+            return;
+          }
+          setState(() => _thisPcSelected = true);
+        }),
+        ShowPcActionsIntent: IntentAction<ShowPcActionsIntent>((
+          intent,
+          context,
+        ) {
+          for (final pc in widget.state.pcs) {
+            if (pc.id == intent.pcId) {
+              showPcActions(context, pc);
+              return;
+            }
+          }
+        }),
+        OpenSettingsIntent: IntentAction<OpenSettingsIntent>(
+          (intent, context) => openSettings(context, widget.state),
+        ),
+      },
+      child: body,
     );
   }
 }
@@ -116,9 +175,7 @@ class _PcList extends StatelessWidget {
     required this.showThisPc,
     required this.devices,
     required this.thisPcSelected,
-    required this.onSelectThisPc,
     required this.selectedId,
-    required this.onSelect,
     required this.compact,
   });
 
@@ -126,14 +183,11 @@ class _PcList extends StatelessWidget {
   final bool showThisPc;
   final DevicesController? devices;
   final bool thisPcSelected;
-  final VoidCallback onSelectThisPc;
   final String? selectedId;
-  final ValueChanged<RemotePc> onSelect;
   final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    final controller = AppScope.of(context).controller;
     final pcs = state.pcs;
     final pad = compact ? Layout.gutter : Space.xxl;
     return Column(
@@ -141,7 +195,12 @@ class _PcList extends StatelessWidget {
       children: [
         Expanded(
           child: ListView(
-            padding: EdgeInsets.fromLTRB(pad, compact ? Space.lg : Space.xl, pad, Space.lg),
+            padding: EdgeInsets.fromLTRB(
+              pad,
+              compact ? Space.lg : Space.xl,
+              pad,
+              Space.lg,
+            ),
             children: [
               if (showThisPc) ...[
                 const SectionLabel('This PC', icon: Ico.monitorPlay),
@@ -150,7 +209,6 @@ class _PcList extends StatelessWidget {
                   host: state.host,
                   devices: devices,
                   selected: thisPcSelected,
-                  onSelect: onSelectThisPc,
                 ),
                 const Gap(Space.lg),
                 const HLine(),
@@ -162,11 +220,11 @@ class _PcList extends StatelessWidget {
                 trailing: compact
                     ? null
                     : IntrinsicWidth(
-                        child: SecondaryButton(
+                        child: const SecondaryButton(
                           label: 'Pair a new PC',
                           icon: Ico.plus,
                           size: ControlSize.lg,
-                          onTap: () => controller.act(const StartPairing()),
+                          intent: ActIntent(StartPairing()),
                         ),
                       ),
               ),
@@ -176,9 +234,9 @@ class _PcList extends StatelessWidget {
                   icon: Ico.monitor,
                   title: 'No PCs yet',
                   message: 'Pair a PC to stream from it.',
-                  action: PrimaryButton(
+                  action: const PrimaryButton(
                     label: 'Pair a PC',
-                    onTap: () => controller.act(const StartPairing()),
+                    intent: ActIntent(StartPairing()),
                   ),
                 )
               else
@@ -188,7 +246,6 @@ class _PcList extends StatelessWidget {
                     pc: pc,
                     selected: pc.id == selectedId,
                     compact: compact,
-                    onSelect: () => onSelect(pc),
                   ),
             ],
           ),
@@ -208,7 +265,6 @@ class ThisPcRow extends StatelessWidget {
     required this.host,
     this.devices,
     this.selected = false,
-    this.onSelect,
   });
 
   final HostStatus? host;
@@ -216,7 +272,6 @@ class ThisPcRow extends StatelessWidget {
   /// The host's Devices pipe; when set the row reflects it and opens the Devices detail.
   final DevicesController? devices;
   final bool selected;
-  final VoidCallback? onSelect;
 
   @override
   Widget build(BuildContext context) {
@@ -229,18 +284,22 @@ class ThisPcRow extends StatelessWidget {
           final (label, kind) = switch (state.connection) {
             LinkConnecting() => ('Connecting', StatusKind.attention),
             LinkDisconnected() => ('Not connected', StatusKind.offline),
-            LinkConnected() => state.relayOnline
-                ? ('Relay online', StatusKind.online)
-                : ('Relay offline', StatusKind.attention),
+            LinkConnected() =>
+              state.relayOnline
+                  ? ('Relay online', StatusKind.online)
+                  : ('Relay offline', StatusKind.attention),
           };
           final count = state.devices.length;
           return DeviceRow(
             icon: Ico.server,
             title: state.pcName ?? 'This PC',
             status: StatusPill(label, kind: kind),
-            meta: [if (state.isConnected) count == 1 ? '1 paired device' : '$count paired devices'],
+            meta: [
+              if (state.isConnected)
+                count == 1 ? '1 paired device' : '$count paired devices',
+            ],
             selected: selected,
-            onTap: onSelect,
+            intent: const SelectThisPcIntent(),
           );
         },
       );
@@ -277,18 +336,15 @@ class PcRow extends StatelessWidget {
     required this.pc,
     required this.selected,
     required this.compact,
-    required this.onSelect,
   });
 
   final RemotePc pc;
   final bool selected;
   final bool compact;
-  final VoidCallback onSelect;
 
   @override
   Widget build(BuildContext context) {
-    final controller = AppScope.of(context).controller;
-    void connect() => controller.act(Connect(pcId: pc.id));
+    final connect = ActIntent(Connect(pcId: pc.id));
     return DeviceRow(
       icon: pc.kind == PcKind.laptop ? Ico.laptop : Ico.monitor,
       title: pc.name,
@@ -296,22 +352,26 @@ class PcRow extends StatelessWidget {
       id: pc.id,
       meta: [pcLastText(pc)],
       selected: selected && !compact,
-      onTap: compact ? connect : onSelect,
+      intent: compact ? connect : SelectPcIntent(pc.id),
       trailing: compact
           ? IconBtn(
               Ico.more,
               size: ControlSize.xl,
               semanticLabel: 'Actions for ${pc.name}',
-              onTap: () => showPcActions(context, pc),
+              intent: ShowPcActionsIntent(pc.id),
             )
           : (selected
-              ? PrimaryButton(
-                  label: 'Connect',
-                  size: ControlSize.md,
-                  icon: Ico.monitorPlay,
-                  onTap: connect,
-                )
-              : SecondaryButton(label: 'Connect', size: ControlSize.md, onTap: connect)),
+                ? PrimaryButton(
+                    label: 'Connect',
+                    size: ControlSize.md,
+                    icon: Ico.monitorPlay,
+                    intent: connect,
+                  )
+                : SecondaryButton(
+                    label: 'Connect',
+                    size: ControlSize.md,
+                    intent: connect,
+                  )),
     );
   }
 }
@@ -324,7 +384,6 @@ class _DeviceFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final controller = AppScope.of(context).controller;
     final id = state.thisDevice.id;
     final label = Text(
       'This device',
@@ -333,14 +392,22 @@ class _DeviceFooter extends StatelessWidget {
     final pad = compact ? Layout.gutter : Space.xxl;
     if (!compact) {
       final thisDevice = Row(
-        children: [label, const Gap(Space.sm), Flexible(child: CopyableText(id))],
+        children: [
+          label,
+          const Gap(Space.sm),
+          Flexible(child: CopyableText(id)),
+        ],
       );
       return Padding(
         padding: EdgeInsets.symmetric(horizontal: pad, vertical: Space.md),
         child: Row(
           children: [
             Expanded(child: thisDevice),
-            TextBtn('Settings', icon: Ico.settings, onTap: () => openSettings(context, state)),
+            const TextBtn(
+              'Settings',
+              icon: Ico.settings,
+              intent: OpenSettingsIntent(),
+            ),
           ],
         ),
       );
@@ -351,14 +418,21 @@ class _DeviceFooter extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // The ID goes under the label when a narrow phone or large text leaves no room beside it.
-          InlineOrStacked(main: label, trailing: CopyableText(id), gap: Space.sm),
+          InlineOrStacked(
+            main: label,
+            trailing: CopyableText(id),
+            gap: Space.sm,
+          ),
           const Gap(Space.md),
-          SecondaryButton(label: 'Settings', onTap: () => openSettings(context, state)),
+          const SecondaryButton(
+            label: 'Settings',
+            intent: OpenSettingsIntent(),
+          ),
           const Gap(Space.sm),
-          PrimaryButton(
+          const PrimaryButton(
             label: 'Pair a PC',
             expand: true,
-            onTap: () => controller.act(const StartPairing()),
+            intent: ActIntent(StartPairing()),
           ),
         ],
       ),

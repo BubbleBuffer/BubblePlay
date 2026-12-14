@@ -1,7 +1,7 @@
 import 'package:bb_ui/bb_ui.dart';
 import 'package:flutter/widgets.dart' hide Action, Flow;
 
-import '../../app.dart';
+import '../../app_intents.dart';
 import '../../model/model.dart';
 
 /// The pairing wait: the number to compare with the PC, and how the request ended.
@@ -12,8 +12,6 @@ class PairConfirmView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final controller = AppScope.of(context).controller;
-    void close() => controller.act(const CancelFlow());
     final c = context.colors;
     final waiting = confirm.outcome is Waiting;
     // No number has arrived yet: the connection to the relay is still being made.
@@ -34,43 +32,45 @@ class PairConfirmView extends StatelessWidget {
           ),
           const Gap(Space.lg),
         ],
-        _outcome(context, close),
+        _outcome(context),
         if (waiting && !connecting) ...[
           const Gap(Space.sm),
           Text(
             'The same number must show on the PC.',
-            style: ts(context.type.uiSmall, c.textTertiary, weight: Weight.regular),
+            style: ts(
+              context.type.uiSmall,
+              c.textTertiary,
+              weight: Weight.regular,
+            ),
           ),
         ],
       ],
     );
   }
 
-  Widget _outcome(BuildContext context, VoidCallback close) => switch (confirm.outcome) {
-        Waiting() => _waiting(context, close),
-        final Approved approved => _answer(context, close, approved.by, approved: true),
-        final Denied denied => _answer(context, close, denied.by, approved: false),
-        TimedOut() => _banner(
-            context,
-            close,
-            kind: NoticeKind.attention,
-            title: 'Pairing timed out',
-            message: 'Nobody answered before the request expired.',
-            label: 'Close',
-            primary: false,
-          ),
-        Cancelled() => _banner(
-            context,
-            close,
-            kind: NoticeKind.attention,
-            title: 'Pairing closed',
-            message: 'The pairing window on the PC was closed.',
-            label: 'Close',
-            primary: false,
-          ),
-      };
+  Widget _outcome(BuildContext context) => switch (confirm.outcome) {
+    Waiting() => _waiting(context),
+    final Approved approved => _answer(context, approved.by, approved: true),
+    final Denied denied => _answer(context, denied.by, approved: false),
+    TimedOut() => _banner(
+      context,
+      kind: NoticeKind.attention,
+      title: 'Pairing timed out',
+      message: 'Nobody answered before the request expired.',
+      label: 'Close',
+      primary: false,
+    ),
+    Cancelled() => _banner(
+      context,
+      kind: NoticeKind.attention,
+      title: 'Pairing closed',
+      message: 'The pairing window on the PC was closed.',
+      label: 'Close',
+      primary: false,
+    ),
+  };
 
-  Widget _waiting(BuildContext context, VoidCallback close) {
+  Widget _waiting(BuildContext context) {
     final c = context.colors;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -82,7 +82,9 @@ class PairConfirmView extends StatelessWidget {
             const Gap(Space.md),
             Expanded(
               child: Text(
-                confirm.number == 0 ? 'Connecting…' : 'Waiting for the PC to confirm',
+                confirm.number == 0
+                    ? 'Connecting…'
+                    : 'Waiting for the PC to confirm',
                 style: ts(context.type.ui, c.textPrimary),
               ),
             ),
@@ -93,12 +95,12 @@ class PairConfirmView extends StatelessWidget {
           ],
         ),
         const Gap(Space.xl),
-        SecondaryButton(label: 'Cancel', onTap: close),
+        const SecondaryButton(label: 'Cancel', intent: ActIntent(CancelFlow())),
       ],
     );
   }
 
-  Widget _answer(BuildContext context, VoidCallback close, Answerer by, {required bool approved}) {
+  Widget _answer(BuildContext context, Answerer by, {required bool approved}) {
     final who = switch (by) {
       Pc() => 'at the PC',
       Device(:final name) => 'by $name',
@@ -106,7 +108,6 @@ class PairConfirmView extends StatelessWidget {
     final verb = approved ? 'Approved' : 'Denied';
     return _banner(
       context,
-      close,
       kind: approved ? NoticeKind.success : NoticeKind.danger,
       title: approved ? 'Paired' : 'Pairing denied',
       message: '$verb $who.',
@@ -116,24 +117,26 @@ class PairConfirmView extends StatelessWidget {
   }
 
   Widget _banner(
-    BuildContext context,
-    VoidCallback close, {
+    BuildContext context, {
     required NoticeKind kind,
     required String title,
     required String message,
     required String label,
     required bool primary,
-  }) =>
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          NoticeBanner(kind: kind, title: title, message: message),
-          const Gap(Space.xl),
-          if (primary)
-            PrimaryButton(label: label, expand: true, onTap: close)
-          else
-            SecondaryButton(label: label, onTap: close),
-        ],
-      );
+  }) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      NoticeBanner(kind: kind, title: title, message: message),
+      const Gap(Space.xl),
+      if (primary)
+        PrimaryButton(
+          label: label,
+          expand: true,
+          intent: const ActIntent(CancelFlow()),
+        )
+      else
+        SecondaryButton(label: label, intent: const ActIntent(CancelFlow())),
+    ],
+  );
 }

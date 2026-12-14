@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart' hide Action, Flow;
 
 import 'app_controller.dart';
+import 'app_intents.dart';
 import 'app_tokens.dart';
 import 'devices/devices_controller.dart';
 import 'feedback/feedback_controller.dart';
@@ -166,17 +167,30 @@ class _BubblePlayAppState extends State<BubblePlayApp> {
                   density: env.isWindows ? Density.pointer : Density.touch,
                   child: AppScope(
                     env: env,
-                    child: Builder(
-                      builder: (context) => ColoredBox(
-                        color: context.colors.bgPrimary,
-                        child: DefaultTextStyle(
-                          style: ts(context.type.body, context.colors.textPrimary),
-                          child: ScrollConfiguration(
-                            behavior: const AppScrollBehavior(),
-                            child: FeedbackHost(
-                              navigatorKey: _navigatorKey,
-                              tracker: _tracker,
-                              child: child!,
+                    child: Actions(
+                      actions: {
+                        ActIntent: CallbackAction<ActIntent>(
+                          onInvoke: (intent) => env.controller.act(intent.action),
+                        ),
+                        DismissErrorIntent: CallbackAction<DismissErrorIntent>(
+                          onInvoke: (_) => env.controller.dismissError(),
+                        ),
+                        RefreshCoreIntent: CallbackAction<RefreshCoreIntent>(
+                          onInvoke: (_) => env.controller.refresh(),
+                        ),
+                      },
+                      child: Builder(
+                        builder: (context) => ColoredBox(
+                          color: context.colors.bgPrimary,
+                          child: DefaultTextStyle(
+                            style: ts(context.type.body, context.colors.textPrimary),
+                            child: ScrollConfiguration(
+                              behavior: const AppScrollBehavior(),
+                              child: FeedbackHost(
+                                navigatorKey: _navigatorKey,
+                                tracker: _tracker,
+                                child: child!,
+                              ),
                             ),
                           ),
                         ),

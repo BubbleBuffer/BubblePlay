@@ -1,0 +1,38 @@
+# Controls the main views repeat on purpose, one `[view] <rule> <action or label>` per line, with
+# the reason in a comment above it. See control_inventory_test.dart.
+
+# The PC row's Connect and the detail pane's Connect to <PC> are the same action: the row is the shortcut, the pane is where the list selection lands.
+[home-desktop] duplicate-action ActIntent(props: {"Connect":{"pc_id":"77VH-7M56-8GJK-Y12J"}})
+
+# The PC row's Connect and the detail pane's Connect to <PC> are the same action: the row is the shortcut, the pane is where the list selection lands.
+[pair-enter] duplicate-action ActIntent(props: {"Connect":{"pc_id":"77VH-7M56-8GJK-Y12J"}})
+
+# The PC row's Connect and the detail pane's Connect to <PC> are the same action: the row is the shortcut, the pane is where the list selection lands.
+[pair-waiting] duplicate-action ActIntent(props: {"Connect":{"pc_id":"77VH-7M56-8GJK-Y12J"}})
+
+# The PC row's Connect and the detail pane's Connect to <PC> are the same action: the row is the shortcut, the pane is where the list selection lands.
+[settings] duplicate-action ActIntent(props: {"Connect":{"pc_id":"77VH-7M56-8GJK-Y12J"}})
+
+# Copy buttons copy different values (device ID, address, code); the text says what is copied.
+[home-desktop] look-alike Copy
+
+# Copy buttons copy different values (device ID, address, code); the text says what is copied.
+[pair-enter] look-alike Copy
+
+# Copy buttons copy different values (device ID, address, code); the text says what is copied.
+[pair-waiting] look-alike Copy
+
+# Copy buttons copy different values (device ID, address, code); the text says what is copied.
+[settings] look-alike Copy
+
+# Both buttons start pairing; the empty state offers it in the text and as the main button.
+[home-empty] duplicate-action ActIntent
+
+# The quality options share the gauge icon and tell each other apart by their label.
+[session-strip] look-alike gauge
+
+# Copy buttons copy different values (device ID, address, code); the text says what is copied.
+[this-pc] look-alike Copy
+
+# One Revoke button per device row, each for its own device.
+[this-pc] look-alike Revoke

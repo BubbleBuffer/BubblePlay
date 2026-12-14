@@ -11,6 +11,31 @@ import 'package:flutter/widgets.dart';
 import '../app_tokens.dart';
 import 'report.dart';
 
+/// Picks what kind of report this is.
+class _SetKindIntent extends ValueIntent {
+  const _SetKindIntent(this.kind);
+
+  final FeedbackKind kind;
+
+  @override
+  List<Object?> get props => [kind];
+}
+
+/// Drops the attached screenshot.
+class _RemoveScreenshotIntent extends Intent {
+  const _RemoveScreenshotIntent();
+}
+
+/// Closes the sheet and stores nothing.
+class _CancelReportIntent extends Intent {
+  const _CancelReportIntent();
+}
+
+/// Stores the report.
+class _SendReportIntent extends Intent {
+  const _SendReportIntent();
+}
+
 class FeedbackSheet extends StatefulWidget {
   const FeedbackSheet({
     super.key,
@@ -23,7 +48,12 @@ class FeedbackSheet extends StatefulWidget {
   final Uint8List? screenshot;
 
   /// Stores the report; completes with true when it is stored.
-  final Future<bool> Function(String text, FeedbackKind kind, Uint8List? screenshot) onSend;
+  final Future<bool> Function(
+    String text,
+    FeedbackKind kind,
+    Uint8List? screenshot,
+  )
+  onSend;
 
   /// Called with the sheet's context once the report is stored, just before the sheet closes
   /// (the place to show the state line: this context is under the overlay).
@@ -98,7 +128,7 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
               options: FeedbackKind.values,
               labelOf: (kind) => kind.label,
               title: 'Kind',
-              onChanged: _sending ? null : (kind) => setState(() => _kind = kind),
+              intent: _SetKindIntent.new,
             ),
           ],
         ),
@@ -112,7 +142,9 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
           textField: true,
           multiline: true,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: AppSizes.feedbackField),
+            constraints: const BoxConstraints(
+              minHeight: AppSizes.feedbackField,
+            ),
             child: FieldFrame(
               padding: const EdgeInsets.all(Space.md),
               child: EditableText(
@@ -148,14 +180,17 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
                 borderRadius: Radii.ctl,
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
-                    maxHeight: compact ? AppSizes.screenshotSheet : AppSizes.screenshotPanel,
+                    maxHeight: compact
+                        ? AppSizes.screenshotSheet
+                        : AppSizes.screenshotPanel,
                   ),
                   child: Image.memory(
                     shot,
                     key: const ValueKey('feedback-screenshot'),
                     fit: BoxFit.contain,
                     semanticLabel: 'Screenshot of this screen',
-                    errorBuilder: (context, error, stack) => const SizedBox.shrink(),
+                    errorBuilder: (context, error, stack) =>
+                        const SizedBox.shrink(),
                   ),
                 ),
               ),
@@ -163,9 +198,9 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
           ),
           Align(
             alignment: Alignment.centerLeft,
-            child: TextBtn(
+            child: const TextBtn(
               'Remove screenshot',
-              onTap: _sending ? null : () => setState(() => _screenshot = null),
+              intent: _RemoveScreenshotIntent(),
             ),
           ),
         ],
@@ -186,18 +221,18 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
     final buttons = Row(
       children: [
         Expanded(
-          child: SecondaryButton(
-            key: const ValueKey('feedback-cancel'),
+          child: const SecondaryButton(
+            key: ValueKey('feedback-cancel'),
             label: 'Cancel',
-            onTap: _cancel,
+            intent: _CancelReportIntent(),
           ),
         ),
         const Gap(Space.sm),
         Expanded(
-          child: PrimaryButton(
-            key: const ValueKey('feedback-send'),
+          child: const PrimaryButton(
+            key: ValueKey('feedback-send'),
             label: 'Send',
-            onTap: _sending ? null : _send,
+            intent: _SendReportIntent(),
           ),
         ),
       ],
@@ -205,12 +240,16 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
     final Widget content;
     if (compact) {
       final media = MediaQuery.of(context);
-      final room = media.size.height * Layout.sheetHeight -
+      final room =
+          media.size.height * Layout.sheetHeight -
           AppSizes.feedbackSheetChrome -
           media.padding.bottom;
       content = SheetSurface(
         children: [
-          Padding(padding: const EdgeInsets.symmetric(horizontal: Layout.gutter), child: title),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Layout.gutter),
+            child: title,
+          ),
           const Gap(Space.md),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Layout.gutter),
@@ -223,7 +262,12 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
           ),
           const Gap(Space.lg),
           Padding(
-            padding: const EdgeInsets.fromLTRB(Layout.gutter, 0, Layout.gutter, Space.sm),
+            padding: const EdgeInsets.fromLTRB(
+              Layout.gutter,
+              0,
+              Layout.gutter,
+              Space.sm,
+            ),
             child: buttons,
           ),
         ],
@@ -244,9 +288,28 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
         ),
       );
     }
-    return CallbackShortcuts(
-      bindings: {const SingleActivator(LogicalKeyboardKey.escape): _cancel},
-      child: content,
+    return Actions(
+      actions: {
+        _SetKindIntent: IntentAction<_SetKindIntent>(
+          (intent, context) => setState(() => _kind = intent.kind),
+          enabled: (intent) => !_sending,
+        ),
+        _RemoveScreenshotIntent: IntentAction<_RemoveScreenshotIntent>(
+          (intent, context) => setState(() => _screenshot = null),
+          enabled: (intent) => !_sending,
+        ),
+        _CancelReportIntent: IntentAction<_CancelReportIntent>(
+          (intent, context) => _cancel(),
+        ),
+        _SendReportIntent: IntentAction<_SendReportIntent>(
+          (intent, context) => _send(),
+          enabled: (intent) => !_sending,
+        ),
+      },
+      child: CallbackShortcuts(
+        bindings: {const SingleActivator(LogicalKeyboardKey.escape): _cancel},
+        child: content,
+      ),
     );
   }
 }

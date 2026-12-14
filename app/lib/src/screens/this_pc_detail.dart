@@ -7,6 +7,51 @@ import 'package:qr/qr.dart';
 import '../devices/devices_controller.dart';
 import '../devices/devices_model.dart';
 
+/// Closes the message about an ended pairing or a failed save.
+class DismissDevicesNoticeIntent extends Intent {
+  const DismissDevicesNoticeIntent();
+}
+
+/// Asks the host to start pairing a new device.
+class StartDevicePairingIntent extends Intent {
+  const StartDevicePairingIntent();
+}
+
+/// Asks the host to stop the pairing in progress.
+class CancelDevicePairingIntent extends Intent {
+  const CancelDevicePairingIntent();
+}
+
+/// Answers a pairing request: deny it.
+class DenyPairRequestIntent extends ValueIntent {
+  const DenyPairRequestIntent(this.requestId);
+
+  final String requestId;
+
+  @override
+  List<Object?> get props => [requestId];
+}
+
+/// Answers a pairing request: allow it.
+class AllowPairRequestIntent extends ValueIntent {
+  const AllowPairRequestIntent(this.requestId);
+
+  final String requestId;
+
+  @override
+  List<Object?> get props => [requestId];
+}
+
+/// Asks to revoke a paired device, after a confirm.
+class RevokeDeviceIntent extends ValueIntent {
+  const RevokeDeviceIntent(this.deviceId);
+
+  final String deviceId;
+
+  @override
+  List<Object?> get props => [deviceId];
+}
+
 /// The detail pane for "This PC": the host's name and relay state, its paired devices, and the
 /// pairing flow. Everything comes from the host through [DevicesController]; with the host out
 /// of reach it says so and offers no actions.
@@ -16,37 +61,77 @@ class ThisPcDetail extends StatelessWidget {
   final DevicesController devices;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: devices,
-        builder: (context, _) {
-          final state = devices.state;
-          return ListView(
-            padding: const EdgeInsets.all(Space.xl),
-            children: [
-              _Header(state: state),
-              const Gap(Space.xl),
-              if (state.connection case LinkDisconnected(:final reason))
-                _NotConnected(reason: reason)
-              else if (state.connection is LinkConnecting)
-                const _Connecting()
-              else ...[
-                if (state.saveError case final message?) ...[
-                  NoticeBanner(
-                    kind: NoticeKind.danger,
-                    title: 'Could not save',
-                    message: message,
-                    onDismiss: devices.dismiss,
-                  ),
-                  const Gap(Space.lg),
-                ],
-                _PairingSection(devices: devices, state: state),
-                const Gap(Space.xxl),
-                _DeviceList(devices: devices, state: state),
+  Widget build(BuildContext context) => Actions(
+    actions: {
+      DismissDevicesNoticeIntent: IntentAction<DismissDevicesNoticeIntent>(
+        (intent, context) => devices.dismiss(),
+      ),
+      StartDevicePairingIntent: IntentAction<StartDevicePairingIntent>(
+        (intent, context) => devices.startPairing(),
+      ),
+      CancelDevicePairingIntent: IntentAction<CancelDevicePairingIntent>(
+        (intent, context) => devices.cancelPairing(),
+      ),
+      DenyPairRequestIntent: IntentAction<DenyPairRequestIntent>(
+        (intent, context) => devices.deny(intent.requestId),
+      ),
+      AllowPairRequestIntent: IntentAction<AllowPairRequestIntent>(
+        (intent, context) => devices.allow(intent.requestId),
+      ),
+      RevokeDeviceIntent: IntentAction<RevokeDeviceIntent>((intent, context) {
+        for (final device in devices.state.devices) {
+          if (device.id == intent.deviceId) {
+            _revoke(context, device);
+            return;
+          }
+        }
+      }),
+    },
+    child: ListenableBuilder(
+      listenable: devices,
+      builder: (context, _) {
+        final state = devices.state;
+        return ListView(
+          padding: const EdgeInsets.all(Space.xl),
+          children: [
+            _Header(state: state),
+            const Gap(Space.xl),
+            if (state.connection case LinkDisconnected(:final reason))
+              _NotConnected(reason: reason)
+            else if (state.connection is LinkConnecting)
+              const _Connecting()
+            else ...[
+              if (state.saveError case final message?) ...[
+                NoticeBanner(
+                  kind: NoticeKind.danger,
+                  title: 'Could not save',
+                  message: message,
+                  intent: const DismissDevicesNoticeIntent(),
+                ),
+                const Gap(Space.lg),
               ],
+              _PairingSection(devices: devices, state: state),
+              const Gap(Space.xxl),
+              _DeviceList(devices: devices, state: state),
             ],
-          );
-        },
-      );
+          ],
+        );
+      },
+    ),
+  );
+
+  Future<void> _revoke(BuildContext context, PairedDevice device) async {
+    final ok = await showConfirm(
+      context,
+      title: 'Revoke ${device.name}?',
+      message:
+          '${device.name} can no longer connect to this PC. '
+          'It can pair again with a new code.',
+      confirmLabel: 'Revoke ${device.name}',
+      danger: true,
+    );
+    if (ok) devices.revoke(device.id);
+  }
 }
 
 class _Header extends StatelessWidget {
@@ -71,12 +156,18 @@ class _Header extends StatelessWidget {
           children: [
             Text(
               state.pcName ?? 'This PC',
-              style: tsDisplay(context.type.h1, c.textPrimary, weight: Weight.displayStrong),
+              style: tsDisplay(
+                context.type.h1,
+                c.textPrimary,
+                weight: Weight.displayStrong,
+              ),
             ),
             if (connected)
               StatusPill(
                 state.relayOnline ? 'Relay online' : 'Relay offline',
-                kind: state.relayOnline ? StatusKind.online : StatusKind.attention,
+                kind: state.relayOnline
+                    ? StatusKind.online
+                    : StatusKind.attention,
               )
             else
               const StatusPill('Not connected', kind: StatusKind.offline),
@@ -102,15 +193,15 @@ class _Connecting extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Row(
-        children: [
-          const Spinner(),
-          const Gap(Space.md),
-          Text(
-            'Connecting to the BubblePlay host',
-            style: ts(context.type.ui, context.colors.textSecondary),
-          ),
-        ],
-      );
+    children: [
+      const Spinner(),
+      const Gap(Space.md),
+      Text(
+        'Connecting to the BubblePlay host',
+        style: ts(context.type.ui, context.colors.textSecondary),
+      ),
+    ],
+  );
 }
 
 /// The host cannot be reached. Pairing and revoking are not offered.
@@ -123,34 +214,34 @@ class _NotConnected extends StatelessWidget {
   Widget build(BuildContext context) {
     final (kind, title, message) = switch (reason) {
       DisconnectReason.hostNotRunning => (
-          NoticeKind.attention,
-          'BubblePlay host is not running',
-          'Start the BubblePlay host on this PC to pair and manage devices. '
-              'This page connects by itself once it runs.',
-        ),
+        NoticeKind.attention,
+        'BubblePlay host is not running',
+        'Start the BubblePlay host on this PC to pair and manage devices. '
+            'This page connects by itself once it runs.',
+      ),
       DisconnectReason.notTrusted => (
-          NoticeKind.danger,
-          'Host not trusted',
-          'The program answering is not run by this Windows user, so the app did not connect. '
-              'Restart BubblePlay while signed in as the user running this app.',
-        ),
+        NoticeKind.danger,
+        'Host not trusted',
+        'The program answering is not run by this Windows user, so the app did not connect. '
+            'Restart BubblePlay while signed in as the user running this app.',
+      ),
       DisconnectReason.protocol => (
-          NoticeKind.attention,
-          'Host sent something unreadable',
-          'The connection to the BubblePlay host was closed. Retrying. '
-              'If this keeps happening, update the app and the host to the same version.',
-        ),
+        NoticeKind.attention,
+        'Host sent something unreadable',
+        'The connection to the BubblePlay host was closed. Retrying. '
+            'If this keeps happening, update the app and the host to the same version.',
+      ),
       DisconnectReason.io => (
-          NoticeKind.attention,
-          'Connection to the host lost',
-          'The link to the BubblePlay host broke. Retrying. Paired devices are not affected.',
-        ),
+        NoticeKind.attention,
+        'Connection to the host lost',
+        'The link to the BubblePlay host broke. Retrying. Paired devices are not affected.',
+      ),
       DisconnectReason.unsupported => (
-          NoticeKind.danger,
-          'Host version not supported',
-          'This app and the BubblePlay host use different versions of the devices connection. '
-              'Update both to the same version.',
-        ),
+        NoticeKind.danger,
+        'Host version not supported',
+        'This app and the BubblePlay host use different versions of the devices connection. '
+            'Update both to the same version.',
+      ),
     };
     return NoticeBanner(kind: kind, title: title, message: message);
   }
@@ -167,109 +258,127 @@ class _PairingSection extends StatelessWidget {
     final c = context.colors;
     final ty = context.type;
     return switch (state.pairing) {
-      PairingNone() => PrimaryButton(
-          label: 'Pair a device',
-          icon: Ico.plus,
-          expand: true,
-          onTap: devices.startPairing,
-        ),
+      PairingNone() => const PrimaryButton(
+        label: 'Pair a device',
+        icon: Ico.plus,
+        expand: true,
+        intent: StartDevicePairingIntent(),
+      ),
       final PairingWaiting waiting => Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Pair a device', style: tsDisplay(ty.h3, c.textPrimary, weight: Weight.displayStrong)),
-            const Gap(Space.xxs),
-            Text(
-              'On the other device, add this PC with the PC ID and the code, or scan the QR code.',
-              style: ts(ty.ui, c.textSecondary, weight: Weight.regular),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Pair a device',
+            style: tsDisplay(
+              ty.h3,
+              c.textPrimary,
+              weight: Weight.displayStrong,
             ),
-            const Gap(Space.lg),
-            OneTimeCode(
-              waiting.codeDisplay,
-              groups: const [5, 5],
-              label: 'One-time code',
-              caption: 'PC ID ${waiting.pcId}',
-            ),
-            const Gap(Space.lg),
-            Center(
-              child: QrFrame(
-                size: Sizes.qr,
-                caption: 'Scan with BubblePlay on the other device',
-                child: CustomPaint(painter: _QrPainter(waiting.qrUri, QrFrame.ink)),
+          ),
+          const Gap(Space.xxs),
+          Text(
+            'On the other device, add this PC with the PC ID and the code, or scan the QR code.',
+            style: ts(ty.ui, c.textSecondary, weight: Weight.regular),
+          ),
+          const Gap(Space.lg),
+          OneTimeCode(
+            waiting.codeDisplay,
+            groups: const [5, 5],
+            label: 'One-time code',
+            caption: 'PC ID ${waiting.pcId}',
+          ),
+          const Gap(Space.lg),
+          Center(
+            child: QrFrame(
+              size: Sizes.qr,
+              caption: 'Scan with BubblePlay on the other device',
+              child: CustomPaint(
+                painter: _QrPainter(waiting.qrUri, QrFrame.ink),
               ),
             ),
-            const Gap(Space.lg),
-            _Countdown(devices: devices),
-            const Gap(Space.md),
-            SecondaryButton(label: 'Cancel pairing', onTap: devices.cancelPairing),
-          ],
-        ),
+          ),
+          const Gap(Space.lg),
+          _Countdown(devices: devices),
+          const Gap(Space.md),
+          const SecondaryButton(
+            label: 'Cancel pairing',
+            intent: CancelDevicePairingIntent(),
+          ),
+        ],
+      ),
       final PairingRequest request => Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('${request.name} wants to pair',
-                style: tsDisplay(ty.h3, c.textPrimary, weight: Weight.displayStrong)),
-            const Gap(Space.md),
-            ComparisonNumber(
-              request.sasDisplay,
-              label: 'Comparison number',
-              caption: 'Allow only if ${request.name} shows the same number.',
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '${request.name} wants to pair',
+            style: tsDisplay(
+              ty.h3,
+              c.textPrimary,
+              weight: Weight.displayStrong,
             ),
-            const Gap(Space.lg),
-            // Deny comes first (and takes focus first): the safe answer is the one nearest
-            // to hand, Allow is the dominant action.
-            Row(
-              children: [
-                Expanded(
-                  child: SecondaryButton(
-                    label: 'Deny',
-                    danger: true,
-                    onTap: () => devices.deny(request.id),
-                  ),
+          ),
+          const Gap(Space.md),
+          ComparisonNumber(
+            request.sasDisplay,
+            label: 'Comparison number',
+            caption: 'Allow only if ${request.name} shows the same number.',
+          ),
+          const Gap(Space.lg),
+          // Deny comes first (and takes focus first): the safe answer is the one nearest
+          // to hand, Allow is the dominant action.
+          Row(
+            children: [
+              Expanded(
+                child: SecondaryButton(
+                  label: 'Deny',
+                  danger: true,
+                  intent: DenyPairRequestIntent(request.id),
                 ),
-                const Gap(Space.sm),
-                Expanded(
-                  child: PrimaryButton(
-                    label: 'Allow',
-                    icon: Ico.check,
-                    onTap: () => devices.allow(request.id),
-                  ),
+              ),
+              const Gap(Space.sm),
+              Expanded(
+                child: PrimaryButton(
+                  label: 'Allow',
+                  icon: Ico.check,
+                  intent: AllowPairRequestIntent(request.id),
                 ),
-              ],
-            ),
-          ],
-        ),
+              ),
+            ],
+          ),
+        ],
+      ),
       PairingDone(:final name) => _Ended(
-          devices: devices,
-          kind: NoticeKind.success,
-          title: 'Paired with $name',
-          message: '$name can now connect to this PC. It is in the list below.',
-          primaryLabel: 'Done',
-          closeOnly: true,
-        ),
+        devices: devices,
+        kind: NoticeKind.success,
+        title: 'Paired with $name',
+        message: '$name can now connect to this PC. It is in the list below.',
+        primaryLabel: 'Done',
+        closeOnly: true,
+      ),
       PairingDenied() => _Ended(
-          devices: devices,
-          kind: NoticeKind.info,
-          title: 'Pairing denied',
-          message: 'You denied the request. The device was not added.',
-        ),
+        devices: devices,
+        kind: NoticeKind.info,
+        title: 'Pairing denied',
+        message: 'You denied the request. The device was not added.',
+      ),
       PairingFailed() => _Ended(
-          devices: devices,
-          kind: NoticeKind.danger,
-          title: 'Pairing failed',
-          message: 'Pairing did not complete and no device was added. Start again for a new code.',
-        ),
+        devices: devices,
+        kind: NoticeKind.danger,
+        title: 'Pairing failed',
+        message: 'Pairing did not complete and no device was added. Start again for a new code.',
+      ),
       PairingExpired() => _Ended(
-          devices: devices,
-          kind: NoticeKind.attention,
-          title: 'Code expired',
-          message: 'No device paired in time. Start again for a new code.',
-        ),
+        devices: devices,
+        kind: NoticeKind.attention,
+        title: 'Code expired',
+        message: 'No device paired in time. Start again for a new code.',
+      ),
       PairingStopped() => _Ended(
-          devices: devices,
-          kind: NoticeKind.info,
-          title: 'Pairing stopped',
-          message: 'Pairing was stopped on this PC. No device was added.',
-        ),
+        devices: devices,
+        kind: NoticeKind.info,
+        title: 'Pairing stopped',
+        message: 'Pairing was stopped on this PC. No device was added.',
+      ),
     };
   }
 }
@@ -294,24 +403,31 @@ class _Ended extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          NoticeBanner(kind: kind, title: title, message: message),
-          const Gap(Space.md),
-          if (closeOnly)
-            PrimaryButton(label: primaryLabel, expand: true, onTap: devices.dismiss)
-          else ...[
-            PrimaryButton(
-              label: primaryLabel,
-              icon: Ico.plus,
-              expand: true,
-              onTap: devices.startPairing,
-            ),
-            const Gap(Space.sm),
-            SecondaryButton(label: 'Close', onTap: devices.dismiss),
-          ],
-        ],
-      );
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      NoticeBanner(kind: kind, title: title, message: message),
+      const Gap(Space.md),
+      if (closeOnly)
+        PrimaryButton(
+          label: primaryLabel,
+          expand: true,
+          intent: const DismissDevicesNoticeIntent(),
+        )
+      else ...[
+        PrimaryButton(
+          label: primaryLabel,
+          icon: Ico.plus,
+          expand: true,
+          intent: const StartDevicePairingIntent(),
+        ),
+        const Gap(Space.sm),
+        const SecondaryButton(
+          label: 'Close',
+          intent: DismissDevicesNoticeIntent(),
+        ),
+      ],
+    ],
+  );
 }
 
 /// "Expires in 4:32", redrawn each second from the controller's clock.
@@ -347,10 +463,16 @@ class _CountdownState extends State<_Countdown> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Icon20(Ico.clock, size: IconSize.sm, color: context.colors.iconSecondary),
+        Icon20(
+          Ico.clock,
+          size: IconSize.sm,
+          color: context.colors.iconSecondary,
+        ),
         const Gap(Space.xs),
         Text(
-          left == Duration.zero ? 'Code expired' : 'Expires in $minutes:$seconds',
+          left == Duration.zero
+              ? 'Code expired'
+              : 'Expires in $minutes:$seconds',
           style: ts(context.type.ui, context.colors.textSecondary),
         ),
       ],
@@ -367,7 +489,9 @@ class _QrPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final image = QrImage(QrCode.fromData(data: data, errorCorrectLevel: QrErrorCorrectLevel.M));
+    final image = QrImage(
+      QrCode.fromData(data: data, errorCorrectLevel: QrErrorCorrectLevel.M),
+    );
     final count = image.moduleCount;
     final cell = size.shortestSide / count;
     final paint = Paint()..color = ink;
@@ -416,28 +540,19 @@ class _DeviceList extends StatelessWidget {
               status: device.connected
                   ? const StatusPill('Connected', kind: StatusKind.online)
                   : null,
-              meta: [if (!device.connected) lastSeenText(device.lastSeen, devices.now)],
+              meta: [
+                if (!device.connected)
+                  lastSeenText(device.lastSeen, devices.now),
+              ],
               trailing: SecondaryButton(
                 label: 'Revoke',
                 danger: true,
                 size: ControlSize.md,
-                onTap: () => _revoke(context, device),
+                intent: RevokeDeviceIntent(device.id),
               ),
             ),
       ],
     );
-  }
-
-  Future<void> _revoke(BuildContext context, PairedDevice device) async {
-    final ok = await showConfirm(
-      context,
-      title: 'Revoke ${device.name}?',
-      message: '${device.name} can no longer connect to this PC. '
-          'It can pair again with a new code.',
-      confirmLabel: 'Revoke ${device.name}',
-      danger: true,
-    );
-    if (ok) devices.revoke(device.id);
   }
 }
 
@@ -449,7 +564,20 @@ String lastSeenText(DateTime? seen, DateTime now) {
   if (ago.inMinutes < 60) return 'Last seen ${ago.inMinutes} min ago';
   if (ago.inHours < 24) return 'Last seen ${ago.inHours} h ago';
   if (ago.inDays < 7) return 'Last seen ${ago.inDays} d ago';
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
   final local = seen.toLocal();
   return 'Last seen ${local.day} ${months[local.month - 1]}';
 }
