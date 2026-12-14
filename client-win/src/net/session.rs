@@ -1985,7 +1985,6 @@ async fn open_socket(
     path: &str,
     query: Option<&str>,
 ) -> Result<Socket, NetError> {
-    super::tls::ensure_provider();
     let url = endpoint.ws_url(path, query);
     let request = url
         .as_str()
