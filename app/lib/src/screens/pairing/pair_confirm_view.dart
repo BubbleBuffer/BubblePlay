@@ -82,7 +82,7 @@ class PairConfirmView extends StatelessWidget {
             const Gap(Space.md),
             Expanded(
               child: Text(
-                confirm.number == 0 ? 'Connecting…' : 'Waiting for the PC to confirm',
+                confirm.number == 0 ? 'Connectingâ€¦' : 'Waiting for the PC to confirm',
                 style: ts(context.type.ui, c.textPrimary),
               ),
             ),

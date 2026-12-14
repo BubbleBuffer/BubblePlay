@@ -7,6 +7,9 @@
 
 use std::sync::Once;
 
+use tokio::net::TcpStream;
+use tokio_tungstenite::{connect_async_with_config, MaybeTlsStream, WebSocketStream};
+
 static INSTALL: Once = Once::new();
 
 /// Installs the `ring` provider as the process default, once. A provider that is already
@@ -21,4 +24,19 @@ pub(crate) fn ensure_provider() {
 /// [`crate::net::run`] or [`crate::net::pair`] (and for tests of the app's feature set).
 pub fn init_tls() {
     ensure_provider();
+}
+
+/// `connect_async_with_config` with the provider installed first and TCP_NODELAY on (media
+/// access units and small control messages must not wait for Nagle).
+pub(crate) async fn connect(
+    request: tokio_tungstenite::tungstenite::handshake::client::Request,
+) -> Result<
+    (
+        WebSocketStream<MaybeTlsStream<TcpStream>>,
+        tokio_tungstenite::tungstenite::handshake::client::Response,
+    ),
+    tokio_tungstenite::tungstenite::Error,
+> {
+    ensure_provider();
+    connect_async_with_config(request, None, true).await
 }

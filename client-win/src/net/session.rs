@@ -21,7 +21,7 @@ use tokio::time::{sleep, timeout};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::{self, Message};
-use tokio_tungstenite::{connect_async_with_config, MaybeTlsStream, WebSocketStream};
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use super::config::{Codec, NetConfig, RelayEndpoint, ViewerAuth};
 use super::controls::{stream_mode_wire, SessionControls};
@@ -1993,7 +1993,7 @@ async fn open_socket(
         .map_err(|error| NetError::Handshake(error.to_string()))?;
     // Keep media access units and small ACK/control messages from waiting for
     // TCP's delayed-ACK/Nagle interaction before the decoder can see them.
-    match connect_async_with_config(request, None, true).await {
+    match super::tls::connect(request).await {
         Ok((socket, _response)) => Ok(socket),
         Err(tungstenite::Error::Http(response)) => {
             let status = response.status().as_u16();

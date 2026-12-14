@@ -128,7 +128,7 @@ void main() {
           flow['waiting_secs'] = 0;
         }),
       );
-      expect(find.text('Connecting…'), findsOneWidget);
+      expect(find.text('Connectingâ€¦'), findsOneWidget);
       expect(find.text('000  000'), findsNothing);
       expect(find.text('Waiting for the PC to confirm'), findsNothing);
       expect(find.text('The same number must show on the PC.'), findsNothing);

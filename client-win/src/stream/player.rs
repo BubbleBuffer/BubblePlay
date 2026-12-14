@@ -296,12 +296,8 @@ impl StreamSession {
                 let shared = shared.clone();
                 let on_change = on_change.clone();
                 move || {
-                    // A panic must end the session with a reason, not leave it connecting.
-                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        net::run(config, event_tx, feedback_rx, stop.clone(), transport)
-                            .map_err(anyhow::Error::new)
-                    }))
-                    .unwrap_or_else(|_| Err(anyhow::anyhow!("the network thread panicked")));
+                    let result = net::run_guarded(config, event_tx, feedback_rx, stop.clone(), transport)
+                        .map_err(anyhow::Error::new);
                     if let Err(error) = &result {
                         lock(&shared.errors).push(format!("network: {error:#}"));
                         stop.store(true, Ordering::Release);
