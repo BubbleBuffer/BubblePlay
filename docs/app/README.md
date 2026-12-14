@@ -1,6 +1,6 @@
 # BubblePlay app (Flutter)
 
-One Flutter app in `app/` for Windows and Android, built on [bb-ui](https://github.com/BubbleBuffer/bb-ui) 0.9 (git dependency, no Material; tokens only, enforced by the `bb_lints` analyzer plugin, see [bb-ui-api.md](bb-ui-api.md)). Milestone 1 is every screen except streaming, working against the real backends on both platforms. Milestone 3 adds the Windows "This PC" screen, which shows the host's Devices UI over a named pipe. Streaming is milestone 2. The egui client in `client-win/`, the old Win32 Devices window and the Android View UI are still in the repo and are removed in a later step.
+One Flutter app in `app/` for Windows and Android, built on [bb-ui](https://github.com/BubbleBuffer/bb-ui) 0.15 (git dependency, pinned by release tag, no Material; tokens only, enforced by the `bb_lints` analyzer plugin, see [bb-ui-api.md](bb-ui-api.md)). Milestone 1 is every screen except streaming, working against the real backends on both platforms. Milestone 3 adds the Windows "This PC" screen, which shows the host's Devices UI over a named pipe. Streaming is milestone 2. The egui client in `client-win/`, the old Win32 Devices window and the Android View UI are still in the repo and are removed in a later step.
 
 ## What is in milestone 1
 
@@ -40,12 +40,13 @@ On a monitor switch the session screen shows the host's latest snapshot of the t
 
 ## Screens and tests
 
-Screens are in `app/lib/src/screens/`. Each takes the snapshot as an argument and sends actions through `AppScope.of(context).controller`. The app id on Android is `de.bubblebuffer.bubbleplay.flutter`, distinct from the existing native app.
+Screens are in `app/lib/src/screens/`. Each takes the snapshot as an argument. Controls carry an Intent (bb-ui 0.12 and later): the commands the controller answers are `ActIntent(action)`, answered once in `app/lib/src/app.dart`; the rest are Intents named beside the screen that owns the state ([bb-ui-api.md](bb-ui-api.md), "Intents and Actions"). The app id on Android is `de.bubblebuffer.bubbleplay.flutter`, distinct from the existing native app.
 
 Tests in `app/test/`:
 
 - `contract/` — fixture round trips.
 - `screens/*_test.dart` — widget tests at desktop (1000 px) and phone (390 px) that assert what is shown and which actions are sent.
+- `screens/control_inventory_test.dart` — the main views checked with bb-ui's control inventory (one control per action, no look-alikes); a deliberate repeat is listed with its reason in `test/control-allowlist.txt`.
 - `screens/*_golden_test.dart` (tag `golden`) — pictures per screen at both widths, dark and light. They are rendered on hosted Linux CI, never on a PC; to refresh them run the App workflow with "Update goldens" and commit the artifact.
 
 ## Build and run

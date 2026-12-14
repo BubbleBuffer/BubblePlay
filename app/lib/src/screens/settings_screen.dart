@@ -11,6 +11,21 @@ import 'key_export.dart';
 /// The app version shown in About.
 const appVersion = '0.1.0';
 
+/// Picks the theme by name: System, Light or Dark.
+class SetThemeIntent extends ValueIntent {
+  const SetThemeIntent(this.name);
+
+  final String name;
+
+  @override
+  List<Object?> get props => [name];
+}
+
+/// Opens the "Report a problem" sheet.
+class ShowFeedbackIntent extends Intent {
+  const ShowFeedbackIntent();
+}
+
 /// Settings: this device's key (ID, where it lives, export) and the theme choice. Desktop gets a
 /// modal panel; a phone gets a full page. Both show the same body.
 Future<void> openSettings(BuildContext context, AppState state) {
@@ -39,26 +54,34 @@ class _SettingsPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Space.xl, Space.xl, Space.xl, Space.xxs),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text('Settings', style: ts(context.type.h3, context.colors.textPrimary)),
-                ),
-                IconBtn(
-                  Ico.close,
-                  semanticLabel: 'Close',
-                  onTap: () => Navigator.of(context).pop(),
-                ),
-              ],
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(
+          Space.xl,
+          Space.xl,
+          Space.xl,
+          Space.xxs,
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Settings',
+                style: ts(context.type.h3, context.colors.textPrimary),
+              ),
             ),
-          ),
-          Expanded(child: body),
-        ],
-      );
+            const IconBtn(
+              Ico.close,
+              semanticLabel: 'Close',
+              intent: DismissIntent(),
+            ),
+          ],
+        ),
+      ),
+      Expanded(child: body),
+    ],
+  );
 }
 
 class _SettingsBody extends StatefulWidget {
@@ -97,80 +120,100 @@ class _SettingsBodyState extends State<_SettingsBody> {
     final env = AppScope.of(context);
     final compact = context.sizeClass.isCompact;
     final theme = env.theme;
-    return ListView(
-      padding: EdgeInsets.all(compact ? Layout.gutter : Space.xl),
-      children: [
-        const SettingsHeading('This device'),
-        const Gap(Space.sm),
-        SettingsRow(
-          label: 'Device ID',
-          stack: compact,
-          trailing: SizedBox(
-            width: compact ? null : AppSizes.settingsValue,
-            child: CopyableText(widget.deviceId),
-          ),
+    return Actions(
+      actions: {
+        ExportKeyIntent: IntentAction<ExportKeyIntent>(
+          (intent, context) => _export(),
         ),
-        SettingsRow(label: 'Key file', description: widget.keyPath),
-        SettingsRow(
-          label: 'Export key',
-          description: 'Save a copy of the key to restore this device later.',
-          trailing: OutlineButton(label: 'Export', onTap: _export),
+        SetThemeIntent: IntentAction<SetThemeIntent>(
+          (intent, context) => theme?.value = _themeBrightness(intent.name),
+          enabled: (intent) => theme != null,
         ),
-        if (_exportFailed) ...[
-          const Gap(Space.md),
-          const NoticeBanner(
-            kind: NoticeKind.danger,
-            message: 'The key could not be exported.',
-          ),
-        ],
-        const SettingsHeading('Appearance', top: Space.xl),
-        const Gap(Space.sm),
-        if (theme != null)
+        ShowFeedbackIntent: IntentAction<ShowFeedbackIntent>(
+          (intent, context) => showFeedbackSheet(context),
+        ),
+      },
+      child: ListView(
+        padding: EdgeInsets.all(compact ? Layout.gutter : Space.xl),
+        children: [
+          const SettingsHeading('This device'),
+          const Gap(Space.sm),
           SettingsRow(
-            label: 'Theme',
-            trailing: ValueListenableBuilder<Brightness?>(
-              valueListenable: theme,
-              builder: (context, value, _) => SelectButton<String>(
-                value: _themeName(value),
-                options: const ['System', 'Light', 'Dark'],
-                labelOf: (name) => name,
-                onChanged: (name) => theme.value = _themeBrightness(name),
-              ),
+            label: 'Device ID',
+            stack: compact,
+            trailing: SizedBox(
+              width: compact ? null : AppSizes.settingsValue,
+              child: CopyableText(widget.deviceId),
             ),
           ),
-        const SettingsHeading('About', top: Space.xl),
-        const Gap(Space.sm),
-        SettingsRow(
-          label: 'Version',
-          trailing: Text(appVersion, style: ts(context.type.ui, context.colors.textSecondary)),
-        ),
-        const SettingsRow(
-          label: 'Stored on this device',
-          description: 'The key and the list of PCs never leave this device.',
-        ),
-        const SettingsHeading('Support', top: Space.xl),
-        const Gap(Space.sm),
-        SettingsRow(
-          label: 'Report a problem',
-          description: 'Send a note with the recent logs from this device.',
-          trailing: OutlineButton(
-            label: 'Report',
-            onTap: () => showFeedbackSheet(context),
+          SettingsRow(label: 'Key file', description: widget.keyPath),
+          SettingsRow(
+            label: 'Export key',
+            description: 'Save a copy of the key to restore this device later.',
+            trailing: const OutlineButton(
+              label: 'Export',
+              intent: ExportKeyIntent(),
+            ),
           ),
-        ),
-      ],
+          if (_exportFailed) ...[
+            const Gap(Space.md),
+            const NoticeBanner(
+              kind: NoticeKind.danger,
+              message: 'The key could not be exported.',
+            ),
+          ],
+          const SettingsHeading('Appearance', top: Space.xl),
+          const Gap(Space.sm),
+          if (theme != null)
+            SettingsRow(
+              label: 'Theme',
+              trailing: ValueListenableBuilder<Brightness?>(
+                valueListenable: theme,
+                builder: (context, value, _) => SelectButton<String>(
+                  value: _themeName(value),
+                  options: const ['System', 'Light', 'Dark'],
+                  labelOf: (name) => name,
+                  intent: SetThemeIntent.new,
+                ),
+              ),
+            ),
+          const SettingsHeading('About', top: Space.xl),
+          const Gap(Space.sm),
+          SettingsRow(
+            label: 'Version',
+            trailing: Text(
+              appVersion,
+              style: ts(context.type.ui, context.colors.textSecondary),
+            ),
+          ),
+          const SettingsRow(
+            label: 'Stored on this device',
+            description: 'The key and the list of PCs never leave this device.',
+          ),
+          const SettingsHeading('Support', top: Space.xl),
+          const Gap(Space.sm),
+          SettingsRow(
+            label: 'Report a problem',
+            description: 'Send a note with the recent logs from this device.',
+            trailing: const OutlineButton(
+              label: 'Report',
+              intent: ShowFeedbackIntent(),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
 
 String _themeName(Brightness? value) => switch (value) {
-      null => 'System',
-      Brightness.light => 'Light',
-      Brightness.dark => 'Dark',
-    };
+  null => 'System',
+  Brightness.light => 'Light',
+  Brightness.dark => 'Dark',
+};
 
 Brightness? _themeBrightness(String name) => switch (name) {
-      'Light' => Brightness.light,
-      'Dark' => Brightness.dark,
-      _ => null,
-    };
+  'Light' => Brightness.light,
+  'Dark' => Brightness.dark,
+  _ => null,
+};

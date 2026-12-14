@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' hide Action, Flow;
 
 import '../app.dart';
+import '../app_intents.dart';
 import '../app_tokens.dart';
 import '../model/model.dart';
 import 'pairing/pair_confirm_view.dart';
@@ -18,22 +19,23 @@ class FlowLayer extends StatelessWidget {
 
   /// The panel's title: what this step is, or why it cannot run.
   String get _title => switch (flow) {
-        PairEnter(:final remote) => remote ? 'Pair without a code' : 'Pair a new PC',
-        PairConfirm() => 'Compare the number',
-        _ => 'Not available yet',
-      };
+    PairEnter(:final remote) =>
+      remote ? 'Pair without a code' : 'Pair a new PC',
+    PairConfirm() => 'Compare the number',
+    _ => 'Not available yet',
+  };
 
   /// The step itself. The form is keyed by the kind of flow so a new snapshot does not throw
   /// away what the person typed.
   Widget _step() => switch (flow) {
-        final PairEnter enter => PairEnterForm(
-            key: ValueKey(enter.remote ? 'pair-enter-remote' : 'pair-enter-code'),
-            remote: enter.remote,
-            error: enter.error,
-          ),
-        final PairConfirm confirm => PairConfirmView(confirm: confirm),
-        _ => const _UnavailableStep(),
-      };
+    final PairEnter enter => PairEnterForm(
+      key: ValueKey(enter.remote ? 'pair-enter-remote' : 'pair-enter-code'),
+      remote: enter.remote,
+      error: enter.error,
+    ),
+    final PairConfirm confirm => PairConfirmView(confirm: confirm),
+    _ => const _UnavailableStep(),
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -43,7 +45,8 @@ class FlowLayer extends StatelessWidget {
     return Focus(
       autofocus: true,
       onKeyEvent: (node, event) {
-        if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
+        if (event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.escape) {
           cancel();
           return KeyEventResult.handled;
         }
@@ -59,9 +62,13 @@ class FlowLayer extends StatelessWidget {
             ),
           ),
           if (context.sizeClass.isCompact)
-            Positioned.fill(child: _PhonePane(title: _title, onBack: cancel, child: step))
+            Positioned.fill(
+              child: _PhonePane(title: _title, child: step),
+            )
           else
-            Positioned.fill(child: _DesktopPane(title: _title, child: step)),
+            Positioned.fill(
+              child: _DesktopPane(title: _title, child: step),
+            ),
         ],
       ),
     );
@@ -82,7 +89,8 @@ class _DesktopPane extends StatelessWidget {
     return Center(
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * AppSizes.flowPaneHeight,
+          maxHeight:
+              MediaQuery.sizeOf(context).height * AppSizes.flowPaneHeight,
         ),
         child: Container(
           width: Widths.sheet,
@@ -97,11 +105,7 @@ class _DesktopPane extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
-              children: [
-                SectionHeader(title),
-                const Gap(Space.lg),
-                child,
-              ],
+              children: [SectionHeader(title), const Gap(Space.lg), child],
             ),
           ),
         ),
@@ -113,10 +117,9 @@ class _DesktopPane extends StatelessWidget {
 /// Narrow window: the flow takes the whole screen, with a 44 px bar carrying the back arrow and
 /// title.
 class _PhonePane extends StatelessWidget {
-  const _PhonePane({required this.title, required this.onBack, required this.child});
+  const _PhonePane({required this.title, required this.child});
 
   final String title;
-  final VoidCallback onBack;
   final Widget child;
 
   @override
@@ -134,7 +137,11 @@ class _PhonePane extends StatelessWidget {
               child: Row(
                 children: [
                   const Gap(Space.xxs),
-                  IconBtn(Ico.chevronLeft, semanticLabel: 'Back', onTap: onBack),
+                  IconBtn(
+                    Ico.chevronLeft,
+                    semanticLabel: 'Back',
+                    intent: const ActIntent(CancelFlow()),
+                  ),
                   const Gap(Space.xxs),
                   Expanded(
                     child: Text(
@@ -177,17 +184,17 @@ class _UnavailableStep extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final controller = AppScope.of(context).controller;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
         const NoticeBanner(
           kind: NoticeKind.attention,
-          message: 'This step needs streaming, which this version does not have.',
+          message:
+              'This step needs streaming, which this version does not have.',
         ),
         const Gap(Space.xl),
-        SecondaryButton(label: 'Close', onTap: () => controller.act(const CancelFlow())),
+        const SecondaryButton(label: 'Close', intent: ActIntent(CancelFlow())),
       ],
     );
   }

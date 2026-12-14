@@ -4,6 +4,11 @@ import 'package:flutter/widgets.dart' hide Action, Flow;
 import '../app.dart';
 import 'enroll_screen.dart' show exportedKeyFileName;
 
+/// Exports the device key to a file the person picks (see [exportKeyFile]).
+class ExportKeyIntent extends Intent {
+  const ExportKeyIntent();
+}
+
 /// Asks how the key file is protected, then saves it where the person picks. The file is sealed
 /// under a passphrase typed here; leaving it unprotected takes a second, explicit confirm.
 /// Returns whether a file was written. Errors propagate to the caller.
@@ -36,6 +41,16 @@ Future<bool> exportKeyFile(BuildContext context) async {
   return env.keyFiles.save(exportedKeyFileName, text);
 }
 
+/// Exports with the typed passphrase.
+class _ConfirmPassphraseIntent extends Intent {
+  const _ConfirmPassphraseIntent();
+}
+
+/// Exports without a passphrase.
+class _SkipPassphraseIntent extends Intent {
+  const _SkipPassphraseIntent();
+}
+
 /// Pops the passphrase, or an empty string for "no passphrase"; cancel pops null.
 class _PassphraseBox extends StatefulWidget {
   const _PassphraseBox();
@@ -54,39 +69,55 @@ class _PassphraseBoxState extends State<_PassphraseBox> {
   }
 
   void _submit() {
-    if (_passphrase.text.isNotEmpty) Navigator.of(context).pop(_passphrase.text);
+    if (_passphrase.text.isNotEmpty) {
+      Navigator.of(context).pop(_passphrase.text);
+    }
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.all(Space.xl),
-        child: ListenableBuilder(
-          listenable: _passphrase,
-          builder: (context, _) => Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('Key file passphrase', style: ts(context.type.h3, context.colors.textPrimary)),
-              const Gap(Space.md),
-              ObscuredField(
-                controller: _passphrase,
-                autofocus: true,
-                onSubmitted: (_) => _submit(),
-              ),
-              const Gap(Space.lg),
-              PrimaryButton(
-                label: 'Export',
-                onTap: _passphrase.text.isEmpty ? null : _submit,
-              ),
-              const Gap(Space.sm),
-              SecondaryButton(
-                label: 'Export without passphrase',
-                onTap: () => Navigator.of(context).pop(''),
-              ),
-              const Gap(Space.sm),
-              SecondaryButton(label: 'Cancel', onTap: () => Navigator.of(context).pop()),
-            ],
-          ),
+  Widget build(BuildContext context) => Actions(
+    actions: {
+      _ConfirmPassphraseIntent: IntentAction<_ConfirmPassphraseIntent>(
+        (intent, context) => _submit(),
+        enabled: (intent) => _passphrase.text.isNotEmpty,
+      ),
+      _SkipPassphraseIntent: IntentAction<_SkipPassphraseIntent>(
+        (intent, context) => Navigator.of(context).pop(''),
+      ),
+    },
+    child: Padding(
+      padding: const EdgeInsets.all(Space.xl),
+      child: ListenableBuilder(
+        listenable: _passphrase,
+        builder: (context, _) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Key file passphrase',
+              style: ts(context.type.h3, context.colors.textPrimary),
+            ),
+            const Gap(Space.md),
+            ObscuredField(
+              controller: _passphrase,
+              autofocus: true,
+              onSubmitted: (_) => _submit(),
+            ),
+            const Gap(Space.lg),
+            const PrimaryButton(
+              label: 'Export',
+              intent: _ConfirmPassphraseIntent(),
+            ),
+            const Gap(Space.sm),
+            const SecondaryButton(
+              label: 'Export without passphrase',
+              intent: _SkipPassphraseIntent(),
+            ),
+            const Gap(Space.sm),
+            const SecondaryButton(label: 'Cancel', intent: DismissIntent()),
+          ],
         ),
-      );
+      ),
+    ),
+  );
 }

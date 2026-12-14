@@ -2,6 +2,7 @@ import 'package:bb_ui/bb_ui.dart';
 import 'package:flutter/widgets.dart' hide Action, Flow;
 
 import '../app.dart';
+import '../app_intents.dart';
 import '../model/model.dart';
 import 'enroll_screen.dart';
 import 'flow_layer.dart';
@@ -24,7 +25,7 @@ class Gate extends StatelessWidget {
           return Center(
             child: controller.error == null
                 ? const Spinner(size: IconSize.xl)
-                : _CoreError(onRetry: controller.refresh),
+                : const _CoreError(),
           );
         }
         final session = state.session;
@@ -32,13 +33,19 @@ class Gate extends StatelessWidget {
         if (session != null) {
           screen = SessionScreen(state: state, session: session);
         } else if (state.flow is Enroll) {
-          screen = EnrollScreen(state: state, step: (state.flow as Enroll).step);
+          screen = EnrollScreen(
+            state: state,
+            step: (state.flow as Enroll).step,
+          );
         } else {
           final flow = state.flow;
           screen = Stack(
             children: [
               Positioned.fill(child: HomeScreen(state: state)),
-              if (flow != null) Positioned.fill(child: FlowLayer(state: state, flow: flow)),
+              if (flow != null)
+                Positioned.fill(
+                  child: FlowLayer(state: state, flow: flow),
+                ),
             ],
           );
         }
@@ -60,7 +67,9 @@ class Gate extends StatelessWidget {
                       kind: NoticeKind.danger,
                       title: 'That did not work',
                       message: 'The app core could not run it. Try again.',
-                      actions: [TextBtn('Dismiss', onTap: controller.dismissError)],
+                      actions: [
+                        TextBtn('Dismiss', intent: DismissErrorIntent()),
+                      ],
                     ),
                   ),
                 ),
@@ -74,21 +83,19 @@ class Gate extends StatelessWidget {
 }
 
 class _CoreError extends StatelessWidget {
-  const _CoreError({required this.onRetry});
-
-  final Future<void> Function() onRetry;
+  const _CoreError();
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.all(Space.xl),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: Widths.form),
-          child: NoticeBanner(
-            kind: NoticeKind.danger,
-            title: 'BubblePlay could not start',
-            message: 'The app core did not answer. Restart the app.',
-            actions: [TextBtn('Try again', onTap: onRetry)],
-          ),
-        ),
-      );
+    padding: const EdgeInsets.all(Space.xl),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: Widths.form),
+      child: NoticeBanner(
+        kind: NoticeKind.danger,
+        title: 'BubblePlay could not start',
+        message: 'The app core did not answer. Restart the app.',
+        actions: [TextBtn('Try again', intent: RefreshCoreIntent())],
+      ),
+    ),
+  );
 }

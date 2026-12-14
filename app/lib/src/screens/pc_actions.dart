@@ -4,7 +4,28 @@ import 'package:bb_ui/bb_ui.dart';
 import 'package:flutter/widgets.dart' hide Action, Flow;
 
 import '../app.dart';
+import '../app_intents.dart';
 import '../model/model.dart';
+
+/// Connects to the PC the surrounding actions are for.
+class ConnectPcIntent extends Intent {
+  const ConnectPcIntent();
+}
+
+/// Asks for a new name for the PC the surrounding actions are for.
+class RenamePcIntent extends Intent {
+  const RenamePcIntent();
+}
+
+/// Asks to forget the PC the surrounding actions are for.
+class ForgetPcIntent extends Intent {
+  const ForgetPcIntent();
+}
+
+/// Confirms the typed name in the rename box.
+class _SubmitRenameIntent extends Intent {
+  const _SubmitRenameIntent();
+}
 
 StatusPill pcStatusPill(RemotePc pc) {
   switch (pc.problem) {
@@ -24,7 +45,9 @@ StatusPill pcStatusPill(RemotePc pc) {
 /// "Last mode Game" for a PC that has been used, "Last seen 2 Oct" otherwise, "Never connected".
 String pcLastText(RemotePc pc) {
   final mode = pc.lastMode;
-  if (mode != null) return 'Last mode ${mode == StreamMode.game ? 'Game' : 'Work'}';
+  if (mode != null) {
+    return 'Last mode ${mode == StreamMode.game ? 'Game' : 'Work'}';
+  }
   final seen = pc.lastSeen;
   return seen == null ? 'Never connected' : 'Last seen $seen';
 }
@@ -47,7 +70,6 @@ class PcDetail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final controller = AppScope.of(context).controller;
     // Centred in the pane; it scrolls when large text makes it taller than the window.
     final panel = DetailPanel(
       eyebrow: 'Selected',
@@ -67,7 +89,7 @@ class PcDetail extends StatelessWidget {
           label: 'Connect to ${pc.name}',
           icon: Ico.monitorPlay,
           expand: true,
-          onTap: () => controller.act(Connect(pcId: pc.id)),
+          intent: ActIntent(Connect(pcId: pc.id)),
         ),
         // Forget goes under Rename when large text leaves no room beside it. Each button keeps
         // its own width rather than the run's.
@@ -75,13 +97,17 @@ class PcDetail extends StatelessWidget {
           alignment: WrapAlignment.spaceBetween,
           children: [
             IntrinsicWidth(
-              child: TextBtn('Rename', icon: Ico.pencil, onTap: () => renamePc(context, pc)),
+              child: const TextBtn(
+                'Rename',
+                icon: Ico.pencil,
+                intent: RenamePcIntent(),
+              ),
             ),
             IntrinsicWidth(
               child: TextBtn(
                 'Forget ${pc.name}',
                 icon: Ico.trash,
-                onTap: () => forgetPc(context, pc),
+                intent: const ForgetPcIntent(),
               ),
             ),
           ],
@@ -92,8 +118,22 @@ class PcDetail extends StatelessWidget {
       builder: (context, box) => SingleChildScrollView(
         padding: const EdgeInsets.all(Space.xl),
         child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: math.max(box.maxHeight - 2 * Space.xl, 0)),
-          child: Center(child: panel),
+          constraints: BoxConstraints(
+            minHeight: math.max(box.maxHeight - 2 * Space.xl, 0),
+          ),
+          child: Center(
+            child: Actions(
+              actions: {
+                RenamePcIntent: IntentAction<RenamePcIntent>(
+                  (intent, context) => renamePc(context, pc),
+                ),
+                ForgetPcIntent: IntentAction<ForgetPcIntent>(
+                  (intent, context) => forgetPc(context, pc),
+                ),
+              },
+              child: panel,
+            ),
+          ),
         ),
       ),
     );
@@ -109,20 +149,22 @@ class _ProblemNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     final (title, message) = switch (problem) {
       PcProblem.relayUnreachable => (
-          'Relay unreachable',
-          "The PC's relay did not answer, so its state is unknown.",
-        ),
+        'Relay unreachable',
+        "The PC's relay did not answer, so its state is unknown.",
+      ),
       PcProblem.notAccepted => (
-          'This device is not accepted',
-          "The PC refused the last connection: this device's key is not on its list.",
-        ),
+        'This device is not accepted',
+        "The PC refused the last connection: this device's key is not on its list.",
+      ),
       PcProblem.keyChanged => (
-          'PC key changed',
-          'The PC answered with a key that does not match the one saved when it was paired.',
-        ),
+        'PC key changed',
+        'The PC answered with a key that does not match the one saved when it was paired.',
+      ),
     };
     return NoticeBanner(
-      kind: problem == PcProblem.relayUnreachable ? NoticeKind.attention : NoticeKind.danger,
+      kind: problem == PcProblem.relayUnreachable
+          ? NoticeKind.attention
+          : NoticeKind.danger,
       title: title,
       message: message,
     );
@@ -134,35 +176,42 @@ Future<void> showPcActions(BuildContext context, RemotePc pc) {
   final controller = AppScope.of(context).controller;
   return showSheet<void>(
     context,
-    (sheet) => SheetSurface(
-      children: [
-        SheetHeader(pc.name),
-        SheetItem(
-          label: 'Connect',
-          icon: Ico.monitorPlay,
-          onTap: () {
-            Navigator.of(sheet).pop();
-            controller.act(Connect(pcId: pc.id));
-          },
-        ),
-        SheetItem(
-          label: 'Rename',
-          icon: Ico.pencil,
-          onTap: () {
-            Navigator.of(sheet).pop();
-            renamePc(context, pc);
-          },
-        ),
-        SheetItem(
-          label: 'Forget',
-          icon: Ico.trash,
-          danger: true,
-          onTap: () {
-            Navigator.of(sheet).pop();
-            forgetPc(context, pc);
-          },
-        ),
-      ],
+    (sheet) => Actions(
+      actions: {
+        ConnectPcIntent: IntentAction<ConnectPcIntent>((intent, sheet) {
+          Navigator.of(sheet).pop();
+          controller.act(Connect(pcId: pc.id));
+        }),
+        RenamePcIntent: IntentAction<RenamePcIntent>((intent, sheet) {
+          Navigator.of(sheet).pop();
+          renamePc(context, pc);
+        }),
+        ForgetPcIntent: IntentAction<ForgetPcIntent>((intent, sheet) {
+          Navigator.of(sheet).pop();
+          forgetPc(context, pc);
+        }),
+      },
+      child: SheetSurface(
+        children: [
+          SheetHeader(pc.name),
+          const SheetItem(
+            label: 'Connect',
+            icon: Ico.monitorPlay,
+            intent: ConnectPcIntent(),
+          ),
+          const SheetItem(
+            label: 'Rename',
+            icon: Ico.pencil,
+            intent: RenamePcIntent(),
+          ),
+          const SheetItem(
+            label: 'Forget',
+            icon: Ico.trash,
+            danger: true,
+            intent: ForgetPcIntent(),
+          ),
+        ],
+      ),
     ),
   );
 }
@@ -202,7 +251,9 @@ class _RenameBox extends StatefulWidget {
 }
 
 class _RenameBoxState extends State<_RenameBox> {
-  late final TextEditingController _controller = TextEditingController(text: widget.initial);
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initial,
+  );
 
   @override
   void dispose() {
@@ -211,32 +262,39 @@ class _RenameBoxState extends State<_RenameBox> {
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.all(Space.xl),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Rename PC', style: ts(context.type.h3, context.colors.textPrimary)),
-            const Gap(Space.md),
-            SettingsField(
-              controller: _controller,
-              autofocus: true,
-              onSubmitted: (text) => Navigator.of(context).pop(text),
-            ),
-            const Gap(Space.lg),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                SecondaryButton(label: 'Cancel', onTap: () => Navigator.of(context).pop()),
-                const Gap(Space.sm),
-                PrimaryButton(
-                  label: 'Rename',
-                  onTap: () => Navigator.of(context).pop(_controller.text),
-                ),
-              ],
-            ),
-          ],
-        ),
-      );
+  Widget build(BuildContext context) => Actions(
+    actions: {
+      _SubmitRenameIntent: IntentAction<_SubmitRenameIntent>(
+        (intent, context) => Navigator.of(context).pop(_controller.text),
+      ),
+    },
+    child: Padding(
+      padding: const EdgeInsets.all(Space.xl),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Rename PC',
+            style: ts(context.type.h3, context.colors.textPrimary),
+          ),
+          const Gap(Space.md),
+          SettingsField(
+            controller: _controller,
+            autofocus: true,
+            onSubmitted: (text) => Navigator.of(context).pop(text),
+          ),
+          const Gap(Space.lg),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: const [
+              SecondaryButton(label: 'Cancel', intent: DismissIntent()),
+              Gap(Space.sm),
+              PrimaryButton(label: 'Rename', intent: _SubmitRenameIntent()),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
 }

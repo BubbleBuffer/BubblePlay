@@ -1,0 +1,2 @@
+# Controls the main views repeat on purpose, one `<rule> <action or label>` per line, with the
+# reason in a comment above it. See control_inventory_test.dart.

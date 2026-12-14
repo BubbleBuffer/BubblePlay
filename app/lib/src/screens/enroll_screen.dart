@@ -2,6 +2,7 @@ import 'package:bb_ui/bb_ui.dart';
 import 'package:flutter/widgets.dart' hide Action, Flow;
 
 import '../app.dart';
+import '../app_intents.dart';
 import '../app_tokens.dart';
 import '../model/model.dart';
 import 'key_export.dart';
@@ -25,13 +26,25 @@ class EnrollScreen extends StatelessWidget {
     final thisDevice = state.thisDevice;
     return switch (step) {
       Choose() => const _Choose(),
-      Created() => _Created(deviceId: thisDevice.id, keyPath: thisDevice.keyPath),
-      ImportUnlock(:final fileName, :final error) =>
-        _Unlock(fileName: fileName, error: error),
-      ImportRefused(:final fileName, :final reason) =>
-        _Refused(fileName: fileName, reason: reason),
+      Created() => _Created(
+        deviceId: thisDevice.id,
+        keyPath: thisDevice.keyPath,
+      ),
+      ImportUnlock(:final fileName, :final error) => _Unlock(
+        fileName: fileName,
+        error: error,
+      ),
+      ImportRefused(:final fileName, :final reason) => _Refused(
+        fileName: fileName,
+        reason: reason,
+      ),
     };
   }
+}
+
+/// Picks a key file to import (see [importKeyFile]).
+class ImportKeyFileIntent extends Intent {
+  const ImportKeyFileIntent();
 }
 
 /// Reads a key file the person picks and hands its text to the core. Nothing is sent when the
@@ -69,7 +82,14 @@ class _StepPage extends StatelessWidget {
         ),
       ),
     );
-    return compact ? SafeArea(child: page) : page;
+    return Actions(
+      actions: {
+        ImportKeyFileIntent: IntentAction<ImportKeyFileIntent>(
+          (intent, context) => importKeyFile(context),
+        ),
+      },
+      child: compact ? SafeArea(child: page) : page,
+    );
   }
 }
 
@@ -79,7 +99,6 @@ class _Choose extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final controller = AppScope.of(context).controller;
     return _StepPage(
       children: [
         const SectionHeader(
@@ -89,14 +108,14 @@ class _Choose extends StatelessWidget {
               'import a key file from another device.',
         ),
         const Gap(Space.xl),
-        PrimaryButton(
+        const PrimaryButton(
           label: 'Create key',
-          onTap: () => controller.act(const CreateKey()),
+          intent: ActIntent(CreateKey()),
         ),
         const Gap(Space.sm),
-        SecondaryButton(
+        const SecondaryButton(
           label: 'Import key file',
-          onTap: () => importKeyFile(context),
+          intent: ImportKeyFileIntent(),
         ),
       ],
     );
@@ -126,52 +145,66 @@ class _CreatedState extends State<_Created> {
 
   @override
   Widget build(BuildContext context) {
-    final controller = AppScope.of(context).controller;
     // A narrow window shows the ID and path smaller so they fit on one line.
     final compact = context.sizeClass.isCompact;
-    return _StepPage(
-      children: [
-        const SectionHeader(
-          'Key created',
-          subtitle: 'Export a copy of the key to restore this device later.',
+    return Actions(
+      actions: {
+        ExportKeyIntent: IntentAction<ExportKeyIntent>(
+          (intent, context) => _export(),
         ),
-        const Gap(Space.xl),
-        SectionLabel('Device ID'),
-        const Gap(Space.sm),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: CodeDisplay(
-            widget.deviceId,
-            groups: const [4, 4, 4, 4],
-            size: compact ? CodeDisplaySize.medium : CodeDisplaySize.large,
+      },
+      child: _StepPage(
+        children: [
+          const SectionHeader(
+            'Key created',
+            subtitle: 'Export a copy of the key to restore this device later.',
           ),
-        ),
-        const Gap(Space.xl),
-        const SectionLabel('Stored at', icon: Ico.folder),
-        const Gap(Space.sm),
-        CopyableText(widget.keyPath, type: compact ? context.type.codeSmall : null),
-        if (_saved) ...[
           const Gap(Space.xl),
-          const NoticeBanner(
-            kind: NoticeKind.info,
-            message: 'Key file saved.',
+          SectionLabel('Device ID'),
+          const Gap(Space.sm),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: CodeDisplay(
+              widget.deviceId,
+              groups: const [4, 4, 4, 4],
+              size: compact ? CodeDisplaySize.medium : CodeDisplaySize.large,
+            ),
+          ),
+          const Gap(Space.xl),
+          const SectionLabel('Stored at', icon: Ico.folder),
+          const Gap(Space.sm),
+          CopyableText(
+            widget.keyPath,
+            type: compact ? context.type.codeSmall : null,
+          ),
+          if (_saved) ...[
+            const Gap(Space.xl),
+            const NoticeBanner(
+              kind: NoticeKind.info,
+              message: 'Key file saved.',
+            ),
+          ],
+          const Gap(Space.xl),
+          const PrimaryButton(
+            label: 'Continue',
+            intent: ActIntent(CancelFlow()),
+          ),
+          const Gap(Space.sm),
+          const SecondaryButton(
+            label: 'Export key',
+            icon: Ico.copy,
+            intent: ExportKeyIntent(),
           ),
         ],
-        const Gap(Space.xl),
-        PrimaryButton(
-          label: 'Continue',
-          onTap: () => controller.act(const CancelFlow()),
-        ),
-        const Gap(Space.sm),
-        SecondaryButton(
-          label: 'Export key',
-          icon: Ico.copy,
-          onTap: _export,
-        ),
-      ],
+      ),
     );
   }
+}
+
+/// Unlocks the key file with the passphrase typed so far.
+class UnlockKeyIntent extends Intent {
+  const UnlockKeyIntent();
 }
 
 /// A key file with a passphrase: the device's own stored key, or one imported from elsewhere.
@@ -221,45 +254,53 @@ class _UnlockState extends State<_Unlock> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final controller = AppScope.of(context).controller;
     final own = widget.fileName == ownKeyFileName;
     final error = widget.error;
-    return _StepPage(
-      children: [
-        SectionHeader(
-          own ? 'Unlock your key' : 'Import key file',
-          subtitle: own
-              ? 'This device has a key. Enter its passphrase to use it.'
-              : '${widget.fileName} is protected with a passphrase.',
+    return Actions(
+      actions: {
+        UnlockKeyIntent: IntentAction<UnlockKeyIntent>(
+          (intent, context) => _submit(),
+          enabled: (intent) => _passphrase.text.isNotEmpty,
         ),
-        const Gap(Space.xl),
-        if (error != null) ...[
-          NoticeBanner(kind: NoticeKind.danger, message: error),
-          const Gap(Space.lg),
-        ],
-        ObscuredField(
-          controller: _passphrase,
-          autofocus: true,
-          onSubmitted: (_) => _submit(),
-        ),
-        const Gap(Space.sm),
-        Text(
-          'The passphrase is only used on this device.',
-          style: ts(context.type.uiSmall, colors.textTertiary, weight: Weight.regular),
-        ),
-        const Gap(Space.xl),
-        PrimaryButton(
-          label: 'Unlock',
-          onTap: _passphrase.text.isEmpty ? null : _submit,
-        ),
-        if (!own) ...[
-          const Gap(Space.sm),
-          SecondaryButton(
-            label: 'Cancel',
-            onTap: () => controller.act(const CancelFlow()),
+      },
+      child: _StepPage(
+        children: [
+          SectionHeader(
+            own ? 'Unlock your key' : 'Import key file',
+            subtitle: own
+                ? 'This device has a key. Enter its passphrase to use it.'
+                : '${widget.fileName} is protected with a passphrase.',
           ),
+          const Gap(Space.xl),
+          if (error != null) ...[
+            NoticeBanner(kind: NoticeKind.danger, message: error),
+            const Gap(Space.lg),
+          ],
+          ObscuredField(
+            controller: _passphrase,
+            autofocus: true,
+            onSubmitted: (_) => _submit(),
+          ),
+          const Gap(Space.sm),
+          Text(
+            'The passphrase is only used on this device.',
+            style: ts(
+              context.type.uiSmall,
+              colors.textTertiary,
+              weight: Weight.regular,
+            ),
+          ),
+          const Gap(Space.xl),
+          const PrimaryButton(label: 'Unlock', intent: UnlockKeyIntent()),
+          if (!own) ...[
+            const Gap(Space.sm),
+            const SecondaryButton(
+              label: 'Cancel',
+              intent: ActIntent(CancelFlow()),
+            ),
+          ],
         ],
-      ],
+      ),
     );
   }
 }
@@ -273,7 +314,6 @@ class _Refused extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final controller = AppScope.of(context).controller;
     return _StepPage(
       children: [
         const SectionHeader(
@@ -281,21 +321,14 @@ class _Refused extends StatelessWidget {
           subtitle: 'Choose another file, or go back and create a key instead.',
         ),
         const Gap(Space.xl),
-        NoticeBanner(
-          kind: NoticeKind.danger,
-          title: fileName,
-          message: reason,
-        ),
+        NoticeBanner(kind: NoticeKind.danger, title: fileName, message: reason),
         const Gap(Space.xl),
-        PrimaryButton(
+        const PrimaryButton(
           label: 'Choose another file',
-          onTap: () => importKeyFile(context),
+          intent: ImportKeyFileIntent(),
         ),
         const Gap(Space.sm),
-        SecondaryButton(
-          label: 'Back',
-          onTap: () => controller.act(const CancelFlow()),
-        ),
+        const SecondaryButton(label: 'Back', intent: ActIntent(CancelFlow())),
       ],
     );
   }
