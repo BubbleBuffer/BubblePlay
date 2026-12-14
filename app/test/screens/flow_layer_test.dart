@@ -1,4 +1,6 @@
 import 'package:bb_ui/bb_ui.dart';
+import 'package:bubbleplay_app/src/app_controller.dart';
+import 'package:bubbleplay_app/src/backend/fake_channel.dart';
 import 'package:bubbleplay_app/src/screens/flow_layer.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -117,6 +119,31 @@ void main() {
       expect(app.actions.single, 'CancelFlow');
     });
 
+    testWidgets('a pairing with no number yet shows Connecting, not a number', (tester) async {
+      await pumpApp(
+        tester,
+        contractState('pair_waiting', (state) {
+          final flow = (state['flow'] as Map)['PairConfirm'] as Map;
+          flow['number'] = 0;
+          flow['waiting_secs'] = 0;
+        }),
+      );
+      expect(find.text('Connecting…'), findsOneWidget);
+      expect(find.text('000  000'), findsNothing);
+      expect(find.text('Waiting for the PC to confirm'), findsNothing);
+      expect(find.text('The same number must show on the PC.'), findsNothing);
+    });
+
+    testWidgets('a waiting pairing reads a fresh snapshot every second', (tester) async {
+      final channel = _CountingChannel(contractState('pair_waiting'));
+      final controller = AppController(channel);
+      addTearDown(controller.dispose);
+      await controller.refresh();
+      final before = channel.reads;
+      await tester.pump(const Duration(seconds: 3));
+      expect(channel.reads, greaterThanOrEqualTo(before + 3));
+    });
+
     testWidgets('pair_approved_pc says the PC approved it', (tester) async {
       final app = await pumpApp(tester, contractState('pair_approved_pc'));
       expect(find.text('Paired'), findsOneWidget);
@@ -231,4 +258,17 @@ void main() {
       expect(app.actions.single, 'CancelFlow');
     });
   });
+}
+
+/// A core that counts how often its snapshot is read.
+class _CountingChannel extends FakeChannel {
+  _CountingChannel(super.state);
+
+  int reads = 0;
+
+  @override
+  Future<String> snapshot() {
+    reads++;
+    return super.snapshot();
+  }
 }

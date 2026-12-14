@@ -27,6 +27,7 @@ class AppController extends ChangeNotifier {
   /// How often the PC list is polled while shown.
   final Duration presenceInterval;
   Timer? _presenceTimer;
+  Timer? _waitTimer;
   bool _foreground = true;
   bool _polling = false;
   model.AppState? _core;
@@ -65,6 +66,22 @@ class AppController extends ChangeNotifier {
     }
     notifyListeners();
     _schedulePresence();
+    _scheduleWaitTick();
+  }
+
+  /// While a pairing or approval is waiting, reads a snapshot every second so the seconds the
+  /// core counts show up (the core only reports them when asked).
+  void _scheduleWaitTick() {
+    final flow = _core?.flow;
+    final waiting = !_disposed &&
+        ((flow is model.PairConfirm && flow.outcome is model.Waiting) ||
+            (flow is model.Approval && flow.outcome is model.Waiting));
+    if (!waiting) {
+      _waitTimer?.cancel();
+      _waitTimer = null;
+      return;
+    }
+    _waitTimer ??= Timer.periodic(const Duration(seconds: 1), (_) => refresh());
   }
 
   /// Keeps the log's device and PC context in step with the snapshot, and notes when a session
@@ -181,6 +198,7 @@ class AppController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _presenceTimer?.cancel();
+    _waitTimer?.cancel();
     _subscription.cancel();
     super.dispose();
   }

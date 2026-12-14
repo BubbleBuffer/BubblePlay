@@ -16,6 +16,7 @@ mod previews;
 mod protocol;
 mod session;
 mod stats;
+mod tls;
 pub(crate) mod webrtc;
 
 #[cfg(test)]
@@ -42,4 +43,5 @@ pub use events::{DecoderFeedback, NetEvent, VideoFrame};
 pub use input::{InputLink, InputSnapshot};
 pub use previews::{Ignored, MonitorPreview, MonitorPreviews, CAP_MONITOR_PREVIEWS};
 pub use session::{pair, run};
+pub use tls::init_tls;
 pub use stats::{NetState, TransportStats};

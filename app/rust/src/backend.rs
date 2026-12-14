@@ -18,6 +18,7 @@ use bubbleplay_client::model::{
 use bubbleplay_client::net::{self, Codec, NetConfig, ViewerAuth};
 use bubbleplay_client::store::key::{KeyStore, KEY_FILE_NAME};
 use bubbleplay_client::store::pcs::PcStore;
+use serde_json::json;
 use zeroize::Zeroizing;
 
 use crate::applog;
@@ -707,69 +708,122 @@ impl AppBackend {
         let notifier = Arc::clone(&self.notifier);
         let paths = Arc::clone(&self.paths);
         std::thread::spawn(move || {
-            let viewer = ViewerAuth::new(identity, Some(pc));
-            let config = NetConfig::new(relay.clone(), Codec::H264, viewer);
-            let result = net::pair(&config, code, &mut |text: &str| {
-                let number: u32 = text
-                    .chars()
-                    .filter(char::is_ascii_digit)
-                    .collect::<String>()
-                    .parse()
-                    .unwrap_or(0);
-                let mut inner = lock(&shared);
-                if inner.pair_generation == generation {
-                    if let Some(Flow::PairConfirm { number: shown, .. }) = &mut inner.state.flow {
-                        *shown = number;
+            applog::warn("backend::pairing", "Pairing started", json!({}));
+            let attempt = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let viewer = ViewerAuth::new(identity, Some(pc));
+                let config = NetConfig::new(relay.clone(), Codec::H264, viewer);
+                net::pair(&config, code, &mut |text: &str| {
+                    let number: u32 = text
+                        .chars()
+                        .filter(char::is_ascii_digit)
+                        .collect::<String>()
+                        .parse()
+                        .unwrap_or(0);
+                    let mut inner = lock(&shared);
+                    if inner.pair_generation == generation {
+                        if let Some(Flow::PairConfirm { number: shown, .. }) = &mut inner.state.flow
+                        {
+                            *shown = number;
+                        }
                     }
-                }
-                drop(inner);
-                notify(&notifier);
-            });
+                    drop(inner);
+                    notify(&notifier);
+                })
+            }));
             let mut inner = lock(&shared);
             if inner.pair_generation != generation {
                 return;
             }
             inner.pair_started = None;
-            match result {
-                Ok((id, public)) => match paths.pcs.pin(&id, &public, &relay) {
-                    Ok(_) => {
-                        refresh_pcs(&paths, &mut inner);
-                        if let Some(Flow::PairConfirm { outcome, .. }) = &mut inner.state.flow {
-                            *outcome = Outcome::Approved { by: Answerer::Pc };
-                        }
-                    }
-                    Err(error) => {
-                        inner.state.flow = Some(Flow::PairEnter {
-                            remote: false,
-                            error: Some(format!("The PC could not be saved: {error:#}")),
-                        });
-                    }
-                },
-                Err(error) => {
-                    let text = error.to_string();
-                    let outcome = if text.contains("denied") {
-                        Some(Outcome::Denied { by: Answerer::Pc })
-                    } else if text.contains("timed out") {
-                        Some(Outcome::TimedOut)
-                    } else if text.contains("window on the PC closed") {
-                        Some(Outcome::Cancelled)
-                    } else {
-                        None
-                    };
-                    match (outcome, &mut inner.state.flow) {
-                        (Some(new), Some(Flow::PairConfirm { outcome, .. })) => *outcome = new,
-                        _ => {
-                            inner.state.flow = Some(Flow::PairEnter {
-                                remote: false,
-                                error: Some(pair_error_text(&error)),
-                            })
-                        }
-                    }
+            match attempt {
+                Ok(Ok((id, public))) => finish_pairing(&paths, &mut inner, &id, &public, &relay),
+                Ok(Err(error)) => fail_pairing(&mut inner, &error),
+                Err(_) => {
+                    applog::error(
+                        None,
+                        "backend::pairing",
+                        "Pairing panicked",
+                        &"the pairing thread panicked",
+                    );
+                    inner.state.flow = Some(Flow::PairEnter {
+                        remote: false,
+                        error: Some(PAIRING_PANIC_TEXT.to_owned()),
+                    });
                 }
             }
             drop(inner);
             notify(&notifier);
         });
+    }
+}
+
+/// Shown on the pairing form when the pairing thread died without a result.
+const PAIRING_PANIC_TEXT: &str =
+    "Pairing stopped unexpectedly. Try again, and check the log if it \
+    keeps happening.";
+
+fn finish_pairing(paths: &Paths, inner: &mut Inner, id: &DeviceId, public: &[u8; 32], relay: &str) {
+    match paths.pcs.pin(id, public, relay) {
+        Ok(_) => {
+            applog::warn("backend::pairing", "Pairing approved", json!({}));
+            refresh_pcs(paths, inner);
+            if let Some(Flow::PairConfirm { outcome, .. }) = &mut inner.state.flow {
+                *outcome = Outcome::Approved { by: Answerer::Pc };
+            }
+        }
+        Err(error) => {
+            applog::error(
+                None,
+                "backend::pairing",
+                "The paired PC could not be saved",
+                &format!("{error:#}"),
+            );
+            inner.state.flow = Some(Flow::PairEnter {
+                remote: false,
+                error: Some(format!("The PC could not be saved: {error:#}")),
+            });
+        }
+    }
+}
+
+fn fail_pairing(inner: &mut Inner, error: &net::NetError) {
+    let text = error.to_string();
+    let outcome = if text.contains("denied") {
+        Some(Outcome::Denied { by: Answerer::Pc })
+    } else if text.contains("timed out") {
+        Some(Outcome::TimedOut)
+    } else if text.contains("window on the PC closed") {
+        Some(Outcome::Cancelled)
+    } else {
+        None
+    };
+    applog::warn(
+        "backend::pairing",
+        "Pairing ended without a pairing",
+        json!({ "class": error_class(error), "decided": outcome.is_some() }),
+    );
+    match (outcome, &mut inner.state.flow) {
+        (Some(new), Some(Flow::PairConfirm { outcome, .. })) => *outcome = new,
+        _ => {
+            inner.state.flow = Some(Flow::PairEnter {
+                remote: false,
+                error: Some(pair_error_text(error)),
+            })
+        }
+    }
+}
+
+/// The kind of a pairing failure for the log: never the message, which can carry a URL.
+fn error_class(error: &net::NetError) -> &'static str {
+    match error {
+        net::NetError::InvalidRelayUrl(_) | net::NetError::PlaintextRefused(_) => "relay-url",
+        net::NetError::Auth(_) | net::NetError::NotAdmitted => "not-admitted",
+        net::NetError::RelayError(_) => "relay-error",
+        net::NetError::Handshake(_) | net::NetError::Socket(_) | net::NetError::Stalled(_) => {
+            "network"
+        }
+        net::NetError::DeviceKeys(_) => "device-keys",
+        _ => "other",
     }
 }
 
