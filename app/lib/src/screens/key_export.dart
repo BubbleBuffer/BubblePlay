@@ -104,9 +104,10 @@ class _PassphraseBoxState extends State<_PassphraseBox> {
               onSubmitted: (_) => _submit(),
             ),
             const Gap(Space.lg),
-            const PrimaryButton(
+            // Not const: the button must rebuild as the typed text enables its Action.
+            PrimaryButton(
               label: 'Export',
-              intent: _ConfirmPassphraseIntent(),
+              intent: const _ConfirmPassphraseIntent(),
             ),
             const Gap(Space.sm),
             const SecondaryButton(
