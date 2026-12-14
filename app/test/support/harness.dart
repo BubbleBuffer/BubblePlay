@@ -68,7 +68,7 @@ Future<TestApp> pumpApp(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final channel = FakeChannel(state);
-  final controller = AppController(channel);
+  final controller = AppController(channel, waitTick: null);
   addTearDown(controller.dispose);
   await controller.refresh();
   final keyFiles = FakeKeyFiles();

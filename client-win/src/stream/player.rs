@@ -296,7 +296,7 @@ impl StreamSession {
                 let shared = shared.clone();
                 let on_change = on_change.clone();
                 move || {
-                    let result = net::run(config, event_tx, feedback_rx, stop.clone(), transport)
+                    let result = net::run_guarded(config, event_tx, feedback_rx, stop.clone(), transport)
                         .map_err(anyhow::Error::new);
                     if let Err(error) = &result {
                         lock(&shared.errors).push(format!("network: {error:#}"));

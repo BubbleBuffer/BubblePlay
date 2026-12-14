@@ -16,6 +16,8 @@ class PairConfirmView extends StatelessWidget {
     void close() => controller.act(const CancelFlow());
     final c = context.colors;
     final waiting = confirm.outcome is Waiting;
+    // No number has arrived yet: the connection to the relay is still being made.
+    final connecting = waiting && confirm.number == 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -24,14 +26,16 @@ class PairConfirmView extends StatelessWidget {
         const Gap(Space.xxs),
         KeyValueRow('PC ID', confirm.pcId, mono: true),
         const Gap(Space.lg),
-        ComparisonNumber(
-          confirm.number.toString().padLeft(6, '0'),
-          group: 3,
-          label: 'Number',
-        ),
-        const Gap(Space.lg),
+        if (!connecting) ...[
+          ComparisonNumber(
+            confirm.number.toString().padLeft(6, '0'),
+            group: 3,
+            label: 'Number',
+          ),
+          const Gap(Space.lg),
+        ],
         _outcome(context, close),
-        if (waiting) ...[
+        if (waiting && !connecting) ...[
           const Gap(Space.sm),
           Text(
             'The same number must show on the PC.',
@@ -78,7 +82,7 @@ class PairConfirmView extends StatelessWidget {
             const Gap(Space.md),
             Expanded(
               child: Text(
-                'Waiting for the PC to confirm',
+                confirm.number == 0 ? 'Connecting…' : 'Waiting for the PC to confirm',
                 style: ts(context.type.ui, c.textPrimary),
               ),
             ),

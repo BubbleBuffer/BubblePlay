@@ -50,6 +50,11 @@ pub fn error(pc: Option<&str>, target: &str, msg: &str, error: &dyn std::fmt::Di
     );
 }
 
+/// Logs a notable event that is not an error (a pairing started or ended).
+pub fn warn(target: &str, msg: &str, fields: Value) {
+    log(Level::Warn, None, target, msg, fields);
+}
+
 #[derive(Clone, Copy)]
 pub enum Level {
     Warn,
