@@ -137,11 +137,11 @@ void main() {
     testWidgets('a waiting pairing reads a fresh snapshot every second', (tester) async {
       final channel = _CountingChannel(contractState('pair_waiting'));
       final controller = AppController(channel);
-      addTearDown(controller.dispose);
       await controller.refresh();
       final before = channel.reads;
       await tester.pump(const Duration(seconds: 3));
       expect(channel.reads, greaterThanOrEqualTo(before + 3));
+      controller.dispose();
     });
 
     testWidgets('pair_approved_pc says the PC approved it', (tester) async {
