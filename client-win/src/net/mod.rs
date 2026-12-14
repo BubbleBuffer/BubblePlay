@@ -10,6 +10,7 @@ mod ctl_hook;
 mod error;
 mod events;
 mod gate;
+mod guard;
 mod input;
 pub(crate) mod phase2;
 mod previews;

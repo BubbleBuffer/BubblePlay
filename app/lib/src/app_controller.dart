@@ -24,6 +24,10 @@ class AppController extends ChangeNotifier {
   late final StreamSubscription<void> _subscription;
   final PresenceService? _presence;
 
+  /// How often a waiting pairing or approval re-reads the core for its counted seconds; null
+  /// turns the refresh off (widget tests, where a periodic timer outlives the test body).
+  final Duration? waitTick;
+
   /// How often the PC list is polled while shown.
   final Duration presenceInterval;
   Timer? _presenceTimer;
@@ -81,7 +85,7 @@ class AppController extends ChangeNotifier {
       _waitTimer = null;
       return;
     }
-    _waitTimer ??= Timer.periodic(const Duration(seconds: 1), (_) => refresh());
+    _waitTimer ??= Timer.periodic(tick, (_) => refresh());
   }
 
   /// Keeps the log's device and PC context in step with the snapshot, and notes when a session
