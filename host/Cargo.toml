@@ -10,6 +10,9 @@ build = "build.rs"
 # Hooks for the end-to-end tests (e2e/): a shorter pairing window and a recorder in place of SendInput.
 # Never enabled in a shipped build.
 test-hooks = []
+# Only the update end-to-end job on a throwaway runner builds this: the tray then trusts a test key and a loopback
+# source. A release build never has it (package.yml and release.yml check the binaries for its marker).
+update-test = []
 
 [dependencies]
 bp-device-key = { path = "../crates/bp-device-key", features = ["keygen", "keyfile", "phase2"] }
@@ -85,11 +88,6 @@ bp-update = { path = "../crates/bp-update", features = ["testing"] }
 # tests/device_keys_relay.rs starts the native relay in-process on its own tokio runtime.
 bp-relay-server = { path = "../relay-rs/server" }
 tokio = { version = "1", features = ["net", "rt-multi-thread"] }
-
-# Only the update end-to-end job on a throwaway runner builds this: the tray then trusts a test key and a loopback
-# source. A release build never has it (package.yml and release.yml check the binaries for its marker).
-[features]
-update-test = []
 
 [[bin]]
 name = "bubbleplay-logs"
