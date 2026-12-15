@@ -9,6 +9,7 @@ impl Session {
     /// A frame of `generation` passed the gate: input and the picture's crop follow it.
     pub(super) fn accept_generation(&mut self, generation: u32) {
         self.gate_generation = Some(generation);
+        self.input_gate = Some(generation);
         self.config.controls.sharp_frame(generation);
     }
 
