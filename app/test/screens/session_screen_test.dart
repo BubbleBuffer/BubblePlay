@@ -1,5 +1,6 @@
 import 'package:bb_ui/bb_ui.dart';
 import 'package:bubbleplay_app/src/model/model.dart' show describeFileError, formatBytes;
+import 'package:bubbleplay_app/src/session/game_hint.dart' show gameHintTime;
 import 'package:bubbleplay_app/src/session/stream_channel.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -29,6 +30,13 @@ Future<TestApp> openStrip(
 final Finder blackArea = find.byWidgetPredicate(
   (widget) => widget is ColoredBox && widget.color == const Color(0xFF000000),
 );
+
+/// The fixture shows the secure-screen card, which takes the place of every other notice.
+void _noSecureNotice(Map<String, Object?> state) {
+  (state['session'] as Map)
+    ..['secure'] = null
+    ..['notice'] = null;
+}
 
 void main() {
   group('the placeholder session', () {
@@ -67,6 +75,51 @@ void main() {
       await openStrip(tester, contractState('session'), screen: Screen.phone, windows: false);
       expect(find.byType(EdgeStrip), findsOneWidget);
       expect(inStrip('Game'), findsOneWidget);
+    });
+  });
+
+  group('game mode', () {
+    testWidgets('tells where the pointer went and how to get it back, then goes away', (tester) async {
+      await pumpApp(tester, contractState('session', _noSecureNotice));
+      expect(find.textContaining('Ctrl+Alt+Shift+Z releases it'), findsOneWidget);
+      await tester.pump(gameHintTime + const Duration(seconds: 1));
+      expect(find.textContaining('Ctrl+Alt+Shift+Z'), findsNothing);
+
+    });
+
+    testWidgets('tells how to capture the pointer again once it is released', (tester) async {
+      await pumpApp(
+        tester,
+        contractState('session', (state) {
+          _noSecureNotice(state);
+          (state['session'] as Map)['captured'] = false;
+          (state['session'] as Map)['released'] = true;
+        }),
+      );
+      expect(find.textContaining('Ctrl+Alt+Shift+Z captures it again'), findsOneWidget);
+      await tester.pump(gameHintTime + const Duration(seconds: 1));
+    });
+
+    testWidgets('promises nothing when the pointer is free only because the window lost focus', (tester) async {
+      await pumpApp(
+        tester,
+        contractState('session', (state) {
+          _noSecureNotice(state);
+          (state['session'] as Map)['captured'] = false;
+        }),
+      );
+      expect(find.textContaining('Ctrl+Alt+Shift+Z'), findsNothing);
+    });
+
+    testWidgets('says nothing in Work mode', (tester) async {
+      await pumpApp(
+        tester,
+        contractState('session', (state) {
+          _noSecureNotice(state);
+          (state['session'] as Map)['mode'] = 'Work';
+        }),
+      );
+      expect(find.textContaining('Ctrl+Alt+Shift'), findsNothing);
     });
   });
 
@@ -452,6 +505,7 @@ void main() {
         };
         session['notice'] = null;
         session['secure'] = null;
+        session['mode'] = 'Work';
         (session['files']! as Map<String, Object?>)
           ..['drag'] = null
           ..['drop_progress'] = null;
@@ -526,6 +580,7 @@ void main() {
         session['link'] = 'Live';
         session['notice'] = null;
         session['secure'] = null;
+        session['mode'] = 'Work';
         (session['files']! as Map<String, Object?>)
           ..['drag'] = null
           ..['drop_progress'] = null;

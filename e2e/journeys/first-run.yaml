@@ -1,0 +1,15 @@
+goal: First start of a clean app creates a key and shows the home screen
+steps:
+  - expect:
+      find:
+        text: Set up this device
+  - tap:
+      text: Create key
+  - expect:
+      find:
+        text: Key created
+  - tap:
+      text: Continue
+  - expect:
+      find:
+        text: Your PCs

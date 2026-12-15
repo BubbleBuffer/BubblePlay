@@ -434,9 +434,8 @@
     "clippy::let_underscore_must_use": 4
   },
   "host/src/native_file_drop/preview.rs": {
-    "clippy::unwrap_used": 6,
-    "clippy::too_many_lines": 1,
-    "clippy::let_underscore_must_use": 3
+    "clippy::unwrap_used": 5,
+    "clippy::let_underscore_must_use": 1
   },
   "host/src/producer_wait.rs": {
     "clippy::let_underscore_must_use": 4

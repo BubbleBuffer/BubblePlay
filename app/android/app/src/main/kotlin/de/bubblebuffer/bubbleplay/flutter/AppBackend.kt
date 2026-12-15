@@ -558,7 +558,7 @@ internal class AppBackend(
                 flow = when {
                     reason == PairingFailure.Timeout && pairNumber != 0 -> pairConfirm(id, Outcome.TIMED_OUT)
                     reason == PairingFailure.ConnectionLost && pairNumber != 0 -> pairConfirm(id, Outcome.CANCELLED)
-                    else -> StateJson.pairEnter(false, failureText(reason))
+                    else -> StateJson.pairEnter(false, failureText(reason), failureKind(reason))
                 }
             }
         }
@@ -583,15 +583,6 @@ internal class AppBackend(
             Outcome.CANCELLED -> "Cancelled"
         }
         return StateJson.pairConfirm(pcId, pcId, pairNumber, 0, false, value)
-    }
-
-    private fun failureText(reason: PairingFailure): String = when (reason) {
-        PairingFailure.Refused ->
-            "The relay did not accept the code. Check the PC ID and the code, and that the pairing window on the PC is open."
-        PairingFailure.ProofMismatch -> "The PC did not prove it knows the code. Check the code and try again."
-        PairingFailure.PcKeyInvalid -> "The PC's ID or key is not valid. Check the PC ID."
-        PairingFailure.ConnectionLost, PairingFailure.Timeout ->
-            "The relay could not be reached. Check the relay address and the network."
     }
 
     private fun parseLink(text: String): ParsedLink? {

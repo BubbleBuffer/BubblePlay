@@ -14,6 +14,7 @@ use super::config::{Codec, NetConfig, ViewerAuth};
 use super::error::NetError;
 use super::events::{DecoderFeedback, NetEvent, ResetEvent, VideoFrame};
 use super::fake_relay::{FakeRelay, Logged, Scenario, Step, FAKE_TICKET};
+mod first_connect;
 use super::phase2::{test_pc, Opened};
 use super::protocol::{encode_frame, FrameHeader, V4_HEADER_BYTES};
 use super::session::{run_with_timing, Timing};
@@ -27,18 +28,14 @@ const QUIET: Duration = Duration::from_millis(150);
 
 fn timing() -> Timing {
     Timing {
-        tick: Duration::from_millis(5),
-        handshake: Duration::from_secs(2),
-        auth_host: Duration::from_secs(2),
+        tick: Duration::from_millis(5), handshake: Duration::from_secs(2), auth_host: Duration::from_secs(2),
         heartbeat: Duration::from_secs(10),
         dead: Duration::from_secs(10),
         first_frame: Duration::from_secs(10),
-        keyframe_interval: Duration::from_millis(250),
-        backoff_min: Duration::from_millis(10),
-        backoff_max: Duration::from_millis(50),
-        recycled_auth: Duration::from_millis(200),
-        recycled_auth_max: Duration::from_millis(500),
+        keyframe_interval: Duration::from_millis(250), backoff_min: Duration::from_millis(10), backoff_max: Duration::from_millis(50),
+        recycled_auth: Duration::from_millis(200), recycled_auth_max: Duration::from_millis(500),
         recycled_budget: Duration::from_secs(4),
+        first_connect_budget: Duration::from_secs(30),
     }
 }
 

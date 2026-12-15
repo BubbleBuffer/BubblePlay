@@ -27,7 +27,13 @@ class FlowLayer extends StatelessWidget {
     PairConfirm(outcome: Waiting(), number: 0) => 'Connecting',
     PairConfirm(outcome: Waiting()) => 'Compare the number',
     PairConfirm() => 'Add a PC',
-    Failed() => 'Session unavailable',
+    Failed(:final error) => switch (error) {
+      PcOffline() => 'PC not reachable',
+      PcKeyChanged() => 'PC key changed',
+      OtherConnError() => 'Could not connect',
+      _ => 'Session unavailable',
+    },
+    Refused() => 'Not admitted',
     _ => 'Not available yet',
   };
 
@@ -48,10 +54,12 @@ class FlowLayer extends StatelessWidget {
     final PairEnter enter => PairEnterForm(
       key: const ValueKey('pair-enter'),
       error: enter.error,
+      errorKind: enter.errorKind,
       initialRelay: _lastRelay(controller),
     ),
     final PairConfirm confirm => PairConfirmView(confirm: confirm),
     final Failed failed => _FailedStep(error: failed.error),
+    final Refused refused => _RefusedStep(pcId: refused.pcId),
     _ => const _UnavailableStep(),
   };
 
@@ -195,8 +203,8 @@ class _PhonePane extends StatelessWidget {
   }
 }
 
-/// Approval, connecting, failed, refused and key rotation all need a live stream, which this
-/// version does not have.
+/// Approval, connecting and key rotation have no screen here: the core never raises them in this
+/// version (only the mock does), so this only stands in for them.
 class _UnavailableStep extends StatelessWidget {
   const _UnavailableStep();
 
@@ -218,23 +226,64 @@ class _UnavailableStep extends StatelessWidget {
   }
 }
 
+/// The PC no longer accepts this device (unpaired or removed there). Like the web viewer: the
+/// relay's refusal, naming the PC, and a way back to the list. The viewer offers no pairing
+/// from here, so neither does this panel.
+class _RefusedStep extends StatelessWidget {
+  const _RefusedStep({required this.pcId});
+
+  final String pcId;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        NoticeBanner(
+          kind: NoticeKind.attention,
+          message:
+              'The relay did not let this device through to $pcId. If it was '
+              'unpaired on the PC, pair again.',
+        ),
+        const Gap(Space.xl),
+        const SecondaryButton(
+          label: 'Back to PCs',
+          intent: ActIntent(CancelFlow()),
+        ),
+      ],
+    );
+  }
+}
+
 /// A session that ended: what happened, with Try again where another connect can help.
 class _FailedStep extends StatelessWidget {
   const _FailedStep({required this.error});
 
   final ConnError error;
 
+  /// What happened, said for the person; each outcome has its own, none says "not reachable"
+  /// for another cause.
   String get _message => switch (error) {
-    NoFirstFrame() => 'Stream did not start',
-    RelayUnreachable() => 'This PC is not reachable',
-    PcBusy() => 'This PC is busy',
-    Lost() => 'Connection lost',
-    NoHardwareDecoder(:final codec) => 'No hardware decoder for $codec',
-    PcKeyChanged() => 'The key of this PC changed',
+    NoFirstFrame() => 'The PC accepted this device but sent no video. Try again.',
+    RelayUnreachable() =>
+      'The relay could not be reached. Check the relay address and the network.',
+    PcOffline() =>
+      'This PC is not reachable. Its BubblePlay host is not running or not connected to the relay.',
+    KeyLocked() => "This device's key is locked, so it cannot connect. Unlock it first.",
+    NoHardwareDecoder(:final codec) =>
+      "No hardware decoder for $codec. This computer's graphics adapter cannot decode the stream.",
+    PcKeyChanged() =>
+      'This PC answered with a different key than the one this device paired with. The session was closed before anything was sent. If the PC was reinstalled, forget it and pair again.',
+    OtherConnError(:final message) => message,
   };
 
-  /// Another connect can help unless the PC's key changed or this PC cannot decode the stream.
-  bool get _retryable => error is! PcKeyChanged && error is! NoHardwareDecoder;
+  /// Another connect can help unless the PC's key changed, this PC cannot decode the stream or
+  /// the key is locked.
+  bool get _retryable =>
+      error is! PcKeyChanged &&
+      error is! NoHardwareDecoder &&
+      error is! KeyLocked;
 
   @override
   Widget build(BuildContext context) {
@@ -248,7 +297,10 @@ class _FailedStep extends StatelessWidget {
           const PrimaryButton(label: 'Try again', intent: ActIntent(Retry())),
           const Gap(Space.sm),
         ],
-        const SecondaryButton(label: 'Close', intent: ActIntent(CancelFlow())),
+        const SecondaryButton(
+          label: 'Back to PCs',
+          intent: ActIntent(CancelFlow()),
+        ),
       ],
     );
   }

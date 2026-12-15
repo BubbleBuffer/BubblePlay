@@ -14,6 +14,8 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 [features]
 # Test machines only (see client-win's soft-decode); never in a shipped build.
 soft-decode = ["bubbleplay-client/soft-decode"]
+# Hooks for the end-to-end tests (e2e/); never enabled in a shipped build (package.yml checks the binary).
+test-hooks = []
 
 [dependencies]
 bubbleplay-client = { path = "../../client-win", default-features = false }

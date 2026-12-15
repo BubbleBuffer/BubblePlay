@@ -56,6 +56,10 @@ pub fn overlay_controls(state: &mut AppState, handles: &SessionHandles) {
             .input
             .status()
             .is_some_and(|status| status.snapshot().captured);
+        session.released = handles
+            .input
+            .status()
+            .is_some_and(|status| status.snapshot().released);
         // The list is the network's, even when empty: an empty list is valid
         // and clears the monitors. Before the first list there are none.
         session.monitors = controls.monitors.iter().map(monitor_view).collect();

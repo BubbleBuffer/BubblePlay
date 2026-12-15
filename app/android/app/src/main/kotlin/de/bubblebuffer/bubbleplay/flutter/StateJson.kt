@@ -27,8 +27,9 @@ internal object StateJson {
     fun importRefused(fileName: String, reason: String): JSONObject =
         enroll(tagged("ImportRefused", obj("file_name" to fileName, "reason" to reason)))
 
-    fun pairEnter(remote: Boolean, error: String?): JSONObject =
-        tagged("PairEnter", obj("remote" to remote, "error" to error))
+    /** [errorKind]: "Other", "CodeRefused" or "RelayUnreachable"; the form acts on it, not on the text. */
+    fun pairEnter(remote: Boolean, error: String?, errorKind: String = "Other"): JSONObject =
+        tagged("PairEnter", obj("remote" to remote, "error" to error, "error_kind" to errorKind))
 
     fun pairConfirm(
         pcName: String,
@@ -118,6 +119,7 @@ internal object StateJson {
             "drop_progress" to null,
         ),
         "captured" to false,
+        "released" to false,
         "link" to "Live",
         "notice" to null,
         "secure" to null,

@@ -1,0 +1,7 @@
+goal: Open the Add a PC form
+steps:
+  - tap:
+      key: home.add-pc
+  - expect:
+      find:
+        key: pair.submit

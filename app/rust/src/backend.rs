@@ -13,7 +13,7 @@ use anyhow::Result;
 use bp_device_key::{phase2::PairingCode, DeviceId, DeviceIdentity, DeviceKeyError, KeyFile};
 use bubbleplay_client::model::{
     Action, Answerer, AppState, Backend, ConnError, ConnStep, EnrollStep, Flow, Notifier, Outcome,
-    PcKind, PcProblem, RemotePc, Session, StepStatus, StreamMode,
+    PairErrorKind, PcKind, PcProblem, RemotePc, Session, StepStatus, StreamMode,
 };
 use bubbleplay_client::net::{self, Codec, NetConfig, ViewerAuth};
 use bubbleplay_client::store::key::{KeyStore, KEY_FILE_NAME};
@@ -256,18 +256,21 @@ impl AppBackend {
                 inner.state.flow = Some(Flow::PairEnter {
                     remote: false,
                     error: None,
+                    error_kind: Default::default(),
                 });
             }
             Action::StartRemotePairing => {
                 inner.state.flow = Some(Flow::PairEnter {
                     remote: true,
                     error: None,
+                    error_kind: Default::default(),
                 });
             }
             Action::RequestRemotePairing { .. } => {
                 inner.state.flow = Some(Flow::PairEnter {
                     remote: true,
                     error: Some("Remote pairing is not available in this version.".to_owned()),
+                    error_kind: Default::default(),
                 });
             }
             Action::SubmitPairing {
@@ -576,7 +579,7 @@ impl AppBackend {
             .identity
             .as_ref()
             .map(DeviceIdentity::duplicate)
-            .ok_or_else(|| anyhow::anyhow!("the viewer key is not unlocked"))?;
+            .ok_or_else(|| anyhow::anyhow!(net::KEY_LOCKED))?;
         let device = DeviceId::parse(pc.id.trim())
             .map_err(|_| anyhow::anyhow!("invalid PC ID {:?}", pc.id))?;
         let viewer = ViewerAuth::new(identity, Some(device)).with_paired(self.paths.pcs.pinned()?);
@@ -615,9 +618,8 @@ impl AppBackend {
             }
             return;
         }
-        let mut session = status.session;
-        session.quality = current.quality;
-        inner.state.session = Some(session);
+        // The stream reads the quality back from its live controls, so the label follows the choice.
+        inner.state.session = Some(status.session);
     }
 
     /// Records why a connect or a running session ended: the PC's problem for Your PCs, and the
@@ -636,9 +638,13 @@ impl AppBackend {
                 },
             )
         } else {
-            let (problem, error) = if lower.contains("pc key changed") {
-                (Some(PcProblem::KeyChanged), ConnError::PcKeyChanged)
-            } else if lower.contains("decoder") {
+            let error = net::classify_connect_error(text);
+            let problem = match &error {
+                ConnError::PcKeyChanged => Some(PcProblem::KeyChanged),
+                ConnError::RelayUnreachable => Some(PcProblem::RelayUnreachable),
+                _ => None,
+            };
+            if matches!(error, ConnError::NoHardwareDecoder { .. }) {
                 // The dialog shows the short form; the log keeps the failed check, the codec
                 // and the adapter name from the error text.
                 crate::applog::error(
@@ -647,21 +653,7 @@ impl AppBackend {
                     "No hardware decoder for H.264",
                     &text,
                 );
-                (
-                    None,
-                    ConnError::NoHardwareDecoder {
-                        codec: "H.264".to_owned(),
-                        detail: text.to_owned(),
-                    },
-                )
-            } else if lower.contains("first frame") {
-                (None, ConnError::NoFirstFrame { secs: 10 })
-            } else {
-                (
-                    Some(PcProblem::RelayUnreachable),
-                    ConnError::RelayUnreachable,
-                )
-            };
+            }
             (
                 problem,
                 Flow::Failed {
@@ -693,6 +685,7 @@ impl AppBackend {
             inner.state.flow = Some(Flow::PairEnter {
                 remote: false,
                 error: Some(message.to_owned()),
+                error_kind: Default::default(),
             });
         };
         let (mut pc_id, mut code, mut relay) = (pc_id, code, relay);
@@ -797,6 +790,7 @@ impl AppBackend {
                     inner.state.flow = Some(Flow::PairEnter {
                         remote: false,
                         error: Some(PAIRING_PANIC_TEXT.to_owned()),
+                        error_kind: Default::default(),
                     });
                 }
             }
@@ -830,6 +824,7 @@ fn finish_pairing(paths: &Paths, inner: &mut Inner, id: &DeviceId, public: &[u8;
             inner.state.flow = Some(Flow::PairEnter {
                 remote: false,
                 error: Some(format!("The PC could not be saved: {error:#}")),
+                error_kind: Default::default(),
             });
         }
     }
@@ -857,6 +852,7 @@ fn fail_pairing(inner: &mut Inner, error: &net::NetError) {
             inner.state.flow = Some(Flow::PairEnter {
                 remote: false,
                 error: Some(pair_error_text(error)),
+                error_kind: pair_error_kind(error),
             })
         }
     }
@@ -873,6 +869,17 @@ fn error_class(error: &net::NetError) -> &'static str {
         }
         net::NetError::DeviceKeys(_) => "device-keys",
         _ => "other",
+    }
+}
+
+/// What the pairing form acts on (what to keep, where to focus), whatever the text says.
+fn pair_error_kind(error: &net::NetError) -> PairErrorKind {
+    match error {
+        net::NetError::NotAdmitted => PairErrorKind::CodeRefused,
+        net::NetError::Socket(_) | net::NetError::Handshake(_) | net::NetError::Stalled(_) => {
+            PairErrorKind::RelayUnreachable
+        }
+        _ => PairErrorKind::Other,
     }
 }
 

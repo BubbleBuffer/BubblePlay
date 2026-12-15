@@ -65,6 +65,7 @@ pub mod signaling;
 pub mod stats_window;
 pub mod stun;
 pub mod temporal_diff;
+pub(crate) mod test_hooks;
 pub mod tile_hash;
 pub mod tile_quality;
 pub mod tile_schedule;

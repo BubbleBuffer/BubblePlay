@@ -232,6 +232,28 @@ fn states() -> BTreeMap<&'static str, AppState> {
         with_flow(Flow::PairEnter {
             remote: false,
             error: None,
+            error_kind: Default::default(),
+        }),
+    );
+    put(
+        "pair_enter_code_refused",
+        with_flow(Flow::PairEnter {
+            remote: false,
+            error: Some(
+                "The relay did not accept the code. Check the PC ID and the code, and that the pairing window on the PC is open."
+                    .into(),
+            ),
+            error_kind: PairErrorKind::CodeRefused,
+        }),
+    );
+    put(
+        "pair_enter_relay_unreachable",
+        with_flow(Flow::PairEnter {
+            remote: false,
+            error: Some(
+                "The relay could not be reached (refused). Check the relay address and the network.".into(),
+            ),
+            error_kind: PairErrorKind::RelayUnreachable,
         }),
     );
     put(
@@ -239,6 +261,7 @@ fn states() -> BTreeMap<&'static str, AppState> {
         with_flow(Flow::PairEnter {
             remote: true,
             error: Some("Remote pairing is not available in this version.".into()),
+            error_kind: Default::default(),
         }),
     );
     put(
@@ -292,8 +315,14 @@ fn states() -> BTreeMap<&'static str, AppState> {
             ConnError::NoFirstFrame { secs: 15 },
         ),
         ("failed_relay", ConnError::RelayUnreachable),
-        ("failed_busy", ConnError::PcBusy),
-        ("failed_lost", ConnError::Lost { attempts: 5 }),
+        ("failed_offline", ConnError::PcOffline),
+        ("failed_key_locked", ConnError::KeyLocked),
+        (
+            "failed_other",
+            ConnError::Other {
+                message: "relay refused the session (HTTP 403)".into(),
+            },
+        ),
         (
             "failed_decoder",
             ConnError::NoHardwareDecoder {

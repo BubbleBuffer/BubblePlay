@@ -3,8 +3,15 @@ use super::*;
 
 const PREVIEW_LEASE: Duration = Duration::from_secs(2);
 const PREVIEW_LIMIT: Duration = Duration::from_secs(120);
-const CANCEL_BARRIER: Duration = Duration::from_secs(2);
-static PREVIEW_ACTIVE: AtomicBool = AtomicBool::new(false);
+/// How long the wake helper keeps nudging a cancelled preview before it posts WM_QUIT.
+const CANCEL_BARRIER: Duration = Duration::from_secs(1);
+/// A cancelled preview whose thread is still inside DoDragDrop after this long is abandoned: the
+/// thread may be stuck in a cross-process call to a target that does not answer, and nothing
+/// else may wait for it. Its gate is released so the next preview and the next drop go ahead.
+const ABANDON_AFTER: Duration = Duration::from_millis(1500);
+/// The id of the preview that owns the hover gate, or 0 when free.
+static PREVIEW_ACTIVE: AtomicU64 = AtomicU64::new(0);
+static NEXT_PREVIEW: AtomicU64 = AtomicU64::new(1);
 
 struct PreviewUpdate {
     point: POINT,
@@ -14,16 +21,54 @@ struct PreviewUpdate {
 struct PreviewState {
     update: Mutex<PreviewUpdate>,
     cancelled: AtomicBool,
+    cancelled_at: Mutex<Option<Instant>>,
     finished: AtomicBool,
+    abandoned: AtomicBool,
     created: Instant,
+    id: u64,
 }
 impl PreviewState {
     fn fail(&self, reason: &str) {
-        let mut update = self.update.lock().unwrap();
-        if update.error.is_none() {
-            update.error = Some(reason.into());
+        {
+            let mut update = self.update.lock().unwrap();
+            if update.error.is_none() {
+                update.error = Some(reason.into());
+            }
         }
+        self.mark_cancelled();
+    }
+    fn mark_cancelled(&self) {
         self.cancelled.store(true, Ordering::Release);
+        self.cancelled_at
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get_or_insert_with(Instant::now);
+    }
+    fn release_gate(&self, gate: &AtomicU64) {
+        gate.compare_exchange(self.id, 0, Ordering::AcqRel, Ordering::Acquire)
+            .ok();
+    }
+    /// True once the preview no longer holds anything: its thread ended, or it was cancelled (by
+    /// its owner, or by its own time limit) and the thread did not end in time, in which case it
+    /// is abandoned and its gate released. The owner polls this; it never waits on the thread.
+    fn is_over(&self, gate: &AtomicU64, now: Instant) -> bool {
+        if self.finished.load(Ordering::Acquire) || self.abandoned.load(Ordering::Acquire) {
+            return true;
+        }
+        if self.expired() {
+            self.mark_cancelled();
+        }
+        let stuck = self
+            .cancelled_at
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_some_and(|at| now.saturating_duration_since(at) >= ABANDON_AFTER);
+        if stuck {
+            self.abandoned.store(true, Ordering::Release);
+            self.release_gate(gate);
+            tracing::warn!("native hover preview abandoned: its thread did not end after cancel");
+        }
+        stuck
     }
     fn expired(&self) -> bool {
         let update = self.update.lock().unwrap();
@@ -46,8 +91,9 @@ impl NativeDropPreview {
     }
     pub fn start_with_types(count: u16, mime_hints: &[String], point: POINT) -> Result<Self> {
         let names = preview_names(count, mime_hints)?;
+        let id = NEXT_PREVIEW.fetch_add(1, Ordering::Relaxed);
         if PREVIEW_ACTIVE
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .compare_exchange(0, id, Ordering::AcqRel, Ordering::Acquire)
             .is_err()
         {
             bail!("native hover preview already active");
@@ -59,8 +105,11 @@ impl NativeDropPreview {
                 error: None,
             }),
             cancelled: AtomicBool::new(false),
+            cancelled_at: Mutex::new(None),
             finished: AtomicBool::new(false),
+            abandoned: AtomicBool::new(false),
             created: Instant::now(),
+            id,
         });
         let thread_state = state.clone();
         if let Err(error) = std::thread::Builder::new()
@@ -69,18 +118,20 @@ impl NativeDropPreview {
                 struct Finish(Arc<PreviewState>);
                 impl Drop for Finish {
                     fn drop(&mut self) {
-                        PREVIEW_ACTIVE.store(false, Ordering::Release);
+                        self.0.release_gate(&PREVIEW_ACTIVE);
                         self.0.finished.store(true, Ordering::Release);
+                        tracing::info!("native hover preview thread ended");
                     }
                 }
                 let _finish = Finish(thread_state.clone());
+                tracing::info!("native hover preview thread started");
                 if let Err(error) = run_preview(thread_state.clone(), names) {
                     tracing::warn!(%error, "native hover preview failed");
                     thread_state.fail("drop-preview-unavailable");
                 }
             })
         {
-            PREVIEW_ACTIVE.store(false, Ordering::Release);
+            state.release_gate(&PREVIEW_ACTIVE);
             return Err(error).context("spawn native hover preview");
         }
         Ok(Self { state })
@@ -95,10 +146,11 @@ impl NativeDropPreview {
         Ok(())
     }
     pub fn cancel(&self) {
-        self.state.cancelled.store(true, Ordering::Release);
+        self.state.mark_cancelled();
     }
+    /// The preview holds nothing any more (see `PreviewState::is_over`).
     pub fn finished(&self) -> bool {
-        self.state.finished.load(Ordering::Acquire)
+        self.state.is_over(&PREVIEW_ACTIVE, Instant::now())
     }
     pub fn error(&self) -> Option<String> {
         self.state.update.lock().unwrap().error.clone()
@@ -360,16 +412,21 @@ fn run_preview(state: Arc<PreviewState>, names: Vec<String>) -> Result<()> {
         returned.store(true, Ordering::Release);
         drop(helper);
         routing.release();
-        tracing::info!(
-            hresult = result.0,
-            effect = effect.0,
-            "native hover preview cancelled"
-        );
-        if result == DRAGDROP_S_DROP {
-            bail!("preview source unexpectedly committed");
-        }
-        Ok(())
+        end_of_drag(result, effect)
     }
+}
+
+/// The drag loop returned: log how, and refuse a drop (the preview never commits one).
+fn end_of_drag(result: HRESULT, effect: DROPEFFECT) -> Result<()> {
+    tracing::info!(
+        hresult = result.0,
+        effect = effect.0,
+        "native hover preview cancelled"
+    );
+    if result == DRAGDROP_S_DROP {
+        bail!("preview source unexpectedly committed");
+    }
+    Ok(())
 }
 
 struct PreviewWake {
@@ -388,96 +445,20 @@ impl PreviewWake {
         let thread = std::thread::Builder::new()
             .name("bubbleplay-hover-wake".into())
             .spawn(move || {
-                let mut last_point = point;
-                let mut down_owned = false;
-                let mut cancel_since = None;
+                let mut wake = WakeLoop {
+                    state,
+                    native,
+                    last_point: point,
+                    down_owned: false,
+                    cancel_since: None,
+                };
                 while !stopped.load(Ordering::Acquire) {
                     std::thread::sleep(Duration::from_millis(30));
-                    if stopped.load(Ordering::Acquire) {
+                    if stopped.load(Ordering::Acquire) || !wake.tick() {
                         break;
-                    }
-                    if state.expired() {
-                        state.fail("drop-preview-timeout");
-                    }
-                    let cancelled = state.cancelled.load(Ordering::Acquire);
-                    if cancelled && cancel_since.is_none() {
-                        cancel_since = Some(Instant::now());
-                    }
-                    if cancel_since.is_some_and(|at: Instant| at.elapsed() >= CANCEL_BARRIER) {
-                        unsafe {
-                            let _ = PostThreadMessageW(native, WM_QUIT, WPARAM(0), LPARAM(0));
-                        }
-                        break;
-                    }
-                    unsafe {
-                        let mut gui = GUITHREADINFO {
-                            cbSize: size_of::<GUITHREADINFO>() as u32,
-                            ..GUITHREADINFO::default()
-                        };
-                        let _ = GetGUIThreadInfo(native, &mut gui);
-                        let mut process = 0;
-                        let owner = GetWindowThreadProcessId(gui.hwndCapture, Some(&mut process));
-                        let owned = !gui.hwndCapture.0.is_null()
-                            && owner == native
-                            && process == std::process::id();
-                        if down_owned && cancelled {
-                            if send_preview_mouse(MOUSEEVENTF_LEFTUP) {
-                                down_owned = false;
-                            }
-                            continue;
-                        }
-                        if cancelled {
-                            send_preview_mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_MOVE_NOCOALESCE);
-                            continue;
-                        }
-                        if !crate::clipboard::input_desktop_is_default() {
-                            state.fail("drop-preview-unavailable");
-                            continue;
-                        }
-                        let mut cursor = POINT::default();
-                        if GetCursorPos(&mut cursor).is_err()
-                            || cursor.x != last_point.x
-                            || cursor.y != last_point.y
-                        {
-                            state.fail("drop-preview-local-input");
-                            continue;
-                        }
-                        if !owned {
-                            send_preview_mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_MOVE_NOCOALESCE);
-                            continue;
-                        }
-                        if !down_owned {
-                            if (1..=255).any(|key| GetAsyncKeyState(key) < 0) {
-                                state.fail("drop-preview-input-busy");
-                                continue;
-                            }
-                            down_owned = send_preview_mouse(MOUSEEVENTF_LEFTDOWN);
-                            if !down_owned {
-                                state.fail("drop-preview-unavailable");
-                            }
-                            continue;
-                        }
-                        // Never press or relocate over local input. Ignore only the
-                        // LEFT state this operation deliberately owns.
-                        if (1..=255)
-                            .any(|key| key != VK_LBUTTON.0 as i32 && GetAsyncKeyState(key) < 0)
-                            || GetAsyncKeyState(VK_LBUTTON.0 as i32) >= 0
-                        {
-                            state.fail("drop-preview-local-input");
-                            continue;
-                        }
-                        let target = state.update.lock().unwrap().point;
-                        if target.x != last_point.x || target.y != last_point.y {
-                            if SetCursorPos(target.x, target.y).is_err() {
-                                state.fail("drop-preview-unavailable");
-                                continue;
-                            }
-                            last_point = target;
-                        }
-                        send_preview_mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_MOVE_NOCOALESCE);
                     }
                 }
-                if down_owned {
+                if wake.down_owned {
                     unsafe {
                         send_preview_mouse(MOUSEEVENTF_LEFTUP);
                     }
@@ -499,105 +480,9 @@ impl Drop for PreviewWake {
         }
     }
 }
-unsafe fn send_preview_mouse(
-    flags: windows::Win32::UI::Input::KeyboardAndMouse::MOUSE_EVENT_FLAGS,
-) -> bool {
-    let input = INPUT {
-        r#type: INPUT_MOUSE,
-        Anonymous: INPUT_0 {
-            mi: MOUSEINPUT {
-                dwFlags: flags,
-                ..MOUSEINPUT::default()
-            },
-        },
-    };
-    SendInput(&[input], size_of::<INPUT>() as i32) == 1
-}
+mod wake;
+use wake::{send_preview_mouse, WakeLoop};
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn preview_descriptor_leaves_unknown_file_size_unspecified() {
-        let names = preview_names(1, &["image/png".into()]).unwrap();
-        let bytes = preview_descriptors(&names);
-        let descriptor =
-            unsafe { std::ptr::read_unaligned(bytes[4..].as_ptr().cast::<FILEDESCRIPTORW>()) };
-        assert_eq!(descriptor.dwFlags & FD_FILESIZE.0 as u32, 0);
-        assert_ne!(descriptor.dwFlags & FD_UNICODE.0 as u32, 0);
-    }
-    #[test]
-    fn preview_source_never_commits_and_contents_never_render() {
-        let state = Arc::new(PreviewState {
-            update: Mutex::new(PreviewUpdate {
-                point: POINT::default(),
-                heartbeat: Instant::now(),
-                error: None,
-            }),
-            cancelled: AtomicBool::new(false),
-            finished: AtomicBool::new(false),
-            created: Instant::now(),
-        });
-        let source: IDropSource = PreviewSource {
-            state: state.clone(),
-            feedback: AtomicUsize::new(usize::MAX),
-            queries: AtomicUsize::new(0),
-        }
-        .into();
-        assert_eq!(
-            unsafe { source.QueryContinueDrag(false, MODIFIERKEYS_FLAGS(0)) },
-            S_OK
-        );
-        assert_eq!(unsafe { source.QueryContinueDrag(false, MK_LBUTTON) }, S_OK);
-        let data: IDataObject = PreviewFiles {
-            formats: Formats {
-                descriptors: 1,
-                contents: 2,
-                preferred: 3,
-            },
-            names: vec!["incoming-file-1.png".into()],
-        }
-        .into();
-        assert_eq!(
-            unsafe { data.GetData(&fmt(2, 0, TYMED_ISTREAM)) }
-                .err()
-                .unwrap()
-                .code(),
-            E_ABORT
-        );
-        state.cancelled.store(true, Ordering::Release);
-        assert_eq!(
-            unsafe { source.QueryContinueDrag(false, MK_LBUTTON) },
-            DRAGDROP_S_CANCEL
-        );
-    }
-    #[test]
-    fn preview_names_use_only_bounded_known_mime_extensions() {
-        assert_eq!(
-            preview_names(3, &["image/png".into(), "../../secret.exe".into()]).unwrap(),
-            vec![
-                "incoming-file-1.png",
-                "incoming-file-2.bin",
-                "incoming-file-3.bin"
-            ]
-        );
-        assert!(preview_names(0, &[]).is_err());
-        assert!(preview_names(65, &[]).is_err());
-        assert!(preview_names(1, &["x".repeat(97)]).is_err());
-    }
-    #[test]
-    fn heartbeat_cannot_extend_overall_preview_bound() {
-        let start = Instant::now();
-        assert!(!preview_expired(
-            start,
-            start,
-            start + Duration::from_secs(1)
-        ));
-        assert!(preview_expired(start, start, start + PREVIEW_LEASE));
-        assert!(preview_expired(
-            start,
-            start + PREVIEW_LIMIT,
-            start + PREVIEW_LIMIT
-        ));
-    }
-}
+#[path = "preview_tests.rs"]
+mod tests;

@@ -1,7 +1,7 @@
 import 'package:bb_ui/bb_ui.dart';
 import 'package:bubbleplay_app/src/model/model.dart';
 import 'package:bubbleplay_app/src/screens/home_pcs.dart';
-import 'package:flutter/widgets.dart' show ValueKey;
+import 'package:flutter/widgets.dart' show EditableText, TextSelection, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/harness.dart';
@@ -54,6 +54,23 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Rename'), findsOneWidget);
       expect(find.text('Forget'), findsOneWidget);
+    });
+
+    testWidgets('Rename opens with the name selected and typing replaces it, Enter saves', (tester) async {
+      final app = await pumpApp(tester, contractState('home'));
+      await tester.tap(find.byKey(const ValueKey('home.pc.more.$_studio')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('home.pc.rename')));
+      await tester.pumpAndSettle();
+      final field = tester.widget<EditableText>(find.byType(EditableText));
+      expect(field.focusNode.hasFocus, isTrue);
+      expect(field.controller.selection, const TextSelection(baseOffset: 0, extentOffset: 6));
+      await tester.enterText(find.byType(EditableText), 'Office');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(app.actions.single, {
+        'Rename': {'pc_id': _studio, 'name': 'Office'},
+      });
     });
 
     testWidgets('Forget asks first and then sends the action', (tester) async {

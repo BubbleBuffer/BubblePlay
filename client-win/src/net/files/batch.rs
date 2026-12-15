@@ -129,6 +129,18 @@ impl Engine {
         for job in gone {
             self.finish_row(job.row, false, Some(code));
         }
+        let (gone, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut self.offered)
+            .into_iter()
+            .partition(|active| active.job.batch == id);
+        self.offered = keep.into();
+        let settled = std::mem::take(&mut self.settling);
+        let (gone_settled, keep): (Vec<_>, Vec<_>) = settled
+            .into_iter()
+            .partition(|active| active.job.batch == id);
+        self.settling = keep;
+        for active in gone.into_iter().chain(gone_settled) {
+            self.finish_row(active.job.row, false, Some(code));
+        }
     }
 
     /// A new `/ws` epoch: the host forgot the announced batches, so untouched ones are

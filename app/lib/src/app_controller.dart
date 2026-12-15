@@ -48,6 +48,10 @@ class AppController extends ChangeNotifier {
   String? _loggedPc;
   String? _lastConnectedPcId;
 
+  /// What the last Pair press on the Add a PC form sent, so the form can come back with it after
+  /// the attempt failed. In memory only; see [_dropPairDraft].
+  PairDraft? pairDraft;
+
   /// The latest snapshot; null only until the first one arrives.
   model.AppState? get state => _state;
 
@@ -58,6 +62,15 @@ class AppController extends ChangeNotifier {
   /// Set when the core could not be reached or answered something unreadable.
   Object? get error => _error;
 
+  /// The typed pairing values live only while the attempt does: on the form, while it waits for
+  /// the PC, and on the form again after a failure. Anything else (success, denied, Cancel, the
+  /// form closed) drops them. They are never logged or stored.
+  void _dropPairDraft(model.Flow? flow) {
+    final keep = flow is model.PairEnter ||
+        (flow is model.PairConfirm && flow.outcome is model.Waiting);
+    if (!keep) pairDraft = null;
+  }
+
   /// Reads a fresh snapshot.
   Future<void> refresh() async {
     try {
@@ -65,6 +78,7 @@ class AppController extends ChangeNotifier {
       final next = model.AppState.fromJson(jsonDecode(text));
       if (_disposed) return;
       _core = next;
+      _dropPairDraft(next.flow);
       _noteLastUsed(next);
       _state = _overlay(next);
       _error = null;
@@ -235,4 +249,13 @@ class AppController extends ChangeNotifier {
     _subscription.cancel();
     super.dispose();
   }
+}
+
+/// The PC ID, the code and the relay as typed on the Add a PC form.
+class PairDraft {
+  const PairDraft({required this.pcId, required this.code, required this.relay});
+
+  final String pcId;
+  final String code;
+  final String relay;
 }
