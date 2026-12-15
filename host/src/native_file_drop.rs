@@ -100,7 +100,7 @@ impl NativeDropTarget {
 const WAIT_LIMIT: Duration = Duration::from_secs(120);
 const OVERALL_LIMIT: Duration = Duration::from_secs(60 * 60);
 const RETAIN_LIMIT: Duration = Duration::from_secs(5 * 60);
-const POST_DROP_NEGOTIATION_LIMIT: Duration = Duration::from_secs(5);
+const POST_DROP_NEGOTIATION_LIMIT: Duration = Duration::from_secs(10);
 const MAX_RETAINED_BATCHES: usize = 16;
 static NEXT_CACHE: AtomicUsize = AtomicUsize::new(1);
 static DRAG_ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -1504,21 +1504,10 @@ fn run_drop(batch: &DropBatch, point: POINT, target: Option<NativeDropTarget>) -
         drop(source);
         // Hold the object through EndOperation, pumping COM calls from Explorer's
         // extraction thread. Then release our ref and keep the STA alive while a
-        // target still owns an object or stream (bounded retention). A target that
-        // started its operation but asks for no content (Explorer waiting on a
-        // name-conflict dialog) is given up on like any stalled target, so the drop
-        // ends with its reason and the next one is not held behind it.
-        let committed = Instant::now();
+        // target still owns an object or stream (bounded retention).
         while {
             let state = batch.0.state.lock().unwrap();
-            state.operation
-                && state.error.is_none()
-                && !post_drop_expired(
-                    state.content_requested,
-                    committed,
-                    Instant::now(),
-                    batch.remaining(&state),
-                )
+            state.operation && state.error.is_none() && !batch.remaining(&state).is_zero()
         } {
             pump_messages();
             std::thread::sleep(Duration::from_millis(5));
