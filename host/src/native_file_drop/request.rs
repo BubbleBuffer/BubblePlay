@@ -7,7 +7,7 @@ pub struct NativeDropRequest {
     pub epoch: String,
     /// When the first offer of the drop arrived, not when its files were staged.
     pub arrived: Instant,
-    batch: DropBatch,
+    pub(super) batch: DropBatch,
 }
 impl NativeDropRequest {
     pub(crate) fn new(batch: DropBatch, point: DropPoint, epoch: String) -> Self {
