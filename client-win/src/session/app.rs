@@ -48,6 +48,7 @@ impl SessionBackend {
                 input,
                 pc_id: pc.id.clone(),
                 pc_name: pc.name.clone(),
+                audio: None,
             },
             stop,
             notifier: None,
@@ -192,6 +193,7 @@ mod tests {
             input,
             pc_id: "studio".into(),
             pc_name: "Studio PC".into(),
+            audio: None,
         }
     }
 
@@ -536,7 +538,7 @@ mod tests {
     }
 
     #[test]
-    fn quality_and_audio_stay_unavailable_in_the_live_session() {
+    fn quality_stays_unavailable_and_sound_needs_a_player_in_the_live_session() {
         let controls = connected();
         let (_, input) = live(Mode::Work, &controls);
         let mut backend = backend(controls, input);
@@ -548,6 +550,27 @@ mod tests {
         assert!(!session.audio);
         assert!(!session.quality_controls_available);
         assert!(!session.audio_controls_available);
+    }
+
+    #[test]
+    fn the_sound_toggle_mutes_the_player_and_reads_back_from_it() {
+        let controls = connected();
+        let (_, input) = live(Mode::Work, &controls);
+        let mut backend = backend(controls, input);
+        let player = crate::audio::AudioPlayer::new(crate::audio::OutputMode::Fake).unwrap();
+        backend.handles.audio = Some(player.handle());
+
+        let session = session_view(&backend);
+        assert!(session.audio_controls_available);
+        assert!(session.audio, "sound is on until the person mutes it");
+
+        backend.act(Action::SetAudio(false));
+        assert!(player.handle().stats().muted);
+        assert!(!session_view(&backend).audio);
+
+        backend.act(Action::SetAudio(true));
+        assert!(!player.handle().stats().muted);
+        assert!(session_view(&backend).audio);
     }
 
     #[test]

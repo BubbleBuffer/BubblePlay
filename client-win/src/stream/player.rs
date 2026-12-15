@@ -268,7 +268,7 @@ impl StreamSession {
         let stats = SessionStats {
             media: media_stats.clone(),
             transport: transport.clone(),
-            audio,
+            audio: audio.clone(),
         };
 
         // The input capture, on this thread.
@@ -289,6 +289,7 @@ impl StreamSession {
             input: input_control,
             pc_id: params.pc_id.clone(),
             pc_name: params.pc_name.clone(),
+            audio: Some(audio),
         };
 
         let net_thread = thread::Builder::new()
