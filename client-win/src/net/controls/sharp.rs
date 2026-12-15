@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use super::SessionControls;
-use crate::model::{SharpCrop, StreamMode};
+use crate::model::session_parts::SharpCrop;
+use crate::model::StreamMode;
 use crate::net::InputLink;
 
 /// Zoom at which a crop starts, and the lower one at which a running crop ends.

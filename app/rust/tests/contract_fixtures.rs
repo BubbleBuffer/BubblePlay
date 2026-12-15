@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use bubbleplay_client::model::session_parts::{CursorAt, SharpCrop};
 use bubbleplay_client::model::*;
 use serde_json::{json, Value};
 

@@ -44,7 +44,7 @@ mod monitor;
 #[path = "model/secure.rs"]
 pub mod secure;
 #[path = "model/session_parts.rs"]
-mod session_parts;
+pub mod session_parts;
 #[path = "model/steps.rs"]
 mod steps;
 #[path = "model/settings.rs"]
@@ -55,7 +55,7 @@ mod shortcut;
 pub use host::{BuildInfo, BuildState, ConnectedViewer, HostRun, HostSetting, HostSettings};
 pub use monitor::Monitor;
 pub use secure::SecureDesktop;
-pub use session_parts::{CursorAt, Link, Session, SessionNotice, SharpCrop, Stats};
+pub use session_parts::{Link, Session, SessionNotice, Stats};
 pub use settings::{Quality, ScrollSpeed, ViewerSettings};
 pub use shortcut::Shortcut;
 pub use steps::{ConnStep, RotatePc, StepStatus};

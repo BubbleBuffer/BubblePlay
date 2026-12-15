@@ -2,7 +2,7 @@
 use super::stats::SessionStats;
 use crate::{
     media::Codec,
-    model::{CursorAt, Link, Quality, Session, Stats},
+    model::{session_parts::CursorAt, Link, Quality, Session, Stats},
     net::{InputLink, NetState},
 };
 
