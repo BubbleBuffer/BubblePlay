@@ -45,8 +45,8 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/bb_agent"
-      ref: "v0.15.2"
-      resolved-ref: "5c9dc9304a565161ec1fd05eb4b96d3c345f3505"
+      ref: "v0.15.3"
+      resolved-ref: "d750b486da392a4d3f04ac260015d84ad7635e98"
       url: "https://github.com/BubbleBuffer/bb-ui.git"
     source: git
     version: "0.2.0"
