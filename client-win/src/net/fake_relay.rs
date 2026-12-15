@@ -527,6 +527,12 @@ async fn serve_signal(mut ws: ServerSocket, scenario: Scenario, origin: &str, lo
                     reason: "".into(),
                 })))
                 .await;
+            // Stay until the viewer has answered the close frame: dropping the socket first can
+            // reset the connection before the viewer reads the code, and it then sees 1006.
+            let _ = tokio::time::timeout(Duration::from_secs(2), async {
+                while ws.next().await.is_some() {}
+            })
+            .await;
             return;
         }
     }
