@@ -39,26 +39,36 @@ pub struct DropStream<'a> {
     pub revision: u32,
 }
 
-/// Why a drop is refused, or `None`. The view the point was taken in is checked once, when the
-/// drop is offered (`offered`): the point is a fixed place on the desktop from then on, so a view
-/// that moves while the files are staged does not matter, however long that takes. Later checks
-/// (`offered` false) only look at the stream and the desktop.
-pub fn drop_rejection(
-    stream: &DropStream<'_>,
-    desktop: bool,
-    epoch: &str,
-    generation: u32,
-    revision: u32,
-    offered: bool,
-) -> Option<&'static str> {
-    if !desktop {
-        Some("drop-desktop-unavailable")
-    } else if !stream.ready || stream.epoch != Some(epoch) {
-        Some("drop-not-ready")
-    } else if offered && (generation != stream.generation || revision != stream.revision) {
-        Some("drop-stale-view")
-    } else {
-        None
+impl DropStream<'_> {
+    /// Whether a preview point taken in this stream and view is still good.
+    pub fn accepts(&self, epoch: &str, point: crate::file_transfer::DropPoint) -> bool {
+        self.ready
+            && self.epoch == Some(epoch)
+            && point.generation == self.generation
+            && point.viewport_revision == self.revision
+    }
+
+    /// Why a drop is refused, or `None`. The view the point was taken in is checked once, when
+    /// the drop is offered (`offered`): the point is a fixed place on the desktop from then on,
+    /// so a view that moves while the files are staged does not matter, however long that takes.
+    /// Later checks (`offered` false) only look at the stream and the desktop.
+    pub fn rejection(
+        &self,
+        desktop: bool,
+        epoch: &str,
+        generation: u32,
+        revision: u32,
+        offered: bool,
+    ) -> Option<&'static str> {
+        if !desktop {
+            Some("drop-desktop-unavailable")
+        } else if !self.ready || self.epoch != Some(epoch) {
+            Some("drop-not-ready")
+        } else if offered && (generation != self.generation || revision != self.revision) {
+            Some("drop-stale-view")
+        } else {
+            None
+        }
     }
 }
 
@@ -76,14 +86,14 @@ mod tests {
             revision: 5,
         };
         assert_eq!(
-            drop_rejection(&now, true, epoch, 7, 4, true),
+            now.rejection(true, epoch, 7, 4, true),
             Some("drop-stale-view")
         );
         assert_eq!(
-            drop_rejection(&now, true, epoch, 6, 5, true),
+            now.rejection(true, epoch, 6, 5, true),
             Some("drop-stale-view")
         );
-        assert_eq!(drop_rejection(&now, true, epoch, 7, 5, true), None);
+        assert_eq!(now.rejection(true, epoch, 7, 5, true), None);
         // Staging takes a while and the view moves on: the offer was fine, so the drop goes on.
         let later = DropStream {
             ready: true,
@@ -91,14 +101,14 @@ mod tests {
             generation: 9,
             revision: 8,
         };
-        assert_eq!(drop_rejection(&later, true, epoch, 7, 5, false), None);
+        assert_eq!(later.rejection(true, epoch, 7, 5, false), None);
         // A stream that is gone still ends it.
         let gone = DropStream {
             ready: false,
             ..later
         };
         assert_eq!(
-            drop_rejection(&gone, true, epoch, 7, 5, false),
+            gone.rejection(true, epoch, 7, 5, false),
             Some("drop-not-ready")
         );
     }

@@ -374,20 +374,7 @@ fn native_drop_pixel(x: u16, y: u16, region: DesktopRegion) -> POINT {
     }
 }
 
-struct NativeDropView<'a> {
-    ready: bool,
-    epoch: Option<&'a str>,
-    generation: u32,
-    revision: u32,
-}
-impl NativeDropView<'_> {
-    fn accepts(&self, epoch: &str, point: bubbleplay_host::file_transfer::DropPoint) -> bool {
-        self.ready
-            && self.epoch == Some(epoch)
-            && point.generation == self.generation
-            && point.viewport_revision == self.revision
-    }
-}
+use bubbleplay_host::drop_binding::DropStream as NativeDropView;
 struct ActiveFileDragPreview {
     drag_id: u32,
     epoch: String,
@@ -570,21 +557,9 @@ fn native_drop_view_rejection(
     request: &bubbleplay_host::native_file_drop::NativeDropRequest,
     offered: bool,
 ) -> Option<&'static str> {
-    let stream = bubbleplay_host::drop_binding::DropStream {
-        ready: view.ready,
-        epoch: view.epoch,
-        generation: view.generation,
-        revision: view.revision,
-    };
-    let point = request.point;
-    bubbleplay_host::drop_binding::drop_rejection(
-        &stream,
-        desktop,
-        request.epoch.as_str(),
-        point.generation,
-        point.viewport_revision,
-        offered,
-    )
+    let at = request.point;
+    let epoch = request.epoch.as_str();
+    view.rejection(desktop, epoch, at.generation, at.viewport_revision, offered)
 }
 
 fn main() -> Result<()> {
@@ -2774,7 +2749,6 @@ fn run_serve(
                     info!(reason, "native file drop rejected");
                     continue;
                 }
-                // The point is a fixed place on the desktop from here on, whatever the view does.
                 let point = native_drop_pixel(request.point.x, request.point.y, capture.region());
                 let target = if request.preparation_required() {
                     match bubbleplay_host::native_file_drop::NativeDropTarget::capture(point) {
@@ -2805,7 +2779,8 @@ fn run_serve(
             }
             if let Some(mut pending) = pending_native_drop.take() {
                 let mut reason =
-                    native_drop_view_rejection(&view, desktop, &pending.request, false).map(str::to_owned);
+                    native_drop_view_rejection(&view, desktop, &pending.request, false)
+                        .map(str::to_owned);
                 let preparation = pending.request.preparation_status();
                 if let Err(error) = &preparation {
                     reason.get_or_insert_with(|| error.clone());
