@@ -1585,6 +1585,7 @@ fn run_serve(
             next_admission = Instant::now();
             info!(
                 reason = $reason,
+                cause = signaling.park_cause(),
                 encoder_warm = encoder.is_some(),
                 "viewer left; host pipeline remains warm"
             );
