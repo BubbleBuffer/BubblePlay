@@ -301,7 +301,11 @@ mod imp {
     /// that does not exist, so it behaves like a viewer on another PC and shows no host dialog of this machine.
     #[cfg(feature = "test-hooks")]
     fn test_pipe_suffix() -> String {
-        std::env::var("BUBBLEPLAY_TEST_PIPE_SUFFIX").map(|s| format!("-{s}")).unwrap_or_default()
+        std::env::var("BUBBLEPLAY_TEST_PIPE_SUFFIX")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .map(|s| format!("-{s}"))
+            .unwrap_or_default()
     }
 
     #[cfg(not(feature = "test-hooks"))]

@@ -24,7 +24,11 @@ function Start-E2EApp([string]$KitDir, [string]$RunDir, [string]$LogDir, [string
     [Environment]::SetEnvironmentVariable($kv.Key, $kv.Value, 'Process')
   }
   try { $procId = & (Join-Path $tools 'launch_windows.ps1') -Exe $exe -Info $info -Mode $Mode }
-  finally { foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k], 'Process') } }
+  finally {
+    # A variable the test did not have before is removed. (Setting it to $null left an empty one behind, which a later
+    # app instance read as a pipe suffix and so looked for a pipe that does not exist.)
+    foreach ($k in $saved.Keys) { if ($null -eq $saved[$k]) { Remove-Item "Env:$k" -ErrorAction SilentlyContinue } else { [Environment]::SetEnvironmentVariable($k, $saved[$k], 'Process') } }
+  }
   $procId = [int](@($procId)[-1])
   Track-Pid $Name $procId
   Write-Info "started $Name (pid $procId)"
