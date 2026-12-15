@@ -498,9 +498,14 @@ fn owner_thread(
                 let stats = media_stats.clone();
                 let shared = shared.clone();
                 let net_stats = net_stats.clone();
+                let seen = AtomicU64::new(0);
                 move |error: String| {
-                    // The decoder's own words reach the session log, not only the metrics list.
-                    net_stats.log_info(format!("decoder error: {error}"));
+                    // The decoder's own words reach the session log; a failing stream logs its
+                    // first few errors and then every hundredth, so it cannot fill the log.
+                    let n = seen.fetch_add(1, Ordering::Relaxed);
+                    if n < 5 || n % 100 == 0 {
+                        net_stats.log_info(format!("decoder error #{}: {error}", n + 1));
+                    }
                     stats.note_decode_error();
                     let mut errors = lock(&shared.errors);
                     if errors.len() < 16 {

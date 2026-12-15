@@ -68,8 +68,11 @@ impl SoftBackend {
             // Without low latency the decoder holds the newest picture until the next one
             // arrives, which a still desktop never sends: the session would see no progress.
             let attrs = transform.GetAttributes()?;
-            super::mf::configure_low_latency(&transform, &attrs, Codec::H264)
-                .context("software decoder low-latency mode")?;
+            // Best effort: the codec API can refuse on this MFT, and then the plain attribute
+            // is what the decoder gets (a refusal must not stop the decoder from starting).
+            if super::mf::configure_low_latency(&transform, &attrs, Codec::H264).is_err() {
+                let _ = attrs.SetUINT32(&MF_LOW_LATENCY, 1);
+            }
             let input = MFCreateMediaType()?;
             input.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
             input.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_H264)?;
