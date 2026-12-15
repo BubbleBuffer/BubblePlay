@@ -1,10 +1,7 @@
-import 'dart:math' as math;
-
 import 'package:bb_ui/bb_ui.dart';
 import 'package:flutter/widgets.dart' hide Action, Flow;
 
 import '../app.dart';
-import '../app_intents.dart';
 import '../model/model.dart';
 
 /// Connects to the PC the surrounding actions are for.
@@ -42,133 +39,53 @@ StatusPill pcStatusPill(RemotePc pc) {
   }
 }
 
-/// "Last mode Game" for a PC that has been used, "Last seen 2 Oct" otherwise, "Never connected".
+/// "Game, Today 09:12" for a PC that has been used, "Last seen 2 Oct" when only the time is known,
+/// "Never connected" otherwise.
 String pcLastText(RemotePc pc) {
   final mode = pc.lastMode;
-  if (mode != null) {
-    return 'Last mode ${mode == StreamMode.game ? 'Game' : 'Work'}';
-  }
   final seen = pc.lastSeen;
+  if (mode != null) {
+    return [mode == StreamMode.game ? 'Game' : 'Work', ?seen].join(', ');
+  }
   return seen == null ? 'Never connected' : 'Last seen $seen';
 }
 
-String _lastSession(RemotePc pc) {
-  final seen = pc.lastSeen;
-  final mode = pc.lastMode;
-  final parts = [
-    ?seen,
-    if (mode != null) mode == StreamMode.game ? 'Game mode' : 'Work mode',
-  ];
-  return parts.isEmpty ? 'Never' : parts.join(', ');
-}
-
-/// Details of the selected PC on desktop, with Connect, Rename and Forget.
-class PcDetail extends StatelessWidget {
-  const PcDetail({super.key, required this.pc});
-
-  final RemotePc pc;
-
-  @override
-  Widget build(BuildContext context) {
-    // Centred in the pane; it scrolls when large text makes it taller than the window.
-    final panel = DetailPanel(
-      eyebrow: 'Selected',
-      title: pc.name,
-      id: pc.id,
-      rows: [
-        KeyValueRow('Relay', pc.relay, mono: true),
-        KeyValueRow('Allowed', pc.allowed),
-        KeyValueRow('Last session', _lastSession(pc)),
-        if (pc.problem != null) ...[
-          const Gap(Space.md),
-          _ProblemNotice(pc.problem!),
+/// Desktop: a popover under the more button with Rename and Forget.
+Future<void> showPcMenu(BuildContext context, RemotePc pc) {
+  final opener = context;
+  return showPopover<void>(
+    context,
+    globalRectOf(context),
+    (menu) => Actions(
+      actions: {
+        RenamePcIntent: IntentAction<RenamePcIntent>((intent, menu) {
+          Navigator.of(menu).pop();
+          renamePc(opener, pc);
+        }),
+        ForgetPcIntent: IntentAction<ForgetPcIntent>((intent, menu) {
+          Navigator.of(menu).pop();
+          forgetPc(opener, pc);
+        }),
+      },
+      child: const MenuList(
+        children: [
+          MenuItem(
+            key: ValueKey('home.pc.rename'),
+            label: 'Rename',
+            icon: Ico.pencil,
+            intent: RenamePcIntent(),
+          ),
+          MenuItem(
+            key: ValueKey('home.pc.forget'),
+            label: 'Forget',
+            icon: Ico.trash,
+            danger: true,
+            intent: ForgetPcIntent(),
+          ),
         ],
-      ],
-      actions: [
-        PrimaryButton(
-          label: 'Connect to ${pc.name}',
-          icon: Ico.monitorPlay,
-          expand: true,
-          intent: ActIntent(Connect(pcId: pc.id)),
-        ),
-        // Forget goes under Rename when large text leaves no room beside it. Each button keeps
-        // its own width rather than the run's.
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          children: [
-            IntrinsicWidth(
-              child: const TextBtn(
-                'Rename',
-                icon: Ico.pencil,
-                intent: RenamePcIntent(),
-              ),
-            ),
-            IntrinsicWidth(
-              child: TextBtn(
-                'Forget ${pc.name}',
-                icon: Ico.trash,
-                intent: const ForgetPcIntent(),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-    return LayoutBuilder(
-      builder: (context, box) => SingleChildScrollView(
-        padding: const EdgeInsets.all(Space.xl),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            minHeight: math.max(box.maxHeight - 2 * Space.xl, 0),
-          ),
-          child: Center(
-            child: Actions(
-              actions: {
-                RenamePcIntent: IntentAction<RenamePcIntent>(
-                  (intent, context) => renamePc(context, pc),
-                ),
-                ForgetPcIntent: IntentAction<ForgetPcIntent>(
-                  (intent, context) => forgetPc(context, pc),
-                ),
-              },
-              child: panel,
-            ),
-          ),
-        ),
       ),
-    );
-  }
-}
-
-class _ProblemNotice extends StatelessWidget {
-  const _ProblemNotice(this.problem);
-
-  final PcProblem problem;
-
-  @override
-  Widget build(BuildContext context) {
-    final (title, message) = switch (problem) {
-      PcProblem.relayUnreachable => (
-        'Relay unreachable',
-        "The PC's relay did not answer, so its state is unknown.",
-      ),
-      PcProblem.notAccepted => (
-        'This device is not accepted',
-        "The PC refused the last connection: this device's key is not on its list.",
-      ),
-      PcProblem.keyChanged => (
-        'PC key changed',
-        'The PC answered with a key that does not match the one saved when it was paired.',
-      ),
-    };
-    return NoticeBanner(
-      kind: problem == PcProblem.relayUnreachable
-          ? NoticeKind.attention
-          : NoticeKind.danger,
-      title: title,
-      message: message,
-    );
-  }
+    ),
+  );
 }
 
 /// Phone: a sheet with Connect, Rename and Forget for one PC.

@@ -45,8 +45,8 @@ packages:
     dependency: transitive
     description:
       path: "packages/bb_tokens"
-      ref: "5c9dc9304a565161ec1fd05eb4b96d3c345f3505"
-      resolved-ref: "5c9dc9304a565161ec1fd05eb4b96d3c345f3505"
+      ref: d750b486da392a4d3f04ac260015d84ad7635e98
+      resolved-ref: d750b486da392a4d3f04ac260015d84ad7635e98
       url: "https://github.com/BubbleBuffer/bb-ui.git"
     source: git
     version: "0.10.1"
@@ -54,17 +54,17 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/bb_ui"
-      ref: "v0.15.2"
-      resolved-ref: "5c9dc9304a565161ec1fd05eb4b96d3c345f3505"
+      ref: "v0.15.3"
+      resolved-ref: d750b486da392a4d3f04ac260015d84ad7635e98
       url: "https://github.com/BubbleBuffer/bb-ui.git"
     source: git
-    version: "0.15.2"
+    version: "0.15.3"
   bb_ui_testing:
     dependency: "direct dev"
     description:
       path: "packages/bb_ui_testing"
-      ref: "v0.15.2"
-      resolved-ref: "5c9dc9304a565161ec1fd05eb4b96d3c345f3505"
+      ref: "v0.15.3"
+      resolved-ref: d750b486da392a4d3f04ac260015d84ad7635e98
       url: "https://github.com/BubbleBuffer/bb-ui.git"
     source: git
     version: "0.0.0"

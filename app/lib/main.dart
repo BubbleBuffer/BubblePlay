@@ -20,6 +20,7 @@ import 'src/platform/key_files.dart';
 import 'src/session/monitor_previews.dart';
 import 'src/session/monitor_previews_windows.dart';
 import 'src/session/stream_channel.dart';
+import 'src/last_used_store.dart';
 import 'src/presence/presence_lifecycle.dart';
 import 'src/presence/presence_service.dart';
 import 'src/screens/settings_screen.dart' show appVersion;
@@ -38,7 +39,11 @@ Future<void> _start(List<String> args) async {
   AppLog.info('main', 'App started', fields: {'version': appVersion, 'platform': Platform.operatingSystem});
   final isWindows = Platform.isWindows;
   final AppChannel channel = isWindows ? await FrbChannel.open() : PigeonChannel();
-  final controller = AppController(channel, presence: PresenceService());
+  final controller = AppController(
+    channel,
+    presence: PresenceService(),
+    lastUsed: LastUsedStore.inDirectory(logRoot.parent),
+  );
   PresenceLifecycle(controller.setForeground);
   await controller.refresh();
   final devicesChannel = isWindows ? FrbDevicesChannel.tryOpen() : null;

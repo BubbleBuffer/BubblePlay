@@ -41,9 +41,6 @@ void main() {
       final golden = 'this_pc_${name}_desktop_${brightness.name}';
       testWidgets('golden $golden', (tester) async {
         await pumpThisPc(tester, messages, brightness: brightness);
-        // Tall enough for the pairing view (code, QR, countdown, Cancel) without scrolling.
-        tester.view.physicalSize = const Size(1000, 960);
-        await tester.pump();
         await expectLater(find.byType(WidgetsApp), matchesGoldenFile('goldens/$golden.png'));
       });
     }

@@ -431,6 +431,15 @@ jobs:
         run: |
           cargo build --locked -p bp-relay-server --bin bp-relay
           echo "BP_RELAY_SERVER_BIN=$PWD/target/debug/bp-relay" >> "$GITHUB_ENV"
+      # Robolectric's SDK jar (android-all) comes from the Gradle cache restored by setup-java, not from the network.
+      # This step records whether the restored cache already holds it, before Gradle runs.
+      - name: Robolectric SDK jar in the restored Gradle cache
+        run: |
+          if find "$HOME/.gradle/caches" -name 'android-all-instrumented-*.jar' 2>/dev/null | grep -q .; then
+            echo "Robolectric SDK jar: found in the restored Gradle cache"
+          else
+            echo "Robolectric SDK jar: not in the restored Gradle cache (Gradle downloads it in the next step)"
+          fi
       - name: Gradle unit tests and lint
         working-directory: android
         env:

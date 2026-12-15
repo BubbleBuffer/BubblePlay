@@ -4,8 +4,8 @@ One Flutter app in `app/` for Windows and Android, built on [bb-ui](https://gith
 
 ## What is in milestone 1
 
-- PC list. On Windows "This PC" is pinned above "Your PCs" and opens the Devices UI (see [This PC](#this-pc-milestone-3-windows)). Android has no such section.
-- Pairing: the form (PC ID and one-time code through `CodeField`, which upper-cases and inserts the dashes, or a pairing link) and the number comparison wait with every outcome.
+- Main screen (mockup: [app-home-rework-mockup.html](../design/app-home-rework-mockup.html)). Left: "Connect to another PC", Your PCs with Connect (the accent on the PC a session last really connected to, kept in `last-used-pc` beside the app's other data (`LastUsedStore`) and dropped when that PC leaves the list; else the first one ever connected, else the first) and a more menu (Rename, Forget, each with its confirmation), and Add a PC (the accent when there are no PCs). On Windows the right pane is "This PC" (see [This PC](#this-pc-milestone-3-windows)); a window narrower than 1000 px stacks it under the list. Android has only the left side and its rows connect on tap. Settings (which shows this device's ID) is the one footer button.
+- Add a PC: a pairing link (paste it, or the Paste button) fills the PC ID, one-time code and relay, which stay editable; or type the three by hand. The relay is prefilled from the last used PC and accepts `relay.example`, `https://relay.example` and `wss://relay.example/host-ws`; `app/lib/src/pairing/relay_address.dart` turns them into the one `https://host[:port]` origin the core uses and refuses plain http except for localhost, 127.0.0.1 and ::1, as the cores do. The link formats are `bubbleplay://pair?relay=&pc=&code=` (what the PC's QR code carries; secrets are in its query) and `https://relay/pair#pc=&code=` (browser form, relay is the page origin); `pairing_link.dart` reads both. Then the number comparison wait (titled Connecting until the number arrives) with every outcome.
 - Key setup, unlock, export and import. A protected imported key is stored plain, behind Windows DPAPI or the Android Keystore; a protected stored key is unlocked in memory only.
 - Settings (key facts, export, theme) and the empty and error states.
 - Connect opens a session (placeholder in M1, real streaming since M2, see Streaming).
@@ -30,7 +30,7 @@ Dart screens ──► AppController ──► AppChannel ──► Windows: flu
 ## This PC (milestone 3, Windows)
 
 - The host serves the Devices UI of "This PC" over a per-user named pipe. The protocol is in [devices-pipe.md](devices-pipe.md).
-- `app/rust/src/devices_pipe.rs` is the client. It is exposed through flutter_rust_bridge as `devices_connect`, `devices_send` and `devices_disconnect` (`app/rust/src/api.rs`). The Dart side is `app/lib/src/devices/` (`DevicesController`), and the screen is `app/lib/src/screens/this_pc_detail.dart`.
+- `app/rust/src/devices_pipe.rs` is the client. It is exposed through flutter_rust_bridge as `devices_connect`, `devices_send` and `devices_disconnect` (`app/rust/src/api.rs`). The Dart side is `app/lib/src/devices/` (`DevicesController`), and the pane is `app/lib/src/screens/this_pc_pane.dart`. It shows the PC ID and relay (copyable) and the allowed devices. "Let a device connect" opens a dialog (`this_pc_pairing.dart`) with the one-time code, the PC ID and relay, a QR code, the countdown, Copy link (the same link the QR carries) and Cancel pairing; a request to allow or deny and the end states appear in the same dialog.
 - The pairing QR is drawn with the `qr` package into bb-ui's `QrFrame`.
 - The tray's Devices item opens or focuses `bubbleplay_app.exe --section=this-pc` when the app is installed beside the tray. It also writes the stdin line `show-devices-app` to the host, which sends `show` to the connected pipe clients. Without the app installed, the old Win32 Devices window opens.
 
