@@ -24,6 +24,7 @@ class Session {
     this.clipboardPending = false,
     this.files = const FilesState(),
     required this.captured,
+    this.released = false,
     required this.link,
     this.notice,
     this.secure,
@@ -56,6 +57,7 @@ class Session {
       clipboardPending: jsonBoolOr(map['clipboard_pending'], false),
       files: FilesState.fromJson(map['files']),
       captured: jsonBool(jsonField(map, 'captured')),
+      released: jsonBoolOr(map['released'], false),
       link: Link.fromJson(jsonField(map, 'link')),
       notice: notice == null ? null : SessionNotice.fromJson(notice),
       secure: map['secure'] == null ? null : SecureDesktop.fromJson(map['secure']),
@@ -103,6 +105,9 @@ class Session {
 
   /// Input capture is running.
   final bool captured;
+
+  /// The release chord was used: the pointer stays free until the chord is used again.
+  final bool released;
   final Link link;
   final SessionNotice? notice;
 
@@ -134,6 +139,7 @@ class Session {
         'clipboard_pending': clipboardPending,
         'files': files.toJson(),
         'captured': captured,
+        'released': released,
         'link': link.toJson(),
         'notice': notice?.toJson(),
         'secure': secure?.toJson(),

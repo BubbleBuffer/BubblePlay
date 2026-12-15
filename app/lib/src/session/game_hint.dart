@@ -11,10 +11,15 @@ const gameHintTime = Duration(seconds: 8);
 /// gives it back (the web viewer's hint says "Esc releases it"; the app's chords are
 /// Ctrl+Alt+Shift+Z and M, which the PC never sees).
 class GameHint extends StatefulWidget {
-  const GameHint({required this.captured, super.key});
+  const GameHint({required this.captured, this.released = false, super.key});
 
-  /// The pointer is captured by the PC; otherwise it was released with the chord.
+  /// The pointer is captured by the PC.
   final bool captured;
+
+  /// The pointer was released with the chord. Neither captured nor released means the window
+  /// lost focus (or the stream is not ready): the hint says nothing then, because the chord
+  /// would not bring the capture back.
+  final bool released;
 
   @override
   State<GameHint> createState() => _GameHintState();
@@ -33,7 +38,7 @@ class _GameHintState extends State<GameHint> {
   @override
   void didUpdateWidget(GameHint old) {
     super.didUpdateWidget(old);
-    if (old.captured != widget.captured) _arm();
+    if (old.captured != widget.captured || old.released != widget.released) _arm();
   }
 
   void _arm() {
@@ -52,7 +57,9 @@ class _GameHintState extends State<GameHint> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_shown) return const SizedBox.shrink();
+    if (!_shown || (!widget.captured && !widget.released)) {
+      return const SizedBox.shrink();
+    }
     return NoticeBanner(
       key: const ValueKey('session-game-hint'),
       kind: NoticeKind.info,

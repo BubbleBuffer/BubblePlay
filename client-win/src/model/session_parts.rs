@@ -104,6 +104,9 @@ pub struct Session {
     pub files: FilesState,
     /// Input capture (driven by the input module later).
     pub captured: bool,
+    /// The release chord was used: the pointer stays with the viewer until the chord is used again.
+    #[serde(default)]
+    pub released: bool,
     pub link: Link,
     pub notice: Option<SessionNotice>,
     /// The secure desktop on screen and what this viewer may do there.

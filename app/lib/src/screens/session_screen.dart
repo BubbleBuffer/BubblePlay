@@ -478,7 +478,7 @@ class _SessionScreenState extends State<SessionScreen> {
       if (text != null)
         NoticeBanner(kind: NoticeKind.attention, message: text),
       if (_session.mode == StreamMode.game)
-        GameHint(captured: _session.captured),
+        GameHint(captured: _session.captured, released: _session.released),
       // The card of a large drop shows while the veil does not.
       if (_session.files.dropProgress case final drop? when _session.files.drag == null)
         dropCard(drop),

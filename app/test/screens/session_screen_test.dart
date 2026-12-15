@@ -93,10 +93,22 @@ void main() {
         contractState('session', (state) {
           _noSecureNotice(state);
           (state['session'] as Map)['captured'] = false;
+          (state['session'] as Map)['released'] = true;
         }),
       );
       expect(find.textContaining('Ctrl+Alt+Shift+Z captures it again'), findsOneWidget);
       await tester.pump(gameHintTime + const Duration(seconds: 1));
+    });
+
+    testWidgets('promises nothing when the pointer is free only because the window lost focus', (tester) async {
+      await pumpApp(
+        tester,
+        contractState('session', (state) {
+          _noSecureNotice(state);
+          (state['session'] as Map)['captured'] = false;
+        }),
+      );
+      expect(find.textContaining('Ctrl+Alt+Shift+Z'), findsNothing);
     });
 
     testWidgets('says nothing in Work mode', (tester) async {
