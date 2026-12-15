@@ -317,6 +317,9 @@ impl AppBackend {
             Action::DenySecurePrompt => {
                 stream_host::act(Action::DenySecurePrompt);
             }
+            Action::SetZoomView { zoom, x, y, w, h } => {
+                stream_host::act(Action::SetZoomView { zoom, x, y, w, h });
+            }
             Action::SetMonitor(index) => {
                 stream_host::act(Action::SetMonitor(index));
             }

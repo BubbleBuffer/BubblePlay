@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use bubbleplay_client::model::session_parts::{CursorAt, SharpCrop};
 use bubbleplay_client::model::*;
 use serde_json::{json, Value};
 
@@ -378,6 +379,15 @@ fn states() -> BTreeMap<&'static str, AppState> {
             secs: 4,
         },
         notice: Some(SessionNotice::SecureDesktop),
+        crop: Some(SharpCrop {
+            x: 0.25,
+            y: 0.5,
+            w: 0.5,
+            h: 0.25,
+            desktop_w: 2560,
+            desktop_h: 1440,
+        }),
+        cursor: Some(CursorAt { x: 0.5, y: 0.75 }),
         secure: Some(SecureDesktop {
             kind: bubbleplay_client::model::secure::SecureKind::Uac,
             view: true,
@@ -422,6 +432,16 @@ fn actions() -> BTreeMap<&'static str, Action> {
     put("connect", Action::Connect { pc_id: id() });
     put("cancel_flow", Action::CancelFlow);
     put("deny_secure_prompt", Action::DenySecurePrompt);
+    put(
+        "set_zoom_view",
+        Action::SetZoomView {
+            zoom: 2.0,
+            x: 0.25,
+            y: 0.25,
+            w: 0.5,
+            h: 0.5,
+        },
+    );
     put("retry", Action::Retry);
     put("retry_web_socket", Action::RetryWebSocket);
     put("forget", Action::Forget { pc_id: id() });
