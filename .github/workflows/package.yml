@@ -120,7 +120,8 @@ jobs:
               -QuickstartPath $ci.q -DependencyNoticesPath docs/THIRD-PARTY-NOTICES.md `
               -OutputDir "$PWD/package-ci" | Out-Null
           }
-          Get-ChildItem package-ci | Format-Table Name, Length      - name: Check packaged executables do not need the VC++ runtime
+          Get-ChildItem package-ci | Format-Table Name, Length
+      - name: Check packaged executables do not need the VC++ runtime
         # A clean Windows has no VCRUNTIME140.dll / MSVCP140.dll: the host would exit 0xC0000135.
         shell: pwsh
         run: |
