@@ -194,7 +194,7 @@ try {
     Done
 
     Step 'S5 upgrade over a script-based install'
-    $dir = Join-Path $env:RUNNER_TEMP 'script-install'
+    $dir = Join-Path $env:USERPROFILE 'Downloads\script-install'  # setup refuses a package folder other users can change, and RUNNER_TEMP is one
     Expand-Archive -LiteralPath $PackageV1 -DestinationPath $dir -Force
     $helper = Join-Path $env:RUNNER_TEMP 'script-install.ps1'
     @'
