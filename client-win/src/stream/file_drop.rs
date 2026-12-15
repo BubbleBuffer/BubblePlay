@@ -43,8 +43,9 @@ pub type Dropped = Box<dyn Fn(Vec<PathBuf>, f64, f64) -> bool>;
 /// What the window does with files dragged over it. Platform thread only.
 pub struct DropHooks {
     pub over: Over,
-    /// The drag left the window, or ended in a drop.
-    pub leave: Box<dyn Fn()>,
+    /// The drag left the window (true), or is ending in a drop: the veil goes at once, and the
+    /// view is let go again once the drop was handled (a second call with true).
+    pub leave: Box<dyn Fn(bool)>,
     pub dropped: Dropped,
 }
 
@@ -107,7 +108,7 @@ impl IDropTarget_Impl for Target_Impl {
 
     fn DragLeave(&self) -> Result<()> {
         *self.drag.borrow_mut() = None;
-        (self.hooks.leave)();
+        (self.hooks.leave)(true);
         Ok(())
     }
 
@@ -121,8 +122,9 @@ impl IDropTarget_Impl for Target_Impl {
         let paths = pdataobj.as_ref().map(dropped_paths).unwrap_or_default();
         let (x, y) = self.client(pt);
         *self.drag.borrow_mut() = None;
-        (self.hooks.leave)();
+        (self.hooks.leave)(false);
         let taken = !paths.is_empty() && (self.hooks.dropped)(paths, x, y);
+        (self.hooks.leave)(true);
         if !effect.is_null() {
             // SAFETY: OLE passes a valid effect pointer.
             unsafe { *effect = if taken { DROPEFFECT_COPY } else { DROPEFFECT_NONE } };
@@ -307,8 +309,10 @@ impl StreamSession {
     }
 
     /// The drag left or ended: the veil goes and the host is told to stop showing the spot.
-    pub fn drag_end(&self) {
-        self.input_link.cursor_feed().hold_drag(false);
+    pub fn drag_end(&self, release_view: bool) {
+        if release_view {
+            self.input_link.cursor_feed().hold_drag(false);
+        }
         let files = self.handles.controls.live().files();
         files.set_drag(None);
         files.hover(None);
