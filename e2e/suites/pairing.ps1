@@ -213,6 +213,9 @@ function Invoke-Suite-pairing {
     Enter-PairingByHand $w -RelayText $dead
     Run-J 'submit-expect-error' @{ ERROR_TITLE = 'Pairing did not start' }
     Wait-BbContains 'The relay could not be reached'
+    # The form comes back without the ID and the code: a person enters them again with the right relay.
+    Set-PairField 'PcId' (Format-PcId $w.pcId)
+    Set-PairField 'Code' $w.codeDisplay
     Set-PairField 'Relay' $Relay.Origin
     Complete-PairingAllow $mark
   }
@@ -232,7 +235,9 @@ function Invoke-Suite-pairing {
     Revoke-OnHost
     Use-App 'viewer'
     # The viewer learns it at the next connection attempt: the host refuses a device it no longer trusts.
-    Tap-LabelLike 'Connect*'
+    $connect = Get-BbNodes | Where-Object { $_.Ident -like 'home.pc.connect.*' } | Select-Object -First 1
+    Assert-True $connect 'the PC row has a Connect button'
+    Tap-Id $connect.Ident
     Wait-BbContains 'Not accepted' 45
     Forget-OnViewer
   }
@@ -245,6 +250,8 @@ function Invoke-Suite-pairing {
     Wait-BbId 'home.pc.rename'
     Tap-Id 'home.pc.rename'
     Wait-BbContains 'Rename PC'
+    $field = Get-BbNodes | Where-Object { $_.Role -eq 'textfield' } | Select-Object -First 1
+    $null = Invoke-Bb @('tap', "$($field.Id)")
     $null = Invoke-Bb @('type', 'Office PC', '--replace')
     Tap-Label 'Rename'
     Wait-BbContains 'Actions for Office PC'
