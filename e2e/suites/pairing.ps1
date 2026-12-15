@@ -87,7 +87,8 @@ function Invoke-Suite-pairing {
     $mark = $Pipe.Mark()
     Use-App 'viewer'
     Run-J 'open-add-pc'
-    Run-J 'paste-link' @{ PCID = $w.pcId }
+    Set-PairField 'Link' $w.qrUri
+    Assert-True (Test-BbContains $w.pcId) 'reading the link fills in the PC ID'
     Complete-PairingAllow $mark
     Use-App 'viewer'
     Assert-True (Test-BbContains $w.pcId) 'the new PC is listed by its ID'
