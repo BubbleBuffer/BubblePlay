@@ -209,8 +209,8 @@ jobs:
           if ($hash -ne $env:INNO_SETUP_SHA256) { throw "innosetup-$env:INNO_VERSION.exe has SHA-256 $hash; expected $env:INNO_SETUP_SHA256." }
           Start-Process -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-' -Wait
           $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-          $found = (Get-Item -LiteralPath $iscc).VersionInfo.FileVersion
-          if (-not $found.StartsWith($env:INNO_VERSION)) { throw "ISCC.exe is $found; expected $env:INNO_VERSION." }
+          $banner = (& $iscc '/?' 2>&1 | Out-String)
+          if ($banner -notmatch "Inno Setup $([regex]::Escape($env:INNO_VERSION))") { throw "ISCC.exe does not report Inno Setup $env:INNO_VERSION." }
           $version = (Get-Content VERSION -Raw).Trim()
           ./tools/build-installer.ps1 -PackageZip "package-out/BubblePlay-$version-windows-x64.zip" -OutputDir installer-out
           foreach ($v in '0.1.0-ci.1', '0.1.0-ci.2') {
