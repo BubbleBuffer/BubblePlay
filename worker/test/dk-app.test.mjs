@@ -217,6 +217,18 @@ test("pairing refusal shows the failed screen; cancel returns to the list", asyn
   assert.equal(h.gate.calls.at(-1)[0], "showPcList");
 });
 
+test("pairing with a key the PC already trusts says so instead of 'not reachable'", async () => {
+  const h = app();
+  await h.instance.start();
+  await h.gate.last("showPcList").onPair({ pc: PC_ID, code: "7K3QDM9X2P" });
+  h.pairings[0].onAlreadyTrusted();
+  const refusal = h.gate.last("showRefusal");
+  assert.equal(refusal.title, "Already paired");
+  assert.match(refusal.body, /already trusts this browser's key/);
+  h.pairings[0].onClosed({ code: 1000 }, { admitted: false });
+  assert.equal(h.gate.last("showRefusal"), refusal);
+});
+
 test("a relay close reason is shown and logged, and the pairing code is never logged", () => withLog(async ({ lines, secrets }) => {
   const h = app();
   await h.instance.start();

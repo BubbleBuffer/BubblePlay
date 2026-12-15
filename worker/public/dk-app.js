@@ -269,17 +269,21 @@ export function createApp({
       gate.showPairing({ state, pcId: pc, message, onBack: showList });
     };
     const closedMessage = "The PC closed the pairing window. Open Pair device on the PC again.";
-    const notReachable = () => {
+    const refuse = (title, body, why) => {
       if (!active()) return;
       attempt.stop();
-      blog("warn", "pairing timed out", { stage });
-      gate.showRefusal({ title: "PC not reachable", body: "This PC is not reachable.",
+      blog("warn", why, { stage });
+      gate.showRefusal({ title, body,
         actionLabel: "Back to PCs", onAction: async () => {
           const url = new URL(pcListUrl(location.href));
           history.replaceState(null, "", `${url.pathname}${url.search}`);
           await showList();
         } });
     };
+    const notReachable = () => refuse("PC not reachable", "This PC is not reachable.", "pairing timed out");
+    const alreadyTrusted = () => refuse("Already paired",
+      "This PC already trusts this browser's key. Create a new key in this browser, or remove this device on the PC, then pair again.",
+      "pairing not needed: the PC already trusts this key");
     const deadline = (milliseconds, onTimeout = notReachable) => {
       clearTimer(timer);
       timer = setTimer(onTimeout, milliseconds);
@@ -364,6 +368,7 @@ export function createApp({
             fail(closedMessage);
           }
         }),
+        onAlreadyTrusted: alreadyTrusted,
         onRefused: event => {
           // The relay may put a short reason in the 1008 close; show it when present.
           const said = typeof event?.reason === "string" ? event.reason.replace(/[^\x20-\x7e]/g, "").trim().slice(0, 120) : "";
