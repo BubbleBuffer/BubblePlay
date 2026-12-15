@@ -26,15 +26,13 @@ function Get-ViewerPid { $script:Apps['viewer'].Pid }
 
 # The strip with Settings and Leave is hidden until the tab on the screen edge is tapped.
 function Ensure-Strip {
-  if (Test-BbText 'Settings') { return }
-  $tab = Get-BbNodes | Where-Object { $_.Label -like "*$((Format-PcId $HostInfo.PcId).Substring(0, 4))*" } | Select-Object -First 1
-  Assert-True $tab 'the session shows its tab with the PC name'
-  $null = Invoke-Bb @('tap', "$($tab.Id)")
-  Wait-BbText 'Settings' 10
+  if (Test-BbId 'session-settings') { return }
+  Tap-Id 'ToggleStripIntent'
+  Wait-BbId 'session-settings' 10
 }
-function Click-Node([string]$Label) {
-  $n = Get-BbNodes | Where-Object { $_.Label -eq $Label -or $_.Label -like "$Label*" } | Select-Object -First 1
-  Assert-True $n "the screen has '$Label'"
+function Click-Node([string]$Ident) {
+  $n = Find-BbNode -Ident $Ident | Select-Object -First 1
+  Assert-True $n "the screen has '$Ident'"
   Send-ClickPx (Get-ViewerPid) ($n.X + $n.W / 2) ($n.Y + $n.H / 2)
 }
 
@@ -59,7 +57,7 @@ function Connect-Session {
 function Leave-Session {
   Use-App 'viewer'
   Ensure-Strip
-  Click-Node 'Leave'
+  Click-Node 'session-leave'
   Wait-BbContains 'Your PCs' 20
 }
 
@@ -105,8 +103,9 @@ function Invoke-Suite-session {
     Assert-True $move 'the press has an absolute position'
     $want = Get-ExpectedHostPoint $client 0.25 0.7
     Write-Info ("click: host got {0:N3},{1:N3}; expected {2:N3},{3:N3}" -f ($move.dx / 65535), ($move.dy / 65535), $want.X, $want.Y)
-    Assert-True ([Math]::Abs($move.dx / 65535 - $want.X) -lt 0.04) 'the click is at the right horizontal place on the PC'
-    Assert-True ([Math]::Abs($move.dy / 65535 - $want.Y) -lt 0.04) 'the click is at the right vertical place on the PC'
+    $detail = ('host got {0:N3},{1:N3}, expected {2:N3},{3:N3} (client {4}x{5})' -f ($move.dx / 65535), ($move.dy / 65535), $want.X, $want.Y, $client.W, $client.H)
+    Assert-True ([Math]::Abs($move.dx / 65535 - $want.X) -lt 0.04) "the click is at the right horizontal place on the PC: $detail"
+    Assert-True ([Math]::Abs($move.dy / 65535 - $want.Y) -lt 0.04) "the click is at the right vertical place on the PC: $detail"
     $mark = Get-HostInputCount
     Send-Wheel (Get-ViewerPid) 3
     $null = Wait-Until { @(Get-HostInputSince $mark | Where-Object { $_.kind -eq 'mouse' -and ($_.flags -band $MOUSE_WHEEL) }).Count -ge 1 } 15 'the host records the wheel'
@@ -118,10 +117,10 @@ function Invoke-Suite-session {
     Use-App 'viewer'
     Ensure-Strip
     $mark = Get-HostInputCount
-    Click-Node 'Settings'
+    Click-Node 'session-settings'
     Wait-BbContains 'Stream metrics' 10
     $labelsBefore = @(Get-BbNodes | ForEach-Object { $_.Label })
-    Click-Node 'Scroll speed'
+    Click-Node 'session-scroll-speed'
     Start-Sleep -Milliseconds 700
     $opened = @(Get-BbNodes | ForEach-Object { $_.Label } | Where-Object { $_ -and $labelsBefore -notcontains $_ })
     Assert-True ($opened.Count -ge 1) 'the dropdown shows its options'

@@ -50,6 +50,7 @@ public static class E2eInput {
   }
   public static bool Focus(uint pid) {
     IntPtr h = WindowOf(pid); if (h == IntPtr.Zero) return false;
+    if (GetForegroundWindow() == h) return true;
     ShowWindow(h, 9);
     keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero); // Alt lets the foreground change through
     SetForegroundWindow(h);
