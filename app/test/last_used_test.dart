@@ -51,9 +51,12 @@ void main() {
       waitTick: null,
       lastUsed: store,
     );
-    await live.refresh();
+    // Real file IO needs the real clock, not the test's fake one.
+    await tester.runAsync(() async {
+      await live.refresh();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
     live.dispose();
-    await tester.pump();
 
     // Restart: a new controller over the same folder, the list and then Add a PC.
     await pumpApp(tester, contractState('pair_enter', _addSecond), lastUsed: store);
