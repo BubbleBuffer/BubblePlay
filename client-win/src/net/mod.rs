@@ -23,6 +23,7 @@ mod protocol;
 mod session;
 mod shortcut;
 mod stats;
+mod timing;
 mod tls;
 pub(crate) mod webrtc;
 
