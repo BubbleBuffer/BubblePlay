@@ -39,6 +39,13 @@ function Use-App([string]$Name) { $script:BbInfo = $script:Apps[$Name].Info }
 
 function Stop-E2EApp([string]$Name) { Stop-Tracked $Name }
 
+# Closes the app's window the way a user does (not by ending the process); the app must exit by itself.
+function Close-E2EApp([string]$Name) {
+  $p = Get-Process -Id $script:Apps[$Name].Pid -ErrorAction SilentlyContinue
+  if ($p) { $null = $p.CloseMainWindow(); if (-not $p.WaitForExit(15000)) { throw "$Name did not exit after its window was closed" } }
+  Stop-Tracked $Name
+}
+
 # Runs one bb command. Returns @{ Code; Text }; throws on a non-zero exit unless -AllowFail.
 function Invoke-Bb([string[]]$BbArgs, [switch]$AllowFail) {
   $out = & $script:BbExe --info $script:BbInfo @BbArgs 2>&1 | ForEach-Object { "$_" }

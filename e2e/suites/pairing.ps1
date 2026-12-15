@@ -106,6 +106,21 @@ function Invoke-Suite-pairing {
     Wait-BbId 'this-pc.let-connect'
   }
 
+  # A user closes BubblePlay and opens it again while the host keeps running: the app must find the host again.
+  Invoke-Test 'closing and reopening the app: the running host is found again' {
+    foreach ($how in 'closed with its window', 'ended') {
+      Use-App 'host-ui'
+      Wait-BbId 'this-pc.let-connect' 30
+      if ($how -eq 'ended') { Stop-E2EApp 'host-ui' } else { Close-E2EApp 'host-ui' }
+      $null = Start-E2EApp $Kit $RunDir $LogDir 'host-ui'
+      try { Wait-BbId 'this-pc.let-connect' 30 }
+      catch {
+        $down = @(Get-ChildItem $script:Apps['host-ui'].Data -Recurse -File -ErrorAction SilentlyContinue | Select-String -Pattern 'the host link is down' | ForEach-Object { $_.Line })
+        throw "after the app was $how and reopened it does not find the host (host process alive: $(Test-Tracked 'host'); app log: $($down -join ' | ')): $_"
+      }
+    }
+  }
+
   Invoke-Test 'pair with the quick-connect link (Copy link, paste), Allow, and the PC is listed' {
     Reset-State
     $w = Open-PairingWindow
