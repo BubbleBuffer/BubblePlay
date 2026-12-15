@@ -4,47 +4,23 @@ import 'package:bb_ui/bb_ui.dart';
 import 'package:flutter/widgets.dart' hide Action, Flow;
 
 import '../app.dart';
-import '../app_intents.dart';
 import '../app_tokens.dart';
 import '../model/model.dart';
-import '../devices/devices_controller.dart';
+import 'home_pcs.dart';
 import 'pc_actions.dart';
 import 'settings_screen.dart';
-import 'this_pc_detail.dart';
+import 'this_pc_pane.dart';
 
-/// Selects a PC in the list, to show its details beside it.
-class SelectPcIntent extends ValueIntent {
-  const SelectPcIntent(this.pcId);
-
-  final String pcId;
-
-  @override
-  List<Object?> get props => [pcId];
-}
-
-/// Selects the pinned "This PC" row: its details beside the list, or a pushed page when narrow.
-class SelectThisPcIntent extends Intent {
-  const SelectThisPcIntent();
-}
-
-/// Opens a PC's actions (connect, rename, forget) from its row in a narrow window.
-class ShowPcActionsIntent extends ValueIntent {
-  const ShowPcActionsIntent(this.pcId);
-
-  final String pcId;
-
-  @override
-  List<Object?> get props => [pcId];
-}
+export 'home_pcs.dart' show ShowPcActionsIntent;
 
 /// Opens the Settings panel.
 class OpenSettingsIntent extends Intent {
   const OpenSettingsIntent();
 }
 
-/// Your PCs, with "This PC" pinned above them on Windows. An expanded window shows the list beside
-/// the selected PC's details; a narrower one (a phone, a small window) shows the list alone and
-/// opens a PC's actions from its row.
+/// The main screen, two roles side by side: connect out to another PC (left) and let a device in
+/// to this one (right, Windows only). A window narrower than [SizeClass.expanded] stacks the two
+/// in one column; Android has only the first.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.state});
 
@@ -55,10 +31,8 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  String? _selectedId;
-  bool _thisPcSelected = false;
+  final _thisPc = GlobalKey();
   StreamSubscription<void>? _shows;
-
   bool _started = false;
 
   @override
@@ -69,12 +43,13 @@ class _HomeScreenState extends State<HomeScreen> {
     final env = AppScope.of(context);
     final devices = env.devices;
     if (devices == null) return;
-    // A `show` from the host (the tray's Devices item) or --section=this-pc picks This PC.
-    _thisPcSelected = env.initialSection == 'this-pc' || devices.showPending;
+    // A `show` from the host (the tray's Devices item) or --section=this-pc brings This PC into
+    // view; beside the PC list it always is, in a stacked window it may need a scroll.
+    if (env.initialSection == 'this-pc' || devices.showPending) _showThisPc();
     devices.consumeShow();
     _shows = devices.shows.listen((_) {
       devices.consumeShow();
-      if (mounted) setState(() => _thisPcSelected = true);
+      _showThisPc();
     });
   }
 
@@ -84,78 +59,100 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
-  RemotePc? get _selected {
-    final pcs = widget.state.pcs;
-    for (final pc in pcs) {
-      if (pc.id == _selectedId) return pc;
-    }
-    return pcs.isEmpty ? null : pcs.first;
+  void _showThisPc() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _thisPc.currentContext;
+      if (mounted && target != null) {
+        Scrollable.ensureVisible(target, duration: Motion.of(context).standard);
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final env = AppScope.of(context);
-    // The list beside the details needs an expanded window. A narrower one shows the list alone
-    // and opens a PC's actions or This PC from its row.
+    // The panes side by side need an expanded window; a narrower one stacks them.
     final compact = !context.sizeClass.atLeast(SizeClass.expanded);
-    final list = _PcList(
-      state: widget.state,
-      showThisPc: env.isWindows,
-      devices: env.devices,
-      thisPcSelected: _thisPcSelected,
-      selectedId: _thisPcSelected ? null : _selected?.id,
+    final pad = compact ? Layout.gutter : Space.xxl;
+    final connect = ConnectPane(
+      pcs: widget.state.pcs,
+      lastUsed: lastUsedPc(
+        widget.state.pcs,
+        connectedId: env.controller.lastConnectedPcId,
+      ),
       compact: compact,
     );
+    final thisPc = env.isWindows
+        ? ThisPcPane(key: _thisPc, devices: env.devices)
+        : null;
     final Widget body;
     if (compact) {
-      body = SafeArea(child: list);
+      body = ListView(
+        padding: EdgeInsets.fromLTRB(pad, Space.lg, pad, Space.lg),
+        children: [
+          connect,
+          if (thisPc != null) ...[
+            const Gap(Space.lg),
+            const HLine(),
+            const Gap(Space.xl),
+            thisPc,
+          ],
+        ],
+      );
     } else {
-      final selected = _selected;
       body = Row(
         children: [
-          Expanded(child: list),
-          const VLine(height: double.infinity),
-          SizedBox(
-            width: AppSizes.detailPane,
-            child: _thisPcSelected && env.devices != null
-                ? ThisPcDetail(devices: env.devices!)
-                : selected == null
-                ? const SizedBox.shrink()
-                : PcDetail(key: ValueKey(selected.id), pc: selected),
+          Expanded(
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(pad, Space.xl, pad, Space.lg),
+              children: [
+                Align(
+                  alignment: Alignment.topLeft,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxWidth: AppSizes.connectPane,
+                    ),
+                    child: connect,
+                  ),
+                ),
+              ],
+            ),
           ),
+          if (thisPc != null) ...[
+            const VLine(height: double.infinity),
+            SizedBox(
+              width: AppSizes.thisPcPane,
+              child: ColoredBox(
+                color: context.colors.bgSecondary,
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(
+                    Space.xl,
+                    Space.xl,
+                    Space.xl,
+                    Space.lg,
+                  ),
+                  children: [thisPc],
+                ),
+              ),
+            ),
+          ],
         ],
       );
     }
     return Actions(
       actions: {
-        SelectPcIntent: IntentAction<SelectPcIntent>(
-          (intent, context) => setState(() {
-            _selectedId = intent.pcId;
-            _thisPcSelected = false;
-          }),
-        ),
-        SelectThisPcIntent: IntentAction<SelectThisPcIntent>((intent, context) {
-          final devices = env.devices;
-          if (compact && devices != null) {
-            // Narrow window: the detail is a pushed page, like a PC's actions.
-            pushScreen<void>(
-              context,
-              (_) => ScreenScaffold(
-                title: 'This PC',
-                body: ThisPcDetail(devices: devices),
-              ),
-            );
-            return;
-          }
-          setState(() => _thisPcSelected = true);
-        }),
         ShowPcActionsIntent: IntentAction<ShowPcActionsIntent>((
           intent,
           context,
         ) {
           for (final pc in widget.state.pcs) {
             if (pc.id == intent.pcId) {
-              showPcActions(context, pc);
+              // Where a touch window opens a sheet, a pointer window opens a popover.
+              if (context.sizeClass.isCompact) {
+                showPcActions(context, pc);
+              } else {
+                showPcMenu(context, pc);
+              }
               return;
             }
           }
@@ -164,277 +161,38 @@ class _HomeScreenState extends State<HomeScreen> {
           (intent, context) => openSettings(context, widget.state),
         ),
       },
-      child: body,
-    );
-  }
-}
-
-class _PcList extends StatelessWidget {
-  const _PcList({
-    required this.state,
-    required this.showThisPc,
-    required this.devices,
-    required this.thisPcSelected,
-    required this.selectedId,
-    required this.compact,
-  });
-
-  final AppState state;
-  final bool showThisPc;
-  final DevicesController? devices;
-  final bool thisPcSelected;
-  final String? selectedId;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    final pcs = state.pcs;
-    final pad = compact ? Layout.gutter : Space.xxl;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: ListView(
-            padding: EdgeInsets.fromLTRB(
-              pad,
-              compact ? Space.lg : Space.xl,
-              pad,
-              Space.lg,
-            ),
-            children: [
-              if (showThisPc) ...[
-                const SectionLabel('This PC', icon: Ico.monitorPlay),
-                const Gap(Space.sm),
-                ThisPcRow(
-                  host: state.host,
-                  devices: devices,
-                  selected: thisPcSelected,
-                ),
-                const Gap(Space.lg),
-                const HLine(),
-                const Gap(Space.xl),
-              ],
-              SectionHeader(
-                'Your PCs',
-                subtitle: "Other PCs paired with this device's key.",
-                trailing: compact
-                    ? null
-                    : IntrinsicWidth(
-                        child: const SecondaryButton(
-                          label: 'Pair a new PC',
-                          icon: Ico.plus,
-                          size: ControlSize.lg,
-                          intent: ActIntent(StartPairing()),
-                        ),
-                      ),
-              ),
-              const Gap(Space.md),
-              if (pcs.isEmpty)
-                EmptyState(
-                  icon: Ico.monitor,
-                  title: 'No PCs yet',
-                  message: 'Pair a PC to stream from it.',
-                  action: const PrimaryButton(
-                    label: 'Pair a PC',
-                    intent: ActIntent(StartPairing()),
-                  ),
-                )
-              else
-                for (final pc in pcs)
-                  PcRow(
-                    key: ValueKey(pc.id),
-                    pc: pc,
-                    selected: pc.id == selectedId,
-                    compact: compact,
-                  ),
-            ],
-          ),
-        ),
-        const HLine(),
-        _DeviceFooter(state: state, compact: compact),
-      ],
-    );
-  }
-}
-
-/// The pinned "This PC" row. Hosting itself is not in this version, so without a host it says
-/// so; with one it shows the host's name and run state.
-class ThisPcRow extends StatelessWidget {
-  const ThisPcRow({
-    super.key,
-    required this.host,
-    this.devices,
-    this.selected = false,
-  });
-
-  final HostStatus? host;
-
-  /// The host's Devices pipe; when set the row reflects it and opens the Devices detail.
-  final DevicesController? devices;
-  final bool selected;
-
-  @override
-  Widget build(BuildContext context) {
-    final devices = this.devices;
-    if (devices != null) {
-      return ListenableBuilder(
-        listenable: devices,
-        builder: (context, _) {
-          final state = devices.state;
-          final (label, kind) = switch (state.connection) {
-            LinkConnecting() => ('Connecting', StatusKind.attention),
-            LinkDisconnected() => ('Not connected', StatusKind.offline),
-            LinkConnected() =>
-              state.relayOnline
-                  ? ('Relay online', StatusKind.online)
-                  : ('Relay offline', StatusKind.attention),
-          };
-          final count = state.devices.length;
-          return DeviceRow(
-            icon: Ico.server,
-            title: state.pcName ?? 'This PC',
-            status: StatusPill(label, kind: kind),
-            meta: [
-              if (state.isConnected)
-                count == 1 ? '1 paired device' : '$count paired devices',
-            ],
-            selected: selected,
-            intent: const SelectThisPcIntent(),
-          );
-        },
-      );
-    }
-    final host = this.host;
-    if (host == null) {
-      return const DeviceRow(
-        icon: Ico.server,
-        title: 'Hosting',
-        status: StatusPill('Not connected'),
-      );
-    }
-    final (label, kind) = switch (host.run) {
-      HostStarting() => ('Starting', StatusKind.attention),
-      HostRunning() => ('Hosting', StatusKind.online),
-      HostRestarting() => ('Restarting', StatusKind.attention),
-      HostStopped() => ('Stopped', StatusKind.offline),
-      HostNotConfigured() => ('Not set up', StatusKind.neutral),
-    };
-    final viewer = host.viewer;
-    return DeviceRow(
-      icon: Ico.server,
-      title: host.pcName,
-      status: StatusPill(label, kind: kind),
-      meta: [if (viewer != null) '${viewer.name} connected'],
-    );
-  }
-}
-
-/// One of Your PCs.
-class PcRow extends StatelessWidget {
-  const PcRow({
-    super.key,
-    required this.pc,
-    required this.selected,
-    required this.compact,
-  });
-
-  final RemotePc pc;
-  final bool selected;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    final connect = ActIntent(Connect(pcId: pc.id));
-    return DeviceRow(
-      icon: pc.kind == PcKind.laptop ? Ico.laptop : Ico.monitor,
-      title: pc.name,
-      status: pcStatusPill(pc),
-      id: pc.id,
-      meta: [pcLastText(pc)],
-      selected: selected && !compact,
-      intent: compact ? connect : SelectPcIntent(pc.id),
-      trailing: compact
-          ? IconBtn(
-              Ico.more,
-              size: ControlSize.xl,
-              semanticLabel: 'Actions for ${pc.name}',
-              intent: ShowPcActionsIntent(pc.id),
-            )
-          : (selected
-                ? PrimaryButton(
-                    label: 'Connect',
-                    size: ControlSize.md,
-                    icon: Ico.monitorPlay,
-                    intent: connect,
-                  )
-                : SecondaryButton(
-                    label: 'Connect',
-                    size: ControlSize.md,
-                    intent: connect,
-                  )),
-    );
-  }
-}
-
-class _DeviceFooter extends StatelessWidget {
-  const _DeviceFooter({required this.state, required this.compact});
-
-  final AppState state;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    final id = state.thisDevice.id;
-    final label = Text(
-      'This device',
-      style: ts(context.type.uiSmall, context.colors.textSecondary),
-    );
-    final pad = compact ? Layout.gutter : Space.xxl;
-    if (!compact) {
-      final thisDevice = Row(
-        children: [
-          label,
-          const Gap(Space.sm),
-          Flexible(child: CopyableText(id)),
-        ],
-      );
-      return Padding(
-        padding: EdgeInsets.symmetric(horizontal: pad, vertical: Space.md),
-        child: Row(
-          children: [
-            Expanded(child: thisDevice),
-            const TextBtn(
-              'Settings',
-              icon: Ico.settings,
-              intent: OpenSettingsIntent(),
-            ),
-          ],
-        ),
-      );
-    }
-    return Padding(
-      padding: EdgeInsets.fromLTRB(pad, Space.md, pad, Space.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // The ID goes under the label when a narrow phone or large text leaves no room beside it.
-          InlineOrStacked(
-            main: label,
-            trailing: CopyableText(id),
-            gap: Space.sm,
-          ),
-          const Gap(Space.md),
-          const SecondaryButton(
-            label: 'Settings',
+          Expanded(child: SafeArea(bottom: false, child: body)),
+          const HLine(),
+          const _Footer(),
+        ],
+      ),
+    );
+  }
+}
+
+class _Footer extends StatelessWidget {
+  const _Footer();
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = !context.sizeClass.atLeast(SizeClass.expanded);
+    final pad = compact ? Layout.gutter : Space.xxl;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: pad, vertical: Space.md),
+        child: const Align(
+          alignment: Alignment.centerLeft,
+          child: TextBtn(
+            'Settings',
+            key: ValueKey('home.settings'),
+            icon: Ico.settings,
             intent: OpenSettingsIntent(),
           ),
-          const Gap(Space.sm),
-          const PrimaryButton(
-            label: 'Pair a PC',
-            expand: true,
-            intent: ActIntent(StartPairing()),
-          ),
-        ],
+        ),
       ),
     );
   }

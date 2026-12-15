@@ -1,66 +1,104 @@
-import 'package:flutter/widgets.dart' show IntrinsicWidth;
+import 'package:bb_ui/bb_ui.dart';
+import 'package:bubbleplay_app/src/model/model.dart';
+import 'package:bubbleplay_app/src/screens/home_pcs.dart';
+import 'package:flutter/widgets.dart' show ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/harness.dart';
 
+const _studio = '77VH-7M56-8GJK-Y12J';
+
 void main() {
   group('home on desktop', () {
-    testWidgets('lists Your PCs with This PC pinned above them', (tester) async {
+    testWidgets('has Connect to another PC on the left and This PC on the right', (tester) async {
       await pumpApp(tester, contractState('home'));
-      expect(find.text('This PC'), findsOneWidget);
+      expect(find.text('Connect to another PC'), findsOneWidget);
       expect(find.text('Your PCs'), findsOneWidget);
-      expect(find.text('Studio'), findsWidgets);
-      expect(find.text('Pair a new PC'), findsOneWidget);
-      expect(find.text('Settings'), findsOneWidget);
-    });
-
-    testWidgets('shows the host in This PC when there is one', (tester) async {
-      await pumpApp(tester, contractState('home_with_host'));
-      final host = contractState('home_with_host')! as Map;
-      expect(find.text((host['host'] as Map)['pc_name'] as String), findsOneWidget);
-    });
-
-    testWidgets('says This PC is not connected without a host', (tester) async {
-      await pumpApp(tester, contractState('home'));
+      expect(find.text('Studio'), findsOneWidget);
+      expect(find.text('This PC'), findsOneWidget);
       expect(find.text('Not connected'), findsOneWidget);
+      expect(find.text('Add a PC'), findsOneWidget);
+      expect(find.text('Settings'), findsOneWidget);
+      // What the rework removed.
+      expect(find.text('Pair a new PC'), findsNothing);
+      expect(find.text('This device'), findsNothing);
     });
 
-    testWidgets('Connect sends the Connect action for that PC', (tester) async {
+    testWidgets('Connect on the PC row sends the Connect action for that PC', (tester) async {
       final app = await pumpApp(tester, contractState('home'));
-      await tester.tap(find.text('Connect to Studio'));
+      await tester.tap(find.byKey(const ValueKey('home.pc.connect.$_studio')));
       await tester.pump();
       expect(app.actions.single, {
-        'Connect': {'pc_id': isA<String>()},
+        'Connect': {'pc_id': _studio},
       });
     });
 
-    testWidgets('Pair a new PC is as wide as its label, not the header', (tester) async {
-      await pumpApp(tester, contractState('home'));
-      final button = find.ancestor(
-        of: find.text('Pair a new PC'),
-        matching: find.byType(IntrinsicWidth),
-      );
-      expect(tester.getSize(button.first).width, lessThan(300));
-    });
-
-    testWidgets('Pair a new PC starts pairing', (tester) async {
+    testWidgets('Add a PC starts pairing', (tester) async {
       final app = await pumpApp(tester, contractState('home'));
-      await tester.tap(find.text('Pair a new PC'));
+      await tester.tap(find.byKey(const ValueKey('home.add-pc')));
       await tester.pump();
       expect(app.actions.single, 'StartPairing');
     });
 
-    testWidgets('an empty list offers to pair', (tester) async {
+    testWidgets('an empty list offers Add a PC as its one main action', (tester) async {
       final app = await pumpApp(tester, contractState('home_empty'));
       expect(find.text('No PCs yet'), findsOneWidget);
-      await tester.tap(find.text('Pair a PC'));
+      await tester.tap(find.byKey(const ValueKey('home.add-pc')));
       await tester.pump();
       expect(app.actions.single, 'StartPairing');
     });
 
-    testWidgets('a PC with a problem says so on its row and detail', (tester) async {
+    testWidgets('the more menu holds Rename and Forget', (tester) async {
+      await pumpApp(tester, contractState('home'));
+      await tester.tap(find.byKey(const ValueKey('home.pc.more.$_studio')));
+      await tester.pumpAndSettle();
+      expect(find.text('Rename'), findsOneWidget);
+      expect(find.text('Forget'), findsOneWidget);
+    });
+
+    testWidgets('Forget asks first and then sends the action', (tester) async {
+      final app = await pumpApp(tester, contractState('home'));
+      await tester.tap(find.byKey(const ValueKey('home.pc.more.$_studio')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('home.pc.forget')));
+      await tester.pumpAndSettle();
+      expect(app.actions, isEmpty);
+      expect(find.text('Forget Studio?'), findsOneWidget);
+    });
+
+    testWidgets('a PC with a problem says so on its row', (tester) async {
       await pumpApp(tester, contractState('home_problems'));
-      expect(find.text('Relay unreachable'), findsWidgets);
+      expect(find.text('Relay unreachable'), findsOneWidget);
+    });
+
+    testWidgets('each side has one accent action', (tester) async {
+      // The left side: Connect on the last used PC, the other Connect buttons are secondary.
+      await pumpApp(tester, contractState('home_problems'));
+      expect(
+        find.descendant(of: find.byType(ConnectPane), matching: find.byType(PrimaryButton)),
+        findsOneWidget,
+      );
+    });
+  });
+
+  group('last used PC', () {
+    RemotePc pc(String id, {String? seen}) => RemotePc(
+      id: id,
+      name: id,
+      kind: PcKind.desktop,
+      relay: 'r',
+      online: true,
+      allowed: 'yes',
+      lastSeen: seen,
+    );
+
+    test('is the one connected last, else the first ever connected, else the first', () {
+      final never = pc('A');
+      final seen = pc('B', seen: 'Today');
+      expect(lastUsedPc([], connectedId: 'A'), isNull);
+      expect(lastUsedPc([never, seen], connectedId: 'A'), never);
+      expect(lastUsedPc([never, seen]), seen);
+      expect(lastUsedPc([never]), never);
     });
   });
 
@@ -69,7 +107,7 @@ void main() {
       await pumpApp(tester, contractState('home'), screen: Screen.phone, windows: false);
       expect(find.text('This PC'), findsNothing);
       expect(find.text('Your PCs'), findsOneWidget);
-      expect(find.text('Pair a PC'), findsOneWidget);
+      expect(find.text('Add a PC'), findsOneWidget);
     });
 
     testWidgets('tapping a row connects', (tester) async {
@@ -77,7 +115,7 @@ void main() {
       await tester.tap(find.text('Studio'));
       await tester.pump();
       expect(app.actions.single, {
-        'Connect': {'pc_id': isA<String>()},
+        'Connect': {'pc_id': _studio},
       });
     });
 
@@ -87,6 +125,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Rename'), findsOneWidget);
       expect(find.text('Forget'), findsOneWidget);
+    });
+
+    testWidgets('a narrow Windows window stacks This PC under the list', (tester) async {
+      await pumpApp(tester, contractState('home'), screen: Screen.phone, windows: true);
+      await tester.scrollUntilVisible(find.text('This PC'), 200);
+      expect(find.text('This PC'), findsOneWidget);
     });
   });
 }

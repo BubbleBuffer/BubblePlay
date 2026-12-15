@@ -3,22 +3,40 @@ import 'package:bubbleplay_app/src/app_controller.dart';
 import 'package:bubbleplay_app/src/backend/fake_channel.dart';
 import 'package:bubbleplay_app/src/screens/flow_layer.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show EditableText, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/harness.dart';
 
 void main() {
   group('pairing over the PC list on desktop', () {
-    testWidgets('pair_enter shows the four fields and Pair over the list', (tester) async {
+    testWidgets('pair_enter shows the link, the three fields and one Pair button', (tester) async {
       await pumpApp(tester, contractState('pair_enter'));
+      expect(find.text('Add a PC'), findsOneWidget);
       expect(find.text('Your PCs'), findsOneWidget);
-      expect(find.text('Pair a new PC'), findsWidgets);
-      expect(find.text('Pairing link (optional)'), findsOneWidget);
+      expect(find.byKey(const ValueKey('pair.link')), findsOneWidget);
       expect(find.text('PC ID'), findsOneWidget);
       expect(find.text('One-time code'), findsOneWidget);
-      expect(find.text('Relay'), findsWidgets);
-      expect(find.text('Pair'), findsOneWidget);
-      expect(find.text('Cancel'), findsOneWidget);
+      expect(find.text('Relay'), findsOneWidget);
+      expect(find.text('Pair without a code'), findsNothing);
+      expect(find.byKey(const ValueKey('pair.submit')), findsOneWidget);
+      expect(find.byType(PrimaryButton), findsOneWidget);
+    });
+
+    testWidgets('the relay is filled in from the last used PC', (tester) async {
+      await pumpApp(tester, contractState('pair_enter'));
+      final relay = find.descendant(
+        of: find.byKey(const ValueKey('pair.relay')),
+        matching: find.byType(EditableText),
+      );
+      expect(tester.widget<EditableText>(relay).controller.text, 'relay.example');
+    });
+
+    testWidgets('Pair stays disabled until the ID, the code and the relay are there', (tester) async {
+      final app = await pumpApp(tester, contractState('pair_enter'));
+      await tester.tap(find.byKey(const ValueKey('pair.submit')));
+      await tester.pump();
+      expect(app.actions, isEmpty);
     });
 
     testWidgets('a pasted lower-case PC ID and code are shown in upper case', (tester) async {
@@ -26,18 +44,23 @@ void main() {
       await tester.enterText(find.byType(CodeField).first, '77vh7m568gjky12j');
       await tester.enterText(find.byType(CodeField).at(1), '70q1k9mxr1');
       await tester.pump();
-      // The PC list behind the panel shows the same ID on the selected row and its details.
       expect(find.text('77VH-7M56-8GJK-Y12J'), findsWidgets);
       expect(find.text('70Q1K-9MXR1'), findsOneWidget);
     });
 
-    testWidgets('Pair sends the PC ID, the code and the relay', (tester) async {
+    testWidgets('Pair sends the PC ID, the code and the relay in the core form', (tester) async {
       final app = await pumpApp(tester, contractState('pair_enter'));
       await tester.enterText(find.byType(CodeField).first, '77vh7m568gjky12j');
       await tester.enterText(find.byType(CodeField).at(1), '70q1k9mxr1');
-      await tester.enterText(find.byType(SettingsField).at(1), 'https://relay.example');
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const ValueKey('pair.relay')),
+          matching: find.byType(EditableText),
+        ),
+        'wss://relay.example/host-ws',
+      );
       await tester.pump();
-      await tester.tap(find.text('Pair'));
+      await tester.tap(find.byKey(const ValueKey('pair.submit')));
       await tester.pump();
       expect(app.actions.single, {
         'SubmitPairing': {
@@ -49,27 +72,83 @@ void main() {
       });
     });
 
-    testWidgets('a typed pairing link is sent with the rest', (tester) async {
+    testWidgets('a refused relay shows why and sends nothing', (tester) async {
       final app = await pumpApp(tester, contractState('pair_enter'));
-      await tester.enterText(find.byType(SettingsField).first, 'https://relay.example/pair#abc');
+      await tester.enterText(find.byType(CodeField).first, '77vh7m568gjky12j');
+      await tester.enterText(find.byType(CodeField).at(1), '70q1k9mxr1');
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const ValueKey('pair.relay')),
+          matching: find.byType(EditableText),
+        ),
+        'http://relay.example',
+      );
       await tester.pump();
-      await tester.tap(find.text('Pair'));
+      await tester.tap(find.byKey(const ValueKey('pair.submit')));
       await tester.pump();
-      expect([app.actions.single], [
-        {
-          'SubmitPairing': {
-            'link': 'https://relay.example/pair#abc',
-            'pc_id': '',
-            'code': '',
-            'relay': '',
-          },
+      expect(find.text('Relay address'), findsOneWidget);
+      expect(app.actions, isEmpty);
+    });
+
+    testWidgets('pasting a link fills the fields and leaves them editable', (tester) async {
+      final app = await pumpApp(tester, contractState('pair_enter'));
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const ValueKey('pair.link')),
+          matching: find.byType(EditableText),
+        ),
+        'bubbleplay://pair?relay=https%3A%2F%2Fother.example&pc=k7qx9m2pd4wh6r3t&code=70q1k9mxr1',
+      );
+      await tester.pump();
+      expect(find.text('Link read'), findsOneWidget);
+      expect(find.text('K7QX-9M2P-D4WH-6R3T'), findsOneWidget);
+      expect(find.text('70Q1K-9MXR1'), findsOneWidget);
+      expect(find.text('other.example'), findsOneWidget);
+      // The fields stay editable: the relay is changed after the paste and that is what is sent.
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const ValueKey('pair.relay')),
+          matching: find.byType(EditableText),
+        ),
+        'third.example',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('pair.submit')));
+      await tester.pump();
+      expect(app.actions.single, {
+        'SubmitPairing': {
+          'link': null,
+          'pc_id': 'K7QX-9M2P-D4WH-6R3T',
+          'code': '70Q1K-9MXR1',
+          'relay': 'https://third.example',
         },
-      ]);
+      });
+    });
+
+    testWidgets('a link with a bad part shows the error and fills nothing', (tester) async {
+      await pumpApp(tester, contractState('pair_enter'));
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const ValueKey('pair.link')),
+          matching: find.byType(EditableText),
+        ),
+        'bubbleplay://pair?relay=https%3A%2F%2Frelay.example&pc=K7QX&code=70Q1K9MXR1',
+      );
+      await tester.pump();
+      expect(find.text('Link not read'), findsOneWidget);
+      expect(find.text('The PC ID in the link is not valid.'), findsOneWidget);
+      expect(find.text('Link read'), findsNothing);
+    });
+
+    testWidgets('a code the PC no longer accepts shows the error of the core', (tester) async {
+      await pumpApp(tester, contractState('pair_enter_remote_error'));
+      expect(find.text('Pairing did not start'), findsOneWidget);
+      expect(find.text('Remote pairing is not available in this version.'), findsOneWidget);
     });
 
     testWidgets('Cancel sends CancelFlow', (tester) async {
       final app = await pumpApp(tester, contractState('pair_enter'));
-      await tester.tap(find.text('Cancel'));
+      await tester.tap(find.byKey(const ValueKey('pair.cancel')));
       await tester.pump();
       expect(app.actions.single, 'CancelFlow');
     });
@@ -81,30 +160,6 @@ void main() {
       expect(app.actions.single, 'CancelFlow');
     });
 
-    testWidgets('Pair without a code switches the input to a remote request', (tester) async {
-      final app = await pumpApp(tester, contractState('pair_enter'));
-      await tester.tap(find.text('Pair without a code'));
-      await tester.pump();
-      expect(app.actions.single, 'StartRemotePairing');
-    });
-
-    testWidgets('the remote form shows its error and Send request sends a request', (tester) async {
-      final app = await pumpApp(tester, contractState('pair_enter_remote_error'));
-      expect(find.text('Remote pairing is not available in this version.'), findsOneWidget);
-      expect(find.text('One-time code'), findsNothing);
-      await tester.enterText(find.byType(CodeField).first, '77vh7m568gjky12j');
-      await tester.enterText(find.byType(SettingsField).first, 'https://relay.example');
-      await tester.pump();
-      await tester.tap(find.text('Send request'));
-      await tester.pump();
-      expect(app.actions.single, {
-        'RequestRemotePairing': {
-          'pc_id': '77VH-7M56-8GJK-Y12J',
-          'relay': 'https://relay.example',
-        },
-      });
-    });
-
     testWidgets('pair_waiting shows the number to compare and can be cancelled', (tester) async {
       final app = await pumpApp(tester, contractState('pair_waiting'));
       expect(find.text('Compare the number'), findsOneWidget);
@@ -113,7 +168,6 @@ void main() {
       expect(find.text('482  913'), findsOneWidget);
       expect(find.text('Waiting for the PC to confirm'), findsOneWidget);
       expect(find.text('42 s'), findsOneWidget);
-      expect(find.text('The same number must show on the PC.'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pump();
       expect(app.actions.single, 'CancelFlow');
@@ -131,7 +185,8 @@ void main() {
       expect(find.text('Connecting…'), findsOneWidget);
       expect(find.text('000  000'), findsNothing);
       expect(find.text('Waiting for the PC to confirm'), findsNothing);
-      expect(find.text('The same number must show on the PC.'), findsNothing);
+      expect(find.text('Compare the number'), findsNothing);
+      expect(find.text('Connecting'), findsOneWidget);
     });
 
     testWidgets('a waiting pairing reads a fresh snapshot every second', (tester) async {
@@ -225,14 +280,14 @@ void main() {
         screen: Screen.phone,
         windows: false,
       );
-      expect(find.text('Pair a new PC'), findsWidgets);
+      expect(find.text('Add a PC'), findsWidgets);
       expect(find.text('One-time code'), findsOneWidget);
       await tester.enterText(find.byType(CodeField).first, '77vh7m568gjky12j');
       await tester.enterText(find.byType(CodeField).at(1), '70q1k9mxr1');
-      await tester.enterText(find.byType(SettingsField).at(1), 'https://relay.example');
       await tester.pump();
       expect(find.text('77VH-7M56-8GJK-Y12J'), findsWidgets);
-      await tester.tap(find.text('Pair'));
+      await tester.ensureVisible(find.byKey(const ValueKey('pair.submit')));
+      await tester.tap(find.byKey(const ValueKey('pair.submit')));
       await tester.pump();
       expect(app.actions.single, {
         'SubmitPairing': {

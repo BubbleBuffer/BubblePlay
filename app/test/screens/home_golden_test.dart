@@ -10,6 +10,5 @@ void main() {
     'list': contractState('home'),
     'empty': contractState('home_empty'),
     'problems': contractState('home_problems'),
-    'host': contractState('home_with_host'),
   });
 }
