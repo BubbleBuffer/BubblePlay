@@ -85,7 +85,7 @@ jobs:
           $vsPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           Get-ChildItem (Join-Path $vsPath 'VC\Redist\MSVC') -Recurse -Include vcruntime140.dll, vcruntime140_1.dll, msvcp140.dll |
             Where-Object { $_.FullName -match '\\x64\\Microsoft\.VC\d+\.CRT\\' } |
-            ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination "$kit/app" -Force }
+            ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination "$kit/app" -Force; Copy-Item -LiteralPath $_.FullName -Destination "$kit/relay" -Force }
           Copy-Item relay-rs/target/release/bp-relay.exe "$kit/relay/"
           Copy-Item worker/public "$kit/relay/assets" -Recurse
           Copy-Item "$env:RUNNER_TEMP/kit-tools/*" "$kit/tools/"
