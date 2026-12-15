@@ -1,5 +1,7 @@
 //! Which media route and viewer epoch a native file drop is tied to.
 
+use crate::file_transfer::DropPoint;
+
 /// The route-specific half of "is a drop allowed now".
 #[derive(Debug, PartialEq, Eq)]
 pub struct DropMediaBinding<'a> {
@@ -48,27 +50,70 @@ impl DropStream<'_> {
             && point.viewport_revision == self.revision
     }
 
-    /// Why a drop is refused, or `None`. The view the point was taken in is checked once, when
-    /// the drop is offered (`offered`): the point is a fixed place on the desktop from then on,
-    /// so a view that moves while the files are staged does not matter, however long that takes.
-    /// Later checks (`offered` false) only look at the stream and the desktop.
+    /// This stream as it was when a drop's first offer arrived (the current view if unknown).
+    pub fn at_offer(&self, log: &ViewLog, arrived: std::time::Instant) -> DropStream<'_> {
+        let (generation, revision) = log.at(arrived).unwrap_or((self.generation, self.revision));
+        DropStream {
+            ready: self.ready,
+            epoch: self.epoch,
+            generation,
+            revision,
+        }
+    }
+
+    /// Why a drop already offered is stopped, or `None`: the view no longer counts.
+    pub fn later_rejection(&self, desktop: bool, epoch: &str, point: DropPoint) -> Option<String> {
+        self.rejection(desktop, epoch, point, false)
+            .map(String::from)
+    }
+
+    /// Why a drop is refused, or `None`. The view the point was taken in is checked once, as the
+    /// drop is offered (`offered`): the point is a fixed place on the desktop from then on, so a
+    /// view that moves while the files are staged does not matter, however long that takes. Later
+    /// checks (`offered` false) only look at the stream and the desktop.
     pub fn rejection(
         &self,
         desktop: bool,
         epoch: &str,
-        generation: u32,
-        revision: u32,
+        point: DropPoint,
         offered: bool,
     ) -> Option<&'static str> {
+        let moved = (point.generation, point.viewport_revision) != (self.generation, self.revision);
         if !desktop {
             Some("drop-desktop-unavailable")
         } else if !self.ready || self.epoch != Some(epoch) {
             Some("drop-not-ready")
-        } else if offered && (generation != self.generation || revision != self.revision) {
+        } else if offered && moved {
             Some("drop-stale-view")
         } else {
             None
         }
+    }
+}
+
+/// The media generation and viewport revision the PC was at, by time, for the last few changes:
+/// the view a drop was offered in is the one that held when its first offer arrived.
+#[derive(Default)]
+pub struct ViewLog(std::collections::VecDeque<(std::time::Instant, u32, u32)>);
+
+impl ViewLog {
+    pub fn record(&mut self, now: std::time::Instant, generation: u32, revision: u32) {
+        if self
+            .0
+            .back()
+            .is_none_or(|&(_, g, r)| (g, r) != (generation, revision))
+        {
+            self.0.push_back((now, generation, revision));
+            if self.0.len() > 16 {
+                self.0.pop_front();
+            }
+        }
+    }
+
+    /// The view that held at `when`, or `None` before the log begins.
+    pub fn at(&self, when: std::time::Instant) -> Option<(u32, u32)> {
+        let last = self.0.iter().rev().find(|(since, ..)| *since <= when);
+        last.map(|&(_, generation, revision)| (generation, revision))
     }
 }
 
@@ -78,39 +123,46 @@ mod tests {
 
     #[test]
     fn a_drop_offered_in_an_outdated_view_is_refused_and_one_whose_view_moved_later_goes_on() {
+        use std::time::{Duration, Instant};
         let epoch = "0123456789abcdef0123456789abcdef";
-        let now = DropStream {
-            ready: true,
-            epoch: Some(epoch),
-            generation: 7,
-            revision: 5,
+        let point = |generation, viewport_revision| DropPoint {
+            x: 10,
+            y: 20,
+            generation,
+            viewport_revision,
         };
+        let stream = |generation, revision, ready| DropStream {
+            ready,
+            epoch: Some(epoch),
+            generation,
+            revision,
+        };
+        let now = stream(7, 5, true);
         assert_eq!(
-            now.rejection(true, epoch, 7, 4, true),
+            now.rejection(true, epoch, point(7, 4), true),
             Some("drop-stale-view")
         );
         assert_eq!(
-            now.rejection(true, epoch, 6, 5, true),
+            now.rejection(true, epoch, point(6, 5), true),
             Some("drop-stale-view")
         );
-        assert_eq!(now.rejection(true, epoch, 7, 5, true), None);
+        assert_eq!(now.rejection(true, epoch, point(7, 5), true), None);
         // Staging takes a while and the view moves on: the offer was fine, so the drop goes on.
-        let later = DropStream {
-            ready: true,
-            epoch: Some(epoch),
-            generation: 9,
-            revision: 8,
-        };
-        assert_eq!(later.rejection(true, epoch, 7, 5, false), None);
+        let later = stream(9, 8, true);
+        assert_eq!(later.rejection(true, epoch, point(7, 5), false), None);
         // A stream that is gone still ends it.
-        let gone = DropStream {
-            ready: false,
-            ..later
-        };
+        let gone = stream(9, 8, false);
         assert_eq!(
-            gone.rejection(true, epoch, 7, 5, false),
+            gone.rejection(true, epoch, point(7, 5), false),
             Some("drop-not-ready")
         );
+        // The view the offer arrived in is the one in force then, though the files came later.
+        let start = Instant::now();
+        let mut log = ViewLog::default();
+        log.record(start, 7, 5);
+        log.record(start + Duration::from_millis(100), 9, 8);
+        assert_eq!(log.at(start + Duration::from_millis(50)), Some((7, 5)));
+        assert_eq!(log.at(start + Duration::from_millis(150)), Some((9, 8)));
     }
 
     #[test]

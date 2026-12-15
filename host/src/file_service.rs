@@ -998,11 +998,8 @@ impl Session {
                 std::mem::drop(state);
                 return self.cancel_drop(ws, "viewer-changed", shared);
             }
-            state.outbox.drops.push(NativeDropRequest::new(
-                batch,
-                point,
-                self.bound.epoch.clone(),
-            ));
+            let request = NativeDropRequest::new(batch, point, self.bound.epoch.clone());
+            state.outbox.drops.push(request.arrived_at(drop.started));
             info!(
                 files = drop.offers.len(),
                 bytes = total,

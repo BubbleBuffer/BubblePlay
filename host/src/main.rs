@@ -551,16 +551,6 @@ fn invalidate_pending_drop_input(pending: &mut Option<PendingNativeDrop>, data: 
         );
     }
 }
-fn native_drop_view_rejection(
-    view: &NativeDropView<'_>,
-    desktop: bool,
-    request: &bubbleplay_host::native_file_drop::NativeDropRequest,
-    offered: bool,
-) -> Option<&'static str> {
-    let (at, epoch) = (request.point, request.epoch.as_str());
-    view.rejection(desktop, epoch, at.generation, at.viewport_revision, offered)
-}
-
 fn main() -> Result<()> {
     // Read and remove the tray's key handoff before anything else can spawn a child process.
     let device_key_handoff = bubbleplay_host::device_key::take_handoff_env();
@@ -1079,6 +1069,7 @@ fn run_serve(
     let mut next_file_rate_update = Instant::now();
     let mut file_drag_preview = FileDragPreviewState::default();
     let mut pending_native_drop: Option<PendingNativeDrop> = None;
+    let mut view_log = bubbleplay_host::drop_binding::ViewLog::default();
     signaling.send_host_capabilities(false, false, false, false);
     let pinned = match args.quality.as_str() {
         "480p24" => Some(Profile::Mobile),
@@ -2703,6 +2694,7 @@ fn run_serve(
             generation: media_generation,
             revision: viewport_revision,
         };
+        view_log.record(cursor_now, media_generation, viewport_revision);
         if file_drag_preview.desired.is_some() || file_drag_preview.active.is_some() {
             file_drag_preview.tick(
                 NativeDropView {
@@ -2743,7 +2735,9 @@ fn run_serve(
                     request.reject("busy");
                     continue;
                 }
-                if let Some(reason) = native_drop_view_rejection(&view, desktop, &request, true) {
+                let offered = view.at_offer(&view_log, request.arrived);
+                let (epoch, point) = (&request.epoch, request.point);
+                if let Some(reason) = offered.rejection(desktop, epoch, point, true) {
                     request.reject(reason);
                     info!(reason, "native file drop rejected");
                     continue;
@@ -2777,9 +2771,8 @@ fn run_serve(
                 });
             }
             if let Some(mut pending) = pending_native_drop.take() {
-                let mut reason =
-                    native_drop_view_rejection(&view, desktop, &pending.request, false)
-                        .map(str::to_owned);
+                let (epoch, point) = (&pending.request.epoch, pending.request.point);
+                let mut reason = view.later_rejection(desktop, epoch, point);
                 let preparation = pending.request.preparation_status();
                 if let Err(error) = &preparation {
                     reason.get_or_insert_with(|| error.clone());
