@@ -22,7 +22,7 @@ function Wait-BbGone([string]$Label, [int]$TimeoutSec = 20) {
 # ("123 456", "Number 123 456", "Comparison number 123456").
 function Get-ShownNumber {
   foreach ($n in Get-BbNodes) {
-    if ($n.Label -and $n.Label -match '^(?:(?:Comparison )?[Nn]umber[:,]?\s*)?(\d{3})\s?(\d{3})$') { return "$($Matches[1])$($Matches[2])" }
+    if ($n.Label -and $n.Label -match '^(?:(?:Comparison )?[Nn]umber[:,]?\s*)?\d(?:\s?\d){5}$') { return ($n.Label -replace '\D', '') }
   }
   $null
 }
