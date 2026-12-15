@@ -557,8 +557,7 @@ fn native_drop_view_rejection(
     request: &bubbleplay_host::native_file_drop::NativeDropRequest,
     offered: bool,
 ) -> Option<&'static str> {
-    let at = request.point;
-    let epoch = request.epoch.as_str();
+    let (at, epoch) = (request.point, request.epoch.as_str());
     view.rejection(desktop, epoch, at.generation, at.viewport_revision, offered)
 }
 
