@@ -37,6 +37,8 @@
 
 use serde::{Deserialize, Serialize};
 
+#[path = "model/host.rs"]
+mod host;
 #[path = "model/monitor.rs"]
 mod monitor;
 #[path = "model/secure.rs"]
@@ -50,9 +52,10 @@ mod settings;
 #[path = "model/shortcut.rs"]
 mod shortcut;
 
+pub use host::{BuildInfo, BuildState, ConnectedViewer, HostRun, HostSetting, HostSettings};
 pub use monitor::Monitor;
 pub use secure::SecureDesktop;
-pub use session_parts::{Link, SessionNotice, Stats};
+pub use session_parts::{CursorAt, Link, SessionNotice, SharpCrop, Stats};
 pub use settings::{Quality, ScrollSpeed, ViewerSettings};
 pub use shortcut::Shortcut;
 pub use steps::{ConnStep, RotatePc, StepStatus};
@@ -190,59 +193,6 @@ pub struct HostStatus {
     /// A request answered elsewhere (tray or another device); the card shows
     /// it briefly and then the backend clears it.
     pub answered: Option<AnsweredRequest>,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum HostRun {
-    Starting,
-    #[default]
-    Running,
-    Restarting {
-        in_secs: u32,
-    },
-    Stopped,
-    NotConfigured,
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct ConnectedViewer {
-    pub name: String,
-    /// Display text, e.g. "09:12".
-    pub since: String,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HostSettings {
-    pub stream_sound: bool,
-    pub admin_mode: bool,
-    pub start_at_login: bool,
-    /// Takes effect after a host restart.
-    pub cpu_mode: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum HostSetting {
-    StreamSound(bool),
-    AdminMode(bool),
-    StartAtLogin(bool),
-    CpuMode(bool),
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct BuildInfo {
-    pub hash: String,
-    pub state: BuildState,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum BuildState {
-    NoRecord,
-    Pending,
-    Probation,
-    #[default]
-    Good,
-    RolledBack,
-    Failed,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -420,6 +370,12 @@ pub struct Session {
     /// The secure desktop on screen and what this viewer may do there.
     #[serde(default)]
     pub secure: Option<SecureDesktop>,
+    /// The picture on screen is this part of the desktop (sharp zoom); `None` is the whole desktop.
+    #[serde(default)]
+    pub crop: Option<SharpCrop>,
+    /// The PC's cursor, when it shows one on the picture.
+    #[serde(default)]
+    pub cursor: Option<CursorAt>,
     pub stats: Stats,
 }
 
@@ -435,6 +391,15 @@ pub enum Action {
     Retry,
     /// Deny: ask the host to close the prompt on the secure desktop.
     DenySecurePrompt,
+    /// How far the picture is zoomed (1 or more) and the part of the desktop in view, as fractions
+    /// of the desktop; the host sends just that part while it is zoomed in.
+    SetZoomView {
+        zoom: f32,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+    },
     RetryWebSocket,
     Forget {
         pc_id: String,

@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
 
+import '../model/view_parts.dart';
 import '../session/stream_channel.dart';
 import '../session/video_zoom.dart';
 
@@ -24,6 +25,10 @@ class StreamVideo extends StatefulWidget {
     required this.waiting,
     this.zoom,
     this.captured = false,
+    this.crop,
+    this.cursor,
+    this.follow = false,
+    this.onView,
     this.pollInterval = const Duration(milliseconds: 500),
   });
 
@@ -45,6 +50,17 @@ class StreamVideo extends StatefulWidget {
   /// so a wheel turn that reaches the picture then is the zoom's even though the key is not seen.
   final bool captured;
 
+  /// The picture is this part of the desktop (the PC sends only what is in view); null is all of it.
+  final SharpCrop? crop;
+
+  /// The PC's cursor; the zoomed view follows it while [follow] is set.
+  final CursorAt? cursor;
+  final bool follow;
+
+  /// Told the zoom and the part of the desktop in view (fractions of the desktop) whenever they
+  /// change, so the PC can send just that part.
+  final void Function(double zoom, Rect visible)? onView;
+
   final Duration pollInterval;
 
   @override
@@ -58,6 +74,7 @@ class _StreamVideoState extends State<StreamVideo> {
   Rect? _reported;
   bool _frameQueued = false;
   double _ratio = 1;
+  (double, Rect)? _view;
 
   @override
   void initState() {
@@ -85,8 +102,30 @@ class _StreamVideoState extends State<StreamVideo> {
     setState(() => _texture = id);
   }
 
-  /// Aspect ratio of the stream, or null while unknown.
+  @override
+  void didUpdateWidget(StreamVideo old) {
+    super.didUpdateWidget(old);
+    final cursor = widget.cursor;
+    if (cursor == null || !widget.follow || cursor == old.cursor) return;
+    // After this frame: moving the zoom now would rebuild the screen in the middle of its build.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _follow(cursor));
+  }
+
+  void _follow(CursorAt cursor) {
+    final zoom = widget.zoom;
+    final area = mounted ? context.size : null;
+    final picture = _box.currentContext?.size;
+    if (zoom == null || area == null || picture == null) return;
+    zoom.centerOn(Offset(cursor.x, cursor.y), area, picture);
+  }
+
+  /// Aspect ratio of the picture, or null while unknown: the whole desktop's while the PC sends a
+  /// crop, whose frames have another shape.
   double? get _aspect {
+    final crop = widget.crop;
+    if (crop != null && crop.desktopWidth > 0 && crop.desktopHeight > 0) {
+      return crop.desktopWidth / crop.desktopHeight;
+    }
     final match = RegExp(r'(\d+)\D+(\d+)').firstMatch(widget.resolution);
     if (match == null) return null;
     final w = int.parse(match.group(1)!);
@@ -111,6 +150,7 @@ class _StreamVideoState extends State<StreamVideo> {
       box.localToGlobal(Offset.zero) * ratio,
       box.localToGlobal(box.size.bottomRight(Offset.zero)) * ratio,
     );
+    _reportView(box);
     if (rect == _reported) return;
     _reported = rect;
     _ratio = ratio;
@@ -119,6 +159,25 @@ class _StreamVideoState extends State<StreamVideo> {
           .setVideoRect(rect.left, rect.top, rect.width, rect.height, ratio)
           .catchError((_) {}),
     );
+  }
+
+  static bool _near(Rect a, Rect b) =>
+      (a.left - b.left).abs() < 1e-4 &&
+      (a.top - b.top).abs() < 1e-4 &&
+      (a.right - b.right).abs() < 1e-4 &&
+      (a.bottom - b.bottom).abs() < 1e-4;
+
+  void _reportView(RenderBox picture) {
+    final zoom = widget.zoom;
+    final onView = widget.onView;
+    final area = context.size;
+    if (zoom == null || onView == null || area == null) return;
+    final visible = zoom.visible(area, picture.size);
+    if (visible.isEmpty) return;
+    final old = _view;
+    if (old != null && old.$1 == zoom.zoom && _near(old.$2, visible)) return;
+    _view = (zoom.zoom, visible);
+    onView(zoom.zoom, visible);
   }
 
   /// Ctrl and the wheel zoom, as in the web viewer; the capture hands such a turn over unread.
@@ -175,6 +234,24 @@ class _StreamVideoState extends State<StreamVideo> {
       );
     }
     Widget video = Texture(textureId: texture, filterQuality: FilterQuality.medium);
+    final crop = widget.crop;
+    if (crop != null) {
+      // The PC sent only part of the desktop: put it where it belongs in the desktop's plane.
+      final frame = video;
+      video = LayoutBuilder(
+        builder: (context, box) => Stack(
+          children: [
+            Positioned(
+              left: crop.x * box.maxWidth,
+              top: crop.y * box.maxHeight,
+              width: crop.w * box.maxWidth,
+              height: crop.h * box.maxHeight,
+              child: frame,
+            ),
+          ],
+        ),
+      );
+    }
     if (widget.forwardPointer) {
       video = Listener(
         behavior: HitTestBehavior.opaque,

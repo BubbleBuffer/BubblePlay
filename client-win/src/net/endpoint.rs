@@ -38,11 +38,13 @@ pub(super) fn monitor_message(controls: &SessionControls, wire: &str, value: &Va
 }
 
 
-/// `host-capabilities` (what the host offers; only Follow active window is read here) and
-/// `secure-action-result` (the host's answer to Deny).
+/// `host-capabilities` (what the host offers; only Follow active window is read here),
+/// `secure-action-result` (the host's answer to Deny) and `media-view` (the crop the host sends).
 pub(super) fn host_message(controls: &SessionControls, kind: &str, value: &Value) {
     if kind == "host-capabilities" {
         controls.live().host_capabilities(&value["followWindow"]);
+    } else if kind == "media-view" {
+        controls.sharp_media_view(value);
     } else if value["action"] == "deny" {
         let ok = value["ok"].as_bool().unwrap_or(false);
         controls.secure_deny_answer(ok, value["reason"].as_str());

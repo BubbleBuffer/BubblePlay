@@ -12,7 +12,10 @@ impl Session {
         let outbound = self.config.controls.take_outbound(&link.epoch.wire);
         let live = self.config.controls.live().take();
         let deny = self.config.controls.take_secure_deny();
+        let sharp = self.config.controls.sharp_step(link.media.is_some());
         let sent = deny
+            || sharp.request.is_some()
+            || sharp.keyframe
             || outbound.mode.is_some()
             || outbound.pick.is_some()
             || live.quality.is_some()
@@ -61,6 +64,12 @@ impl Session {
         }
         if deny {
             link.signal.send(deny_message()).await?;
+        }
+        if let Some(request) = sharp.request {
+            link.signal.send(request.message(&link.epoch.wire)).await?;
+        }
+        if sharp.keyframe {
+            self.pending_keyframe = Some("viewport-transition-timeout".into());
         }
         self.send_shortcuts(&live.shortcuts);
         Ok(sent)
