@@ -14,6 +14,7 @@ import '../session/connection_status.dart';
 import '../session/diagnostics.dart';
 import '../session/drop_notices.dart';
 import '../session/files_panel.dart';
+import '../session/game_hint.dart';
 import '../session/notice_intents.dart';
 import '../session/secure_notice.dart';
 import '../session/session_intents.dart';
@@ -476,6 +477,8 @@ class _SessionScreenState extends State<SessionScreen> {
     return [
       if (text != null)
         NoticeBanner(kind: NoticeKind.attention, message: text),
+      if (_session.mode == StreamMode.game)
+        GameHint(captured: _session.captured),
       // The card of a large drop shows while the veil does not.
       if (_session.files.dropProgress case final drop? when _session.files.drag == null)
         dropCard(drop),

@@ -1,5 +1,6 @@
 import 'package:bb_ui/bb_ui.dart';
 import 'package:bubbleplay_app/src/model/model.dart' show describeFileError, formatBytes;
+import 'package:bubbleplay_app/src/session/game_hint.dart' show gameHintTime;
 import 'package:bubbleplay_app/src/session/stream_channel.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -67,6 +68,33 @@ void main() {
       await openStrip(tester, contractState('session'), screen: Screen.phone, windows: false);
       expect(find.byType(EdgeStrip), findsOneWidget);
       expect(inStrip('Game'), findsOneWidget);
+    });
+  });
+
+  group('game mode', () {
+    testWidgets('tells where the pointer went and how to get it back, then goes away', (tester) async {
+      await pumpApp(tester, contractState('session'));
+      expect(find.textContaining('Ctrl+Alt+Shift+Z releases it'), findsOneWidget);
+      await tester.pump(gameHintTime + const Duration(seconds: 1));
+      expect(find.textContaining('Ctrl+Alt+Shift+Z'), findsNothing);
+
+    });
+
+    testWidgets('tells how to capture the pointer again once it is released', (tester) async {
+      await pumpApp(
+        tester,
+        contractState('session', (state) => (state['session'] as Map)['captured'] = false),
+      );
+      expect(find.textContaining('Ctrl+Alt+Shift+Z captures it again'), findsOneWidget);
+      await tester.pump(gameHintTime + const Duration(seconds: 1));
+    });
+
+    testWidgets('says nothing in Work mode', (tester) async {
+      await pumpApp(
+        tester,
+        contractState('session', (state) => (state['session'] as Map)['mode'] = 'Work'),
+      );
+      expect(find.textContaining('Ctrl+Alt+Shift'), findsNothing);
     });
   });
 
