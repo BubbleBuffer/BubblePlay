@@ -173,7 +173,7 @@ impl<'a> From<&'a DevicesEvent> for ServerMessage<'a> {
     }
 }
 
-/// Client to server.
+/// Client to server. `AccessAllow` and `AccessDeny` answer an `accessRequest`, as the popup does.
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ClientMessage {
@@ -184,7 +184,6 @@ pub enum ClientMessage {
     Allow { id: String },
     Deny { id: String },
     SetAccess { id: String, access: AccessWire },
-    /// The answer to an `accessRequest`, the same one the popup gives.
     AccessAllow { id: String },
     AccessDeny { id: String },
 }
