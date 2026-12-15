@@ -27,7 +27,7 @@ class FakeUpdateChannel implements UpdateChannel {
   @override
   Future<void> setAdminMode(bool on) async {
     adminModeAsks.add(on);
-    _state.value = _state.value.copyWith(adminPending: true);
+    _state.value = _state.value.copyWith(adminPending: true, adminFailed: false);
   }
 
   @override

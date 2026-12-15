@@ -227,6 +227,13 @@ class _SettingsBodyState extends State<_SettingsBody> {
                               intent: SetAdminModeIntent.new,
                             ),
                           ),
+                          if (update.adminFailed) ...[
+                            const Gap(Space.md),
+                            const NoticeBanner(
+                              kind: NoticeKind.danger,
+                              message: 'Admin mode was not switched: no release could be downloaded.',
+                            ),
+                          ],
                         ],
                         const SettingsHeading('Updates', top: Space.xl),
                         const Gap(Space.sm),

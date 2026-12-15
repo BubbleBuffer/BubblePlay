@@ -105,6 +105,7 @@ struct PublicState<'a> {
     /// Admin mode is on now, and a request for it is under way (the app's switch).
     admin_mode: bool,
     admin_pending: bool,
+    admin_failed: bool,
     status: &'a str,
     current: String,
     available: Option<&'a str>,
@@ -143,6 +144,8 @@ pub struct Updater {
     spawn: fn(&Path, bool) -> std::io::Result<Child>,
     /// An Admin mode request from a per-user install is running (check, download or installer); see `update_mode`.
     pending_admin: bool,
+    /// The last Admin mode request could not be carried out (no release to download, offline); nothing changed.
+    admin_failed: bool,
     admin_request: Option<bool>,
     published: String,
     keys: Vec<TrustedKey>,
@@ -177,6 +180,7 @@ impl Updater {
             held: None,
             spawn: spawn_installer,
             pending_admin: false,
+            admin_failed: false,
             admin_request: None,
             published: String::new(),
             keys,
@@ -384,6 +388,7 @@ impl Updater {
         let state = PublicState {
             admin_mode: bubbleplay_host::admin_mode::effective_for_console(),
             admin_pending: self.pending_admin,
+            admin_failed: self.admin_failed,
             status: if offered {
                 self.status.name()
             } else {

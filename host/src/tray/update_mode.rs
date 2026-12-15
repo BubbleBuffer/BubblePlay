@@ -39,6 +39,7 @@ impl Updater {
             return;
         }
         self.pending_admin = true;
+        self.admin_failed = false;
         self.start_check();
     }
 
@@ -71,16 +72,18 @@ impl Updater {
             return;
         }
         if self.status.available().is_some() {
-            if let Err(message) = self.launch_installer() {
-                self.status = Status::Error(message);
-                self.pending_admin = false;
+            match self.launch_installer() {
+                Ok(()) => return,
+                Err(message) => tracing::warn!("Admin mode installer not started: {message}"),
             }
-            return;
         }
-        if self.status == Status::Idle {
-            self.status = Status::Error("no matching signed release is available".to_owned());
-        }
+        // No signed release to download (none published yet, offline, refused): the switch goes back to where
+        // it was and the installed program is untouched. Running the setup file again with the choice changed
+        // switches the mode without any download.
+        self.admin_failed = true;
         self.pending_admin = false;
+        update_fetch::discard(&self.dir);
+        self.status = Status::Idle;
     }
 
     /// The installer of an Admin mode request ended while this tray lives on (the prompt was declined or setup
@@ -91,6 +94,11 @@ impl Updater {
             update_fetch::discard(&self.dir);
             self.status = Status::Idle;
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn admin_failed(&self) -> bool {
+        self.admin_failed
     }
 }
 

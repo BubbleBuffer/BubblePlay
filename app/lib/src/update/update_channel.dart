@@ -11,6 +11,7 @@ class UpdateState {
     this.autoCheck = true,
     this.adminMode,
     this.adminPending = false,
+    this.adminFailed = false,
   });
 
   final UpdatePhase phase;
@@ -27,12 +28,16 @@ class UpdateState {
   /// Admin mode is being switched (the person is at a prompt, or a download is under way).
   final bool adminPending;
 
-  UpdateState copyWith({bool? autoCheck, bool? adminMode, bool? adminPending}) => UpdateState(
+  /// The last Admin mode request could not be carried out (no release to download, offline); nothing changed.
+  final bool adminFailed;
+
+  UpdateState copyWith({bool? autoCheck, bool? adminMode, bool? adminPending, bool? adminFailed}) => UpdateState(
     phase: phase,
     available: available,
     autoCheck: autoCheck ?? this.autoCheck,
     adminMode: adminMode ?? this.adminMode,
     adminPending: adminPending ?? this.adminPending,
+    adminFailed: adminFailed ?? this.adminFailed,
   );
 
   /// An update is downloaded and checked; the person can install it.
@@ -47,12 +52,14 @@ class UpdateState {
     final autoCheck = json['autoCheck'];
     final adminMode = json['adminMode'];
     final adminPending = json['adminPending'];
+    final adminFailed = json['adminFailed'];
     return UpdateState(
       phase: phase,
       available: available is String && available.length <= 64 ? available : null,
       autoCheck: autoCheck is bool ? autoCheck : true,
       adminMode: adminMode is bool ? adminMode : null,
       adminPending: adminPending is bool && adminPending,
+      adminFailed: adminFailed is bool && adminFailed,
     );
   }
 
@@ -63,10 +70,11 @@ class UpdateState {
       other.available == available &&
       other.autoCheck == autoCheck &&
       other.adminMode == adminMode &&
-      other.adminPending == adminPending;
+      other.adminPending == adminPending &&
+      other.adminFailed == adminFailed;
 
   @override
-  int get hashCode => Object.hash(phase, available, autoCheck, adminMode, adminPending);
+  int get hashCode => Object.hash(phase, available, autoCheck, adminMode, adminPending, adminFailed);
 }
 
 /// The app's side of the update: what to show, and the two things the person can ask for. The tray decides and

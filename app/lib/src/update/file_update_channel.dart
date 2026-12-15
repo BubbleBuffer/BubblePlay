@@ -78,7 +78,7 @@ class FileUpdateChannel implements UpdateChannel {
   @override
   Future<void> setAdminMode(bool on) async {
     _ask(on ? 'admin-on' : 'admin-off');
-    _state.value = _state.value.copyWith(adminPending: true);
+    _state.value = _state.value.copyWith(adminPending: true, adminFailed: false);
   }
 
   @override

@@ -289,6 +289,18 @@ jobs:
             ./tools/build-installer.ps1 -Version $v -PackageZip "package-update-test/BubblePlay-$v-windows-x64.zip" -OutputDir installer-update-test
           }
           Get-ChildItem installer-out, installer-ci, installer-update-test | Format-Table Name, Length
+      - name: Picture of the real setup page (the Admin mode choice)
+        continue-on-error: true
+        shell: pwsh
+        run: ./tools/installer/capture-setup-page.ps1 -Installer "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.2.exe" -OutFile "$PWD/setup-page/setup-page-admin-mode.png"
+      - name: Upload the setup page picture
+        continue-on-error: true
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: setup-page-picture
+          path: setup-page/*.png
+          if-no-files-found: warn
+          retention-days: 14
       - name: Installer scenarios (real install on this disposable runner)
         shell: pwsh
         run: |
