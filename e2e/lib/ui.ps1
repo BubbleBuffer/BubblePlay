@@ -49,5 +49,7 @@ function Set-PairField([string]$Field, [string]$Text) {
   $n = $fields[$script:PairFields[$Field]]
   $null = Invoke-Bb @('tap', "$($n.Id)")
   $null = Invoke-Bb @('type', $Text, '--replace')
-  $null = Wait-Until { Test-BbContains $Text } 10 "the $Field field shows its text"
+  # A pasted link is read into the other fields and the form says so; the field's own value may be cut short.
+  $shown = if ($Field -eq 'Link') { 'Link read' } else { $Text }
+  $null = Wait-Until { Test-BbContains $shown } 10 "the $Field field shows its text"
 }
