@@ -49,7 +49,7 @@ packages:
       resolved-ref: "8cad83f4011233cf27d9e396f360b15d9cf97a24"
       url: "https://github.com/BubbleBuffer/bb-ui.git"
     source: git
-    version: "0.2.0"
+    version: "0.3.1"
   bb_tokens:
     dependency: transitive
     description:
