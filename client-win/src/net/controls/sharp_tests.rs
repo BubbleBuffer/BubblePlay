@@ -99,3 +99,18 @@ fn a_frame_is_placed_by_its_generation_and_input_keeps_the_desktop_size() {
     controls.dimensions(&input, 6, 1920, 1080);
     assert_eq!((input.snapshot().width, input.snapshot().height), (1920, 1080));
 }
+
+#[test]
+fn a_view_at_the_desktop_edge_is_inside_a_crop_the_host_ended_two_pixels_short() {
+    let base = Instant::now();
+    let mut state = state_with(view(4.0, 0.75, 0.25));
+    let request = state.step(at(0, base), true, true, Some(DESKTOP)).request.expect("a crop is asked for");
+    let mut committed = media_view(request.revision, "active", 2);
+    committed["sourceX"] = json!(1342);
+    committed["sourceY"] = json!(220);
+    committed["sourceWidth"] = json!(576);
+    committed["sourceHeight"] = json!(368);
+    state.media_view(&committed, Some(DESKTOP));
+    state.dirty = true;
+    assert_eq!(state.step(at(200, base), true, true, Some(DESKTOP)), SharpStep::default());
+}

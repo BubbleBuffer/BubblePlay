@@ -23,6 +23,9 @@ const MIN_REDUCTION: f64 = 0.05;
 const QUANTUM: f64 = 16.0;
 /// The view must stay this far inside a running crop.
 const EDGE_MARGIN: f64 = 32.0;
+/// A crop that ends this close to the desktop's edge counts as touching it: the host rounds the
+/// crop to even pixels, so it can end a pixel or two short and the view could never be "inside".
+const EDGE_SLACK: f64 = 4.0;
 /// Extra picture around the view, a tenth of its size within these bounds.
 const MIN_PADDING: f64 = 48.0;
 const MAX_PADDING: f64 = 128.0;
@@ -105,8 +108,8 @@ fn needs_update(active: &Crop, wanted: &Crop, desktop: (f64, f64)) -> bool {
     };
     let left = if a.x == 0.0 { 0.0 } else { a.x + EDGE_MARGIN };
     let top = if a.y == 0.0 { 0.0 } else { a.y + EDGE_MARGIN };
-    let right = if a.x + a.w >= desktop.0 { desktop.0 } else { a.x + a.w - EDGE_MARGIN };
-    let bottom = if a.y + a.h >= desktop.1 { desktop.1 } else { a.y + a.h - EDGE_MARGIN };
+    let right = if a.x + a.w >= desktop.0 - EDGE_SLACK { desktop.0 } else { a.x + a.w - EDGE_MARGIN };
+    let bottom = if a.y + a.h >= desktop.1 - EDGE_SLACK { desktop.1 } else { a.y + a.h - EDGE_MARGIN };
     v.x < left || v.y < top || v.x + v.w > right || v.y + v.h > bottom
 }
 
