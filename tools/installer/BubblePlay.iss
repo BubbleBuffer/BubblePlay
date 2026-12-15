@@ -77,6 +77,9 @@ var
 
 function PowerShellExe: String;
 begin
+  { A setup started from PowerShell 7 hands down its module path, which Windows PowerShell cannot load (Get-Acl fails):
+    give the child the Windows PowerShell 5.1 default path. }
+  SetEnvText('PSModulePath', ExpandConstant('{userdocs}\WindowsPowerShell\Modules;{pf64}\WindowsPowerShell\Modules;{sys}\WindowsPowerShell\v1.0\Modules'));
   Result := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
 end;
 
