@@ -42,7 +42,8 @@ mod cng {
     impl Drop for Sha256 {
         fn drop(&mut self) {
             // Nothing to do when destroying fails: the handle is gone with the process anyway.
-            unsafe { BCryptDestroyHash(self.handle) };
+            let status = unsafe { BCryptDestroyHash(self.handle) };
+            drop(status);
         }
     }
 }
