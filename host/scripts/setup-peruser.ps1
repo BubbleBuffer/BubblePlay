@@ -55,7 +55,6 @@ function Install-UserFiles([hashtable]$Sources) {
     $stage = New-StagedPackage $Sources $PSScriptRoot $ExpectedManifestSha256
     $placed = $false
     try {
-        Invoke-CiStageTamper $stage.Dir
         Assert-StageIntact $stage
         foreach ($name in @('stage-manifest.txt') + $PrivilegedBinaries) { Remove-Item -LiteralPath (Join-Path $stage.Dir $name) -Force -ErrorAction SilentlyContinue }
         if (Test-MachinePart) { Remove-MachinePart }

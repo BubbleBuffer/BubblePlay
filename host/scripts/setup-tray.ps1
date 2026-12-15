@@ -64,7 +64,7 @@ $SystemDirectory = [Environment]::GetFolderPath('System')
 $WindowsDirectory = [Environment]::GetFolderPath('Windows')
 $SystemModuleRoot = [IO.Path]::Combine($PSHOME, 'Modules')
 $WindowsModuleRoot = [IO.Path]::Combine($SystemDirectory, 'WindowsPowerShell\v1.0\Modules')
-$IsElevated = (-not ((-not $MachinePhase) -and (Test-CiElevatedParent))) -and ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+$IsElevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if ($IsElevated -or $MachinePhase) {
     # Prevent inherited PSModulePath/autoload from executing a user-owned module
     # before the selected package has reached the protected install directory.
@@ -863,7 +863,6 @@ function Invoke-ElevatedMachinePhase([Collections.Generic.List[string]]$Work, [h
         }
         else {
             $stage = New-StagedPackage $Sources $PSScriptRoot $ExpectedManifestSha256
-            Invoke-CiStageTamper $stage.Dir
             $result = Start-ElevatedStagedSetup $stage.Dir $stage.ManifestSha256 ($arguments -join ' ')
             $exitCode = $result.ExitCode; $reason = $result.Reason
         }

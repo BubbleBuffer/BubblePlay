@@ -16,9 +16,7 @@ if (-not [Environment]::Is64BitProcess) { throw 'Use 64-bit PowerShell for the W
 $SystemDirectory = [Environment]::GetFolderPath('System')
 $SystemModuleRoot = [IO.Path]::Combine($PSHOME, 'Modules')
 $WindowsModuleRoot = [IO.Path]::Combine($SystemDirectory, 'WindowsPowerShell\v1.0\Modules')
-# CI only (a hosted runner has no unelevated session): see Test-CiElevatedParent in setup-package.ps1. Never true for the machine phase.
-$CiElevatedParent = (-not $MachinePhase) -and ($env:GITHUB_ACTIONS -eq 'true') -and ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') -and ($env:BUBBLEPLAY_SETUP_CI_ELEVATED_PARENT -eq '1')
-$IsElevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -and -not $CiElevatedParent
+$IsElevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if ($IsElevated -or $MachinePhase) {
     $env:PSModulePath = $SystemModuleRoot + ';' + $WindowsModuleRoot
     $PSModuleAutoLoadingPreference = 'None'
@@ -44,7 +42,7 @@ if (-not $MachinePhase -and -not $IsElevated) {
 }
 $PowerShellExe = Join-Path $SystemDirectory 'WindowsPowerShell\v1.0\powershell.exe'
 $IsWhatIf = [bool]$WhatIfPreference
-$IsElevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -and -not $CiElevatedParent
+$IsElevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $TrustedSids = @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
 $WriteRights = [int64]([Security.AccessControl.FileSystemRights]::WriteData -bor [Security.AccessControl.FileSystemRights]::AppendData -bor
     [Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor [Security.AccessControl.FileSystemRights]::WriteAttributes -bor

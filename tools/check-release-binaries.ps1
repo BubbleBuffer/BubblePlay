@@ -2,7 +2,7 @@
 <#
 .SYNOPSIS
     Finds out whether a package holds the marker of a test build: the update test build (the host feature `update-test`)
-    in a program, or the elevation test variant (a CI-only copy of a setup script) in a script.
+    in a program, or the CI test hooks of the setup scripts and the elevation test variant in a script.
 .DESCRIPTION
     A release must not trust a test key, fetch from a loopback address or ask for administrator rights in a test variant.
     Give a folder or a package ZIP. By default the check fails when any .exe, .dll or .ps1 holds a marker. With
@@ -16,7 +16,8 @@ param(
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$markers = @('BUBBLEPLAY_UPDATE_TEST_BUILD', 'BUBBLEPLAY_ELEVATION_TEST_VARIANT')
+# The update test build, the CI test hooks of the setup scripts (tools/ci-script-variant.ps1) and its elevation variant.
+$markers = @('BUBBLEPLAY_UPDATE_TEST_BUILD', 'BUBBLEPLAY_SETUP_CI_ELEVATED_PARENT', 'BUBBLEPLAY_SETUP_CI_TAMPER', 'BUBBLEPLAY_ELEVATION_TEST_VARIANT')
 $root = (Resolve-Path -LiteralPath $Path).Path
 $cleanup = $null
 if (Test-Path -LiteralPath $root -PathType Leaf) {

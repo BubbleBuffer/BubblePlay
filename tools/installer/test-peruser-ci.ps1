@@ -79,7 +79,7 @@ $entries = @(Get-ChildItem $un -ErrorAction SilentlyContinue | Where-Object { (G
 
 function Invoke-AsUser([string]$Script, [string[]]$ScriptArgs, [int]$Seconds = 240) {
     $pwsh = (Get-Command pwsh).Source
-    $list = @('-NoProfile', '-File', (Join-Path $share $Script)) + $ScriptArgs
+    $list = @('-NoProfile', '-File', (Join-Path $share $Script)) + @($ScriptArgs | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } })  # Start-Process joins the arguments without quoting
     $p = Start-Process -FilePath $pwsh -ArgumentList $list -Credential $cred -LoadUserProfile -WorkingDirectory $share -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $share 'as-out.txt') -RedirectStandardError (Join-Path $share 'as-err.txt')
     if (-not $p.WaitForExit($Seconds * 1000)) { & taskkill.exe /T /F /PID $p.Id | Out-Null; return -1 }  # a prompt that never ends counts as failure
     $p.WaitForExit()
@@ -196,6 +196,7 @@ try {
     Assert (Test-Path -LiteralPath $unins) 'The uninstaller is missing.'
     $out = Join-Path $share 'exit.txt'
     Assert ((Invoke-AsUser 'run-as.ps1' @('-Exe', $unins, '-Out', $out, '-Arguments', '/VERYSILENT,/SUPPRESSMSGBOXES,/NORESTART')) -eq 0) 'Per-user uninstall failed as a standard user.'
+    for ($i = 0; $i -lt 90 -and (Test-Path -LiteralPath $dir1); $i++) { Start-Sleep -Seconds 1 }  # the uninstaller continues in a second process
     Assert (-not (Test-Path -LiteralPath $dir1)) 'The user folder is still there.'
     $facts = Get-UserFacts
     Assert (-not $facts.autostart -and $facts.entries -eq 0) 'Autostart or the Apps & Features entry is still there.'

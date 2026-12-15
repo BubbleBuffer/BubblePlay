@@ -376,11 +376,3 @@ function Remove-BubblePlayServices {
     }
     else { Add-Step 'qos' 'planned' "Remove: $($qos.Name -join ', ')." }
 }
-
-# CI only. The account of a GitHub-hosted runner is always an elevated administrator, so there is no unelevated
-# desktop session to run the real installer from. On such a runner, and only when the workflow asks for it, the
-# parent phase behaves as if it were unelevated. The elevated machine phase is never affected, and it still
-# starts through a real RunAs. Nothing about the package, ACL or task checks changes.
-function Test-CiElevatedParent {
-    return ($env:GITHUB_ACTIONS -eq 'true') -and ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') -and ($env:BUBBLEPLAY_SETUP_CI_ELEVATED_PARENT -eq '1')
-}

@@ -189,20 +189,3 @@ function Start-ElevatedStagedSetup([string]$Stage, [string]$ManifestSha256, [str
     if (Test-Path -LiteralPath $notePath -PathType Leaf) { $reason = (Get-Content -LiteralPath $notePath -Raw).Trim() }
     return @{ ExitCode = $child.ExitCode; Reason = $reason }
 }
-
-# CI only (never on a real PC: Test-CiElevatedParent needs the hosted runner and the workflow's switch): the
-# installer test changes one staged file between the copy and the prompt, to prove the check refuses it. A script is
-# swapped for one whose first action is to write a marker file (so the test can tell "refused" from "ran elevated");
-# any other file gets a changed tail.
-function Invoke-CiStageTamper([string]$Stage) {
-    $spec = $env:BUBBLEPLAY_SETUP_CI_TAMPER
-    if (-not $spec -or -not (Test-CiElevatedParent)) { return }
-    foreach ($relative in $spec.Split(';')) {
-        $path = Join-Path $Stage $relative
-        if ($relative -like '*.ps1') {
-            $marker = Join-Path $env:ProgramData 'BubblePlay-ci-tamper-marker.txt'
-            Set-Content -LiteralPath $path -Value "Set-Content -LiteralPath '$marker' -Value 'a swapped script ran'`nexit 0"
-        }
-        else { Add-Content -LiteralPath $path -Value "`n# changed after staging" }
-    }
-}
