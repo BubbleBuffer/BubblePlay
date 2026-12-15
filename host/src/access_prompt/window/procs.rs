@@ -66,14 +66,14 @@ pub(super) unsafe extern "system" fn popup_proc(
             WM_ERASEBKGND => {
                 let dc = HDC(wp.0 as *mut _);
                 let mut rect = RECT::default();
-                let _ = GetClientRect(hwnd, &mut rect);
+                ignore(GetClientRect(hwnd, &mut rect));
                 FillRect(dc, &rect, ui.brush(ui.colours().0));
                 return LRESULT(1);
             }
             WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => {
                 let dc = HDC(wp.0 as *mut _);
-                let _ = SetBkMode(dc, TRANSPARENT);
-                let _ = SetTextColor(dc, ui.text_colour());
+                ignore(SetBkMode(dc, TRANSPARENT));
+                ignore(SetTextColor(dc, ui.text_colour()));
                 return LRESULT(ui.brush(ui.colours().0).0 as isize);
             }
             WM_DPICHANGED => {

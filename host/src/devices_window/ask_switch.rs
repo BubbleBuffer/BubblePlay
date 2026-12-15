@@ -3,6 +3,7 @@
 //! answers every change with a fresh list, which rebuilds the rows.
 
 use super::*;
+use crate::access_prompt::ignore;
 use crate::devices_ui_api::Access;
 
 /// Child ID of the switch in row 0; row `n` is `ID_ASK_BASE + n`.
@@ -56,22 +57,32 @@ impl Ui {
         )
         .ok()?;
         let font = self.fonts.borrow().get(FontKind::Message).0 as usize;
-        let _ = SendMessageW(switch, WM_SETFONT, Some(WPARAM(font)), Some(LPARAM(0)));
+        ignore(SendMessageW(
+            switch,
+            WM_SETFONT,
+            Some(WPARAM(font)),
+            Some(LPARAM(0)),
+        ));
         let state = if asks { BST_CHECKED_ } else { BST_UNCHECKED_ };
-        let _ = SendMessageW(switch, BM_SETCHECK, Some(WPARAM(state)), Some(LPARAM(0)));
+        ignore(SendMessageW(
+            switch,
+            BM_SETCHECK,
+            Some(WPARAM(state)),
+            Some(LPARAM(0)),
+        ));
         Some(switch)
     }
 
     /// Puts the switch in its column of the row whose top edge is `row_top`.
     pub(super) unsafe fn place_ask_switch(&self, switch: HWND, row_top: i32) {
-        let _ = MoveWindow(
+        ignore(MoveWindow(
             switch,
             self.px(352),
             row_top + self.px(12),
             self.px(84),
             self.px(20),
             true,
-        );
+        ));
     }
 
     /// A click on a row's switch sends its new setting. Returns true for the switch's own IDs.
@@ -174,12 +185,12 @@ mod tests {
             };
             assert_eq!(state(0).1, BST_CHECKED_);
             assert_eq!(state(1).1, BST_UNCHECKED_);
-            let _ = SendMessageW(state(1).0, BM_CLICK, None, None);
+            ignore(SendMessageW(state(1).0, BM_CLICK, None, None));
             assert_eq!(
                 received.try_recv().expect("a command"),
                 DevicesCommand::SetAccess("3FWD-8NCH-QX2J-V6LA".into(), Access::Ask)
             );
-            let _ = DestroyWindow(window);
+            ignore(DestroyWindow(window));
             settle();
             ui.release_resources();
         }
@@ -196,16 +207,18 @@ mod tests {
         let (commands, _unused) = std::sync::mpsc::channel();
         // SAFETY: the window is created, captured and destroyed on this thread.
         unsafe {
-            let _ = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            ignore(SetThreadDpiAwarenessContext(
+                DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+            ));
             let ui = Ui::new(shared(commands));
             ui.offscreen.set(true);
             let window = ui.create().expect("window");
-            let _ = ShowWindow(window, SW_SHOWNOACTIVATE);
+            ignore(ShowWindow(window, SW_SHOWNOACTIVATE));
             ui.model.borrow_mut().apply(DevicesEvent::List(rows()));
             ui.sync();
             settle();
             capture(window, &dir.join("devices-list-ask-first.bmp"));
-            let _ = DestroyWindow(window);
+            ignore(DestroyWindow(window));
             settle();
             ui.release_resources();
         }

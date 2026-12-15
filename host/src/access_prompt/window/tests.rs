@@ -44,7 +44,7 @@ unsafe fn text_of(hwnd: HWND, id: i32) -> String {
 
 unsafe fn press(hwnd: HWND, id: i32) {
     let button = GetDlgItem(Some(hwnd), id).expect("button");
-    let _ = SendMessageW(button, BM_CLICK, None, None);
+    ignore(SendMessageW(button, BM_CLICK, None, None));
 }
 
 /// One popup per device that never stack on each other, Deny as the default, and every way out
@@ -77,7 +77,7 @@ fn popups_stack_apart_default_to_deny_and_answer_once() {
             DevicesCommand::AccessAllow("A".into())
         );
         // The X (WM_CLOSE) denies.
-        let _ = SendMessageW(b, WM_CLOSE, None, None);
+        ignore(SendMessageW(b, WM_CLOSE, None, None));
         assert_eq!(
             received.try_recv().expect("deny"),
             DevicesCommand::AccessDeny("B".into())
@@ -87,7 +87,12 @@ fn popups_stack_apart_default_to_deny_and_answer_once() {
         // Esc (IDCANCEL) denies; the host ending the request closes without an answer.
         ui.handle(request("C", "Pixel 8", 30));
         let c = ui.popup_handles()[0].1;
-        let _ = SendMessageW(c, WM_COMMAND, Some(WPARAM(IDCANCEL.0 as usize)), None);
+        ignore(SendMessageW(
+            c,
+            WM_COMMAND,
+            Some(WPARAM(IDCANCEL.0 as usize)),
+            None,
+        ));
         assert_eq!(
             received.try_recv().expect("deny"),
             DevicesCommand::AccessDeny("C".into())
@@ -101,7 +106,7 @@ fn popups_stack_apart_default_to_deny_and_answer_once() {
             received.try_recv().is_err(),
             "ended and timed out send nothing"
         );
-        let _ = DestroyWindow(ui.hidden.get());
+        ignore(DestroyWindow(ui.hidden.get()));
         ui.release_resources();
     }
 }
@@ -128,9 +133,9 @@ fn access_popup_screenshots() {
             for (index, (_, hwnd)) in ui.popup_handles().into_iter().enumerate() {
                 capture(hwnd, &dir.join(format!("access-popup-{theme}-{index}.bmp")));
             }
-            let _ = DestroyWindow(ui.hidden.get());
+            ignore(DestroyWindow(ui.hidden.get()));
             for (_, hwnd) in ui.popup_handles() {
-                let _ = DestroyWindow(hwnd);
+                ignore(DestroyWindow(hwnd));
             }
             settle();
             ui.release_resources();

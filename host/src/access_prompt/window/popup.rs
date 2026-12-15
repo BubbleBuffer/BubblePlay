@@ -15,13 +15,13 @@ impl Ui {
             right: self.px(CLIENT_W),
             bottom: self.px(CLIENT_H),
         };
-        let _ = AdjustWindowRectExForDpi(
+        ignore(AdjustWindowRectExForDpi(
             &mut frame,
             POPUP_STYLE,
             false,
             POPUP_EX_STYLE,
             self.dpi.get(),
-        );
+        ));
         let size = (frame.right - frame.left, frame.bottom - frame.top);
         let (x, y) = popup_origin(self.work_area(), size, slot, self.px(MARGIN), self.px(GAP));
         let extra = if self.offscreen.get() {
@@ -47,6 +47,18 @@ impl Ui {
             tracing::warn!("access popup window could not be created");
             return;
         };
+        self.make_controls(hwnd, instance);
+        self.popups.borrow_mut().push(Popup {
+            id: id.to_owned(),
+            hwnd,
+        });
+        self.apply_theme(hwnd);
+        self.refresh_popup(id);
+        ignore(ShowWindow(hwnd, SW_SHOWNOACTIVATE));
+        self.focus_deny(hwnd);
+    }
+
+    unsafe fn make_controls(&self, hwnd: HWND, instance: HINSTANCE) {
         for (control, class, style, label) in [
             (
                 ID_NAME,
@@ -89,17 +101,14 @@ impl Ui {
                     ID_COUNT => FontKind::Semi13,
                     _ => FontKind::Message,
                 };
-                let _ = SendMessageW(child, WM_SETFONT, Some(self.font(kind)), Some(LPARAM(1)));
+                ignore(SendMessageW(
+                    child,
+                    WM_SETFONT,
+                    Some(self.font(kind)),
+                    Some(LPARAM(1)),
+                ));
             }
         }
-        self.popups.borrow_mut().push(Popup {
-            id: id.to_owned(),
-            hwnd,
-        });
-        self.apply_theme(hwnd);
-        self.refresh_popup(id);
-        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-        self.focus_deny(hwnd);
     }
 
     pub(super) unsafe fn work_area(&self) -> [i32; 4] {
@@ -127,7 +136,7 @@ impl Ui {
     pub(super) unsafe fn on_dpi_changed(&self, hwnd: HWND, dpi: u32, suggested: RECT) {
         self.dpi.set(dpi.max(96));
         self.make_fonts();
-        let _ = SetWindowPos(
+        ignore(SetWindowPos(
             hwnd,
             None,
             suggested.left,
@@ -135,27 +144,32 @@ impl Ui {
             suggested.right - suggested.left,
             suggested.bottom - suggested.top,
             SWP_NOZORDER | SWP_NOACTIVATE,
-        );
+        ));
         for (_, popup) in self.popup_handles() {
             for control in [ID_NAME, ID_COUNT, ID_ALLOW, ID_DENY] {
                 let Ok(child) = GetDlgItem(Some(popup), control) else {
                     continue;
                 };
                 let [x, y, width, height] = place(control);
-                let _ = MoveWindow(
+                ignore(MoveWindow(
                     child,
                     self.px(x),
                     self.px(y),
                     self.px(width),
                     self.px(height),
                     true,
-                );
+                ));
                 let kind = match control {
                     ID_NAME => FontKind::Semi20,
                     ID_COUNT => FontKind::Semi13,
                     _ => FontKind::Message,
                 };
-                let _ = SendMessageW(child, WM_SETFONT, Some(self.font(kind)), Some(LPARAM(1)));
+                ignore(SendMessageW(
+                    child,
+                    WM_SETFONT,
+                    Some(self.font(kind)),
+                    Some(LPARAM(1)),
+                ));
             }
         }
     }

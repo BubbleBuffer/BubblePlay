@@ -45,7 +45,7 @@ impl Ui {
             {
                 light = u32::from_le_bytes(value) != 0;
             }
-            let _ = RegCloseKey(key);
+            ignore(RegCloseKey(key));
         }
         self.system_dark.set(!light);
     }
@@ -82,7 +82,7 @@ impl Ui {
     pub(super) unsafe fn make_fonts(&self) {
         let mut fonts = self.fonts.borrow_mut();
         for font in fonts.values() {
-            let _ = DeleteObject((*font).into());
+            ignore(DeleteObject((*font).into()));
         }
         fonts.clear();
         let message = message_font_logfont(self.dpi.get());
@@ -111,22 +111,22 @@ impl Ui {
 
     pub(super) unsafe fn release_resources(&self) {
         for (_, font) in self.fonts.borrow_mut().drain() {
-            let _ = DeleteObject(font.into());
+            ignore(DeleteObject(font.into()));
         }
         for (_, brush) in self.brushes.borrow_mut().drain() {
-            let _ = DeleteObject(brush.into());
+            ignore(DeleteObject(brush.into()));
         }
     }
 
     /// Dark title bar and dark buttons when the apps theme is dark.
     pub(super) unsafe fn apply_theme(&self, hwnd: HWND) {
         let dark = i32::from(self.dark());
-        let _ = DwmSetWindowAttribute(
+        ignore(DwmSetWindowAttribute(
             hwnd,
             DWMWA_USE_IMMERSIVE_DARK_MODE,
             std::ptr::addr_of!(dark).cast(),
             std::mem::size_of::<i32>() as u32,
-        );
+        ));
         for id in [ID_ALLOW, ID_DENY] {
             if let Ok(button) = GetDlgItem(Some(hwnd), id) {
                 let theme = if self.dark() {
@@ -134,9 +134,9 @@ impl Ui {
                 } else {
                     w!("Explorer")
                 };
-                let _ = SetWindowTheme(button, theme, PCWSTR::null());
+                ignore(SetWindowTheme(button, theme, PCWSTR::null()));
             }
         }
-        let _ = InvalidateRect(Some(hwnd), None, true);
+        ignore(InvalidateRect(Some(hwnd), None, true));
     }
 }

@@ -41,6 +41,7 @@ mod theme;
 
 use procs::{host_proc, popup_proc};
 
+use super::ignore;
 use super::model::{popup_origin, Answer, Change, Prompts, DEFAULT_ANSWER};
 use crate::devices_ui_api::{DevicesCommand, DevicesEvent};
 use crate::devices_window::{
@@ -102,14 +103,14 @@ impl Shared {
         let hidden = self.hidden.load(Ordering::Acquire);
         if hidden != 0 {
             // SAFETY: posting to a window of another thread is allowed; a dead handle just fails.
-            let _ = unsafe {
+            ignore(unsafe {
                 PostMessageW(
                     Some(HWND(hidden as *mut _)),
                     WM_APP_EVENT,
                     WPARAM(0),
                     LPARAM(0),
                 )
-            };
+            });
         }
     }
 }
@@ -142,15 +143,17 @@ pub(super) fn prompt_thread(shared: Arc<Shared>, ready: Sender<()>) {
     // SAFETY: everything below is created, pumped and destroyed on this thread; `ui` outlives
     // the message loop and is reached from the window procedures only through user data.
     unsafe {
-        let _ = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        ignore(SetThreadDpiAwarenessContext(
+            DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+        ));
         let ui = Ui::new(Arc::clone(&shared));
         let Some(hidden) = ui.create_hidden() else {
             tracing::warn!("access popup thread could not create its window");
-            let _ = ready.send(());
+            ignore(ready.send(()));
             return;
         };
         shared.hidden.store(hidden.0 as isize, Ordering::Release);
-        let _ = ready.send(());
+        ignore(ready.send(()));
         ui.apply_pending();
         ui.pump();
         shared.hidden.store(0, Ordering::Release);
@@ -245,7 +248,7 @@ impl Ui {
         match change {
             Some(Change::Opened(id)) => {
                 self.open_popup(&id);
-                let _ = SetTimer(Some(self.hidden.get()), TIMER_ID, TICK_MS, None);
+                ignore(SetTimer(Some(self.hidden.get()), TIMER_ID, TICK_MS, None));
             }
             Some(Change::Refreshed(id)) => self.refresh_popup(&id),
             Some(Change::Closed(id)) => self.close_popup(&id),
@@ -283,7 +286,7 @@ impl Ui {
 
     unsafe fn focus_deny(&self, hwnd: HWND) {
         if let Ok(deny) = GetDlgItem(Some(hwnd), ID_DENY) {
-            let _ = SetFocus(Some(deny));
+            ignore(SetFocus(Some(deny)));
         }
     }
 
@@ -314,7 +317,7 @@ impl Ui {
             let length = GetWindowTextW(child, &mut current) as usize;
             if String::from_utf16_lossy(&current[..length]) != text {
                 let wide_text = wide(&text);
-                let _ = SetWindowTextW(child, PCWSTR(wide_text.as_ptr()));
+                ignore(SetWindowTextW(child, PCWSTR(wide_text.as_ptr())));
             }
         }
     }
@@ -326,10 +329,10 @@ impl Ui {
             at.map(|at| popups.remove(at).hwnd)
         };
         if let Some(hwnd) = hwnd {
-            let _ = DestroyWindow(hwnd);
+            ignore(DestroyWindow(hwnd));
         }
         if self.model.borrow().is_empty() {
-            let _ = KillTimer(Some(self.hidden.get()), TIMER_ID);
+            ignore(KillTimer(Some(self.hidden.get()), TIMER_ID));
         }
     }
 
@@ -338,7 +341,7 @@ impl Ui {
         let Some(id) = self.id_of(hwnd) else { return };
         let command = self.model.borrow_mut().answer(&id, answer);
         if let Some(command) = command {
-            let _ = self.shared.commands.send(command);
+            ignore(self.shared.commands.send(command));
         }
         self.close_popup(&id);
     }
@@ -364,7 +367,7 @@ impl Ui {
                 .iter()
                 .any(|(_, popup)| IsDialogMessageW(*popup, &msg).as_bool());
             if !handled {
-                let _ = TranslateMessage(&msg);
+                ignore(TranslateMessage(&msg));
                 DispatchMessageW(&msg);
             }
         }

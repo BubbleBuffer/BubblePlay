@@ -20,7 +20,10 @@ mod model;
 mod tests;
 mod window;
 
-pub use model::{popup_origin, Answer, Change, Prompt, Prompts, DEFAULT_ANSWER};
+pub use model::{popup_capacity, popup_origin, Answer, Change, Prompt, Prompts, DEFAULT_ANSWER};
+
+/// Drops a result on purpose: a failed Win32 call here has nothing left to undo.
+pub(crate) fn ignore<T>(_value: T) {}
 
 /// The access popups. Events go in through [`DevicesUi::show`]; answers leave on the command
 /// channel the Devices window uses.
@@ -39,7 +42,7 @@ impl AccessPrompt {
             .name("access-prompt".into())
             .spawn(move || window::prompt_thread(thread_shared, ready_tx));
         if spawned.is_ok() {
-            let _ = ready_rx.recv_timeout(Duration::from_secs(2));
+            ignore(ready_rx.recv_timeout(Duration::from_secs(2)));
         }
         Self { shared }
     }

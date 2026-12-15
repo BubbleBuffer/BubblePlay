@@ -125,9 +125,18 @@ impl Prompts {
     }
 }
 
+/// How many popups fit in the work area `[left, top, right, bottom]` without covering each other.
+pub fn popup_capacity(work: [i32; 4], size: (i32, i32), margin: i32, gap: i32) -> usize {
+    let [left, top, right, bottom] = work;
+    let rows = ((bottom - top - 2 * margin + gap) / (size.1 + gap)).max(1);
+    let columns = ((right - left - 2 * margin + gap) / (size.0 + gap)).max(1);
+    (rows * columns) as usize
+}
+
 /// Top-left of the popup in `slot`, in screen pixels. Popups stack upward from the bottom-right
 /// corner of the work area `[left, top, right, bottom]`; when a column is full the next slot
-/// starts a column to the left, so no two popups overlap.
+/// starts a column to the left. Up to [`popup_capacity`] popups never overlap; beyond that the
+/// next round starts again at the corner, shifted a little so the title bars stay visible.
 pub fn popup_origin(
     work: [i32; 4],
     size: (i32, i32),
@@ -137,9 +146,12 @@ pub fn popup_origin(
 ) -> (i32, i32) {
     let [left, top, right, bottom] = work;
     let (width, height) = size;
-    let per_column = ((bottom - top - 2 * margin + gap) / (height + gap)).max(1) as usize;
-    let (column, row) = ((slot / per_column) as i32, (slot % per_column) as i32);
-    let x = (right - margin - width - column * (width + gap)).max(left);
-    let y = (bottom - margin - (row + 1) * height - row * gap).max(top);
+    let capacity = popup_capacity(work, size, margin, gap);
+    let (round, slot) = ((slot / capacity) as i32, slot % capacity);
+    let rows = ((bottom - top - 2 * margin + gap) / (height + gap)).max(1) as usize;
+    let (column, row) = ((slot / rows) as i32, (slot % rows) as i32);
+    let shift = round * 2 * margin;
+    let x = (right - margin - width - column * (width + gap) - shift).max(left);
+    let y = (bottom - margin - (row + 1) * height - row * gap - shift).max(top);
     (x, y)
 }

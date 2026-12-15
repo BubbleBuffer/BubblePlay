@@ -86,22 +86,27 @@ fn the_countdown_closes_a_popup_without_answering() {
 }
 
 #[test]
-fn popups_never_overlap_on_a_big_or_a_small_screen() {
+fn popups_never_overlap_up_to_what_the_screen_holds() {
     let (width, height, margin, gap) = (380, 160, 16, 8);
     for work in [[0, 0, 1920, 1040], [0, 0, 800, 400]] {
-        let boxes: Vec<(i32, i32)> = (0..12)
-            .map(|slot| popup_origin(work, (width, height), slot, margin, gap))
+        let size = (width, height);
+        let capacity = popup_capacity(work, size, margin, gap);
+        assert!(capacity >= 4, "{work:?} holds {capacity}");
+        let boxes: Vec<(i32, i32)> = (0..capacity)
+            .map(|slot| popup_origin(work, size, slot, margin, gap))
             .collect();
         for (a, &(ax, ay)) in boxes.iter().enumerate() {
             assert!(ax >= work[0] && ay >= work[1], "{work:?} slot {a}");
             for &(bx, by) in &boxes[a + 1..] {
                 let apart =
                     ax + width <= bx || bx + width <= ax || ay + height <= by || by + height <= ay;
-                assert!(
-                    apart,
-                    "{work:?}: popups at ({ax},{ay}) and ({bx},{by}) overlap"
-                );
+                assert!(apart, "{work:?}: ({ax},{ay}) and ({bx},{by}) overlap");
             }
         }
+        // One more than fits starts a new round, offset from the first.
+        assert_ne!(
+            popup_origin(work, size, capacity, margin, gap),
+            popup_origin(work, size, 0, margin, gap)
+        );
     }
 }
