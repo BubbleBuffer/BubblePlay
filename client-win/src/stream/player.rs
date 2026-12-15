@@ -45,10 +45,10 @@ use super::{
 };
 use crate::{
     audio::{AudioPlayer, OutputMode},
+    input::CaptureSnapshot,
     media::{Codec, DecodedFrame, MediaRuntime, MediaStats, NoHardwareVideoDecoder, VideoRenderer},
     model::{Action, AppState, Session, StreamMode, ViewerSettings},
     net::{self, DecoderFeedback, InputLink, NetConfig, ViewerAuth},
-    input::CaptureSnapshot,
     surface::{InputCapture, Rect},
 };
 
@@ -148,9 +148,19 @@ fn create_device_on(driver: D3D_DRIVER_TYPE) -> Result<ID3D11Device> {
 }
 
 fn pick_codec(device: &ID3D11Device, transport: net::TransportChoice) -> Result<Codec> {
-    let available = |codec| -> Result<bool> {
+    let mut failed: Vec<String> = Vec::new();
+    let mut available = |codec: Codec| -> Result<bool> {
         match crate::media::hardware_decoder_available(codec, device) {
-            Err(error) if error.is::<NoHardwareVideoDecoder>() => Ok(false),
+            Err(error) if error.is::<NoHardwareVideoDecoder>() => {
+                if crate::media::soft_decode_enabled(codec) {
+                    return Ok(true);
+                }
+                let check = error
+                    .downcast_ref::<NoHardwareVideoDecoder>()
+                    .map_or("unknown check", NoHardwareVideoDecoder::failed_check);
+                failed.push(format!("{} failed the {check} check", codec.name()));
+                Ok(false)
+            }
             other => other,
         }
     };
@@ -160,11 +170,12 @@ fn pick_codec(device: &ID3D11Device, transport: net::TransportChoice) -> Result<
     if available(Codec::H264)? {
         return Ok(Codec::H264);
     }
-    Err(NoHardwareVideoDecoder {
+    let adapter = crate::media::adapter_name(device);
+    Err(anyhow::Error::new(NoHardwareVideoDecoder {
         codec: Codec::H264,
         reason: "the session adapter has no usable D3D11/NV12 decoder",
-    }
-    .into())
+    })
+    .context(format!("adapter {adapter}: {}", failed.join(", "))))
 }
 
 impl StreamSession {
@@ -296,8 +307,9 @@ impl StreamSession {
                 let shared = shared.clone();
                 let on_change = on_change.clone();
                 move || {
-                    let result = net::run_guarded(config, event_tx, feedback_rx, stop.clone(), transport)
-                        .map_err(anyhow::Error::new);
+                    let result =
+                        net::run_guarded(config, event_tx, feedback_rx, stop.clone(), transport)
+                            .map_err(anyhow::Error::new);
                     if let Err(error) = &result {
                         lock(&shared.errors).push(format!("network: {error:#}"));
                         stop.store(true, Ordering::Release);
@@ -614,3 +626,23 @@ impl From<crate::model::StreamMode> for crate::input::Mode {
 
 #[allow(unused)]
 fn _assert_capture(_: &dyn InputCapture) {}
+
+#[cfg(test)]
+mod decoder_tests {
+    use super::*;
+
+    /// A machine without a decoder gets an error that says which check failed, for which codec
+    /// and on which adapter, so the app log can name them. WARP has no GPU video decoder.
+    #[test]
+    fn a_missing_decoder_error_names_the_adapter_the_codec_and_the_failed_check() {
+        let device = create_device_on(D3D_DRIVER_TYPE_WARP).expect("WARP device");
+        let error =
+            pick_codec(&device, net::TransportChoice::Wss).expect_err("WARP decodes no H.264");
+        assert!(error.is::<NoHardwareVideoDecoder>());
+        let text = format!("{error:#}");
+        let adapter = crate::media::adapter_name(&device);
+        assert!(text.contains(&format!("adapter {adapter}")), "{text}");
+        assert!(text.contains("H.264 failed the"), "{text}");
+        assert!(text.contains("check"), "{text}");
+    }
+}

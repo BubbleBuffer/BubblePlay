@@ -635,6 +635,14 @@ impl AppBackend {
             let (problem, error) = if lower.contains("pc key changed") {
                 (Some(PcProblem::KeyChanged), ConnError::PcKeyChanged)
             } else if lower.contains("decoder") {
+                // The dialog shows the short form; the log keeps the failed check, the codec
+                // and the adapter name from the error text.
+                crate::applog::error(
+                    Some(pc_id),
+                    "session::decoder",
+                    "No hardware decoder for H.264",
+                    &text,
+                );
                 (
                     None,
                     ConnError::NoHardwareDecoder {

@@ -23,7 +23,7 @@ use windows::{
                 D3D11_DECODER_PROFILE_H264_VLD_FGT, D3D11_DECODER_PROFILE_H264_VLD_NOFGT,
                 D3D11_DECODER_PROFILE_HEVC_VLD_MAIN, D3D11_TEXTURE2D_DESC,
             },
-            Dxgi::Common::DXGI_FORMAT_NV12,
+            Dxgi::{Common::DXGI_FORMAT_NV12, IDXGIDevice},
         },
         Media::MediaFoundation::*,
         System::{Com::CoTaskMemFree, Variant::VARIANT},
@@ -43,6 +43,33 @@ pub enum CodecRequest {
 pub struct NoHardwareVideoDecoder {
     pub codec: Codec,
     pub reason: &'static str,
+}
+
+impl NoHardwareVideoDecoder {
+    /// Which of the two decoder checks failed: the driver's NV12 decode profile (checked
+    /// first) or an installed D3D11-aware decoder MFT.
+    pub fn failed_check(&self) -> &'static str {
+        if self.reason.contains("decode profile") {
+            "driver NV12 decode profile"
+        } else {
+            "D3D11-aware decoder MFT"
+        }
+    }
+}
+
+/// The name of the graphics adapter a D3D11 device runs on, for diagnostics.
+pub fn adapter_name(device: &ID3D11Device) -> String {
+    let name = || -> Result<String> {
+        let dxgi: IDXGIDevice = device.cast()?;
+        let desc = unsafe { dxgi.GetAdapter()?.GetDesc()? };
+        let end = desc
+            .Description
+            .iter()
+            .position(|c| *c == 0)
+            .unwrap_or(desc.Description.len());
+        Ok(String::from_utf16_lossy(&desc.Description[..end]))
+    };
+    name().unwrap_or_else(|error| format!("unknown adapter ({error})"))
 }
 
 impl fmt::Display for NoHardwareVideoDecoder {
@@ -537,7 +564,7 @@ impl MfBackend {
 
 /// Prefer the valid display region, then the geometric aperture, then the full
 /// coded frame. Malformed aperture metadata must not silently display padding.
-unsafe fn output_source_rect(output: &IMFMediaType) -> Result<RECT> {
+pub(super) unsafe fn output_source_rect(output: &IMFMediaType) -> Result<RECT> {
     let frame_size = output
         .GetUINT64(&MF_MT_FRAME_SIZE)
         .context("negotiated NV12 output has no MF_MT_FRAME_SIZE")?;
