@@ -15,6 +15,7 @@ Each paired device has an access setting, chosen by the PC's owner: **Unattended
   - `open` device: admitted at once.
   - `ask` device, viewer without the `approval-v1` capability: the session ends with the existing ctl error `cap-missing` ("PC refused the session" in older viewers). It is never let in.
   - `ask` device, viewer with `approval-v1`: admitted at once only when the viewer's first ctl `caps` carries the current resume token; otherwise the PC shows the popup and the connection waits.
+- Nothing a waiting device sends in `caps` is applied before the owner allowed it, not its name and not its capabilities (the first `caps` is applied on admission). The popup shows the name as stored on the PC.
 - Until admitted, the host drops every endpoint message except `ping`, `pong`, `bye` and `caps`: no `offer`, `ice`, `answer`, media start (WebRTC or WSS), input, clipboard, files, previews, window list, log upload or monitor list. `viewer_epoch()` and `viewer_has_cap()` answer nothing, so the epoch-scoped media and file sockets on the relay are refused as well. This one check sits in `HostProtocol::consume`, which every transport passes through.
 
 ## Messages (ctl, relay unchanged)
@@ -39,7 +40,7 @@ The Devices window lists an **Ask first** check box in every device row. It show
 
 ## Reconnects
 
-On Allow the host mints a random 128-bit resume token and binds it, in memory only, to the device ID and public key. It travels only inside the encrypted ctl channel. The viewer keeps it for its automatic reconnects of the same session and sends it in the first `caps`. The host accepts it while the session is live and for 60 seconds after it dropped, then forgets it. Each accepted resume rotates the token. A `bye` (the viewer leaving on purpose), a revoke, a host restart or a different device ends the token. A new connection from the user (no token) asks again.
+On Allow the host mints a random 128-bit resume token and binds it, in memory only, to the device ID and public key. It travels only inside the encrypted ctl channel. The viewer keeps it for its automatic reconnects of the same session and sends it in the first `caps`. The host accepts it while the session is live and for 60 seconds after it dropped, then forgets it. Each accepted resume rotates the token. A `bye` (the viewer leaving on purpose), a revoke, a Deny or no answer, any change of the device's access setting, a host restart or a different device ends the token. A new connection from the user (no token) asks again.
 
 ## Windows viewer
 
@@ -48,3 +49,16 @@ On Allow the host mints a random 128-bit resume token and binds it, in memory on
 ## Revoke
 
 Unchanged: a revoked device is removed and its live session ends.
+
+## Accepted limits
+
+- On the lock screen, or with nobody signed in, the popup cannot be seen or answered (the host runs in the user's session), so the request ends as no answer.
+- The popup is topmost but does not take the focus, so typing is never swallowed by it. Over an exclusive fullscreen app it may stay hidden and then ends as no answer.
+- A session that is already admitted can click Allow for another device's popup, because it can send input to the desktop.
+- The pipe commands `accessAllow` and `accessDeny` exist only in end-to-end test builds (feature `test-hooks`); a shipped build has no way to answer a request except the popup, and the release package check fails if the binaries name them.
+
+## Storage, uninstall and downgrade
+
+- The setting is the `access` field of `%LOCALAPPDATA%\BubblePlay\trusted-devices.json` (DPAPI-protected, written only by the host).
+- Uninstalling with "keep data" (the default; a silent uninstall also keeps it) leaves `%LOCALAPPDATA%\BubblePlay` alone, so the file and the settings stay; only `/REMOVEDATA` deletes it ([installer and updates](../installer-and-updates.md)).
+- A host from before this change refuses a list that contains `access` (the entries reject unknown fields). It reports "not a valid trusted device list; the file was left unchanged" and does not start, and the file is not replaced or emptied. Updating again restores it. Setting a device back to unattended removes the field again.
