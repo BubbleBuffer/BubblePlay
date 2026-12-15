@@ -33,3 +33,7 @@
 
 # One Revoke button per device row, each for its own device.
 [this-pc] look-alike Revoke
+
+# The settings panel picks values (quality, scroll speed, default monitor, keyboard lock) with the
+# same ActIntent the strip's commands use; the strip button and the panel row never repeat a setting.
+[session-settings] toggle-shadow ActIntent
