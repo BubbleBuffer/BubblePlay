@@ -375,7 +375,7 @@ fn states() -> BTreeMap<&'static str, AppState> {
         audio_controls_available: true,
         clipboard_pending: false,
         files: FilesState {
-            capable: false,
+            capable: true,
             available: false,
             status: None,
             offer: Some(FileOffer {
