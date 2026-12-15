@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import 'backend/channel.dart';
+import 'last_used_store.dart';
 import 'logging/app_log.dart';
 import 'model/model.dart' as model;
 import 'presence/presence_service.dart';
@@ -15,15 +16,19 @@ class AppController extends ChangeNotifier {
   AppController(
     this._channel, {
     PresenceService? presence,
+    LastUsedStore? lastUsed,
     this.presenceInterval = const Duration(seconds: 30),
     this.waitTick = const Duration(seconds: 1),
-  }) : _presence = presence { // ignore: prefer_initializing_formals
+  }) : _presence = presence, // ignore: prefer_initializing_formals
+       _lastUsed = lastUsed,
+       _lastConnectedPcId = lastUsed?.read() {
     _subscription = _channel.changes.listen((_) => refresh());
   }
 
   final AppChannel _channel;
   late final StreamSubscription<void> _subscription;
   final PresenceService? _presence;
+  final LastUsedStore? _lastUsed;
 
   /// How often a waiting pairing or approval re-reads the core for its counted seconds; null
   /// turns the refresh off (widget tests, where a periodic timer outlives the test body).
@@ -46,8 +51,8 @@ class AppController extends ChangeNotifier {
   /// The latest snapshot; null only until the first one arrives.
   model.AppState? get state => _state;
 
-  /// The PC this device last asked to connect to since the app started; the core carries no
-  /// time of last use, so the list falls back to its own order without it.
+  /// The PC a session last really connected to, kept over restarts; the core carries no time of
+  /// last use, so the list falls back to its own order without it.
   String? get lastConnectedPcId => _lastConnectedPcId;
 
   /// Set when the core could not be reached or answered something unreadable.
@@ -60,6 +65,7 @@ class AppController extends ChangeNotifier {
       final next = model.AppState.fromJson(jsonDecode(text));
       if (_disposed) return;
       _core = next;
+      _noteLastUsed(next);
       _state = _overlay(next);
       _error = null;
       _lastErrorText = null;
@@ -180,9 +186,23 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  /// A live session makes its PC the last used one; a PC that is no longer in the list (forgotten
+  /// here or elsewhere) is dropped. A try that failed never gets here as a live session.
+  void _noteLastUsed(model.AppState next) {
+    final session = next.session;
+    String? id = _lastConnectedPcId;
+    if (session != null && session.link is model.Live) {
+      id = session.pcId;
+    } else if (id != null && !next.pcs.any((pc) => pc.id == id)) {
+      id = null;
+    }
+    if (id == _lastConnectedPcId) return;
+    _lastConnectedPcId = id;
+    unawaited(_lastUsed?.write(id) ?? Future<void>.value());
+  }
+
   /// Sends [action] to the core. Its effect arrives as a later snapshot.
   Future<void> act(model.Action action) async {
-    if (action is model.Connect) _lastConnectedPcId = action.pcId;
     try {
       await _channel.act(jsonEncode(action.toJson()));
     } catch (e) {

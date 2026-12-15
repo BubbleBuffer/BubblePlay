@@ -95,7 +95,8 @@ class ConnectPane extends StatelessWidget {
 }
 
 /// One of Your PCs. Wide: a Connect button (accent on the last used PC) and the more menu.
-/// Narrow: the row connects, and the more menu is its only button.
+/// Narrow: the Connect button sits under the row, full width, and the more menu is the row's
+/// only button.
 class PcRow extends StatelessWidget {
   const PcRow({
     super.key,
