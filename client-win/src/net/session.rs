@@ -51,8 +51,10 @@ use bp_device_key::phase2::PairingCode;
 use bp_device_key::DeviceId;
 use str0m::{Event as RtcEvent, IceConnectionState};
 
+mod approval;
 mod drain;
 mod inbound;
+use drain::logs_may_drain;
 use inbound::{classify, relay_error};
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
@@ -292,6 +294,8 @@ struct Session {
     pending_keyframe: Option<String>,
     remembered_rtc_failure: bool,
     rtp_ingress: super::webrtc::ingress::Ingress,
+    /// Ask-first access: the resume token of this run and whether the PC asks (memory only).
+    ask: super::approval::Ask,
 }
 
 impl Session {
@@ -327,6 +331,7 @@ impl Session {
             pending_keyframe: None,
             remembered_rtc_failure: false,
             rtp_ingress: super::webrtc::ingress::Ingress::new(Instant::now()),
+            ask: Default::default(),
         }
     }
 
@@ -422,13 +427,16 @@ impl Session {
             .map_err(device_keys)?;
         signal.send_plain(finish).await?;
         signal.ctl = Some(established.ctl);
+        // The PC may ask its owner first; `auth-hello` keeps its own list.
+        let ctl_caps: Vec<&str> = caps.iter().copied().chain([super::approval::CAP_APPROVAL]).collect();
         signal
-            .send(p2::viewer_caps(caps, &p2::computer_name()))
+            .send(self.ask.caps_message(p2::viewer_caps(&ctl_caps, &p2::computer_name())))
             .await?;
         let first = self
             .handshake(await_ctl(signal_rx, signal, &self.stats))
             .await?;
         let peer_caps = p2::check_caps(&first, webrtc).map_err(device_keys)?;
+        self.await_approval(signal, signal_rx, &peer_caps).await?;
         Ok((established.h, established.pc_public, peer_caps))
     }
 
@@ -850,6 +858,7 @@ impl Session {
             }
         }
         if matches!(result, Err(Halt::Stop)) {
+            self.say_bye(&mut link.signal).await;
             if let Some(rx) = media_rx.as_mut() {
                 self.shutdown(link, &mut signal_rx, rx).await;
             } else {
@@ -2265,25 +2274,6 @@ fn is_monitor_transition(value: &Value) -> bool {
         value["reason"].as_str(),
         Some("monitor-switch" | "monitor-switched")
     )
-}
-
-/// Log and feedback messages go last: a loop turn that wrote or still holds control or input
-/// work writes none. Video recovery (a pending keyframe request) never silences the log.
-fn logs_may_drain(controls_sent: bool, input_busy: bool) -> bool {
-    !(controls_sent || input_busy)
-}
-
-#[cfg(test)]
-mod log_priority_tests {
-    use super::logs_may_drain;
-
-    #[test]
-    fn control_and_input_work_hold_logs_back_but_video_recovery_does_not() {
-        assert!(logs_may_drain(false, false));
-        assert!(!logs_may_drain(true, false));
-        assert!(!logs_may_drain(false, true));
-        assert!(!logs_may_drain(true, true));
-    }
 }
 
 #[cfg(test)]

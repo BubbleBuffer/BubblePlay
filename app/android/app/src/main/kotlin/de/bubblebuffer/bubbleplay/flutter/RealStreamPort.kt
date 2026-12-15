@@ -4,6 +4,7 @@ import android.view.Surface
 import de.bubblebuffer.bubbleplay.input.RemoteInput
 import de.bubblebuffer.bubbleplay.keys.DeviceKey
 import de.bubblebuffer.bubbleplay.log.BpLog
+import de.bubblebuffer.bubbleplay.net.ApprovalState
 import de.bubblebuffer.bubbleplay.net.BackgroundGrace
 import de.bubblebuffer.bubbleplay.net.ServerConfig
 import de.bubblebuffer.bubbleplay.net.Session
@@ -65,6 +66,7 @@ internal object RealStreamOpener : StreamOpener {
         }
 
         override fun onBackgroundExpired() = events.onBackgroundExpired()
+        override fun onApproval(state: ApprovalState) = events.onApproval(state)
 
         override fun onInputLost() {
             // The host drops held input with its session; mirror that so nothing stays down.

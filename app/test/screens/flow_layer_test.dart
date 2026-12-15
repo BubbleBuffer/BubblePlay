@@ -365,17 +365,35 @@ void main() {
       expect(app.actions.single, 'CancelFlow');
     });
 
-    testWidgets('approval falls back to Not available yet', (tester) async {
+    testWidgets('an ask-first connect waits, and Cancel stops it', (tester) async {
       final app = await pumpApp(tester, contractState('approval'));
-      expect(find.text('Not available yet'), findsOneWidget);
+      expect(find.text('Waiting for the PC to allow this'), findsOneWidget);
       expect(
-        find.text('This step needs streaming, which this version does not have.'),
+        find.descendant(of: find.byType(FlowLayer), matching: find.text('Studio')),
         findsOneWidget,
       );
-      await tester.tap(find.text('Close'));
+      expect(find.text('Try again'), findsNothing);
+      await tester.tap(find.text('Cancel'));
       await tester.pump();
       expect(app.actions.single, 'CancelFlow');
     });
+
+    // A PC that said no and a PC nobody answered for are two outcomes with their own words; both retry.
+    for (final (fixture, title) in [
+      ('approval_denied', 'Not allowed'),
+      ('approval_timed_out', 'No answer'),
+    ]) {
+      testWidgets('an ask-first connect that ended, $fixture, says $title and offers Try again', (
+        tester,
+      ) async {
+        final app = await pumpApp(tester, contractState(fixture));
+        expect(find.text(title), findsOneWidget);
+        expect(find.text('Waiting for the PC to allow this'), findsNothing);
+        await tester.tap(find.text('Try again'));
+        await tester.pump();
+        expect(app.actions.single, 'Retry');
+      });
+    }
   });
 
   group('pairing on a phone', () {

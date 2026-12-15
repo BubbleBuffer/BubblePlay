@@ -2,6 +2,7 @@ package de.bubblebuffer.bubbleplay.flutter
 
 import de.bubblebuffer.bubbleplay.auth.PairLink
 import de.bubblebuffer.bubbleplay.keys.DeviceKey
+import de.bubblebuffer.bubbleplay.net.ApprovalState
 import de.bubblebuffer.bubbleplay.net.PairingListener
 import de.bubblebuffer.bubbleplay.net.Session
 import de.bubblebuffer.bubbleplay.pcs.PcEntry
@@ -114,6 +115,51 @@ class AppBackendStreamTest {
         // The expired session's late events do nothing to the new one.
         events.onBackgroundExpired()
         assertFalse(noSession())
+    }
+
+    private fun approval() = JSONObject(backend.snapshot()).getJSONObject("flow").getJSONObject("Approval")
+
+    @Test
+    fun whileThePcAsksItsOwnerTheApprovalFlowShowsInsteadOfTheSessionAndAllowBringsTheSessionBack() {
+        val events = connect()
+        events.onApproval(ApprovalState.Waiting(30))
+        assertTrue(noSession())
+        assertEquals("Waiting", approval().getString("outcome"))
+        assertEquals(pcId, approval().getString("pc_id"))
+        // The held session still takes the stream's events.
+        events.onSoundCapability(true)
+        events.onApproval(ApprovalState.Allowed("tok"))
+        assertTrue(JSONObject(backend.snapshot()).isNull("flow"))
+        assertTrue(session().getBoolean("audio_controls_available"))
+    }
+
+    @Test
+    fun cancelWhileWaitingClosesTheSessionSoThePcHearsBye() {
+        val events = connect()
+        events.onApproval(ApprovalState.Waiting(30))
+        backend.act("\"CancelFlow\"")
+        assertEquals("close", host.log.last())
+        assertTrue(noSession())
+        assertTrue(JSONObject(backend.snapshot()).isNull("flow"))
+        // A late answer of the cancelled attempt changes nothing.
+        events.onApproval(ApprovalState.Allowed("tok"))
+        assertTrue(noSession())
+    }
+
+    @Test
+    fun anOwnerAnswerOfNoOrNoAnswerShowsItsOutcomeAndEndsTheSession() {
+        for ((state, outcome) in listOf(ApprovalState.Denied(15) to "Denied", ApprovalState.TimedOut(15) to "TimedOut")) {
+            val events = connect()
+            events.onApproval(ApprovalState.Waiting(30))
+            events.onApproval(state)
+            assertTrue(noSession())
+            assertEquals("close", host.log.last())
+            val shown = approval().get("outcome")
+            if (outcome == "Denied") assertEquals("Pc", (shown as JSONObject).getJSONObject("Denied").getString("by"))
+            else assertEquals(outcome, shown)
+            backend.act("\"CancelFlow\"")
+            assertTrue(JSONObject(backend.snapshot()).isNull("flow"))
+        }
     }
 
     @Test

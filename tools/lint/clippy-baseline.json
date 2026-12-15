@@ -311,8 +311,12 @@
     "clippy::let_underscore_must_use": 1
   },
   "host/src/devices_window.rs": {
-    "clippy::too_many_lines": 6,
-    "clippy::let_underscore_must_use": 62
+    "clippy::too_many_lines": 5,
+    "clippy::let_underscore_must_use": 54
+  },
+  "host/src/devices_window/shots.rs": {
+    "clippy::too_many_lines": 1,
+    "clippy::let_underscore_must_use": 8
   },
   "host/src/dk_host.rs": {
     "clippy::cognitive_complexity": 5,

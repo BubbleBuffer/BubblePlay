@@ -50,6 +50,15 @@ internal object StateJson {
         ),
     )
 
+    /** The PC asks its owner before it lets this device in (`Flow::Approval`); [outcome] as for [pairConfirm]. */
+    fun approval(pcId: String, waitingSecs: Int, outcome: Any): JSONObject =
+        tagged("Approval", obj("pc_id" to pcId, "waiting_secs" to waitingSecs, "outcome" to outcome))
+
+    /** A copy of a waiting flow (`PairConfirm` or `Approval`) with its counted seconds. */
+    fun counted(flow: JSONObject, secs: Int): JSONObject = JSONObject(flow.toString()).also {
+        (it.optJSONObject("PairConfirm") ?: it.optJSONObject("Approval"))?.put("waiting_secs", secs)
+    }
+
     fun approvedByPc(): JSONObject = tagged("Approved", obj("by" to "Pc"))
     fun deniedByPc(): JSONObject = tagged("Denied", obj("by" to "Pc"))
 

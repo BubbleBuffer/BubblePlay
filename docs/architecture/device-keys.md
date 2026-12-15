@@ -96,7 +96,7 @@ One text file per key, extension `.bpkey`, UTF-8 JSON in the format `bubblebuffe
 
 ### One key on several devices
 
-A key file can be imported on several devices. To the PC they are one identity: one row in the tray, one set of permissions, one revocation. Revoking a shared key cuts off every device that holds it. The tray therefore shows connections per key: client kind (browser or Android), IP prefix and time for each recent connection, so the owner can see that a key is in use from two places. Separate keys per device remain the recommended setup and the default, since every new install offers **Create key** first.
+A key file can be imported on several devices. To the PC they are one identity: one row in the tray, one set of permissions, one revocation. Whether a device connects unattended or only after the owner allows each connection on the PC is the per-device access setting ([device access](device-access.md)). Revoking a shared key cuts off every device that holds it. The tray therefore shows connections per key: client kind (browser or Android), IP prefix and time for each recent connection, so the owner can see that a key is in use from two places. Separate keys per device remain the recommended setup and the default, since every new install offers **Create key** first.
 
 ### Rotation, revocation, loss
 

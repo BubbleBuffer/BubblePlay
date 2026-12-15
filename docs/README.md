@@ -14,6 +14,7 @@ Start with a relay setup guide, then install the native Windows host. BubblePlay
 - [Secure desktop](architecture/secure-desktop.md) — UAC prompts and lock screen; [in-place desktop transitions on WebRTC](architecture/secure-desktop.md#in-place-desktop-transitions-on-webrtc).
 - [Unattended access](architecture/unattended-access.md) — remote access before sign-in (pre-login service and restricted logon host); approved 2026-10-13, waits for device keys.
 - [App focus mode](architecture/app-focus-mode.md) — show one app from the PC instead of the whole desktop, picked from a list; approved 2026-11-21.
+- [Device access](architecture/device-access.md) — per paired device: unattended, or ask first with a popup on the PC.
 - [Device IDs and keys](architecture/device-keys.md) — per-device key files and IDs, pairing, routing by ID, trusted-device list in the tray, ntfy site gate; approved 2026-10-13.
 - [Third-party notices](THIRD-PARTY-NOTICES.md) — locked Windows dependencies and retained license texts.
 - [Release status](release-status.md) — available evidence, alpha limits and acceptance still required.

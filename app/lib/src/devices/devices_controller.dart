@@ -251,6 +251,11 @@ class DevicesController extends ChangeNotifier {
 
   void revoke(String id) => _send({'type': 'revoke', 'id': id});
 
+  /// Asks the host to make [id] ask the PC's owner each time ([ask]) or connect unattended. The
+  /// row changes with the host's next `list`.
+  void setAccess(String id, {required bool ask}) =>
+      _send({'type': 'setAccess', 'id': id, 'access': ask ? 'ask' : 'open'});
+
   void startPairing() {
     _clearEnded();
     _send({'type': 'startPairing'});

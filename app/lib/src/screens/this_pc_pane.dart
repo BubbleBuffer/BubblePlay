@@ -170,6 +170,9 @@ class _LiveState extends State<_Live> {
       ) {
         _devices.allow(intent.requestId);
       }),
+      SetDeviceAskFirstIntent: IntentAction<SetDeviceAskFirstIntent>(
+        (intent, context) => _devices.setAccess(intent.deviceId, ask: intent.ask),
+      ),
       RevokeDeviceIntent: IntentAction<RevokeDeviceIntent>((intent, context) {
         for (final device in _devices.state.devices) {
           if (device.id == intent.deviceId) {

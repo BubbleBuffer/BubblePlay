@@ -7,7 +7,12 @@ export const VIEWER_CAPS = Object.freeze(["control-aead-v1", "dtls-bind-v1"]);
 // Optional caps: advertised in the hello but never required of the PC.
 export const LOGS_CAP = "client-logs-v1";
 export const PREVIEWS_CAP = "monitor-previews-v1";
-export const VIEWER_HELLO_CAPS = Object.freeze([...VIEWER_CAPS, LOGS_CAP, PREVIEWS_CAP]);
+// The PC may ask its owner before admitting this browser; see docs/architecture/device-access.md.
+export const APPROVAL_CAP = "approval-v1";
+export const VIEWER_HELLO_CAPS = Object.freeze([...VIEWER_CAPS, LOGS_CAP, PREVIEWS_CAP, APPROVAL_CAP]);
+const APPROVAL_STATES = new Set(["allowed", "waiting", "denied", "timeout"]);
+// ctl the viewer may send before the PC allowed it: leaving, and keep-alives.
+const PRE_APPROVAL_TYPES = new Set(["bye", "ping", "pong"]);
 // ctl messages of the log and report upload; delivered to onLogMessage only when both sides
 // negotiated client-logs-v1, ignored otherwise.
 const LOG_TYPES = new Set(["logs-state", "logs-ack", "feedback-ack"]);
@@ -62,17 +67,20 @@ export function sessionRefusal(reason, message = "") {
  */
 export function createViewerSession({ identity, pcId, pinnedPublic, relayOrigin, epoch,
   transport = "webrtc", name = browserDeviceName(), send, onAuthenticated = () => {},
+  resumeToken = () => null, onApproval = () => {},
   onMessage = () => {}, onLogMessage = () => {}, onPreviewMessage = () => {}, onBinary = () => {}, onMediaReady = () => {}, onFailure = () => {},
   schedule = setTimeout, cancel = clearTimeout, helloOptions, authTimeoutMs = AUTH_TIMEOUT_MS }) {
   let ended = false, started = false, authenticated = false, capsReceived = false;
+  // approved: the PC let this viewer in (always true when the PC does not ask first).
+  let approved = false, approvalOffered = false, approvalTimer = null, approvalRefused = false;
   let handshake = null, ctl = null, H = null, pcPublic = null;
   let timer = null, bindTimer = null, localBindSent = false, remoteBindVerified = false;
   let fingerprints = null, pendingBind = null, peerRevision = 0, bindWork = null;
   let readyNotified = false, logsNegotiated = false, previewsNegotiated = false;
   let incoming = Promise.resolve();
-  const mediaReady = () => !ended && capsReceived && (transport === "wss" || (localBindSent && remoteBindVerified));
+  const mediaReady = () => !ended && capsReceived && approved && (transport === "wss" || (localBindSent && remoteBindVerified));
   const sendWire = message => !ended && send(message) !== false;
-  const clearTimers = () => { cancel(timer); cancel(bindTimer); timer = bindTimer = null; };
+  const clearTimers = () => { cancel(timer); cancel(bindTimer); cancel(approvalTimer); timer = bindTimer = approvalTimer = null; };
   function fail(reason = "control-failed", message, cause) {
     if (ended) return;
     ended = true;
@@ -109,6 +117,26 @@ export function createViewerSession({ identity, pcId, pinnedPublic, relayOrigin,
     remoteBindVerified = true;
     notifyReady();
   }
+  function admitted() {
+    approved = true;
+    cancel(approvalTimer); approvalTimer = null;
+    blog("info", "session authenticated", { transport });
+    onAuthenticated();
+    notifyReady();
+  }
+  // The PC's answer to "may this browser in". Nothing but caps, ping and bye leaves before allowed.
+  function handleApproval(inner) {
+    if (!approvalOffered || approved || approvalRefused || !APPROVAL_STATES.has(inner.state)) return;
+    cancel(approvalTimer); approvalTimer = null;
+    blog("info", "approval", { state: inner.state });
+    const note = { state: inner.state };
+    if (inner.state === "allowed" && typeof inner.resume === "string" && /^[\x21-\x7e]{1,128}$/.test(inner.resume)) note.resume = inner.resume;
+    if (inner.state === "waiting" && Number.isFinite(inner.seconds)) note.seconds = inner.seconds;
+    if ((inner.state === "denied" || inner.state === "timeout") && Number.isFinite(inner.retryInSecs)) note.retryInSecs = inner.retryInSecs;
+    if (inner.state === "denied" || inner.state === "timeout") approvalRefused = true;
+    try { onApproval(note); } catch { /* the label never breaks a session */ }
+    if (inner.state === "allowed") admitted();
+  }
   async function receiveNow(message) {
     if (ended) return;
     if (message?.type === "auth-host") {
@@ -122,7 +150,8 @@ export function createViewerSession({ identity, pcId, pinnedPublic, relayOrigin,
         ({ H, pcPublic, ctl } = result);
         authenticated = true;
         // No endpoint traffic can precede the viewer's caps at sequence zero.
-        if (!await sendSealed({ type: "caps", caps: [...VIEWER_HELLO_CAPS], name: String(name).replace(/[\x00-\x1f\x7f]/g, "").slice(0, 64) })) return;
+        if (!await sendSealed({ type: "caps", caps: [...VIEWER_HELLO_CAPS], name: String(name).replace(/[\x00-\x1f\x7f]/g, "").slice(0, 64),
+          ...(typeof resumeToken() === "string" && resumeToken() ? { resume: resumeToken() } : {}) })) return;
         timer = schedule(() => fail("missing-cap:control-aead-v1"), AUTH_TIMEOUT_MS);
       } catch (error) { fail(error?.reason === "pc-key-changed" ? error.reason : "handshake-failed", undefined, error); }
       return;
@@ -160,11 +189,13 @@ export function createViewerSession({ identity, pcId, pinnedPublic, relayOrigin,
         logsNegotiated = inner.caps.includes(LOGS_CAP);
         previewsNegotiated = inner.caps.includes(PREVIEWS_CAP);
         cancel(timer); timer = null;
-        blog("info", "session authenticated", { transport });
-        onAuthenticated();
-        notifyReady();
+        approvalOffered = inner.caps.includes(APPROVAL_CAP);
+        if (approvalOffered) { approvalTimer = schedule(() => fail("auth-timeout"), AUTH_TIMEOUT_MS); return; }
+        admitted();
         return;
       }
+      if (inner.type === "approval") return handleApproval(inner);
+      if (!approved) return;
       if (LOG_TYPES.has(inner.type)) {
         if (logsNegotiated) { try { onLogMessage(inner); } catch { /* upload never breaks a session */ } }
         return;
@@ -180,7 +211,9 @@ export function createViewerSession({ identity, pcId, pinnedPublic, relayOrigin,
   }
   return {
     get authenticated() { return authenticated && !ended; },
-    get controlReady() { return capsReceived && !ended; },
+    get controlReady() { return capsReceived && approved && !ended; },
+    /** True while the PC has not yet allowed this viewer in. */
+    get awaitingApproval() { return capsReceived && !approved && !ended; },
     /** True once both sides advertised client-logs-v1 (known after the PC's caps arrived). */
     get logsNegotiated() { return logsNegotiated && !ended; },
     /** True once both sides advertised monitor-previews-v1. */
@@ -203,10 +236,12 @@ export function createViewerSession({ identity, pcId, pinnedPublic, relayOrigin,
       return incoming;
     },
     sendControl(message) {
-      if (!capsReceived || ended) return false;
+      if (!capsReceived || ended || (!approved && !PRE_APPROVAL_TYPES.has(message?.type))) return false;
       void sendSealed(message);
       return true;
     },
+    /** Leaving on purpose: tells the PC to forget the resume token. Resolves once it is on the wire. */
+    async bye() { return !!ctl && !ended && sendSealed({ type: "bye" }); },
     sendInput(bytes) {
       if (!mediaReady()) return false;
       const copy = bytes instanceof ArrayBuffer ? new Uint8Array(bytes.slice(0))
@@ -215,7 +250,7 @@ export function createViewerSession({ identity, pcId, pinnedPublic, relayOrigin,
       return true;
     },
     bindPeer({ localSdp, remoteSdp }) {
-      if (ended || !capsReceived || transport === "wss") return Promise.resolve();
+      if (ended || !capsReceived || !approved || transport === "wss") return Promise.resolve();
       if (bindWork) return bindWork;
       const revision = peerRevision;
       bindTimer = schedule(() => fail("bind-failed"), AUTH_TIMEOUT_MS);
