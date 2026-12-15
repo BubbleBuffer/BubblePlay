@@ -31,7 +31,7 @@ Stream<void> appChanges() => RustLib.instance.api.crateApiAppChanges();
 Stream<String> devicesConnect() =>
     RustLib.instance.api.crateApiDevicesConnect();
 
-/// Sends one command line (a JSON object: open, revoke, startPairing, cancelPairing, allow,
+/// Sends one command line (a JSON object: open, revoke, setAccess, startPairing, cancelPairing, allow,
 /// deny). Fails when the line is invalid or the host is not connected.
 void devicesSend({required String line}) =>
     RustLib.instance.api.crateApiDevicesSend(line: line);
