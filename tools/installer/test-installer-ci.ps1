@@ -159,10 +159,15 @@ try {
 
     Step 'S2b a staged file changed between the copy and the administrator prompt is refused'
     # The hook only exists on this runner (Test-CiElevatedParent): it changes one staged file after the copy was
-    # hashed. A staged script and a staged program are each tried; with the check gone the upgrade would go through.
-    foreach ($tampered in 'setup-user.ps1', 'bubbleplay-host.exe') {
+    # hashed. A swapped script writes a marker file as its first action, so "refused" and "ran elevated and then
+    # failed" differ: the marker must not exist. A changed program has no such marker; the refusal and the
+    # unchanged tree are the evidence there.
+    $marker = Join-Path $env:ProgramData 'BubblePlay-ci-tamper-marker.txt'
+    foreach ($tampered in 'setup-tray.ps1', 'setup-user.ps1', 'bubbleplay-host.exe') {
+        Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
         $env:BUBBLEPLAY_SETUP_CI_TAMPER = $tampered
         try { $code = Invoke-Installer $InstallerV2 @() '' } finally { Remove-Item Env:\BUBBLEPLAY_SETUP_CI_TAMPER -ErrorAction SilentlyContinue }
+        Assert (-not (Test-Path -LiteralPath $marker)) "The swapped $tampered ran with administrator rights."
         Assert ($code -ne 0) "An upgrade whose staged $tampered changed after the copy must fail."
         Assert (Test-SameTree $before (Get-TreeHashes $bp)) "A changed staged $tampered still changed the installed files."
         Assert-Installed $VersionV1 'installer'
