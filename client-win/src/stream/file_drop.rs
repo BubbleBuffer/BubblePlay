@@ -40,12 +40,24 @@ pub type Over = Box<dyn Fn(&Drag, f64, f64) -> bool>;
 /// Files were let go at a client point: whether they were taken.
 pub type Dropped = Box<dyn Fn(Vec<PathBuf>, f64, f64) -> bool>;
 
+/// How long the view stays still after a drop while the PC checks it.
+const DROP_SETTLE: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// How a drag over the window ended.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DragEnd {
+    /// It left the window.
+    Left,
+    /// It is ending in a drop that is about to be handled: the veil goes, the view stays.
+    Dropping,
+    /// The drop was handed on: the PC is still checking the view it was dropped on.
+    Dropped,
+}
+
 /// What the window does with files dragged over it. Platform thread only.
 pub struct DropHooks {
     pub over: Over,
-    /// The drag left the window (true), or is ending in a drop: the veil goes at once, and the
-    /// view is let go again once the drop was handled (a second call with true).
-    pub leave: Box<dyn Fn(bool)>,
+    pub leave: Box<dyn Fn(DragEnd)>,
     pub dropped: Dropped,
 }
 
@@ -108,7 +120,7 @@ impl IDropTarget_Impl for Target_Impl {
 
     fn DragLeave(&self) -> Result<()> {
         *self.drag.borrow_mut() = None;
-        (self.hooks.leave)(true);
+        (self.hooks.leave)(DragEnd::Left);
         Ok(())
     }
 
@@ -122,9 +134,9 @@ impl IDropTarget_Impl for Target_Impl {
         let paths = pdataobj.as_ref().map(dropped_paths).unwrap_or_default();
         let (x, y) = self.client(pt);
         *self.drag.borrow_mut() = None;
-        (self.hooks.leave)(false);
+        (self.hooks.leave)(DragEnd::Dropping);
         let taken = !paths.is_empty() && (self.hooks.dropped)(paths, x, y);
-        (self.hooks.leave)(true);
+        (self.hooks.leave)(DragEnd::Dropped);
         if !effect.is_null() {
             // SAFETY: OLE passes a valid effect pointer.
             unsafe { *effect = if taken { DROPEFFECT_COPY } else { DROPEFFECT_NONE } };
@@ -309,9 +321,19 @@ impl StreamSession {
     }
 
     /// The drag left or ended: the veil goes and the host is told to stop showing the spot.
-    pub fn drag_end(&self, release_view: bool) {
-        if release_view {
-            self.input_link.cursor_feed().hold_drag(false);
+    pub fn drag_end(&self, end: DragEnd) {
+        match end {
+            DragEnd::Left => self.input_link.cursor_feed().hold_drag(false),
+            DragEnd::Dropping => {}
+            DragEnd::Dropped => {
+                // The PC checks the view the files were dropped on after it has staged them, so
+                // the view is let go only once that is done.
+                let feed = self.input_link.cursor_feed().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(DROP_SETTLE);
+                    feed.hold_drag(false);
+                });
+            }
         }
         let files = self.handles.controls.live().files();
         files.set_drag(None);

@@ -341,8 +341,8 @@ mod imp {
         }
         let hooks = file_drop::DropHooks {
             over: Box::new(|drag, x, y| with(|s| s.drag_over(drag, x, y)).unwrap_or(false)),
-            leave: Box::new(|release| {
-                with(|s| s.drag_end(release));
+            leave: Box::new(|end| {
+                with(|s| s.drag_end(end));
             }),
             dropped: Box::new(|paths, x, y| with(|s| s.drop_files(paths, x, y)).unwrap_or(false)),
         };
