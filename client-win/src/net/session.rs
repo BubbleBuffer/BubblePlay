@@ -1008,8 +1008,7 @@ impl Session {
         };
         self.stats.record_received(received_at, data.len());
         if let Some(input) = &self.config.input {
-            let (w, h) = (header.width as u32, header.height as u32);
-            self.config.controls.dimensions(input, header.generation, w, h);
+            self.config.controls.dimensions(input, header.generation, header.width, header.height);
         }
 
         // ACK before the gate: every valid frame is acknowledged, dropped or not.
@@ -1032,8 +1031,7 @@ impl Session {
         data.drain(..V4_HEADER_BYTES);
         match self.gate.accept(&header) {
             GateVerdict::Decode => {
-                self.gate_generation = Some(header.generation);
-                self.config.controls.sharp_frame(header.generation);
+                self.accept_generation(header.generation);
                 if header.key {
                     self.pending_keyframe = None;
                 }
@@ -1622,8 +1620,7 @@ impl Session {
                     self.pending_keyframe = None;
                 }
                 if let Some(input) = &self.config.input {
-                    let (w, h) = (u32::from(width), u32::from(height));
-                    self.config.controls.dimensions(input, header.generation, w, h);
+                    self.config.controls.dimensions(input, header.generation, width, height);
                 }
                 self.stats.set_state(NetState::Streaming);
                 self.offer_frame(VideoFrame {

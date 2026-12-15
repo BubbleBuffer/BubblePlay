@@ -433,10 +433,10 @@ impl SessionControls {
     /// Tells input the size the pointer maps over for a frame of `generation`: the whole desktop
     /// while the frame is a crop, since the picture is placed in the desktop and the pointer is the
     /// desktop's.
-    pub(crate) fn dimensions(&self, input: &InputLink, generation: u32, width: u32, height: u32) {
+    pub(crate) fn dimensions(&self, input: &InputLink, generation: u32, width: u16, height: u16) {
         let (w, h) = self.update(|state| {
             let size = state.sharp.crop_of(Some(generation)).map(|s| (s.desktop.0 as u32, s.desktop.1 as u32));
-            (size.unwrap_or((width, height)), false)
+            (size.unwrap_or((u32::from(width), u32::from(height))), false)
         });
         input.dimensions(w, h);
     }

@@ -6,6 +6,12 @@ use crate::net::live::{follow_message, quality_message};
 use super::*;
 
 impl Session {
+    /// A frame of `generation` passed the gate: input and the picture's crop follow it.
+    pub(super) fn accept_generation(&mut self, generation: u32) {
+        self.gate_generation = Some(generation);
+        self.config.controls.sharp_frame(generation);
+    }
+
     /// Write the user's queued mode, monitor, quality and follow commands on the `/ws` socket.
     /// Commands were already taken out of the shared state, so no lock is held here.
     pub(super) async fn drain_controls(&mut self, link: &mut Link) -> Result<bool, Halt> {
