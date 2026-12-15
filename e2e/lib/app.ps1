@@ -61,3 +61,25 @@ function Save-AppState([string]$Label, [string]$OutDir) {
   }
   $null = Invoke-Bb @('shot', (Join-Path $dir "$Label.png")) -AllowFail
 }
+
+# The tree as objects: one per line of `bb tree` ([id] role #identifier "label" @x,y WxH flags intent=Name).
+function Get-BbNodes([string]$Bb = 'tree') {
+  $r = Invoke-Bb @($Bb)
+  $nodes = foreach ($line in ($r.Text -split "`n")) {
+    if ($line -match '^\s*\[(\d+)\]\s+(\S+)\s*(?:#(\S+))?\s*(?:"((?:[^"\\]|\\.)*)")?\s*@(-?\d+),(-?\d+)\s+(\d+)x(\d+)(.*)$') {
+      [pscustomobject]@{ Id = [int]$Matches[1]; Role = $Matches[2]; Ident = $Matches[3]; Label = $Matches[4]
+        X = [int]$Matches[5]; Y = [int]$Matches[6]; W = [int]$Matches[7]; H = [int]$Matches[8]; Rest = $Matches[9].Trim() }
+    }
+  }
+  @($nodes)
+}
+
+function Find-BbNode([string]$Label, [string]$Ident) {
+  @(Get-BbNodes | Where-Object { (-not $Label -or $_.Label -eq $Label) -and (-not $Ident -or $_.Ident -eq $Ident) })
+}
+
+function Test-BbText([string]$Label) { (Find-BbNode $Label).Count -gt 0 }
+
+function Wait-BbText([string]$Label, [int]$TimeoutSec = 15) {
+  $null = Wait-Until { Test-BbText $Label } $TimeoutSec "the app shows '$Label'"
+}

@@ -6,8 +6,13 @@ name: E2E
 # Docs: e2e/README.md.
 on:
   push:
-    branches: [lane/e2e]
+    branches: [master]
     paths:
+      - "app/**"
+      - "client-win/**"
+      - "host/**"
+      - "relay-rs/**"
+      - "crates/**"
       - "e2e/**"
       - ".github/workflows/e2e.yml"
   pull_request:
