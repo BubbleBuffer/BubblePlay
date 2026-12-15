@@ -465,7 +465,8 @@ impl Engine {
 
     /// The socket is gone or never came: what ran stops, queued work fails with `code`.
     pub(super) fn fail_active(&mut self, code: &str) {
-        self.finish_up(false, Some(code));
+        // The files waiting behind the running one end with the same code: ending the running
+        // one first would take them down as "cancelled".
         let queued: Vec<ActiveUp> = self
             .offered
             .drain(..)
@@ -475,6 +476,7 @@ impl Engine {
             self.finish_row(item.job.row, false, Some(code));
             self.batches.remove(&item.job.batch);
         }
+        self.finish_up(false, Some(code));
         self.finish_down(false, Some(code));
     }
 
