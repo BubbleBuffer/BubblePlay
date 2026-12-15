@@ -371,7 +371,7 @@ fn states() -> BTreeMap<&'static str, AppState> {
         follow_window: true,
         audio: true,
         audio_controls_available: true,
-        clipboard_pending: true,
+        clipboard_pending: false,
         captured: true,
         link: Link::Reconnecting {
             attempt: 2,

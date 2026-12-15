@@ -1454,7 +1454,7 @@
       "audio": true,
       "audio_controls_available": true,
       "captured": true,
-      "clipboard_pending": true,
+      "clipboard_pending": false,
       "follow_window": true,
       "follow_window_available": true,
       "link": {
