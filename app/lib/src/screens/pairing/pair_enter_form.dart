@@ -1,25 +1,33 @@
+import 'dart:async';
+
 import 'package:bb_ui/bb_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' hide Action, Flow;
 
 import '../../app.dart';
 import '../../app_intents.dart';
 import '../../model/model.dart';
+import '../../pairing/pairing_link.dart';
+import '../../pairing/relay_address.dart';
 
-const _pcIdGroups = [4, 4, 4, 4];
-const _codeGroups = [5, 5];
-
-/// Sends the pairing request typed into the form.
+/// Sends the pairing request typed or pasted into the form.
 class _SubmitPairingIntent extends Intent {
   const _SubmitPairingIntent();
 }
 
-/// The pairing input: the PC ID and one-time code from the tray, or a remote request that
-/// needs no code.
-class PairEnterForm extends StatefulWidget {
-  const PairEnterForm({super.key, required this.remote, this.error});
+/// Reads the pairing link from the clipboard into the form.
+class _PasteLinkIntent extends Intent {
+  const _PasteLinkIntent();
+}
 
-  final bool remote;
+/// Add a PC: a pairing link read into the PC ID, the one-time code and the relay, or the three
+/// typed by hand. Whatever a link filled in stays editable. [initialRelay] is the relay of the PC
+/// used last.
+class PairEnterForm extends StatefulWidget {
+  const PairEnterForm({super.key, this.error, this.initialRelay = ''});
+
   final String? error;
+  final String initialRelay;
 
   @override
   State<PairEnterForm> createState() => _PairEnterFormState();
@@ -29,7 +37,14 @@ class _PairEnterFormState extends State<PairEnterForm> {
   final _link = TextEditingController();
   final _pcId = TextEditingController();
   final _code = TextEditingController();
-  final _relay = TextEditingController();
+  late final _relay = TextEditingController(text: widget.initialRelay);
+
+  /// Set once a link was read, until the link text changes again.
+  bool _linkRead = false;
+
+  /// What is wrong with the link, or with the relay when Pair was pressed.
+  String? _linkError;
+  String? _relayError;
 
   @override
   void dispose() {
@@ -40,123 +55,233 @@ class _PairEnterFormState extends State<PairEnterForm> {
     super.dispose();
   }
 
-  void _submit() {
-    final controller = AppScope.of(context).controller;
-    final pcId = formatCode(_pcId.text, _pcIdGroups);
-    final relay = _relay.text.trim();
-    if (widget.remote) {
-      controller.act(RequestRemotePairing(pcId: pcId, relay: relay));
+  bool get _ready =>
+      codeCharacters(_pcId.text, pcIdGroups).length == 16 &&
+      codeCharacters(_code.text, codeGroups).length == 10 &&
+      _relay.text.trim().isNotEmpty;
+
+  /// Reads [text] as a pairing link and fills the fields from it. A link that cannot be read
+  /// leaves the fields as they are.
+  void _linkChanged(String text) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) {
+      setState(() {
+        _linkRead = false;
+        _linkError = null;
+      });
       return;
     }
-    final link = _link.text.trim();
-    controller.act(
-      SubmitPairing(
-        link: link.isEmpty ? null : link,
-        pcId: pcId,
-        code: formatCode(_code.text, _codeGroups),
-        relay: relay,
+    final result = parsePairingLink(trimmed);
+    final link = result.link;
+    setState(() {
+      _linkRead = link != null;
+      _linkError = result.error;
+      _relayError = null;
+      if (link != null) {
+        _pcId.text = link.pcId;
+        _code.text = link.code;
+        if (link.relay case final relay?) _relay.text = relayDisplay(relay);
+      }
+    });
+  }
+
+  Future<void> _paste() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text;
+    if (text == null || !mounted) return;
+    _link.text = text;
+    _linkChanged(text);
+  }
+
+  void _submit() {
+    if (!_ready) return;
+    final relay = normaliseRelay(_relay.text);
+    final origin = relay.origin;
+    if (origin == null) {
+      setState(() => _relayError = relay.error);
+      return;
+    }
+    setState(() => _relayError = null);
+    // The fields are what is sent, so what the person corrected after a paste is what counts.
+    unawaited(
+      AppScope.of(context).controller.act(
+        SubmitPairing(
+          pcId: formatCode(_pcId.text, pcIdGroups),
+          code: formatCode(_code.text, codeGroups),
+          relay: origin,
+        ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
     final error = widget.error;
-    final withCode = !widget.remote;
-    return Actions(
+    final stacked =
+        context.sizeClass.isCompact ||
+        MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    final idField = _labelled(
+      'PC ID',
+      CodeField(
+        key: const ValueKey('pair.pc-id'),
+        controller: _pcId,
+        groups: pcIdGroups,
+        placeholder: 'XXXX-XXXX-XXXX-XXXX',
+        semanticLabel: 'PC ID',
+      ),
+    );
+    final codeField = _labelled(
+      'One-time code',
+      CodeField(
+        key: const ValueKey('pair.code'),
+        controller: _code,
+        groups: codeGroups,
+        placeholder: 'XXXXX-XXXXX',
+        semanticLabel: 'One-time code',
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            const Expanded(child: SectionLabel('Pairing link')),
+            if (_linkRead)
+              const StatusPill('Link read', kind: StatusKind.online),
+          ],
+        ),
+        const Gap(Space.xs),
+        Row(
+          children: [
+            Expanded(
+              child: SettingsField(
+                key: const ValueKey('pair.link'),
+                controller: _link,
+                mono: true,
+                autofocus: true,
+                placeholder: 'Paste the pairing link',
+                onChanged: _linkChanged,
+              ),
+            ),
+            const Gap(Space.xs),
+            IntrinsicWidth(
+              child: TextBtn(
+                'Paste',
+                key: const ValueKey('pair.paste'),
+                icon: Ico.clipboardPaste,
+                intent: const _PasteLinkIntent(),
+              ),
+            ),
+          ],
+        ),
+        if (_linkError case final message?) ...[
+          const Gap(Space.md),
+          NoticeBanner(
+            kind: NoticeKind.danger,
+            title: 'Link not read',
+            message: message,
+          ),
+        ],
+        const Gap(Space.lg),
+        const _OrByHand(),
+        const Gap(Space.lg),
+        if (stacked) ...[
+          idField,
+          const Gap(Space.md),
+          codeField,
+        ] else
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 3, child: idField),
+              const Gap(Space.md),
+              Expanded(flex: 2, child: codeField),
+            ],
+          ),
+        const Gap(Space.md),
+        _labelled(
+          'Relay',
+          SettingsField(
+            key: const ValueKey('pair.relay'),
+            controller: _relay,
+            mono: true,
+            placeholder: 'relay.example',
+            onChanged: (_) => setState(() => _relayError = null),
+            onSubmitted: (_) => _submit(),
+          ),
+        ),
+        if (_relayError ?? error case final message?) ...[
+          const Gap(Space.lg),
+          NoticeBanner(
+            kind: NoticeKind.danger,
+            title: _relayError == null
+                ? 'Pairing did not start'
+                : 'Relay address',
+            message: message,
+          ),
+        ],
+        const Gap(Space.xl),
+        _buttons(),
+      ],
+    );
+  }
+
+  Widget _labelled(String label, Widget field) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [SectionLabel(label), const Gap(Space.xs), field],
+  );
+
+  /// Pair stays disabled (no enabled Action) until the ID, the code and the relay are in.
+  Widget _buttons() => ListenableBuilder(
+    listenable: Listenable.merge([_pcId, _code, _relay]),
+    builder: (context, _) => Actions(
       actions: {
         _SubmitPairingIntent: IntentAction<_SubmitPairingIntent>(
           (intent, context) => _submit(),
+          enabled: (intent) => _ready,
+        ),
+        _PasteLinkIntent: IntentAction<_PasteLinkIntent>(
+          (intent, context) => unawaited(_paste()),
         ),
       },
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
+      child: const Row(
         children: [
-          Text(
-            withCode
-                ? 'On the PC, open Pair device in the tray. It shows the PC ID, a one-time code '
-                      'and a link.'
-                : 'Ask a PC that allows remote pairing. A device that is already paired can '
-                      'approve it.',
-            style: ts(context.type.ui, c.textSecondary, weight: Weight.regular),
-          ),
-          const Gap(Space.xl),
-          if (withCode) ...[
-            const SectionLabel('Pairing link (optional)'),
-            const Gap(Space.xs),
-            SettingsField(
-              controller: _link,
-              mono: true,
-              placeholder: 'https://relay.example/pair#...',
+          Expanded(
+            child: PrimaryButton(
+              key: ValueKey('pair.submit'),
+              label: 'Pair',
+              intent: _SubmitPairingIntent(),
+              expand: true,
             ),
-            const Gap(Space.lg),
-          ],
-          const SectionLabel('PC ID'),
-          const Gap(Space.xs),
-          CodeField(
-            controller: _pcId,
-            groups: _pcIdGroups,
-            placeholder: 'XXXX-XXXX-XXXX-XXXX',
-            semanticLabel: 'PC ID',
           ),
-          if (withCode) ...[
-            const Gap(Space.lg),
-            const SectionLabel('One-time code'),
-            const Gap(Space.xs),
-            CodeField(
-              controller: _code,
-              groups: _codeGroups,
-              placeholder: 'XXXXX-XXXXX',
-              semanticLabel: 'One-time code',
-            ),
-          ],
-          const Gap(Space.lg),
-          const SectionLabel('Relay'),
-          const Gap(Space.xs),
-          SettingsField(
-            controller: _relay,
-            mono: true,
-            placeholder: 'https://relay.example',
-            onSubmitted: (_) => _submit(),
-          ),
-          if (error != null) ...[
-            const Gap(Space.lg),
-            NoticeBanner(
-              kind: NoticeKind.danger,
-              title: 'Pairing did not start',
-              message: error,
-            ),
-          ],
-          const Gap(Space.xl),
-          Row(
-            children: [
-              Expanded(
-                child: PrimaryButton(
-                  label: withCode ? 'Pair' : 'Send request',
-                  intent: const _SubmitPairingIntent(),
-                ),
-              ),
-              const Gap(Space.sm),
-              const SecondaryButton(
-                label: 'Cancel',
-                intent: ActIntent(CancelFlow()),
-              ),
-            ],
-          ),
-          const Gap(Space.sm),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextBtn(
-              withCode ? 'Pair without a code' : 'Use a code instead',
-              intent: ActIntent(
-                withCode ? const StartRemotePairing() : const StartPairing(),
-              ),
-            ),
+          Gap(Space.sm),
+          SecondaryButton(
+            key: ValueKey('pair.cancel'),
+            label: 'Cancel',
+            intent: ActIntent(CancelFlow()),
           ),
         ],
       ),
-    );
-  }
+    ),
+  );
+}
+
+/// "or by hand", between the link and the fields.
+class _OrByHand extends StatelessWidget {
+  const _OrByHand();
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      const Expanded(child: HLine()),
+      const Gap(Space.md),
+      Text(
+        'or by hand',
+        style: ts(context.type.uiSmall, context.colors.textTertiary),
+      ),
+      const Gap(Space.md),
+      const Expanded(child: HLine()),
+    ],
+  );
 }

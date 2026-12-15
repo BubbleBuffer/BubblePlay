@@ -12,8 +12,8 @@ abstract final class AppSizes {
   /// The centred column an enrolment step sits in on a wider window.
   static const double stepPage = 440;
 
-  /// The selected PC's (or This PC's) detail pane beside the PC list.
-  static const double detailPane = 380;
+  /// The This PC pane beside the PC list, and the widest the PC list grows on a large window.
+  static const double thisPcPane = 420, connectPane = 760;
 
   /// The share of the window's height a pairing or enrolment panel takes at most.
   static const double flowPaneHeight = .86;

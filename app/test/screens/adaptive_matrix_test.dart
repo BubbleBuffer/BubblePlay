@@ -6,6 +6,7 @@ import 'package:bb_ui/bb_ui.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/devices_fixtures.dart';
 import '../support/harness.dart';
 
 /// A window: its width and whether it is Windows (mouse) or Android (touch).
@@ -101,6 +102,32 @@ void main() {
           // Spinners and countdowns never settle; let entrance animations finish.
           await tester.pump(const Duration(seconds: 1));
           await scene.setUp?.call(tester);
+          FlutterError.onError = previous;
+          expect(errors, isEmpty, reason: errors.toSet().join('\n'));
+        });
+      }
+    }
+  }
+
+  // This PC and its pairing dialog (Windows only), over the same widths and text sizes.
+  final thisPc = <String, List<Map<String, Object?>>>{
+    'this_pc': connectedHost(),
+    'this_pc_pairing': [...connectedHost(), pairWaitingMsg()],
+    'this_pc_request': [...connectedHost(), pairWaitingMsg(), pairRequestMsg()],
+  };
+  for (final MapEntry(key: name, value: messages) in thisPc.entries) {
+    for (final window in windows.where((w) => w.windows)) {
+      for (final scale in textScales) {
+        testWidgets('$name at ${window.width.toInt()} px, text x$scale', (tester) async {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          final errors = <String>[];
+          final previous = FlutterError.onError;
+          FlutterError.onError = (details) {
+            errors.add(details.exceptionAsString().split('\n').first);
+          };
+          addTearDown(() => FlutterError.onError = previous);
+          await pumpThisPc(tester, messages, size: Size(window.width, _height));
           FlutterError.onError = previous;
           expect(errors, isEmpty, reason: errors.toSet().join('\n'));
         });
