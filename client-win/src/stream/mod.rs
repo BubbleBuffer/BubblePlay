@@ -12,4 +12,5 @@ mod session_view;
 pub mod stats;
 pub mod target;
 
+pub use session_view::cursor_feed;
 pub use stats::{SessionInputState, SessionStats};

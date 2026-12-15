@@ -48,6 +48,16 @@ class OpenShortcutsIntent extends Intent {
   const OpenShortcutsIntent();
 }
 
+/// Opens the Files panel.
+class OpenFilesIntent extends Intent {
+  const OpenFilesIntent();
+}
+
+/// Asks for files in the system file dialog and sends them to the PC.
+class ChooseFilesIntent extends Intent {
+  const ChooseFilesIntent();
+}
+
 /// Sends one chord of the Shortcuts menu and closes the menu.
 class SendShortcutIntent extends ValueIntent {
   const SendShortcutIntent(this.shortcut);

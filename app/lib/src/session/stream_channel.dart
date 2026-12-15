@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 
 /// One pointer event over the video area, in logical pixels relative to the area's top-left.
@@ -63,6 +65,13 @@ abstract interface class StreamChannel {
   /// Fills the monitor the window is on (Windows), or gives the window back.
   Future<void> setFullscreen(bool on);
 
+  /// The PC's cursor as fractions of the desktop (Windows), newest sample only. It runs only
+  /// while [followCursor] is on, and is not tied to the state snapshots.
+  Stream<Offset> get cursor;
+
+  /// Asks the platform to send [cursor] (the view is zoomed and follows the cursor), or to stay quiet.
+  Future<void> followCursor(bool on);
+
   /// A pointer event over the video (Android; ignored on Windows).
   Future<void> pointer(StreamPointer event);
 
@@ -73,9 +82,25 @@ abstract interface class StreamChannel {
 /// The channel both platforms implement natively: `bubbleplay/stream`.
 class MethodStreamChannel implements StreamChannel {
   MethodStreamChannel([MethodChannel? channel])
-      : _channel = channel ?? const MethodChannel('bubbleplay/stream');
+      : _channel = channel ?? const MethodChannel('bubbleplay/stream') {
+    _channel.setMethodCallHandler(_call);
+  }
 
   final MethodChannel _channel;
+  final _cursor = StreamController<Offset>.broadcast();
+
+  @override
+  Stream<Offset> get cursor => _cursor.stream;
+
+  Future<Object?> _call(MethodCall call) async {
+    if (call.method != 'cursor') return null;
+    final at = call.arguments;
+    if (at is Map) _cursor.add(Offset((at['x']! as num).toDouble(), (at['y']! as num).toDouble()));
+    return null;
+  }
+
+  @override
+  Future<void> followCursor(bool on) => _channel.invokeMethod<void>('followCursor', on);
 
   @override
   Future<int?> textureId() => _channel.invokeMethod<int>('textureId');
@@ -119,6 +144,10 @@ class NoStreamChannel implements StreamChannel {
   Future<void> setChromeRects(List<Rect> rects) async {}
   @override
   Future<void> setFullscreen(bool on) async {}
+  @override
+  Stream<Offset> get cursor => const Stream.empty();
+  @override
+  Future<void> followCursor(bool on) async {}
   @override
   Future<void> pointer(StreamPointer event) async {}
   @override
