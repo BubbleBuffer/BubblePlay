@@ -9,6 +9,7 @@ use crate::{
 pub(super) fn media_session(stats: &SessionStats, input: &InputLink) -> Session {
     let sample = stats.snapshot();
     let net = stats.transport.snapshot();
+    let rtp = stats.transport.rtp_quality().unwrap_or_default();
     let rtt = input.snapshot().rtt_p50_ms.unwrap_or(0.0);
     Session {
         quality: Quality::High,
@@ -24,11 +25,15 @@ pub(super) fn media_session(stats: &SessionStats, input: &InputLink) -> Session 
         stats: Stats {
             resolution: format!("{} × {}", sample.width, sample.height),
             fps: sample.presented_fps as f32,
+            bitrate_mbps: net.received_mbps as f32,
             rtt_ms: rtt.round() as u32,
             decode_ms: sample.recv_to_decode_p50_ms.unwrap_or(0.0) as f32,
             dropped: sample.totals.dropped as u32,
             transport: stats.transport.transport_name().into(),
             codec: sample.codec.map_or("", Codec::name).into(),
+            route: stats.transport.route(),
+            jitter_ms: rtp.0,
+            loss_percent: rtp.1,
             ..Default::default()
         },
         ..Default::default()

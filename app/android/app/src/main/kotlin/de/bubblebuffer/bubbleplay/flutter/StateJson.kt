@@ -118,6 +118,7 @@ internal object StateJson {
         "captured" to false,
         "link" to "Live",
         "notice" to null,
+        "secure" to null,
         "stats" to obj(
             "resolution" to "",
             "fps" to 0.0,
@@ -128,6 +129,9 @@ internal object StateJson {
             "transport" to "",
             "codec" to "",
             "frame_ms" to JSONArray(),
+            "route" to "",
+            "jitter_ms" to 0.0,
+            "loss_percent" to 0.0,
         ),
     )
 

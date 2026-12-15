@@ -1,9 +1,9 @@
-//! The session the screen reads: the session itself, its link, the notice and the numbers.
+//! What the session screen reads besides the monitors: the link, the notice and the numbers.
 
 use serde::{Deserialize, Serialize};
 
 use super::files::FilesState;
-use super::{Monitor, Quality, StreamMode};
+use super::{Monitor, Quality, SecureDesktop, StreamMode};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Link {
@@ -35,6 +35,15 @@ pub struct Stats {
     pub dropped: u32,
     pub transport: String,
     pub codec: String,
+    /// How the media travels: the ICE pair of a WebRTC stream (`host->srflx`); empty over WSS.
+    #[serde(default)]
+    pub route: String,
+    /// Jitter of the video packets in ms; 0 when the stream is not WebRTC.
+    #[serde(default)]
+    pub jitter_ms: f32,
+    /// Share of video packets lost since the stream started, in percent; 0 when not WebRTC.
+    #[serde(default)]
+    pub loss_percent: f32,
     /// Recent frame times in ms, oldest first, for the sparkline.
     pub frame_ms: Vec<f32>,
 }
@@ -78,5 +87,8 @@ pub struct Session {
     pub captured: bool,
     pub link: Link,
     pub notice: Option<SessionNotice>,
+    /// The secure desktop on screen and what this viewer may do there.
+    #[serde(default)]
+    pub secure: Option<SecureDesktop>,
     pub stats: Stats,
 }

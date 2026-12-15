@@ -1,6 +1,7 @@
 //! Writing what the user changed while the session runs: mode, monitor, quality and Follow
 //! active window.
 
+use crate::net::endpoint::deny_message;
 use crate::net::live::{follow_message, quality_message};
 use super::*;
 
@@ -11,7 +12,9 @@ impl Session {
         self.send_file_controls(link).await?;
         let outbound = self.config.controls.take_outbound(&link.epoch.wire);
         let live = self.config.controls.live().take();
-        let sent = outbound.mode.is_some()
+        let deny = self.config.controls.take_secure_deny();
+        let sent = deny
+            || outbound.mode.is_some()
             || outbound.pick.is_some()
             || live.quality.is_some()
             || live.follow.is_some()
@@ -56,6 +59,9 @@ impl Session {
             link.signal
                 .send(follow_message(&link.epoch.wire, follow))
                 .await?;
+        }
+        if deny {
+            link.signal.send(deny_message()).await?;
         }
         self.send_shortcuts(&live.shortcuts);
         Ok(sent)

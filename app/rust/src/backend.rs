@@ -317,6 +317,9 @@ impl AppBackend {
             Action::Files(action) => {
                 stream_host::act(Action::Files(action));
             }
+            Action::DenySecurePrompt => {
+                stream_host::act(Action::DenySecurePrompt);
+            }
             Action::SetMonitor(index) => {
                 stream_host::act(Action::SetMonitor(index));
             }

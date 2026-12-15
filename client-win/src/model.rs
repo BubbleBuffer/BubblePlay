@@ -41,8 +41,12 @@ use serde::{Deserialize, Serialize};
 pub mod files;
 #[path = "model/monitor.rs"]
 mod monitor;
+#[path = "model/secure.rs"]
+pub mod secure;
 #[path = "model/session_parts.rs"]
 mod session_parts;
+#[path = "model/steps.rs"]
+mod steps;
 #[path = "model/settings.rs"]
 mod settings;
 #[path = "model/shortcut.rs"]
@@ -50,9 +54,11 @@ mod shortcut;
 
 pub use files::FileAction;
 pub use monitor::Monitor;
+pub use secure::SecureDesktop;
 pub use session_parts::{Link, Session, SessionNotice, Stats};
 pub use settings::{Quality, ScrollSpeed, ViewerSettings};
 pub use shortcut::Shortcut;
+pub use steps::{ConnStep, RotatePc, StepStatus};
 
 /// What the UI talks to. The mock implements it; so will the real client.
 pub trait Backend {
@@ -380,29 +386,6 @@ pub enum ConnError {
     PcKeyChanged,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct ConnStep {
-    pub label: String,
-    /// Evidence text on the right, e.g. relay host or "1.4 s".
-    pub detail: String,
-    pub status: StepStatus,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum StepStatus {
-    Done,
-    Now,
-    Failed,
-    Waiting,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct RotatePc {
-    pub name: String,
-    pub status: StepStatus,
-    pub detail: String,
-}
-
 // -------------------------------------------------------------- actions
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -413,6 +396,8 @@ pub enum Action {
     },
     CancelFlow,
     Retry,
+    /// Deny: ask the host to close the prompt on the secure desktop.
+    DenySecurePrompt,
     RetryWebSocket,
     Forget {
         pc_id: String,

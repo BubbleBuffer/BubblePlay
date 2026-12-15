@@ -22,7 +22,7 @@ Action settingAction(JsonVariant variant) {
     case 'Files':
       return Files(FileAction.fromJson(variant.value));
   }
-  throw FormatException('Unknown Action variant: ${variant.name}');
+  return sessionAction(variant);
 }
 
 /// Change the quality preset.

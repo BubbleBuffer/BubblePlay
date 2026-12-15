@@ -8,7 +8,10 @@
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use crate::model::{SessionNotice, StreamMode};
+use crate::model::{SecureDesktop, SessionNotice, StreamMode};
+
+mod secure;
+use secure::SecureState;
 
 /// Longest list the browser accepts; a longer `monitor-list` is refused whole.
 pub const MAX_MONITORS: usize = 16;
@@ -65,6 +68,8 @@ pub struct ControlSnapshot {
     pub connected: bool,
     /// What the host says about the desktop being shown: the secure desktop, or a blocked input.
     pub notice: Option<SessionNotice>,
+    /// The secure desktop on screen and what this viewer may do there.
+    pub secure: Option<SecureDesktop>,
 }
 
 /// Result of [`SessionControls::pick_monitor`]. Nothing is sent unless it is `Queued`.
@@ -130,8 +135,8 @@ struct State {
     mode_acked: u64,
     /// Wire epoch of the registered `/ws` socket; `None` before `hello-ok` and between attempts.
     epoch: Option<String>,
-    /// The host shows a secure desktop (`desktop-state`).
-    secure_desktop: bool,
+    /// The secure desktop the host shows, and the Deny request (`desktop-state`).
+    secure: SecureState,
     /// The host's last `input-status` warning (`admin-required`, `admin-unavailable`).
     input_warning: Option<SessionNotice>,
     outbox: Outbox,
@@ -216,20 +221,12 @@ impl SessionControls {
             mode_revision: state.mode_revision,
             connected: state.epoch.is_some(),
             notice: state
-                .secure_desktop
-                .then_some(SessionNotice::SecureDesktop)
+                .secure
+                .view()
+                .map(|_| SessionNotice::SecureDesktop)
                 .or(state.input_warning),
+            secure: state.secure.view(),
         }
-    }
-
-    /// The host's `desktop-state` says whether a secure desktop is on screen.
-    pub fn set_secure_desktop(&self, secure: bool) {
-        self.live.clipboard().set_secure(secure);
-        self.update(|state| {
-            let changed = state.secure_desktop != secure;
-            state.secure_desktop = secure;
-            ((), changed)
-        });
     }
 
     /// The host's `input-status` warning; `None` clears it.
@@ -335,6 +332,7 @@ impl SessionControls {
     /// commands. The last monitor list is kept, as the browser keeps it.
     pub(crate) fn epoch_restart(&self) {
         self.live.epoch_restart();
+        self.secure_epoch_restart();
         self.update(|state| {
             let changed = state.epoch.is_some()
                 || state.pending.is_some()

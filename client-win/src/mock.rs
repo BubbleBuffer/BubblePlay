@@ -395,9 +395,9 @@ fn session_base() -> Session {
             decode_ms: 2.1,
             dropped: 3,
             transport: "WebRTC".into(),
-            // The mockup's only codec row is audio ("Opus 10 ms"); no video codec is shown.
-            codec: "Opus 10 ms".into(),
+            codec: "Opus 10 ms".into(), // the mockup's only codec row is audio
             frame_ms,
+            ..Default::default()
         },
         ..Default::default()
     }

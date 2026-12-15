@@ -1524,6 +1524,14 @@
       "quality": "Balanced",
       "quality_controls_available": true,
       "rtt_ms": 18,
+      "secure": {
+        "deny": true,
+        "deny_error": null,
+        "deny_pending": true,
+        "input": false,
+        "kind": "Uac",
+        "view": true
+      },
       "stats": {
         "bitrate_mbps": 24.5,
         "codec": "H.264",
@@ -1535,7 +1543,10 @@
           16.75,
           17.0
         ],
+        "jitter_ms": 1.5,
+        "loss_percent": 0.25,
         "resolution": "2560x1440",
+        "route": "host->srflx",
         "rtt_ms": 18,
         "transport": "WebRTC"
       }
@@ -1597,6 +1608,7 @@
       "quality": "High",
       "quality_controls_available": false,
       "rtt_ms": 0,
+      "secure": null,
       "stats": {
         "bitrate_mbps": 0.0,
         "codec": "",
@@ -1604,7 +1616,10 @@
         "dropped": 0,
         "fps": 0.0,
         "frame_ms": [],
+        "jitter_ms": 0.0,
+        "loss_percent": 0.0,
         "resolution": "",
+        "route": "",
         "rtt_ms": 0,
         "transport": ""
       }

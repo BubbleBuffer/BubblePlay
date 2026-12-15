@@ -12,4 +12,5 @@ export 'files.dart';
 export 'flow.dart';
 export 'host.dart';
 export 'json_util.dart';
+export 'secure.dart';
 export 'session.dart';

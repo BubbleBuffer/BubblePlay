@@ -4,6 +4,7 @@ import 'host.dart';
 import 'json_util.dart';
 import 'session.dart';
 
+part 'action_session.dart';
 part 'action_settings.dart';
 
 /// What the UI sends back to the backend.
