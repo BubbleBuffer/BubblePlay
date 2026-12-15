@@ -2,6 +2,7 @@
 library;
 
 import 'package:bb_ui/bb_ui.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/harness.dart';
@@ -12,13 +13,20 @@ Future<void> openStrip(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-/// Opens the stats panel from the open strip.
-Future<void> openStats(WidgetTester tester) async {
+/// Opens Settings from the open strip.
+Future<void> openSettings(WidgetTester tester) async {
   await openStrip(tester);
-  final stats = find.descendant(of: find.byType(EdgeStrip), matching: find.text('Stats'));
-  await tester.ensureVisible(stats);
+  final settings = find.descendant(of: find.byType(EdgeStrip), matching: find.text('Settings'));
+  await tester.tap(settings);
   await tester.pumpAndSettle();
-  await tester.tap(stats);
+}
+
+/// Shows the stream metrics through Settings, Diagnostics.
+Future<void> openStats(WidgetTester tester) async {
+  await openSettings(tester);
+  await tester.tap(find.text('Show'));
+  await tester.pumpAndSettle();
+  Navigator.of(tester.element(find.text('Stream metrics'))).pop();
   await tester.pumpAndSettle();
 }
 
@@ -27,6 +35,7 @@ void main() {
     'closed': contractState('session'),
     'strip': Scene(contractState('session'), setUp: openStrip),
     'stats': Scene(contractState('session'), setUp: openStats),
+    'settings': Scene(contractState('session'), setUp: openSettings),
     'placeholder': Scene(contractState('session_placeholder'), setUp: openStrip),
   });
 }

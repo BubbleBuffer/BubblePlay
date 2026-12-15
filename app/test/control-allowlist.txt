@@ -28,9 +28,6 @@
 # Both buttons start pairing; the empty state offers it in the text and as the main button.
 [home-empty] duplicate-action ActIntent
 
-# The quality options share the gauge icon and tell each other apart by their label.
-[session-strip] look-alike gauge
-
 # Copy buttons copy different values (device ID, address, code); the text says what is copied.
 [this-pc] look-alike Copy
 

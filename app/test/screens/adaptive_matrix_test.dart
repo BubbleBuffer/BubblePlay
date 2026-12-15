@@ -29,14 +29,23 @@ const textScales = [1.0, 1.3, 2.0];
 
 const _height = 900.0;
 
-/// Opens the session strip, then the stats panel.
-Future<void> _openStats(WidgetTester tester) async {
+/// Opens the session strip, then Settings.
+Future<void> _openSettings(WidgetTester tester) async {
   await tester.tap(find.byType(EdgeTab));
   await tester.pumpAndSettle();
-  final stats = find.descendant(of: find.byType(EdgeStrip), matching: find.text('Stats'));
-  await tester.ensureVisible(stats);
+  final settings = find.descendant(of: find.byType(EdgeStrip), matching: find.text('Settings'));
+  await tester.ensureVisible(settings);
   await tester.pumpAndSettle();
-  await tester.tap(stats);
+  await tester.tap(settings);
+  await tester.pumpAndSettle();
+}
+
+/// Shows the stream metrics through Settings, then closes the panel.
+Future<void> _openStats(WidgetTester tester) async {
+  await _openSettings(tester);
+  await tester.tap(find.text('Show'));
+  await tester.pumpAndSettle();
+  Navigator.of(tester.element(find.text('Stream metrics'))).pop();
   await tester.pumpAndSettle();
 }
 
@@ -61,6 +70,7 @@ void main() {
     ])
       name: Scene(contractState(name)),
     'session_stats': Scene(contractState('session'), setUp: _openStats),
+    'session_settings': Scene(contractState('session'), setUp: _openSettings),
   };
   for (final MapEntry(key: name, value: scene) in scenes.entries) {
     for (final window in windows) {

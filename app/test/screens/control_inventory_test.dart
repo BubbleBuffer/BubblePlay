@@ -84,6 +84,20 @@ void main() {
       );
     });
 
+    testWidgets('session settings', (tester) async {
+      await check(
+        tester,
+        'session-settings',
+        'session',
+        setUp: (tester) async {
+          await tester.tap(find.byType(EdgeTab));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Settings'));
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
     testWidgets('settings panel', (tester) async {
       await check(
         tester,

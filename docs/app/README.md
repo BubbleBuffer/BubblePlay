@@ -73,6 +73,22 @@ Dart StreamVideo ──► StreamChannel (MethodChannel "bubbleplay/stream": tex
 - `app/rust/src/stream_host.rs` holds the one running session. `AppBackend::connect` starts it, `Disconnect` drops it, the snapshot overlays its monitors, mode, link and stats, and a session that ends on an error becomes `Flow::Failed` or `Flow::Refused` plus a `PcProblem` on the PC. State-change notifications are throttled to about four a second.
 - Tests: `client-win/tests/stream_target.rs` (a frame drawn on the session device is readable through the shared handle on a second device), `app/rust/tests/backend.rs`, `app/test/screens/stream_video_test.dart` (texture, rectangle, Android pointer and key forwarding), the Kotlin tests listed in `android-streaming.md`.
 
+### Session screen and the web viewer
+
+The session screen mirrors the web viewer's strip (`worker/public/index.html`, `receiver.js`): the tab carries the PC and the connection status; the strip holds, in the web order, Monitors, the pointer mode, Sound (only when there is a player to mute), Settings and, for the native app only, Leave. Settings (a panel over the video) holds the pointer mode and Diagnostics (the stream metrics). The touch-only web controls (keyboard, Keys, Arrow keys, More) are out of scope on Windows.
+
+| Web control | Native app |
+|---|---|
+| Connection status | Working: the tab says Connected, Reconnecting... or Secure desktop (`connection_status.dart`) |
+| Retry | Absent: the core has no failed state and no retry hook; it reconnects by itself with backoff (`net/session.rs`) |
+| Secure desktop badge and notice | Working: `desktop-state.desktop` reaches the notice (`net/endpoint.rs`); the kind (UAC, lock) and `secureCapabilities` are not read, so the notice has one text and there is no Deny prompt |
+| Admin required / unavailable | Working: `input-status.reason` reaches the notice; not yet seen against a real host |
+| Monitors | Working; a refresh rate is shown only when the host sends one (it does not today); with one monitor the control is inert, as on the web |
+| Pointer mode | Working in the strip and in Settings; Ctrl+Alt+Shift+M is not handled |
+| Sound | Working: a local mute (`control.rs`, `SetAudio`) |
+| Diagnostics | Working through Settings; no bitrate is shown because the host sends none and the client samples none |
+| Leave (Settings, Browser access) | Native Leave button in the strip |
+
 ### Measured latency
 
 Windows, headless against `fake-wss-host` (1080p60 H.264 recording, 20 s, dev profile, software H.264 MFT because this PC has no hardware decoder; `client-win/tests/stream_latency.rs`, run with `--ignored --nocapture`): 60 fps, 1203 of 1205 frames presented, decode to present p50 0.28 ms / p95 0.42 ms, publish to readable on a second D3D11 device p50 0.4 ms / p95 0.6 ms / max 1.0 ms. That is far below one frame at 60 Hz (16.7 ms), so the Flutter texture path is kept; no fallback is needed. Not measured: the egui path (it cannot run without a visible window) and the engine's own compositing; the on-screen check needs the owner. Android SurfaceProducer versus SurfaceView is not measured yet (needs the owner's phone); the SurfaceView fallback is not built.
