@@ -275,7 +275,7 @@ impl Engine {
     }
 
     async fn on_message(&mut self, item: Item) {
-        if let Some(conn) = self.conn.as_mut() {
+        if let Some(conn) = self.conn.as_mut().filter(|_| from_the_pc(&item)) {
             conn.last_rx = Instant::now();
         }
         match item {
@@ -409,6 +409,10 @@ impl Engine {
                 conn.idle_since = now;
             } else if now.duration_since(conn.idle_since) >= IDLE_CLOSE {
                 self.close_socket();
+            } else {
+                // Nothing waits on the PC, so its silence is not counted from before the next
+                // transfer starts.
+                conn.last_rx = now;
             }
         }
     }
@@ -437,5 +441,35 @@ impl Engine {
         self.cancel_upload(row).await;
         self.cancel_download(row).await;
         self.pump().await;
+    }
+}
+
+/// Whether a message proves the PC is there. The relay answers our pings (`pong`) and reports the
+/// peer (`file-peer`) itself, so those say nothing about a PC that stopped answering.
+fn from_the_pc(item: &Item) -> bool {
+    match item {
+        Some(Ok(Message::Text(text))) => !matches!(
+            serde_json::from_str::<Value>(text.as_str())
+                .ok()
+                .as_ref()
+                .and_then(|message| message["type"].as_str()),
+            Some("pong" | "file-peer")
+        ),
+        Some(Ok(Message::Binary(_))) => true,
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_what_the_pc_sends_counts_as_its_answer_not_the_relay_s_pong() {
+        let text = |t: &str| Some(Ok(Message::Text(t.into())));
+        assert!(!from_the_pc(&text(r#"{"type":"pong"}"#)));
+        assert!(!from_the_pc(&text(r#"{"type":"file-peer","present":true}"#)));
+        assert!(from_the_pc(&text(r#"{"type":"file-batch-ack"}"#)));
+        assert!(from_the_pc(&Some(Ok(Message::Binary(vec![1, 2].into())))));
     }
 }
