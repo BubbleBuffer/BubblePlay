@@ -49,8 +49,18 @@ The version lives in one place, the `VERSION` file at the repository root; the p
 
 ### Signing key
 
-Create the key on your own PC with `tools/new-update-key.ps1 -KeyFile <path outside the repository>`; it prints the public key. Then:
+The release key exists (approved by the owner on 2026-12-15). Its private half lives only in the GitHub environment `release` (secret `BP_UPDATE_SIGNING_KEY`; variables `BP_UPDATE_KEY_ID` = `release-2026-12` and `BP_UPDATE_PUBLIC_KEY`). The environment needs the owner's approval for every run and accepts only `v*` tags. The public half and the id are compiled into the host in `host/src/tray/update_keys.rs`.
 
-- Store the private key (the file's content) as the secret `BP_UPDATE_SIGNING_KEY` of the GitHub environment `release`, and put the public key and a key id into that environment's variables `BP_UPDATE_PUBLIC_KEY` and `BP_UPDATE_KEY_ID`. The workflow fails before creating anything when one is missing.
-- Put the public key and the same id into `TRUSTED_KEYS` in `host/src/tray/self_update.rs`. Until then no update verifies and the updater stays off.
-- Keep a backup of the private key somewhere private; the file is the only copy. To rotate: ship the next public key in a release signed with the current key, switch the secret to the next key one release later, and drop the old key from `TRUSTED_KEYS` after that.
+- **No backup exists.** The private key was never written to disk. If the secret is lost or the environment is deleted, nothing can sign for the compiled-in key any more: installed builds then refuse every update, and each PC needs one manual install of a build that carries a new public key.
+- `release.yml` checks, before signing, that the environment's key id and public key appear in `update_keys.rs`, so a release cannot be signed with a key the installed builds do not trust. It also fails closed when the secret or a variable is missing.
+- The secret reaches only the step that runs the finished `bp-update-tool sign`; the tool is built in an earlier step without it, and the release token is given only to the step that creates the draft.
+
+### Rotating the key
+
+Rotate with a spare slot, so no PC is left behind:
+
+1. Create the next key with `tools/new-update-key.ps1 -KeyFile <path outside the repository>` and add it as a second entry in `update_keys.rs` (at most two). Ship a release signed with the current key.
+2. When that release is widely installed, change the environment: secret to the next private key, `BP_UPDATE_KEY_ID` and `BP_UPDATE_PUBLIC_KEY` to the next key's id and public key. Release signed with the next key.
+3. Later, remove the old entry from `update_keys.rs`.
+
+Machines that never installed the release from step 1 need a manual install of a newer build.

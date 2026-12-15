@@ -1,4 +1,4 @@
-//! Release tooling for update manifests: `keygen`, `sign` and `verify`. Used by scripts/new-update-key.ps1 and the
+//! Release tooling for update manifests: `keygen`, `sign` and `verify`. Used by tools/new-update-key.ps1 and the
 //! release workflow. The signing key is read from the BP_UPDATE_SIGNING_KEY environment variable (base64 of the
 //! 32-byte seed), never from the command line, and signing fails when it is missing.
 

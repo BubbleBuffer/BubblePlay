@@ -39,21 +39,36 @@ jobs:
     environment: release
     permissions:
       contents: write
-    env:
-      BP_UPDATE_SIGNING_KEY: ${{ secrets.BP_UPDATE_SIGNING_KEY }}
-      BP_UPDATE_KEY_ID: ${{ vars.BP_UPDATE_KEY_ID }}
-      BP_UPDATE_PUBLIC_KEY: ${{ vars.BP_UPDATE_PUBLIC_KEY }}
-      GH_TOKEN: ${{ github.token }}
+    # The signing secret and the token are given only to the single steps that use them (never job-wide), so
+    # checkout, downloads, the toolchain and every build script run without them.
     steps:
       - name: Fail closed without the signing key
         shell: pwsh
+        env:
+          # Only whether the secret exists is passed, never its value.
+          HAS_SIGNING_KEY: ${{ secrets.BP_UPDATE_SIGNING_KEY != '' }}
+          BP_UPDATE_KEY_ID: ${{ vars.BP_UPDATE_KEY_ID }}
+          BP_UPDATE_PUBLIC_KEY: ${{ vars.BP_UPDATE_PUBLIC_KEY }}
         run: |
-          foreach ($name in 'BP_UPDATE_SIGNING_KEY', 'BP_UPDATE_KEY_ID', 'BP_UPDATE_PUBLIC_KEY') {
+          if ($env:HAS_SIGNING_KEY -ne 'true') { throw 'BP_UPDATE_SIGNING_KEY is not set in the release environment: refusing to build a release.' }
+          foreach ($name in 'BP_UPDATE_KEY_ID', 'BP_UPDATE_PUBLIC_KEY') {
             if (-not [Environment]::GetEnvironmentVariable($name)) { throw "$name is not set in the release environment: refusing to build a release." }
           }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: The key is one the installed builds trust
+        # A release signed with a key that host/src/tray/update_keys.rs does not list would be refused by every installed build.
+        shell: pwsh
+        env:
+          BP_UPDATE_KEY_ID: ${{ vars.BP_UPDATE_KEY_ID }}
+          BP_UPDATE_PUBLIC_KEY: ${{ vars.BP_UPDATE_PUBLIC_KEY }}
+        run: |
+          $source = (Get-Content host/src/tray/update_keys.rs -Raw) -replace '(?m)^\s*//.*$', ''
+          $pairs = [regex]::Matches($source, '\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,?\s*\)') | ForEach-Object { "$($_.Groups[1].Value)|$($_.Groups[2].Value)" }
+          if ($pairs -notcontains "$($env:BP_UPDATE_KEY_ID)|$($env:BP_UPDATE_PUBLIC_KEY)") {
+            throw "The release environment's key id and public key are not in host/src/tray/update_keys.rs: installed builds would refuse this release."
+          }
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
         with:
           name: bubbleplay-windows-package
@@ -67,19 +82,38 @@ jobs:
         run: |
           rustup toolchain install 1.97.1 --profile minimal --no-self-update
           rustup default 1.97.1
-      - name: Sign the update manifest
+      - name: Build the signing tool (no secrets in this step)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          cargo build --release --manifest-path crates/bp-update/Cargo.toml --features tool --bin bp-update-tool
+          if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
+          if (-not (Test-Path crates/bp-update/target/release/bp-update-tool.exe)) { throw 'bp-update-tool.exe was not built' }
+      - name: Sign the update manifest
+        # The only step that sees the private key, and it runs just the finished binary.
+        shell: pwsh
+        env:
+          BP_UPDATE_SIGNING_KEY: ${{ secrets.BP_UPDATE_SIGNING_KEY }}
+          BP_UPDATE_KEY_ID: ${{ vars.BP_UPDATE_KEY_ID }}
+        run: |
+          $ErrorActionPreference = 'Stop'
           $version = (Get-Content VERSION -Raw).Trim()
-          $manifestPath = 'crates/bp-update/Cargo.toml'
-          $tool = { param($arguments) & cargo run --quiet --release --manifest-path $manifestPath --features tool --bin bp-update-tool -- @arguments; if ($LASTEXITCODE -ne 0) { throw 'bp-update-tool failed' } }
           $installer = "release/BubblePlay-Setup-$version.exe"
           if (-not (Test-Path $installer)) { throw "$installer is missing" }
           # Authenticode hook: BUBBLEPLAY_AUTHENTICODE_COMMAND is handled inside tools/build-installer.ps1, before this point.
           $published = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
-          & $tool @('sign', '--installer', $installer, '--key-id', $env:BP_UPDATE_KEY_ID, '--version', $version, '--published', $published, '--out', 'release/update-manifest.json')
-          & $tool @('verify', '--manifest', 'release/update-manifest.json', '--key-id', $env:BP_UPDATE_KEY_ID, '--public-key', $env:BP_UPDATE_PUBLIC_KEY, '--installer', $installer)
+          & crates/bp-update/target/release/bp-update-tool.exe sign --installer $installer --key-id $env:BP_UPDATE_KEY_ID --version $version --published $published --out release/update-manifest.json
+          if ($LASTEXITCODE -ne 0) { throw 'signing failed' }
+      - name: Verify the signed manifest against the installer
+        shell: pwsh
+        env:
+          BP_UPDATE_KEY_ID: ${{ vars.BP_UPDATE_KEY_ID }}
+          BP_UPDATE_PUBLIC_KEY: ${{ vars.BP_UPDATE_PUBLIC_KEY }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content VERSION -Raw).Trim()
+          & crates/bp-update/target/release/bp-update-tool.exe verify --manifest release/update-manifest.json --key-id $env:BP_UPDATE_KEY_ID --public-key $env:BP_UPDATE_PUBLIC_KEY --installer "release/BubblePlay-Setup-$version.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'verification failed' }
       - name: Checksums
         shell: pwsh
         run: |
@@ -90,6 +124,8 @@ jobs:
           Get-Content SHA256SUMS
       - name: Create the draft release
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
           # Never a pre-release flag: /releases/latest must always resolve to the newest build, alphas included.

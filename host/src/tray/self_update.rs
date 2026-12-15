@@ -24,10 +24,13 @@ use serde::{Deserialize, Serialize};
 
 #[path = "update_fetch.rs"]
 mod update_fetch;
+#[path = "update_keys.rs"]
+mod update_keys;
 #[path = "update_menu.rs"]
 mod update_menu;
 
 use update_fetch::{check_and_download, load_ready};
+use update_keys::trusted_keys;
 pub use update_menu::{decorate, UpdateMenu};
 
 pub const CMD_UPDATE_APPLY: usize = 17;
@@ -35,10 +38,6 @@ pub const CMD_UPDATE_AUTO: usize = 18;
 pub const CMD_UPDATE_CHECK: usize = 19;
 /// Held by the Flutter app for as long as this PC is a viewer in a session; the installer waits for it to go.
 pub const APP_SESSION_MUTEX: &str = "Local\\BubblePlay.App.ViewerSession";
-
-/// Public keys this build trusts for update manifests: the current key and, while a rotation is under way, the
-/// next one. Empty until the project's release key exists: with no key nothing verifies and updating stays off.
-pub const TRUSTED_KEYS: &[TrustedKey] = &[];
 
 const FIRST_CHECK_DELAY: Duration = Duration::from_secs(90);
 const CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
@@ -129,12 +128,14 @@ pub struct Updater {
     #[allow(dead_code)] // only held: the open handle is the protection
     held: Option<File>,
     published: String,
+    keys: Vec<TrustedKey>,
 }
 
 impl Updater {
     /// `enabled` is false in test mode and when this build has no version or no trusted key.
     pub fn new(data: &Path, enabled: bool) -> Self {
-        let enabled = enabled && running_version().is_some() && !TRUSTED_KEYS.is_empty();
+        let keys = trusted_keys();
+        let enabled = enabled && running_version().is_some() && !keys.is_empty();
         let mut updater = Self {
             dir: data.join("update"),
             enabled,
@@ -149,6 +150,7 @@ impl Updater {
             worker: None,
             held: None,
             published: String::new(),
+            keys,
         };
         if enabled {
             updater.reload_config();
@@ -257,9 +259,9 @@ impl Updater {
         let (tx, rx) = channel();
         self.worker = Some(rx);
         let dir = self.dir.clone();
+        let keys = self.keys.clone();
         std::thread::spawn(move || {
-            tx.send(check_and_download(&dir, &running, TRUSTED_KEYS))
-                .ok();
+            tx.send(check_and_download(&dir, &running, &keys)).ok();
         });
     }
 
@@ -298,7 +300,7 @@ impl Updater {
     /// After a restart: an update downloaded earlier is offered again without another download.
     fn restore_ready(&mut self) {
         if let Some(running) = running_version() {
-            if let Ok((manifest, _)) = load_ready(&self.dir, &running, TRUSTED_KEYS) {
+            if let Ok((manifest, _)) = load_ready(&self.dir, &running, &self.keys) {
                 self.status = Status::Ready(manifest.version.as_str().to_owned());
             }
         }
@@ -324,7 +326,7 @@ impl Updater {
     /// Verify the signed manifest again, verify the installer on a held handle, then start it.
     fn launch_installer(&mut self) -> Result<(), String> {
         let running = running_version().ok_or("this build has no version")?;
-        let (manifest, path) = load_ready(&self.dir, &running, TRUSTED_KEYS)?;
+        let (manifest, path) = load_ready(&self.dir, &running, &self.keys)?;
         let mut file = OpenOptions::new()
             .read(true)
             .share_mode(FILE_SHARE_READ)
