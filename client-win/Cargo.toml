@@ -48,6 +48,7 @@ windows = { version = "0.62", features = [
     "Win32_System_DataExchange",
     "Win32_System_Memory",
     "Win32_System_Ole",
+    "Win32_System_SystemServices",
     "Win32_Security",
     "Win32_UI_Controls",
     "Win32_UI_HiDpi",
@@ -78,6 +79,7 @@ zeroize = "1"
 
 # The same windows package as the shell; Cargo unions these target features.
 [target.'cfg(windows)'.dependencies]
+windows-core = "0.62.2"
 windows = { version = "0.62", features = [
     "Win32_Media_MediaFoundation",
     "Win32_Media_Audio",

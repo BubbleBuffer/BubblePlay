@@ -11,6 +11,7 @@ use std::time::UNIX_EPOCH;
 use crate::model::files::FileState;
 
 use super::batch::{Announce, Batch};
+use super::dest::Dest;
 use super::engine::Engine;
 use super::hash::Sha256;
 use super::{wire, Cmd, Seed};
@@ -31,6 +32,7 @@ pub(crate) struct UpJob {
 /// What the hashing thread found out about a pick.
 pub(crate) struct Prepared {
     batch: String,
+    dest: Dest,
     jobs: Vec<UpJob>,
     failed: Vec<(u64, &'static str)>,
 }
@@ -103,7 +105,7 @@ fn hash_file(path: &Path, size: u64) -> Result<[u8; 32], &'static str> {
     hasher.finish().ok_or("unreadable")
 }
 
-fn prepare(seeds: Vec<Seed>) -> Prepared {
+fn prepare(seeds: Vec<Seed>, dest: Dest) -> Prepared {
     let batch = wire::hex(&rand::random::<[u8; 16]>());
     let mut jobs = Vec::new();
     let mut failed = Vec::new();
@@ -125,6 +127,7 @@ fn prepare(seeds: Vec<Seed>) -> Prepared {
     }
     Prepared {
         batch,
+        dest,
         jobs,
         failed,
     }
@@ -145,11 +148,11 @@ fn read_full(file: &mut File, buffer: &mut [u8]) -> std::io::Result<usize> {
 
 impl Engine {
     /// Hash the picked files on their own thread, so pings and a running download go on.
-    pub(super) fn start_hashing(&self, seeds: Vec<Seed>) {
+    pub(super) fn start_hashing(&self, seeds: Vec<Seed>, dest: Dest) {
         let tx = self.tx.clone();
         let started = std::thread::Builder::new()
             .name("bp-files-hash".into())
-            .spawn(move || drop(tx.send(Cmd::Prepared(prepare(seeds)))));
+            .spawn(move || drop(tx.send(Cmd::Prepared(prepare(seeds, dest)))));
         drop(started);
     }
 
@@ -187,6 +190,7 @@ impl Engine {
             prepared.batch,
             Batch {
                 files,
+                dest: prepared.dest,
                 announce: Announce::New,
                 deadline: None,
                 retry_at: None,
@@ -218,15 +222,17 @@ impl Engine {
             return;
         };
         let tid = self.alloc_tid();
+        let dest = self.batches.get(&job.batch).map_or(Dest::Save, |batch| batch.dest);
         let meta = wire::Meta {
             name: job.name.clone(),
             size: job.size,
             mime: job.mime.clone(),
             mtime_ms: job.mtime_ms,
-            purpose: wire::PURPOSE_SAVE.to_owned(),
+            purpose: dest.purpose().to_owned(),
             batch_id: job.batch.clone(),
             batch_index: job.index as u64,
             batch_count: self.batch_size(&job.batch),
+            drop: dest.point(),
         };
         self.shared
             .update(job.row, |row| row.state = FileState::Connecting);

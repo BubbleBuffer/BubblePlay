@@ -98,12 +98,12 @@ fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 
 pub struct StreamSession {
     stop: Arc<AtomicBool>,
-    handles: SessionHandles,
+    pub(super) handles: SessionHandles,
     stats: SessionStats,
     pub(super) input_link: InputLink,
     shared: Arc<Shared>,
-    capture: LiveInput,
-    video_rect: Option<Rect>,
+    pub(super) capture: LiveInput,
+    pub(super) video_rect: Option<Rect>,
     threads: Vec<JoinHandle<Result<()>>>,
     on_change: Arc<dyn Fn() + Send + Sync>,
     /// The codec the session decodes.

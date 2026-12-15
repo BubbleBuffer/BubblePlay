@@ -3,9 +3,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' hide Action, Flow;
 
 import '../app.dart';
+import '../app_controller.dart';
 import '../app_intents.dart';
 import '../app_tokens.dart';
 import '../model/model.dart';
+import '../pairing/relay_address.dart';
+import 'home_pcs.dart';
 import 'pairing/pair_confirm_view.dart';
 import 'pairing/pair_enter_form.dart';
 
@@ -17,22 +20,35 @@ class FlowLayer extends StatelessWidget {
   final AppState state;
   final Flow flow;
 
-  /// The panel's title: what this step is, or why it cannot run.
+  /// The panel's title: what this step is, or why it cannot run. The number is only compared once
+  /// it has arrived; until then the step is still connecting.
   String get _title => switch (flow) {
-    PairEnter(:final remote) =>
-      remote ? 'Pair without a code' : 'Pair a new PC',
-    PairConfirm() => 'Compare the number',
+    PairEnter() => 'Add a PC',
+    PairConfirm(outcome: Waiting(), number: 0) => 'Connecting',
+    PairConfirm(outcome: Waiting()) => 'Compare the number',
+    PairConfirm() => 'Add a PC',
     Failed() => 'Session unavailable',
     _ => 'Not available yet',
   };
 
-  /// The step itself. The form is keyed by the kind of flow so a new snapshot does not throw
-  /// away what the person typed.
-  Widget _step() => switch (flow) {
+  /// The relay of the PC used last, as the form shows it.
+  String _lastRelay(AppController controller) {
+    final pc = lastUsedPc(
+      state.pcs,
+      connectedId: controller.lastConnectedPcId,
+    );
+    if (pc == null) return '';
+    final origin = normaliseRelay(pc.relay).origin;
+    return origin == null ? pc.relay : relayDisplay(origin);
+  }
+
+  /// The step itself. The form is keyed so a new snapshot does not throw away what the person
+  /// typed.
+  Widget _step(AppController controller) => switch (flow) {
     final PairEnter enter => PairEnterForm(
-      key: ValueKey(enter.remote ? 'pair-enter-remote' : 'pair-enter-code'),
-      remote: enter.remote,
+      key: const ValueKey('pair-enter'),
       error: enter.error,
+      initialRelay: _lastRelay(controller),
     ),
     final PairConfirm confirm => PairConfirmView(confirm: confirm),
     final Failed failed => _FailedStep(error: failed.error),
@@ -43,7 +59,7 @@ class FlowLayer extends StatelessWidget {
   Widget build(BuildContext context) {
     final controller = AppScope.of(context).controller;
     void cancel() => controller.act(const CancelFlow());
-    final step = _step();
+    final step = _step(controller);
     return Focus(
       autofocus: true,
       onKeyEvent: (node, event) {

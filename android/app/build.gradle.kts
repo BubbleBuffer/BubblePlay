@@ -18,6 +18,22 @@ val keystoreProps = Properties().apply {
     if (file.isFile) file.inputStream().use { load(it) }
 }
 
+// Robolectric's SDK jar for ReadmeScreenshotTest (android-all, SDK 35). Robolectric 4.17 asks for exactly this
+// version; a Robolectric or SDK bump must change it too (a stale one fails the offline test, naming the file).
+// Gradle resolves it like any dependency, so CI's Gradle cache holds it and the tests never download it.
+val robolectricSdk by configurations.creating {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
+dependencies {
+    robolectricSdk("org.robolectric:android-all-instrumented:15-robolectric-13954326-i7")
+}
+val robolectricSdkDir = layout.buildDirectory.dir("robolectric-sdk")
+val copyRobolectricSdk by tasks.registering(Copy::class) {
+    from(robolectricSdk)
+    into(robolectricSdkDir)
+}
+
 android {
     namespace = "de.bubblebuffer.bubbleplay"
     compileSdk = 35
@@ -65,6 +81,11 @@ android {
         // Robolectric (ReadmeScreenshotTest) renders the real layouts, so the JVM tests need the app's resources.
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
+            // Robolectric reads its SDK jar from robolectricSdkDir (filled by copyRobolectricSdk) and never
+            // downloads at test time: robolectric.offline makes a missing jar fail the test.
+            it.dependsOn(copyRobolectricSdk)
+            it.systemProperty("robolectric.dependency.dir", robolectricSdkDir.get().asFile.absolutePath)
+            it.systemProperty("robolectric.offline", "true")
             // The JVM tests read the shared contracts in <repo>/fixtures.
             it.systemProperty("bubbleplay.fixtures", rootProject.file("../fixtures").absolutePath)
             // Where ReadmeScreenshotTest writes its PNGs; CI uploads this folder as an artifact.

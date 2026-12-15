@@ -1469,7 +1469,7 @@
       },
       "files": {
         "available": false,
-        "capable": false,
+        "capable": true,
         "offer": {
           "bytes": 3145728,
           "count": 2
@@ -1481,6 +1481,7 @@
             "error": null,
             "id": 1,
             "name": "report.pdf",
+            "purpose": "Drop",
             "size": 2097152,
             "state": "Active"
           },
@@ -1490,6 +1491,7 @@
             "error": "hash-mismatch",
             "id": 2,
             "name": "notes.txt",
+            "purpose": "Save",
             "size": 1024,
             "state": "Failed"
           }

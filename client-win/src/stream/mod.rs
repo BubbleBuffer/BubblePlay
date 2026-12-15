@@ -5,6 +5,7 @@
 mod codec_pick;
 pub mod control;
 pub mod decode;
+pub mod file_drop;
 pub mod live_input;
 pub mod order;
 pub mod player;

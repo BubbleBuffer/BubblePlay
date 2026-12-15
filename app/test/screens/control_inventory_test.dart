@@ -110,6 +110,14 @@ void main() {
       );
     });
 
+    testWidgets('This PC with the pairing dialog', (tester) async {
+      await pumpThisPc(tester, [...connectedHost(), pairWaitingMsg()]);
+      expectDistinctControls(
+        takeControlInventory(tester, view: 'this-pc-pairing'),
+        allowlist: allowlist,
+      );
+    });
+
     testWidgets('This PC with a pairing request', (tester) async {
       await pumpThisPc(tester, [
         ...connectedHost(),

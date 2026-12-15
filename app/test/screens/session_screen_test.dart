@@ -158,7 +158,13 @@ void main() {
         });
 
     testWidgets('the button is only there when the PC can take files', (tester) async {
-      await openStrip(tester, contractState('session'));
+      await openStrip(
+        tester,
+        contractState('session', (snapshot) {
+          final files = (snapshot['session']! as Map<String, Object?>)['files']! as Map<String, Object?>;
+          files['capable'] = false;
+        }),
+      );
       expect(inStrip('Files'), findsNothing);
     });
 
@@ -191,6 +197,54 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Files are paused on the Windows secure desktop.'), findsOneWidget);
       expect(find.text('Choose files…'), findsNothing);
+    });
+
+    testWidgets('dropped and pasted files read as the web viewer words them', (tester) async {
+      await openStrip(
+        tester,
+        contractState('session', (snapshot) {
+          final files = (snapshot['session']! as Map<String, Object?>)['files']! as Map<String, Object?>;
+          files['capable'] = true;
+          files['available'] = true;
+          files['rows'] = [
+            for (final (id, purpose, state) in [
+              (1, 'Drop', 'Done'),
+              (2, 'Paste', 'Done'),
+              (3, 'Drop', 'Cancelled'),
+              (4, 'Drop', 'Verifying'),
+            ])
+              {'id': id, 'direction': 'Up', 'name': 'f$id', 'size': 10, 'bytes': 10, 'state': state, 'error': null, 'purpose': purpose},
+          ];
+        }),
+      );
+      await tester.tap(inStrip('Files'));
+      await tester.pumpAndSettle();
+      for (final text in ['Dropped on PC', 'Saved and pasted on the PC', 'File drop cancelled', 'Waiting for the PC app to accept…']) {
+        expect(find.text(text), findsOneWidget);
+      }
+      expect(describeFileError('drop-stale-view'), 'The PC view changed. Drop the files again at the new spot.');
+    });
+
+    testWidgets('at phone width and large text every strip control is reachable by touch and keyboard', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      final app = await openStrip(tester, filesState(), screen: Screen.phone);
+      expect(tester.takeException(), isNull);
+      // Touch: drag the strip along; the last control is then on screen and works.
+      await tester.drag(find.byType(EdgeStrip), const Offset(-2000, 0));
+      await tester.pumpAndSettle();
+      await tester.tap(inStrip('Leave'));
+      await tester.pump();
+      expect(app.actions.last, 'Disconnect');
+      // Keyboard: tabbing through the controls brings each into view.
+      await tester.drag(find.byType(EdgeStrip), const Offset(2000, 0));
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 40 && tester.getRect(inStrip('Leave')).right > Screen.phone.width; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+      }
+      expect(tester.getRect(inStrip('Leave')).right, lessThanOrEqualTo(Screen.phone.width));
+      expect(tester.takeException(), isNull);
     });
 
     test('error codes and sizes read as in the web viewer', () {

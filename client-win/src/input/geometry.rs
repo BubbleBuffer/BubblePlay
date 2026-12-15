@@ -32,7 +32,7 @@ pub(super) fn client_point(lp: LPARAM) -> (f64, f64) {
         ((lp.0 >> 16) & 65535) as i16 as f64,
     )
 }
-pub(super) fn inside(rect: Rect, x: f64, y: f64) -> bool {
+pub(crate) fn inside(rect: Rect, x: f64, y: f64) -> bool {
     x >= rect.x as f64
         && y >= rect.y as f64
         && x <= (rect.x + rect.w) as f64
@@ -40,7 +40,7 @@ pub(super) fn inside(rect: Rect, x: f64, y: f64) -> bool {
 }
 /// Whether a point lies on the session chrome, which belongs to the app and never to the remote
 /// PC: the chrome is drawn over the video in the same window, and clicks there stay local.
-pub(super) fn on_chrome(chrome: &[Rect], x: f64, y: f64) -> bool {
+pub(crate) fn on_chrome(chrome: &[Rect], x: f64, y: f64) -> bool {
     chrome.iter().any(|rect| inside(*rect, x, y))
 }
 /// Whether the cursor is over the session chrome now (client pixels of `hwnd`).
@@ -57,7 +57,7 @@ pub(super) fn cursor_on_chrome(chrome: &[Rect], hwnd: HWND) -> bool {
     on_chrome(chrome, point.x as f64, point.y as f64)
 }
 /// Matches the media renderer's integer blit rect, including pixel rounding.
-pub(super) fn video_content(rect: Rect, width: u32, height: u32) -> Option<protocol::Rect> {
+pub(crate) fn video_content(rect: Rect, width: u32, height: u32) -> Option<protocol::Rect> {
     if width == 0
         || height == 0
         || ![rect.x, rect.y, rect.w, rect.h]

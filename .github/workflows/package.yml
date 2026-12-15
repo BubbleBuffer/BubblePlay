@@ -1,8 +1,17 @@
 name: Package
 
-# On-demand Windows tray release candidate ZIP, for installer testing. Not a release.
+# Windows tray release candidate ZIP and the one-file installer, with real install, failed-upgrade, upgrade and
+# uninstall scenarios on the disposable hosted runner. Not a release (release.yml does that).
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/package.yml"
+      - "VERSION"
+      - "host/scripts/**"
+      - "tools/installer/**"
+      - "tools/build-installer.ps1"
+      - "tools/package-release.ps1"
 
 permissions:
   contents: read
@@ -116,12 +125,24 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $result = ./tools/package-release.ps1 -Version '0.1.0-alpha.1' -SourceRevision $env:GITHUB_SHA -SourceState clean `
+          $version = (Get-Content VERSION -Raw).Trim()
+          $result = ./tools/package-release.ps1 -Version $version -SourceRevision $env:GITHUB_SHA -SourceState clean `
             -AppDir "$PWD/app/build/windows/x64/runner/Release" `
             -QuickstartPath docs/windows-quickstart.md -DependencyNoticesPath docs/THIRD-PARTY-NOTICES.md `
             -OutputDir "$PWD/package-out"
           $result | Format-List
           Get-ChildItem package-out | Format-Table Name, Length
+          # The same binaries under two throwaway versions, the second with a changed document, so the installer
+          # scenarios have an older and a newer release to move between.
+          $quick = Get-Content docs/windows-quickstart.md -Raw
+          Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'quickstart-ci2.md') -Value ($quick + "`nCI upgrade marker.`n") -NoNewline
+          foreach ($ci in @(@{ v = '0.1.0-ci.1'; q = 'docs/windows-quickstart.md' }, @{ v = '0.1.0-ci.2'; q = (Join-Path $env:RUNNER_TEMP 'quickstart-ci2.md') })) {
+            ./tools/package-release.ps1 -Version $ci.v -SourceRevision $env:GITHUB_SHA -SourceState clean `
+              -AppDir "$PWD/app/build/windows/x64/runner/Release" `
+              -QuickstartPath $ci.q -DependencyNoticesPath docs/THIRD-PARTY-NOTICES.md `
+              -OutputDir "$PWD/package-ci" | Out-Null
+          }
+          Get-ChildItem package-ci | Format-Table Name, Length
       - name: Check packaged executables do not need the VC++ runtime
         # A clean Windows has no VCRUNTIME140.dll / MSVCP140.dll: the host would exit 0xC0000135.
         shell: pwsh
@@ -166,5 +187,57 @@ jobs:
           path: |
             package-out/*.zip
             package-out/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: bubbleplay-ci-packages
+          path: package-ci/*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  installer:
+    needs: windows-package
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: bubbleplay-windows-package
+          path: package-out
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: bubbleplay-ci-packages
+          path: package-ci
+      - name: Build the installers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --no-progress -y }
+          $version = (Get-Content VERSION -Raw).Trim()
+          ./tools/build-installer.ps1 -PackageZip "package-out/BubblePlay-$version-windows-x64.zip" -OutputDir installer-out
+          foreach ($v in '0.1.0-ci.1', '0.1.0-ci.2') {
+            ./tools/build-installer.ps1 -Version $v -PackageZip "package-ci/BubblePlay-$v-windows-x64.zip" -OutputDir installer-ci
+          }
+          Get-ChildItem installer-out, installer-ci | Format-Table Name, Length
+      - name: Installer scenarios (real install on this disposable runner)
+        shell: pwsh
+        run: |
+          ./tools/installer/test-installer-ci.ps1 `
+            -InstallerV1 "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.1.exe" -InstallerV2 "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.2.exe" `
+            -PackageV1 "$PWD/package-ci/BubblePlay-0.1.0-ci.1-windows-x64.zip" -VersionV1 '0.1.0-ci.1' -VersionV2 '0.1.0-ci.2'
+      - name: Installer checksum
+        shell: pwsh
+        run: |
+          Set-Location installer-out
+          Get-FileHash -Algorithm SHA256 *.exe | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path -Leaf $_.Path)" } | Set-Content SHA256SUMS-installer -Encoding ascii
+          Get-Content SHA256SUMS-installer
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: bubbleplay-windows-installer
+          path: installer-out/*
           if-no-files-found: error
           retention-days: 7

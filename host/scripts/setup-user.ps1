@@ -6,6 +6,9 @@
     the elevated machine phase never loads it and never reads or writes user data.
 #>
 
+# The relay address rules (what a person may type, the stored wss://host/host-ws form).
+. (Join-Path $PSScriptRoot 'setup-relay.ps1')
+
 function ConvertFrom-Hex([string]$Hex) {
     $Hex = $Hex.Trim()
     if ($Hex.Length % 2 -ne 0) { throw 'DPAPI hex has odd length.' }
@@ -110,16 +113,28 @@ function Assert-HostCredentials([string]$RegistrationToken) {
     }
 }
 
+# The installer hands the registration token over in the process environment: never on a command line, in a
+# file or a log. It is read once and removed from this process before anything else runs.
+function Read-SetupTokenEnvironment {
+    $name = 'BUBBLEPLAY_SETUP_TOKEN'
+    $value = [Environment]::GetEnvironmentVariable($name, 'Process')
+    if ([string]::IsNullOrEmpty($value)) { return $null }
+    [Environment]::SetEnvironmentVariable($name, $null, 'Process')
+    return $value
+}
+
 function Update-HostConfig {
+    if ($ViewerOnly -and ($WorkerUrl -or $null -ne $Token)) { throw '-ViewerOnly cannot be combined with -WorkerUrl or -Token.' }
     $existing = Get-ExistingHostConfig
     $service = if (-not $existing -and (-not $WorkerUrl -or $null -eq $Token)) { Get-ServiceConfig } else { $null }
     $explicitToken = ConvertFrom-Secure $Token
-    $hasExplicitToken = $null -ne $Token
+    if ($null -eq $explicitToken) { $explicitToken = Read-SetupTokenEnvironment }
+    $hasExplicitToken = $null -ne $explicitToken
 
     $source = $null; $worker = $null; $tok = $null
     if ($WorkerUrl -or $hasExplicitToken) {
         $source = 'parameters'
-        $worker = if ($WorkerUrl) { $WorkerUrl } elseif ($existing) { $existing.Worker } elseif ($service -and $service.Readable) { $service.Worker } else { $null }
+        $worker = if ($WorkerUrl) { ConvertTo-RelayWorkerUrl $WorkerUrl } elseif ($existing) { $existing.Worker } elseif ($service -and $service.Readable) { $service.Worker } else { $null }
         $tok = if ($hasExplicitToken) { $explicitToken } elseif ($existing) { $existing.Token } elseif ($service -and $service.Readable) { $service.Token } else { $null }
     }
     elseif ($existing) {
@@ -133,8 +148,12 @@ function Update-HostConfig {
     elseif ($service -and -not $service.Readable) {
         return 'machine'
     }
+    elseif ($ViewerOnly) {
+        Add-Step 'config' 'skipped' 'Viewer only: no relay is configured. Run the installer again, or setup-tray.ps1 -WorkerUrl <relay> -Token <token>, to add one.'
+        return 'done'
+    }
     else {
-        throw 'No existing configuration found. Pass -WorkerUrl wss://.../host-ws and -Token (SecureString).'
+        throw 'No existing configuration found. Pass -WorkerUrl <relay address> and -Token (SecureString), or -ViewerOnly.'
     }
     if (-not $worker -or $worker -notmatch '^wss?://') { throw "Worker URL must be ws:// or wss:// (got '$worker')." }
     Assert-HostCredentials $tok
@@ -158,6 +177,7 @@ function Update-HostConfig {
         # Round-trip to prove the tray (same user) can decrypt it.
         $check = Get-ExistingHostConfig
         if (-not $check -or $check.Token -ne $tok) { throw 'host.json round-trip verification failed.' }
+        if (-not $existing) { $script:configCreated = $true }
         Add-Step 'config' 'done' "Wrote $HostConfigPath from $source (worker $worker)."
     }
     else {
@@ -233,12 +253,31 @@ function Test-UserInstallExists {
     return $null -ne (Get-RunValue)
 }
 
+# Written by uninstall-tray.ps1 into kept user data: whether autostart was on when the uninstaller removed it.
+# $null when there is no usable record.
+function Read-AutostartRecord {
+    $path = Join-Path $DataDir 'autostart-restore.json'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+    try { $record = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json } catch { return $null }
+    if ($null -eq $record -or -not ($record.PSObject.Properties.Name -contains 'autostart') -or $record.autostart -isnot [bool]) { return $null }
+    return [bool]$record.autostart
+}
+
 function Set-UserAutostart([bool]$ExistingInstall) {
     # Updating the command of an enabled legacy install must not enable a user
     # who disabled autostart. Keep tray.json independent of the HKCU Run state.
     $command = "`"$TrayExe`""
     $current = Get-RunValue
-    if ($ExistingInstall -and [string]::IsNullOrWhiteSpace($current)) {
+    # An uninstall that kept the user's data left a record of the autostart state it removed: restore exactly that.
+    # Without a record an update never enables autostart for someone who turned it off.
+    $restoreOn = $false; $keepOff = $false
+    $recorded = Read-AutostartRecord
+    if ($null -ne $recorded -and $PSCmdlet.ShouldProcess((Join-Path $DataDir 'autostart-restore.json'), 'Apply and clear the autostart state recorded by the uninstaller')) {
+        Remove-Item -LiteralPath (Join-Path $DataDir 'autostart-restore.json') -Force
+        if ($recorded) { $restoreOn = $true } else { $keepOff = $true }
+    }
+    if ($keepOff) { Add-Step 'autostart' 'unchanged' 'Autostart was off when BubblePlay was uninstalled; it stays off.' }
+    elseif ($ExistingInstall -and -not $restoreOn -and [string]::IsNullOrWhiteSpace($current)) {
         Add-Step 'autostart' 'unchanged' 'Existing install has autostart disabled; HKCU Run is unchanged.'
     }
     elseif ($current -eq $command) { Add-Step 'autostart' 'unchanged' "HKCU Run\$RunValue already set." }
@@ -296,7 +335,10 @@ function Set-UserRegistration([bool]$ExistingInstall) {
 
     # Apps & features entry (per user)
     $uninstallScript = Join-Path $InstallDir 'uninstall-tray.ps1'
-    $uninstallCommand = "`"$PowerShellExe`" -NoProfile -ExecutionPolicy Bypass -File `"$uninstallScript`""
+    # The installer passes its own uninstaller; a script install keeps the PowerShell one.
+    $entryCommand = if ($UninstallCommand) { "`"$UninstallCommand`"" } else { "`"$PowerShellExe`" -NoProfile -ExecutionPolicy Bypass -File `"$uninstallScript`"" }
+    $displayVersion = $null
+    try { $displayVersion = [string](Get-Content -LiteralPath (Join-Path $InstallDir 'release-manifest.json') -Raw | ConvertFrom-Json).version } catch { Write-Verbose 'No release version for the uninstall entry.' }
     if ($PSCmdlet.ShouldProcess($UninstallKey, 'Register per-user uninstall entry')) {
         New-Item -Path $UninstallKey -Force | Out-Null
         $sizeKb = 0
@@ -306,15 +348,16 @@ function Set-UserRegistration([bool]$ExistingInstall) {
             Publisher       = 'BubblePlay'
             DisplayIcon     = "$TrayExe,0"
             InstallLocation = $InstallDir
-            UninstallString = $uninstallCommand
+            UninstallString = $entryCommand
             InstallDate     = [DateTime]::Now.ToString('yyyyMMdd')
         }
+        if ($displayVersion) { $values.DisplayVersion = $displayVersion }
         foreach ($entry in $values.GetEnumerator()) { Set-ItemProperty -Path $UninstallKey -Name $entry.Key -Value $entry.Value }
         foreach ($name in 'NoModify', 'NoRepair') { New-ItemProperty -Path $UninstallKey -Name $name -PropertyType DWord -Value 1 -Force | Out-Null }
         New-ItemProperty -Path $UninstallKey -Name EstimatedSize -PropertyType DWord -Value $sizeKb -Force | Out-Null
-        Add-Step 'uninstall-entry' 'done' "$UninstallKey -> $uninstallCommand"
+        Add-Step 'uninstall-entry' 'done' "$UninstallKey -> $entryCommand"
     }
-    else { Add-Step 'uninstall-entry' 'planned' "Register $UninstallKey (UninstallString: $uninstallCommand)" }
+    else { Add-Step 'uninstall-entry' 'planned' "Register $UninstallKey (UninstallString: $entryCommand)" }
 }
 
 function Start-Tray {

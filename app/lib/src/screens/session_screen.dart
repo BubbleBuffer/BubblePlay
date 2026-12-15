@@ -454,24 +454,8 @@ class _SessionScreenState extends State<SessionScreen> {
         ),
       ],
     );
-    if (context.sizeClass.isCompact) {
-      return ChromeRegion(
-        child: SizedBox(
-          width: double.infinity,
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: strip,
-          ),
-        ),
-      );
-    }
-    return ChromeRegion(
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        alignment: Alignment.topCenter,
-        child: strip,
-      ),
-    );
+    // The strip fits the width it gets and scrolls when the controls do not.
+    return ChromeRegion(child: strip);
   }
 
   List<Widget> _notices(BuildContext context) {

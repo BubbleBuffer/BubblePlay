@@ -8,7 +8,9 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use bubbleplay_client::model::files::{FileDirection, FileOffer, FileRow, FileState, FilesState};
+use bubbleplay_client::model::files::{
+    FileDirection, FileOffer, FilePurpose, FileRow, FileState, FilesState,
+};
 use bubbleplay_client::model::session_parts::{CursorAt, SharpCrop};
 use bubbleplay_client::model::*;
 use serde_json::{json, Value};
@@ -375,7 +377,7 @@ fn states() -> BTreeMap<&'static str, AppState> {
         audio_controls_available: true,
         clipboard_pending: false,
         files: FilesState {
-            capable: false,
+            capable: true,
             available: false,
             status: None,
             offer: Some(FileOffer {
@@ -391,6 +393,7 @@ fn states() -> BTreeMap<&'static str, AppState> {
                     bytes: 1_048_576,
                     state: FileState::Active,
                     error: None,
+                    purpose: FilePurpose::Drop,
                 },
                 FileRow {
                     id: 2,
@@ -400,6 +403,7 @@ fn states() -> BTreeMap<&'static str, AppState> {
                     bytes: 0,
                     state: FileState::Failed,
                     error: Some("hash-mismatch".into()),
+                    purpose: FilePurpose::Save,
                 },
             ],
         },
