@@ -24,7 +24,8 @@ use tokio_tungstenite::tungstenite::{self, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use super::config::{Codec, NetConfig, RelayEndpoint, ViewerAuth};
-use super::controls::{stream_mode_wire, SessionControls};
+use super::controls::stream_mode_wire;
+use super::endpoint::{desktop_kind, input_status, monitor_message};
 use super::error::NetError;
 use super::events::{DecoderFeedback, NetEvent, ResetEvent, VideoFrame};
 use super::gate::{next_backoff, GateVerdict, KeyframeThrottle, ReceiveGate};
@@ -35,7 +36,7 @@ use super::phase2::{
 use super::protocol::{
     ack_message, first_frame_keyframe, first_frame_presented, first_frame_request, is_audio_packet,
     keyframe_message, media_hello, mode_control_message, monitor_control_message, new_request_id,
-    parse_frame, parse_monitor_error, parse_monitor_list, parse_register_challenge,
+    parse_frame, parse_register_challenge,
     parse_relay_control, ping_message, register_proof, sanitize_reason, start_message, valid_epoch,
     validate_host_control, viewer_hello, viewer_hello_pairing, RelayControl, V4_HEADER_BYTES,
 };
@@ -1221,6 +1222,7 @@ impl Session {
                     .capabilities(value["protocol"] == 1 && value["scancode"] == true);
                 true
             }
+            Some("input-status") => input_status(&self.config.controls, &value),
             _ => false,
         }
     }
@@ -1229,6 +1231,7 @@ impl Session {
     /// A switch to `unavailable` and back reopens the RTP admission gate on the same peer.
     fn desktop_state(&mut self, link: &mut Link, value: &Value) {
         link.epoch.desktop_available = value["state"] == "active";
+        desktop_kind(&self.config.controls, value);
         if let Some(input) = value["input"].as_str() {
             if matches!(input, "enabled" | "suspended" | "read-only") {
                 link.epoch.desktop_enabled = input == "enabled";
@@ -2376,34 +2379,6 @@ fn rtc_first_frame_keyframe(codec: Codec) -> String {
     .to_string()
 }
 
-/// Apply `monitor-list` or `monitor-error` from the `/ws` socket of `wire`.
-/// Returns false only for a malformed `monitor-list`. An explicit `epoch` that is
-/// not `wire` (including a non-string one) is ignored and still counts as handled,
-/// so a stale error never clears the pending pick. A message with no `epoch`
-/// belongs to the current socket.
-fn monitor_message(controls: &SessionControls, wire: &str, value: &Value) -> bool {
-    if value
-        .get("epoch")
-        .is_some_and(|epoch| epoch.as_str() != Some(wire))
-    {
-        return true;
-    }
-    match value["type"].as_str() {
-        Some("monitor-list") => match parse_monitor_list(value) {
-            Some(monitors) => {
-                controls.apply_monitor_list(monitors, wire);
-                true
-            }
-            None => false,
-        },
-        Some("monitor-error") => {
-            controls.apply_monitor_error(parse_monitor_error(value), wire);
-            true
-        }
-        _ => false,
-    }
-}
-
 /// A monitor switch carries held input through the closed gate (browser
 /// `desktopTransitionPlan`). Other desktop changes release, as before.
 fn is_monitor_transition(value: &Value) -> bool {
@@ -2436,7 +2411,7 @@ mod log_priority_tests {
 #[cfg(test)]
 mod monitor_message_tests {
     use super::*;
-    use crate::net::controls::PickOutcome;
+    use crate::net::controls::{PickOutcome, SessionControls};
 
     const EPOCH: &str = "0123456789abcdef0123456789abcdef";
     const OTHER: &str = "fedcba9876543210fedcba9876543210";

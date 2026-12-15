@@ -454,6 +454,8 @@ pub enum SessionNotice {
     AdminRequired,
     /// UAC prompt or sign-in screen on the PC.
     SecureDesktop,
+    /// The PC's Admin mode helper is not answering.
+    AdminUnavailable,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -538,10 +540,7 @@ pub enum Action {
     ImportKey,
     /// `ImportKey` for hosts that pick the file themselves (the Flutter app, on both
     /// platforms): the host read the chosen file and hands over its name and text.
-    ImportKeyText {
-        file_name: String,
-        text: String,
-    },
+    ImportKeyText { file_name: String, text: String },
     ReplaceKey,
     // session
     SetMode(StreamMode),

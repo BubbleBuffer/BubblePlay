@@ -1,9 +1,11 @@
 import 'package:bb_ui/bb_ui.dart';
+import 'package:bubbleplay_app/src/session/stream_channel.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/harness.dart';
+import 'stream_video_test.dart' show RecordingStream;
 
 /// A finder for text inside the open strip (the tab shows some of the same words).
 Finder inStrip(String text) =>
@@ -15,8 +17,9 @@ Future<TestApp> openStrip(
   Object? state, {
   Screen screen = Screen.desktop,
   bool windows = true,
+  StreamChannel? stream,
 }) async {
-  final app = await pumpApp(tester, state, screen: screen, windows: windows);
+  final app = await pumpApp(tester, state, screen: screen, windows: windows, stream: stream);
   await tester.tap(find.byType(EdgeTab));
   await tester.pumpAndSettle();
   return app;
@@ -43,39 +46,40 @@ void main() {
       expect(find.byType(EdgeTab), findsOneWidget);
     });
 
-    testWidgets('the tab names the PC and its mode', (tester) async {
+    testWidgets('the tab names the PC and the state of the connection', (tester) async {
       await pumpApp(tester, contractState('session'));
       expect(find.text('Studio'), findsOneWidget);
-      expect(find.text('Game'), findsOneWidget);
+      expect(find.text('Reconnecting\u2026'), findsOneWidget);
     });
 
     testWidgets('tapping the tab opens the strip', (tester) async {
       await openStrip(tester, contractState('session'));
       expect(find.byType(EdgeStrip), findsOneWidget);
-      expect(inStrip('Work'), findsOneWidget);
+      expect(inStrip('Monitors'), findsOneWidget);
       expect(inStrip('Game'), findsOneWidget);
-      expect(inStrip('Display'), findsOneWidget);
+      expect(inStrip('Mute'), findsOneWidget);
+      expect(inStrip('Settings'), findsOneWidget);
       expect(inStrip('Leave'), findsOneWidget);
     });
 
     testWidgets('the strip opens on a phone too', (tester) async {
       await openStrip(tester, contractState('session'), screen: Screen.phone, windows: false);
       expect(find.byType(EdgeStrip), findsOneWidget);
-      expect(inStrip('Work'), findsOneWidget);
+      expect(inStrip('Game'), findsOneWidget);
     });
   });
 
   group('session actions', () {
-    testWidgets('Work sends SetMode Work', (tester) async {
+    testWidgets('the pointer button names the mode and switches to the other', (tester) async {
       final app = await openStrip(tester, contractState('session'));
-      await tester.tap(inStrip('Work'));
+      await tester.tap(inStrip('Game'));
       await tester.pump();
       expect(app.actions.single, {'SetMode': 'Work'});
     });
 
-    testWidgets('Game sends SetMode Game', (tester) async {
-      final app = await openStrip(tester, contractState('session'));
-      await tester.tap(inStrip('Game'));
+    testWidgets('in Work the pointer button switches to Game', (tester) async {
+      final app = await openStrip(tester, contractState('session_placeholder'));
+      await tester.tap(inStrip('Work'));
       await tester.pump();
       expect(app.actions.single, {'SetMode': 'Game'});
     });
@@ -85,6 +89,21 @@ void main() {
       await tester.tap(inStrip('Leave'));
       await tester.pump();
       expect(app.actions.single, 'Disconnect');
+    });
+
+    testWidgets('Fullscreen fills the screen and Exit fullscreen gives it back', (tester) async {
+      final stream = RecordingStream();
+      await openStrip(tester, contractState('session'), stream: stream);
+      await tester.tap(inStrip('Fullscreen'));
+      await tester.pumpAndSettle();
+      await tester.tap(inStrip('Exit fullscreen'));
+      await tester.pumpAndSettle();
+      expect(stream.fullscreen, [true, false]);
+    });
+
+    testWidgets('a phone has no fullscreen button', (tester) async {
+      await openStrip(tester, contractState('session'), screen: Screen.phone, windows: false);
+      expect(inStrip('Fullscreen'), findsNothing);
     });
 
     testWidgets('Escape opens and closes the strip', (tester) async {
@@ -100,57 +119,37 @@ void main() {
   });
 
   group('controls that are not available', () {
-    testWidgets('Audio sends nothing when it changes nothing', (tester) async {
-      final app = await openStrip(tester, contractState('session_placeholder'));
-      await tester.tap(inStrip('Audio'));
-      await tester.pump();
-      expect(app.actions, isEmpty);
+    testWidgets('sound is not offered when there is nothing to mute', (tester) async {
+      await openStrip(tester, contractState('session_placeholder'));
+      expect(inStrip('Mute'), findsNothing);
+      expect(inStrip('Unmute'), findsNothing);
     });
 
-    testWidgets('Quality sends nothing when it changes nothing', (tester) async {
+    testWidgets('Monitors does nothing with one or no monitor', (tester) async {
       final app = await openStrip(tester, contractState('session_placeholder'));
-      await tester.tap(inStrip('Sharp'));
-      await tester.pump();
-      expect(app.actions, isEmpty);
-    });
-
-    testWidgets('Display is disabled without monitors', (tester) async {
-      final app = await openStrip(tester, contractState('session_placeholder'));
-      await tester.tap(inStrip('Display'));
+      await tester.tap(inStrip('Monitors'));
       await tester.pumpAndSettle();
       expect(find.byType(DisplayPicker), findsNothing);
       expect(app.actions, isEmpty);
     });
 
-    testWidgets('Audio sends SetAudio true when sound is off and can change', (tester) async {
+    testWidgets('Unmute sends SetAudio true when sound is off and can change', (tester) async {
       final state = contractState('session_placeholder', (snapshot) {
         final session = snapshot['session']! as Map<String, Object?>;
         session['audio'] = false;
         session['audio_controls_available'] = true;
       });
       final app = await openStrip(tester, state);
-      await tester.tap(inStrip('Audio'));
+      await tester.tap(inStrip('Unmute'));
       await tester.pump();
       expect(app.actions.single, {'SetAudio': true});
-    });
-
-    testWidgets('Quality sends SetQuality Sharp when it can change', (tester) async {
-      final state = contractState('session', (snapshot) {
-        final session = snapshot['session']! as Map<String, Object?>;
-        session['quality'] = 'Auto';
-        session['quality_controls_available'] = true;
-      });
-      final app = await openStrip(tester, state);
-      await tester.tap(inStrip('Sharp'));
-      await tester.pump();
-      expect(app.actions.single, {'SetQuality': 'Sharp'});
     });
   });
 
   group('the display picker', () {
     testWidgets('lists the monitors and picking one sends SetMonitor', (tester) async {
       final app = await openStrip(tester, contractState('session'));
-      await tester.tap(inStrip('Display'));
+      await tester.tap(inStrip('Monitors'));
       await tester.pumpAndSettle();
       expect(find.byType(DisplayPicker), findsOneWidget);
       expect(find.text('Display 2'), findsOneWidget);
@@ -161,27 +160,33 @@ void main() {
     });
   });
 
-  group('the stats panel', () {
-    testWidgets('Stats opens the stream metrics', (tester) async {
-      await openStrip(tester, contractState('session'));
-      await tester.tap(inStrip('Stats'));
+  group('the settings', () {
+    /// Opens Settings from the open strip and shows the stream metrics.
+    Future<void> showMetrics(WidgetTester tester, Object? state) async {
+      await openStrip(tester, state);
+      await tester.tap(inStrip('Settings'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Show'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Diagnostics shows the stream metrics', (tester) async {
+      await showMetrics(tester, contractState('session'));
       expect(find.byType(MetricsPanel), findsOneWidget);
       expect(find.text('Stream'), findsOneWidget);
       expect(find.text('2560x1440'), findsOneWidget);
       expect(find.text('59.5 fps'), findsOneWidget);
-      expect(find.text('24.5 Mb/s'), findsOneWidget);
       expect(find.text('18 ms'), findsOneWidget);
       expect(find.text('2.5 ms'), findsOneWidget);
       expect(find.text('WebRTC'), findsOneWidget);
       expect(find.text('H.264'), findsOneWidget);
       expect(find.text('Dropped'), findsOneWidget);
+      // The host sends no bitrate, so none is shown.
+      expect(find.text('Bitrate'), findsNothing);
     });
 
     testWidgets('empty values read as a dash', (tester) async {
-      await openStrip(tester, contractState('session_placeholder'));
-      await tester.tap(inStrip('Stats'));
-      await tester.pumpAndSettle();
+      await showMetrics(tester, contractState('session_placeholder'));
       expect(find.text('-'), findsNWidgets(3));
     });
   });
@@ -196,23 +201,22 @@ void main() {
         session['notice'] = null;
       });
       await pumpApp(tester, state);
-      expect(find.text('Reconnecting, attempt 3'), findsOneWidget);
+      // The tab says it; there is no banner as well.
+      expect(find.text('Reconnecting\u2026'), findsOneWidget);
+      expect(find.byType(NoticeBanner), findsNothing);
     });
 
     testWidgets('AdminRequired says input is blocked until Admin mode is on', (tester) async {
       await pumpApp(tester, contractState('session_placeholder'));
       expect(
-        find.text('Input to an elevated window is blocked until Admin mode is on.'),
+        find.text('This window needs Admin mode \u2014 turn it on at the PC'),
         findsOneWidget,
       );
     });
 
-    testWidgets('SecureDesktop says the PC shows a sign-in or permission prompt', (tester) async {
+    testWidgets('SecureDesktop says a secure screen is open on the PC', (tester) async {
       await pumpApp(tester, contractState('session'));
-      expect(
-        find.text('The PC is showing the sign-in screen or a permission prompt.'),
-        findsOneWidget,
-      );
+      expect(find.text('Secure screen open on the PC'), findsOneWidget);
     });
 
     testWidgets('a live session with no notice shows no banner', (tester) async {

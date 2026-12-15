@@ -60,6 +60,9 @@ abstract interface class StreamChannel {
   /// changes; an empty list when the chrome is gone.
   Future<void> setChromeRects(List<Rect> rects);
 
+  /// Fills the monitor the window is on (Windows), or gives the window back.
+  Future<void> setFullscreen(bool on);
+
   /// A pointer event over the video (Android; ignored on Windows).
   Future<void> pointer(StreamPointer event);
 
@@ -94,6 +97,9 @@ class MethodStreamChannel implements StreamChannel {
       ]);
 
   @override
+  Future<void> setFullscreen(bool on) => _channel.invokeMethod<void>('fullscreen', on);
+
+  @override
   Future<void> pointer(StreamPointer event) =>
       _channel.invokeMethod<void>('pointer', event.toMap());
 
@@ -111,6 +117,8 @@ class NoStreamChannel implements StreamChannel {
   Future<void> setVideoRect(double x, double y, double width, double height, double ratio) async {}
   @override
   Future<void> setChromeRects(List<Rect> rects) async {}
+  @override
+  Future<void> setFullscreen(bool on) async {}
   @override
   Future<void> pointer(StreamPointer event) async {}
   @override

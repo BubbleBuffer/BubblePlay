@@ -7,6 +7,7 @@
 mod config;
 mod controls;
 mod ctl_hook;
+mod endpoint;
 mod error;
 mod events;
 mod gate;

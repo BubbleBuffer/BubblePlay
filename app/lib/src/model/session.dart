@@ -219,7 +219,10 @@ enum SessionNotice {
   adminRequired('AdminRequired'),
 
   /// UAC prompt or sign-in screen on the PC.
-  secureDesktop('SecureDesktop');
+  secureDesktop('SecureDesktop'),
+
+  /// The PC's Admin mode helper is not answering.
+  adminUnavailable('AdminUnavailable');
 
   const SessionNotice(this.wire);
 

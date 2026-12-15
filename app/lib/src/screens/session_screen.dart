@@ -10,48 +10,12 @@ import '../app_intents.dart';
 import '../app_tokens.dart';
 import '../model/model.dart';
 import '../session/chrome_regions.dart';
+import '../session/connection_status.dart';
+import '../session/session_intents.dart';
+import '../session/session_settings.dart';
+import '../session/stream_channel.dart';
 import 'monitor_preview_overlay.dart';
 import 'stream_video.dart';
-
-/// Opens or closes the strip of session controls.
-class _ToggleStripIntent extends Intent {
-  const _ToggleStripIntent();
-}
-
-/// Opens the display picker.
-class _PickDisplayIntent extends Intent {
-  const _PickDisplayIntent();
-}
-
-/// Sets the stream quality; unavailable while the host offers no quality controls.
-class _SetQualityIntent extends ValueIntent {
-  const _SetQualityIntent(this.quality);
-
-  final Quality quality;
-
-  @override
-  List<Object?> get props => [quality];
-}
-
-/// Turns the stream's audio on or off; unavailable while the host offers no audio controls.
-class _ToggleAudioIntent extends Intent {
-  const _ToggleAudioIntent();
-}
-
-/// Shows or hides the stats panel.
-class _ToggleStatsIntent extends Intent {
-  const _ToggleStatsIntent();
-}
-
-/// Picks the monitor with this selector in the display picker.
-class _SelectDisplayIntent extends ValueIntent {
-  const _SelectDisplayIntent(this.selector);
-
-  final String selector;
-
-  @override
-  List<Object?> get props => [selector];
-}
 
 /// The session: the native video (see [StreamVideo]) under the session chrome.
 ///
@@ -74,8 +38,12 @@ class _SessionScreenState extends State<SessionScreen> {
   /// The strip is open (the tab is its handle, so the tab stays above it).
   bool _open = false;
 
-  /// The stats panel is open.
-  bool _stats = false;
+  /// The window fills the screen (Windows); [_stream] is the channel that gave it back to leave.
+  bool _fullscreen = false;
+  StreamChannel? _stream;
+
+  /// The stream metrics are shown (Settings, Diagnostics).
+  final ValueNotifier<bool> _diagnostics = ValueNotifier(false);
 
   Session get _session => widget.session;
 
@@ -89,13 +57,23 @@ class _SessionScreenState extends State<SessionScreen> {
 
   @override
   void dispose() {
+    // Leaving the session gives the window back.
+    if (_fullscreen) unawaited(_stream?.setFullscreen(false).catchError((_) {}));
     _keys.dispose();
+    _diagnostics.dispose();
     super.dispose();
   }
 
   void _act(Action action) => AppScope.of(context).controller.act(action);
 
   void _toggleStrip() => setState(() => _open = !_open);
+
+  void _toggleFullscreen() {
+    final next = !_fullscreen;
+    final stream = _stream = AppScope.of(context).stream;
+    setState(() => _fullscreen = next);
+    unawaited(stream.setFullscreen(next).catchError((_) {}));
+  }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyDownEvent &&
@@ -127,7 +105,7 @@ class _SessionScreenState extends State<SessionScreen> {
       context,
       (sheet) => Actions(
         actions: {
-          _SelectDisplayIntent: IntentAction<_SelectDisplayIntent>((
+          SelectDisplayIntent: IntentAction<SelectDisplayIntent>((
             intent,
             context,
           ) {
@@ -148,13 +126,13 @@ class _SessionScreenState extends State<SessionScreen> {
                 height: monitor.height,
                 x: monitor.x,
                 y: monitor.y,
-                detail: '${monitor.refreshHz} Hz',
+                detail: monitor.refreshHz > 0 ? '${monitor.refreshHz} Hz' : null,
               ),
           ],
           selectedId: selected,
           subtitle: '${monitors.length} on ${_session.pcName}',
           autofocus: true,
-          intent: (display) => _SelectDisplayIntent(display.id),
+          intent: (display) => SelectDisplayIntent(display.id),
         ),
       ),
       desktopHeight: AppSizes.displayPicker,
@@ -165,26 +143,31 @@ class _SessionScreenState extends State<SessionScreen> {
   Widget build(BuildContext context) {
     // A narrow window: the stats panel takes the full width, the strip scrolls.
     final compact = context.sizeClass.isCompact;
+    final status = connectionStatus(_session);
 
     return Actions(
       actions: {
-        _ToggleStripIntent: IntentAction<_ToggleStripIntent>(
+        ToggleStripIntent: IntentAction<ToggleStripIntent>(
           (intent, context) => _toggleStrip(),
         ),
-        _PickDisplayIntent: IntentAction<_PickDisplayIntent>(
+        // One monitor leaves nothing to pick, as in the web viewer.
+        PickDisplayIntent: IntentAction<PickDisplayIntent>(
           (intent, context) => _pickDisplay(),
-          enabled: (intent) => _session.monitors.isNotEmpty,
+          enabled: (intent) => _session.monitors.length > 1,
         ),
-        _SetQualityIntent: IntentAction<_SetQualityIntent>(
-          (intent, context) => _act(SetQuality(intent.quality)),
-          enabled: (intent) => _session.qualityControlsAvailable,
-        ),
-        _ToggleAudioIntent: IntentAction<_ToggleAudioIntent>(
+        ToggleAudioIntent: IntentAction<ToggleAudioIntent>(
           (intent, context) => _act(SetAudio(!_session.audio)),
           enabled: (intent) => _session.audioControlsAvailable,
         ),
-        _ToggleStatsIntent: IntentAction<_ToggleStatsIntent>(
-          (intent, context) => setState(() => _stats = !_stats),
+        ToggleFullscreenIntent: IntentAction<ToggleFullscreenIntent>(
+          (intent, context) => _toggleFullscreen(),
+        ),
+        OpenSessionSettingsIntent: IntentAction<OpenSessionSettingsIntent>(
+          (intent, context) =>
+              unawaited(openSessionSettings(context, _diagnostics)),
+        ),
+        ToggleDiagnosticsIntent: IntentAction<ToggleDiagnosticsIntent>(
+          (intent, context) => _diagnostics.value = !_diagnostics.value,
         ),
       },
       child: ChromeScope(
@@ -226,10 +209,13 @@ class _SessionScreenState extends State<SessionScreen> {
                         child: ChromeRegion(
                           child: EdgeTab(
                             label: _session.pcName,
-                            value: _modeText(_session.mode),
-                            mark: context.colors.accent,
+                            // The tab has no room for the words on a narrow window; the mark still says live or not.
+                            value: MediaQuery.sizeOf(context).width >= 480 ? status.label : null,
+                            mark: status.live
+                                ? context.colors.accent
+                                : context.colors.iconTertiary,
                             opened: _open,
-                            intent: const _ToggleStripIntent(),
+                            intent: const ToggleStripIntent(),
                           ),
                         ),
                       ),
@@ -254,26 +240,32 @@ class _SessionScreenState extends State<SessionScreen> {
                             ),
                           ),
                         ),
-                      if (_stats)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(
-                            Space.md,
-                            Space.sm,
-                            Space.md,
-                            0,
-                          ),
-                          child: Center(
-                            child: ChromeRegion(
-                              child: MetricsPanel(
-                                title: 'Stream',
-                                width: compact ? double.infinity : Widths.panel,
-                                metrics: _metrics(),
-                                trend: _session.stats.frameMs,
-                                trendCaption: 'Frame time',
-                              ),
-                            ),
-                          ),
-                        ),
+                      ValueListenableBuilder<bool>(
+                        valueListenable: _diagnostics,
+                        builder: (context, shown, _) => shown
+                            ? Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  Space.md,
+                                  Space.sm,
+                                  Space.md,
+                                  0,
+                                ),
+                                child: Center(
+                                  child: ChromeRegion(
+                                    child: MetricsPanel(
+                                      title: 'Stream',
+                                      width: compact
+                                          ? double.infinity
+                                          : Widths.panel,
+                                      metrics: _metrics(),
+                                      trend: _session.stats.frameMs,
+                                      trendCaption: 'Frame time',
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
                     ],
                   ),
                 ),
@@ -287,49 +279,49 @@ class _SessionScreenState extends State<SessionScreen> {
   }
 
   Widget _strip(BuildContext context) {
+    // The web viewer's order: monitors, pointer mode, sound, settings; Leave closes the session.
+    final next = _session.mode == StreamMode.game
+        ? StreamMode.work
+        : StreamMode.game;
     final strip = EdgeStrip(
       groups: [
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            for (final mode in StreamMode.values)
-              EdgeStripButton(
-                icon: mode == StreamMode.work ? Ico.pointer : Ico.gamepad,
-                label: _modeText(mode),
-                selected: _session.mode == mode,
-                intent: ActIntent(SetMode(mode)),
-              ),
+            const EdgeStripButton(
+              icon: Ico.monitor,
+              label: 'Monitors',
+              menu: true,
+              intent: PickDisplayIntent(),
+            ),
+            EdgeStripButton(
+              icon: _session.mode == StreamMode.game
+                  ? Ico.gamepad
+                  : Ico.pointer,
+              label: _modeText(_session.mode),
+              selected: _session.mode == StreamMode.game,
+              intent: ActIntent(SetMode(next)),
+            ),
           ],
         ),
+        if (_session.audioControlsAvailable)
+          EdgeStripButton(
+            icon: Ico.volume,
+            label: _session.audio ? 'Mute' : 'Unmute',
+            selected: !_session.audio,
+            intent: const ToggleAudioIntent(),
+          ),
+        if (AppScope.of(context).isWindows)
+          EdgeStripButton(
+            icon: Ico.monitorPlay,
+            label: _fullscreen ? 'Exit fullscreen' : 'Fullscreen',
+            selected: _fullscreen,
+            intent: const ToggleFullscreenIntent(),
+          ),
         const EdgeStripButton(
-          icon: Ico.monitor,
-          label: 'Display',
-          menu: true,
-          intent: _PickDisplayIntent(),
-        ),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final quality in Quality.values)
-              EdgeStripButton(
-                icon: Ico.gauge,
-                label: quality.wire,
-                selected: _session.quality == quality,
-                intent: _SetQualityIntent(quality),
-              ),
-          ],
-        ),
-        EdgeStripButton(
-          icon: Ico.volume,
-          label: 'Audio',
-          selected: _session.audio,
-          intent: const _ToggleAudioIntent(),
-        ),
-        EdgeStripButton(
-          icon: Ico.activity,
-          label: 'Stats',
-          selected: _stats,
-          intent: const _ToggleStatsIntent(),
+          icon: Ico.settings,
+          label: 'Settings',
+          intent: OpenSessionSettingsIntent(),
         ),
         const EdgeStripButton(
           icon: Ico.logOut,
@@ -359,36 +351,17 @@ class _SessionScreenState extends State<SessionScreen> {
   }
 
   List<Widget> _notices(BuildContext context) {
-    final notices = <Widget>[];
-    final link = _session.link;
-    if (link is Reconnecting) {
-      notices.add(
-        NoticeBanner(
-          kind: NoticeKind.attention,
-          message: 'Reconnecting, attempt ${link.attempt}',
-        ),
-      );
-    }
-    switch (_session.notice) {
-      case SessionNotice.adminRequired:
-        notices.add(
-          const NoticeBanner(
-            kind: NoticeKind.attention,
-            message: 'Input to an elevated window is blocked until Admin mode is on.',
-          ),
-        );
-      case SessionNotice.secureDesktop:
-        notices.add(
-          const NoticeBanner(
-            kind: NoticeKind.attention,
-            message:
-                'The PC is showing the sign-in screen or a permission prompt.',
-          ),
-        );
-      case null:
-        break;
-    }
-    return notices;
+    final text = switch (_session.notice) {
+      SessionNotice.adminRequired =>
+        'This window needs Admin mode \u2014 turn it on at the PC',
+      SessionNotice.adminUnavailable => "Admin mode helper isn't responding",
+      SessionNotice.secureDesktop => 'Secure screen open on the PC',
+      null => null,
+    };
+    return [
+      if (text != null)
+        NoticeBanner(kind: NoticeKind.attention, message: text),
+    ];
   }
 
   List<Metric> _metrics() {
@@ -397,7 +370,6 @@ class _SessionScreenState extends State<SessionScreen> {
     return [
       Metric('Resolution', text(stats.resolution)),
       Metric('Frame rate', '${_number(stats.fps)} fps'),
-      Metric('Bitrate', '${_number(stats.bitrateMbps)} Mb/s'),
       Metric('Latency', '${stats.rttMs} ms'),
       Metric('Decode', '${_number(stats.decodeMs)} ms'),
       Metric('Dropped', '${stats.dropped}'),
