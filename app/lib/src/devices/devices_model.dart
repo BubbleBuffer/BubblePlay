@@ -25,12 +25,16 @@ class PairedDevice {
     required this.name,
     this.lastSeen,
     required this.connected,
+    this.askFirst = false,
   });
 
   final String id;
   final String name;
   final DateTime? lastSeen;
   final bool connected;
+
+  /// The PC asks its owner each time this device connects (the list row's `access` is `ask`).
+  final bool askFirst;
 }
 
 /// A message from the host (or the bridge), parsed. `toString` of every event that carries a
@@ -195,5 +199,7 @@ PairedDevice _device(Map<String, Object?> m) {
     name: _string(m, 'name'),
     lastSeen: seen is String ? DateTime.tryParse(seen) : null,
     connected: m['connected'] == true,
+    // Missing means open; any other value than "open" reads as ask, as the host does.
+    askFirst: m['access'] != null && m['access'] != 'open',
   );
 }

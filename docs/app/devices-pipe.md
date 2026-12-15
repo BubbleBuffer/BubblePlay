@@ -20,7 +20,7 @@ Pairing codes, QR URIs and comparison numbers travel on this pipe and are never 
 | --- | --- | --- |
 | `hello` | `protocol` (1), `pcName`, `pcId`, `relayOrigin`, `relayOnline` | first line on every connection |
 | `relay` | `online` | the relay link changes |
-| `list` | `devices`: `[{id, name, lastSeen (RFC 3339 or null), connected}]` | `DevicesEvent::List` |
+| `list` | `devices`: `[{id, name, lastSeen (RFC 3339 or null), connected, access ("open" or "ask")}]`; a missing `access` reads as open, any other value as ask | `DevicesEvent::List` |
 | `pairWaiting` | `codeDisplay`, `qrUri`, `pcId`, `expiresAtMs` (Unix ms) | `PairWaiting` |
 | `pairExpired`, `pairStopped`, `pairFailed`, `pairDenied` | none | the same events |
 | `pairRequest` | `id`, `name`, `sasDisplay` | `PairRequest` |
@@ -36,6 +36,7 @@ On connect the server sends `hello`, then the current state: the last `list` (an
 | --- | --- | --- |
 | `open` | none | `Open` (host answers with a fresh `list`) |
 | `revoke` | `id` | `Revoke(id)` |
+| `setAccess` | `id`, `access` (`"open"` or `"ask"`) | `SetAccess(id, access)`: the device connects unattended, or the PC asks its owner each time ([device access](../architecture/device-access.md)). The host answers with a fresh `list`; the app's "Ask first" switch shows the row's `access` and changes only then |
 | `startPairing`, `cancelPairing` | none | `StartPairing`, `CancelPairing` |
 | `allow`, `deny` | `id` | `Allow(id)`, `Deny(id)` |
 

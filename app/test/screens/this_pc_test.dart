@@ -39,6 +39,37 @@ void main() {
       );
     });
 
+    testWidgets('Ask first shows each row\'s access and sends setAccess with the new value', (
+      tester,
+    ) async {
+      final app = await pumpThisPc(tester, [
+        ...connectedHost(),
+        {
+          'type': 'list',
+          'devices': [
+            {'id': 'dev-a', 'name': 'Pixel 8', 'lastSeen': null, 'connected': false},
+            {'id': 'dev-b', 'name': 'Surface Go', 'lastSeen': null, 'connected': false, 'access': 'ask'},
+            // A value this app does not know reads as ask, as on the host.
+            {'id': 'dev-c', 'name': 'Old tablet', 'lastSeen': null, 'connected': false, 'access': 'later'},
+          ],
+        },
+      ]);
+      expect(find.text('Ask first'), findsNWidgets(3));
+      bool on(String id) =>
+          tester.widget<Toggle>(find.byKey(ValueKey('this-pc.ask-first.$id'))).value;
+      expect([on('dev-a'), on('dev-b'), on('dev-c')], [false, true, true]);
+
+      await tester.tap(find.byKey(const ValueKey('this-pc.ask-first.dev-a')));
+      await tester.tap(find.byKey(const ValueKey('this-pc.ask-first.dev-b')));
+      await tester.pump();
+      expect(app.sent, [
+        {'type': 'setAccess', 'id': 'dev-a', 'access': 'ask'},
+        {'type': 'setAccess', 'id': 'dev-b', 'access': 'open'},
+      ]);
+      // The row follows the host's next list, not the tap.
+      expect([on('dev-a'), on('dev-b')], [false, true]);
+    });
+
     testWidgets('relay offline reads as such', (tester) async {
       await pumpThisPc(tester, connectedHost(relayOnline: false));
       expect(find.text('Relay offline'), findsWidgets);

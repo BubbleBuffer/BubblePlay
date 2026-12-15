@@ -31,7 +31,11 @@ The relay forwards ctl kinds it does not know (`^[a-z0-9-]{1,32}$`), so no relay
 
 ## Popup
 
-A small topmost native window in the host process (works with the BubblePlay window closed): the device's name, **Allow**, **Deny** and a countdown of 30 seconds. **Deny** is the default button and has the focus. No answer in 30 seconds counts as Deny (`timeout`). The popup closes when the viewer cancels or the connection is lost. After Deny or no answer the same device is answered `denied`/`timeout` at once for 15 seconds without a popup, so repeated attempts do not stack popups or take the focus.
+A small topmost native window in the host process (`host/src/access_prompt.rs`; works with the BubblePlay window closed): the device's name, a countdown ("Expires in 0:27"), **Allow** and **Deny**. **Deny** is the default button and has the focus inside the popup; Enter, Esc and the close button all deny. The popup is shown without taking the foreground, so typing in the owner's current window is never swallowed; a click on it activates it. There is one popup per device: a second request for the same device refreshes it. Several devices at once get one popup each, stacked upward from the bottom-right corner of the work area (a new column to the left when a column is full), so none covers another. It follows the Devices window's colours and fonts, in light and dark (the system "apps" theme) and in high contrast.
+
+The host answers the timeout itself: the popup closes when the 30 seconds end, on `AccessEnded` (the viewer cancelled, the connection was lost or another answer came) and after Allow or Deny. Only Allow and Deny send a command. Allow sends `AccessAllow(id)`, Deny sends `AccessDeny(id)`, each once. After Deny or no answer the same device is answered `denied`/`timeout` at once for 15 seconds without a popup, so repeated attempts do not stack popups or take the focus.
+
+The Devices window lists an **Ask first** check box in every device row. It shows the device's current setting and sends `SetAccess(id, ask|open)`; the host answers with a fresh list.
 
 ## Reconnects
 
