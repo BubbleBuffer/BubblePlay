@@ -189,6 +189,21 @@ void main() {
       expect(app.actions.single, 'CancelFlow');
     });
 
+    testWidgets('a failed connect says what happened and offers Try again', (tester) async {
+      final app = await pumpApp(tester, contractState('failed_relay'));
+      expect(find.text('Session unavailable'), findsOneWidget);
+      expect(find.text('This PC is not reachable'), findsOneWidget);
+      await tester.tap(find.text('Try again'));
+      await tester.pump();
+      expect(app.actions.single, 'Retry');
+    });
+
+    testWidgets('a changed PC key offers no Try again', (tester) async {
+      await pumpApp(tester, contractState('failed_key_changed'));
+      expect(find.text('The key of this PC changed'), findsOneWidget);
+      expect(find.text('Try again'), findsNothing);
+    });
+
     testWidgets('approval falls back to Not available yet', (tester) async {
       final app = await pumpApp(tester, contractState('approval'));
       expect(find.text('Not available yet'), findsOneWidget);

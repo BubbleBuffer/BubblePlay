@@ -27,6 +27,8 @@ struct State {
     host_follow: Option<bool>,
     /// Shortcuts waiting to be sent as key packets.
     shortcuts: Vec<Shortcut>,
+    /// Retry pressed: the next wait before a reconnect ends at once.
+    retry: bool,
 }
 
 /// What the net thread writes next.
@@ -82,6 +84,16 @@ impl LiveControls {
         state.quality = quality;
         state.quality_queued = true;
         true
+    }
+
+    /// Retry now instead of waiting out the pause before the next connect attempt.
+    pub fn request_retry(&self) {
+        self.state().retry = true;
+    }
+
+    /// Whether Retry was pressed since the last call, and clears it.
+    pub(crate) fn take_retry(&self) -> bool {
+        std::mem::take(&mut self.state().retry)
     }
 
     /// Queue a chord from the Shortcuts menu.
@@ -210,6 +222,15 @@ mod tests {
         // A new socket forgets the capability.
         live.epoch_restart();
         assert!(!live.follow_available());
+    }
+
+    #[test]
+    fn retry_ends_one_wait_and_is_forgotten() {
+        let live = LiveControls::default();
+        assert!(!live.take_retry());
+        live.request_retry();
+        assert!(live.take_retry());
+        assert!(!live.take_retry());
     }
 
     #[test]

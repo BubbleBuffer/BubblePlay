@@ -317,8 +317,14 @@ impl AppBackend {
             // Not backed in M1: retries need a real connect; the This PC actions need the
             // host pipe (M3); vouching and key replacement are not in the live client yet;
             // the host app picks key files and calls ImportKeyText / export_key itself.
-            Action::Retry
-            | Action::RetryWebSocket
+            // A failed connect starts again; in a live session the wait before the next attempt ends.
+            Action::Retry => match inner.state.flow.clone() {
+                Some(Flow::Failed { pc_id, .. }) => self.connect(inner, &pc_id),
+                _ => {
+                    stream_host::act(Action::Retry);
+                }
+            },
+            Action::RetryWebSocket
             | Action::Vouch { .. }
             | Action::AnswerPairing { .. }
             | Action::Revoke { .. }

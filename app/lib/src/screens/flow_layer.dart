@@ -22,6 +22,7 @@ class FlowLayer extends StatelessWidget {
     PairEnter(:final remote) =>
       remote ? 'Pair without a code' : 'Pair a new PC',
     PairConfirm() => 'Compare the number',
+    Failed() => 'Session unavailable',
     _ => 'Not available yet',
   };
 
@@ -34,6 +35,7 @@ class FlowLayer extends StatelessWidget {
       error: enter.error,
     ),
     final PairConfirm confirm => PairConfirmView(confirm: confirm),
+    final Failed failed => _FailedStep(error: failed.error),
     _ => const _UnavailableStep(),
   };
 
@@ -194,6 +196,42 @@ class _UnavailableStep extends StatelessWidget {
               'This step needs streaming, which this version does not have.',
         ),
         const Gap(Space.xl),
+        const SecondaryButton(label: 'Close', intent: ActIntent(CancelFlow())),
+      ],
+    );
+  }
+}
+
+/// A session that ended: what happened, with Try again where another connect can help.
+class _FailedStep extends StatelessWidget {
+  const _FailedStep({required this.error});
+
+  final ConnError error;
+
+  String get _message => switch (error) {
+    NoFirstFrame() => 'Stream did not start',
+    RelayUnreachable() => 'This PC is not reachable',
+    PcBusy() => 'This PC is busy',
+    Lost() => 'Connection lost',
+    NoHardwareDecoder(:final codec) => 'No hardware decoder for $codec',
+    PcKeyChanged() => 'The key of this PC changed',
+  };
+
+  /// Another connect can help unless the PC's key changed or this PC cannot decode the stream.
+  bool get _retryable => error is! PcKeyChanged && error is! NoHardwareDecoder;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        NoticeBanner(kind: NoticeKind.attention, message: _message),
+        const Gap(Space.xl),
+        if (_retryable) ...[
+          const PrimaryButton(label: 'Try again', intent: ActIntent(Retry())),
+          const Gap(Space.sm),
+        ],
         const SecondaryButton(label: 'Close', intent: ActIntent(CancelFlow())),
       ],
     );

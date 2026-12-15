@@ -136,6 +136,10 @@ pub fn act(handles: &SessionHandles, stop: &AtomicBool, action: Action) -> bool 
             handles.controls.live().prefs().set_keyboard_lock(on);
             true
         }
+        Action::Retry => {
+            handles.controls.live().request_retry();
+            true
+        }
         Action::SendShortcut(shortcut) => {
             handles.controls.live().send_shortcut(shortcut);
             true

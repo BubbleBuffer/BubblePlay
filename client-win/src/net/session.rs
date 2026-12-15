@@ -504,7 +504,7 @@ impl Session {
                 return true;
             }
             let now = Instant::now();
-            if now >= until {
+            if now >= until || self.config.controls.live().take_retry() {
                 return false;
             }
             sleep(self.timing.tick.min(until - now)).await;
