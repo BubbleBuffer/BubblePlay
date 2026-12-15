@@ -612,7 +612,8 @@ mod imp {
                                 "reason": reason.as_str(),
                                 "hresult": format!("{code:#010x}"),
                                 "win32": code & 0xFFFF,
-                                "pipe": pipe_name,
+                                // The SID digits are masked so the log can be shared; the rest is the name.
+                                "pipe": pipe_name.chars().map(|c| if c.is_ascii_digit() { '#' } else { c }).collect::<String>(),
                             }),
                         );
                     }

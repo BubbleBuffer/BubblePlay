@@ -116,7 +116,7 @@ function Invoke-Suite-pairing {
       try { Wait-BbId 'this-pc.let-connect' 30 }
       catch {
         $down = @(Get-ChildItem $script:Apps['host-ui'].Data -Recurse -File -ErrorAction SilentlyContinue | Select-String -Pattern 'the host link is down' | ForEach-Object { $_.Line })
-        throw "after the app was $how and reopened it does not find the host (host process alive: $(Test-Tracked 'host'); app log: $($down -join ' | ')): $_"
+        throw "after the app was $how and reopened it does not find the host (host process alive: $(Test-Tracked 'host'); test process env suffix: '$([Environment]::GetEnvironmentVariable('BUBBLEPLAY_TEST_PIPE_SUFFIX', 'Process'))'; app log: $($down -join ' | ')): $_"
       }
     }
   }
