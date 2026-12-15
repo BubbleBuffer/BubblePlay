@@ -23,3 +23,36 @@ jobs:
       - name: Probe
         shell: pwsh
         run: ./e2e/probe/probe.ps1
+  host:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      NVIDIA_VIDEO_CODEC_SDK_PATH: ${{ github.workspace }}/host/sdk-stub/
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --no-self-update
+          rustup default 1.97.1
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: host -> target
+      - name: NVENC import libraries
+        shell: pwsh
+        run: ./host/scripts/ci-nvenc-stub.ps1
+      - name: Build the host
+        shell: pwsh
+        run: |
+          cargo build --locked --release --manifest-path host/Cargo.toml --bin bubbleplay-host
+          if ($LASTEXITCODE -ne 0) { throw 'host build failed' }
+      - name: Spike capture with the software encoder
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $exe = 'host/target/release/bubbleplay-host.exe'
+          & $exe --mode spike --duration 5 --out $env:RUNNER_TEMP/spike.h264 --encoder mf-sw --no-audio *>&1 | Select-Object -Last 60
+          "exit $LASTEXITCODE"
+          if (Test-Path $env:RUNNER_TEMP/spike.h264) { "spike file bytes: $((Get-Item $env:RUNNER_TEMP/spike.h264).Length)" }

@@ -1,13 +1,13 @@
 $ErrorActionPreference = 'Continue'
-function H($t) { Write-Host "`n=== $t ===" }
-H 'os'
+function Say($t) { Write-Host "`n=== $t ===" }
+Say 'os'
 (Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, OSArchitecture | Format-List | Out-String).Trim()
-H 'session'
+Say 'session'
 "user: $(whoami)  session id: $([Diagnostics.Process]::GetCurrentProcess().SessionId)"
 query session 2>&1 | Out-String
-H 'video controllers'
+Say 'video controllers'
 Get-CimInstance Win32_VideoController | Select-Object Name, VideoProcessor, AdapterRAM, CurrentHorizontalResolution, CurrentVerticalResolution, Status | Format-List | Out-String
-H 'media foundation files'
+Say 'media foundation files'
 foreach ($f in 'mfplat.dll','mfreadwrite.dll','mfh264enc.dll','msmpeg2vdec.dll','mf.dll','d3d11.dll','dxgi.dll') { "{0,-18} {1}" -f $f, (Test-Path "$env:windir\System32\$f") }
 try { Get-WindowsFeature -Name Server-Media-Foundation, Desktop-Experience | Format-Table Name, InstallState | Out-String } catch { "Get-WindowsFeature: $_" }
 Add-Type -TypeDefinition @'
@@ -75,7 +75,7 @@ public static class P {
   }
 }
 '@ -ReferencedAssemblies System.Windows.Forms, System.Drawing
-H 'desktop and screens'
+Say 'desktop and screens'
 $h = [P]::GetThreadDesktop([P]::GetCurrentThreadId())
 "thread desktop: $([P]::DesktopName($h))"
 $in = [P]::OpenInputDesktop(0, $false, 0x1)
@@ -83,9 +83,9 @@ $in = [P]::OpenInputDesktop(0, $false, 0x1)
 "metrics: primary $([P]::GetSystemMetrics(0))x$([P]::GetSystemMetrics(1)), virtual $([P]::GetSystemMetrics(78))x$([P]::GetSystemMetrics(79)), monitors $([P]::GetSystemMetrics(80))"
 Add-Type -AssemblyName System.Windows.Forms
 [Windows.Forms.Screen]::AllScreens | ForEach-Object { "screen $($_.DeviceName) $($_.Bounds) primary=$($_.Primary)" }
-H 'SendInput into a window of this session'
+Say 'SendInput into a window of this session'
 [P]::Run()
-H 'GDI screen grab'
+Say 'GDI screen grab'
 Add-Type -AssemblyName System.Drawing
 try {
   $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -94,7 +94,7 @@ try {
   New-Item -ItemType Directory -Force probe-out | Out-Null
   $bmp.Save("probe-out/screen.png"); "saved $($b.Width)x$($b.Height)"
 } catch { "GDI grab failed: $_" }
-H 'installed BubblePlay'
+Say 'installed BubblePlay'
 Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall','HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue | Get-ItemProperty | Where-Object DisplayName -like '*Bubble*' | Select-Object DisplayName
-H 'tools'
+Say 'tools'
 foreach ($t in 'cargo','rustc','flutter','dart','node','git') { "{0,-8} {1}" -f $t, ((Get-Command $t -ErrorAction SilentlyContinue).Source) }
