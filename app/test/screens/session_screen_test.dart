@@ -255,8 +255,9 @@ void main() {
       expect(find.text('WebRTC'), findsOneWidget);
       expect(find.text('H.264'), findsOneWidget);
       expect(find.text('Dropped'), findsOneWidget);
-      // The host sends no bitrate, so none is shown.
-      expect(find.text('Bitrate'), findsNothing);
+      // The client measures the bitrate itself; jitter and loss come with a WebRTC route.
+      expect(find.text('24.5 Mbps'), findsOneWidget);
+      expect(find.text('host->srflx'), findsOneWidget);
     });
 
     testWidgets('Quality shows the running preset and picking another sends SetQuality', (tester) async {
@@ -273,7 +274,7 @@ void main() {
 
     testWidgets('empty values read as a dash', (tester) async {
       await showMetrics(tester, contractState('session_placeholder'));
-      expect(find.text('-'), findsNWidgets(3));
+      expect(find.text('-'), findsNWidgets(4));
     });
   });
 
@@ -285,6 +286,7 @@ void main() {
           'Reconnecting': {'attempt': 3, 'secs': 6},
         };
         session['notice'] = null;
+        session['secure'] = null;
       });
       await pumpApp(tester, state);
       // The tab says it; there is no banner as well.
@@ -300,8 +302,53 @@ void main() {
       );
     });
 
-    testWidgets('SecureDesktop says a secure screen is open on the PC', (tester) async {
-      await pumpApp(tester, contractState('session'));
+    testWidgets('an admin prompt says what the PC lets you do and Deny sends one action', (tester) async {
+      final state = contractState('session', (snapshot) {
+        final session = snapshot['session']! as Map<String, Object?>;
+        session['secure'] = {
+          'kind': 'Uac',
+          'view': true,
+          'deny': true,
+          'input': false,
+          'deny_pending': false,
+          'deny_error': null,
+        };
+      });
+      final app = await pumpApp(tester, state);
+      expect(find.text('Admin prompt open on the PC'), findsOneWidget);
+      expect(
+        find.text('View only. Turn on Admin mode on the PC to approve prompts.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Deny prompt'));
+      await tester.pump();
+      expect(app.actions.single, 'DenySecurePrompt');
+    });
+
+    testWidgets('a locked PC offers no Deny and says you can sign in', (tester) async {
+      final state = contractState('session', (snapshot) {
+        final session = snapshot['session']! as Map<String, Object?>;
+        session['secure'] = {
+          'kind': 'Lock',
+          'view': true,
+          'deny': false,
+          'input': true,
+          'deny_pending': false,
+          'deny_error': null,
+        };
+      });
+      await pumpApp(tester, state);
+      expect(find.text('PC is locked'), findsOneWidget);
+      expect(find.text('You can sign in with the keyboard.'), findsOneWidget);
+      expect(find.text('Deny prompt'), findsNothing);
+    });
+
+    testWidgets('a host that sends no secure details keeps the plain notice', (tester) async {
+      final state = contractState('session', (snapshot) {
+        final session = snapshot['session']! as Map<String, Object?>;
+        session['secure'] = null;
+      });
+      await pumpApp(tester, state);
       expect(find.text('Secure screen open on the PC'), findsOneWidget);
     });
 
@@ -310,6 +357,7 @@ void main() {
         final session = snapshot['session']! as Map<String, Object?>;
         session['link'] = 'Live';
         session['notice'] = null;
+        session['secure'] = null;
       });
       await pumpApp(tester, state);
       expect(find.byType(NoticeBanner), findsNothing);

@@ -20,7 +20,7 @@ Action settingAction(JsonVariant variant) {
     case 'CopyRemoteClipboard':
       return const CopyRemoteClipboard();
   }
-  throw FormatException('Unknown Action variant: ${variant.name}');
+  return sessionAction(variant);
 }
 
 /// Change the quality preset.

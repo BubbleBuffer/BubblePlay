@@ -1006,7 +1006,7 @@ impl Session {
                 return Ok(());
             }
         };
-        self.stats.record_received(received_at);
+        self.stats.record_received(received_at, data.len());
         if let Some(input) = &self.config.input {
             input.dimensions(header.width as u32, header.height as u32);
         }
@@ -1190,8 +1190,8 @@ impl Session {
                     }
                     return Ok(());
                 }
-                Some("host-capabilities" | "clipboard" | "clipboard-image") => {
-                    host_message(&self.config.controls, &value);
+                Some(kind @ ("host-capabilities" | "secure-action-result" | "clipboard" | "clipboard-image")) => {
+                    host_message(&self.config.controls, kind, &value);
                     return Ok(());
                 }
                 Some("monitor-list" | "monitor-error") => {
@@ -1577,7 +1577,7 @@ impl Session {
         codec: Codec,
         unit: super::webrtc::ingress::Unit,
     ) -> Result<(), Halt> {
-        self.stats.record_received(unit.received_at);
+        self.stats.record_received(unit.received_at, unit.au.annex_b.len());
         if link.epoch.rtc_require_admission
             && !link
                 .epoch

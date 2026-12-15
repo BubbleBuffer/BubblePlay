@@ -38,11 +38,17 @@ pub(super) fn monitor_message(controls: &SessionControls, wire: &str, value: &Va
     }
 }
 
-/// `host-capabilities` (only Follow active window is read here) and the PC's clipboard chunks.
-pub(super) fn host_message(controls: &SessionControls, value: &Value) {
-    match value["type"].as_str() {
-        Some("host-capabilities") => controls.live().host_capabilities(&value["followWindow"]),
-        _ => controls.live().clipboard().receive(value),
+
+/// `host-capabilities` (what the host offers; only Follow active window is read here), the PC's
+/// clipboard chunks and `secure-action-result` (the host's answer to Deny).
+pub(super) fn host_message(controls: &SessionControls, kind: &str, value: &Value) {
+    if kind == "host-capabilities" {
+        controls.live().host_capabilities(&value["followWindow"]);
+    } else if kind == "clipboard" || kind == "clipboard-image" {
+        controls.live().clipboard().receive(value);
+    } else if value["action"] == "deny" {
+        let ok = value["ok"].as_bool().unwrap_or(false);
+        controls.secure_deny_answer(ok, value["reason"].as_str());
     }
 }
 
@@ -60,12 +66,28 @@ pub(super) fn input_capabilities(
     }
 }
 
-/// `desktop-state`: the host says which desktop is on screen. A value other than `default`,
-/// `secure` or `none` leaves the last one in place.
+/// The Deny request. The host accepts exactly these two keys and nothing else.
+pub(crate) fn deny_message() -> String {
+    r#"{"type":"secure-action","action":"deny"}"#.to_owned()
+}
+
+/// `desktop-state`: the host says which desktop is on screen and, for a secure one, which kind and
+/// what this viewer may do there. A `desktop` other than `default`, `secure` or `none` leaves the
+/// last one in place.
 pub(super) fn desktop_kind(controls: &SessionControls, value: &Value) {
-    if let Some(kind @ ("default" | "secure" | "none")) = value["desktop"].as_str() {
-        controls.set_secure_desktop(kind == "secure");
-    }
+    let capabilities: Option<Vec<String>> = value["secureCapabilities"].as_array().map(|all| {
+        all.iter()
+            .filter_map(|name| name.as_str().map(str::to_owned))
+            .collect()
+    });
+    controls.secure_desktop_state(
+        value["desktop"].as_str(),
+        value["secureKind"].as_str(),
+        capabilities.as_deref(),
+    );
+    // The PC's clipboard is not taken while a secure desktop is on screen.
+    let secure = controls.snapshot().secure.is_some();
+    controls.live().clipboard().set_secure(secure);
 }
 
 /// `input-status`: the host's warning about input. Only an explicit `reason` changes it, and
@@ -115,5 +137,38 @@ mod tests {
         assert!(input_status(&controls, &json!({ "reason": null })));
         assert_eq!(controls.snapshot().notice, None);
         assert!(!input_status(&controls, &json!({ "reason": "other" })));
+    }
+
+    #[test]
+    fn the_secure_kind_the_capabilities_and_the_answer_to_deny_are_read_as_the_web_reads_them() {
+        let controls = SessionControls::new();
+        desktop_kind(
+            &controls,
+            &json!({
+                "state": "active", "desktop": "secure", "secureKind": "lock",
+                "secureCapabilities": ["view", "input", 7, "other"],
+            }),
+        );
+        let secure = controls.snapshot().secure;
+        assert_eq!(
+            secure.map(|s| (s.kind, s.view, s.deny, s.input)),
+            Some((crate::model::secure::SecureKind::Lock, true, false, true))
+        );
+        // Only the two-key message the host accepts.
+        assert_eq!(
+            serde_json::from_str::<Value>(&deny_message()).ok(),
+            Some(json!({ "type": "secure-action", "action": "deny" }))
+        );
+        // A refusal without a reason reads "failed"; another action's answer is ignored.
+        desktop_kind(
+            &controls,
+            &json!({ "desktop": "secure", "secureKind": "uac", "secureCapabilities": ["view", "deny"] }),
+        );
+        assert!(controls.deny_secure_prompt());
+        host_message(&controls, "secure-action-result", &json!({ "action": "other", "ok": false }));
+        assert!(controls.snapshot().secure.is_some_and(|s| s.deny_pending));
+        host_message(&controls, "secure-action-result", &json!({ "action": "deny", "ok": false }));
+        let error = controls.snapshot().secure.and_then(|s| s.deny_error);
+        assert_eq!(error.as_deref(), Some("failed"));
     }
 }

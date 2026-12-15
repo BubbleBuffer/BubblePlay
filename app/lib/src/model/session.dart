@@ -1,5 +1,6 @@
 import 'common.dart';
 import 'json_util.dart';
+import 'secure.dart';
 
 /// The live session with a remote PC, when connected (or reconnecting).
 class Session {
@@ -22,6 +23,7 @@ class Session {
     required this.captured,
     required this.link,
     this.notice,
+    this.secure,
     required this.stats,
   });
 
@@ -50,6 +52,7 @@ class Session {
       captured: jsonBool(jsonField(map, 'captured')),
       link: Link.fromJson(jsonField(map, 'link')),
       notice: notice == null ? null : SessionNotice.fromJson(notice),
+      secure: map['secure'] == null ? null : SecureDesktop.fromJson(map['secure']),
       stats: Stats.fromJson(jsonField(map, 'stats')),
     );
   }
@@ -91,6 +94,9 @@ class Session {
   final bool captured;
   final Link link;
   final SessionNotice? notice;
+
+  /// The secure desktop on screen and what this viewer may do there; null when none is.
+  final SecureDesktop? secure;
   final Stats stats;
 
   Object? toJson() => <String, Object?>{
@@ -112,6 +118,7 @@ class Session {
         'captured': captured,
         'link': link.toJson(),
         'notice': notice?.toJson(),
+        'secure': secure?.toJson(),
         'stats': stats.toJson(),
       };
 }
@@ -383,6 +390,9 @@ class Stats {
     required this.transport,
     required this.codec,
     required this.frameMs,
+    this.route = '',
+    this.jitterMs = 0,
+    this.lossPercent = 0,
   });
 
   factory Stats.fromJson(Object? json) {
@@ -397,6 +407,10 @@ class Stats {
       transport: jsonString(jsonField(map, 'transport')),
       codec: jsonString(jsonField(map, 'codec')),
       frameMs: jsonListOf(jsonField(map, 'frame_ms'), jsonDouble),
+      route: jsonStringOrNull(map['route']) ?? '',
+      jitterMs: map['jitter_ms'] == null ? 0 : jsonDouble(map['jitter_ms']),
+      lossPercent:
+          map['loss_percent'] == null ? 0 : jsonDouble(map['loss_percent']),
     );
   }
 
@@ -412,6 +426,15 @@ class Stats {
   /// Recent frame times in ms, oldest first, for the sparkline.
   final List<double> frameMs;
 
+  /// How the media travels: the ICE pair of a WebRTC stream (`host->srflx`); empty over WSS.
+  final String route;
+
+  /// Jitter of the video packets in ms; 0 when the stream is not WebRTC.
+  final double jitterMs;
+
+  /// Share of video packets lost since the stream started, in percent; 0 when not WebRTC.
+  final double lossPercent;
+
   Object? toJson() => <String, Object?>{
         'resolution': resolution,
         'fps': fps,
@@ -422,5 +445,8 @@ class Stats {
         'transport': transport,
         'codec': codec,
         'frame_ms': [for (final ms in frameMs) ms],
+        'route': route,
+        'jitter_ms': jitterMs,
+        'loss_percent': lossPercent,
       };
 }

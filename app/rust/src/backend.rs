@@ -314,6 +314,9 @@ impl AppBackend {
             Action::CopyRemoteClipboard => {
                 stream_host::act(Action::CopyRemoteClipboard);
             }
+            Action::DenySecurePrompt => {
+                stream_host::act(Action::DenySecurePrompt);
+            }
             Action::SetMonitor(index) => {
                 stream_host::act(Action::SetMonitor(index));
             }
