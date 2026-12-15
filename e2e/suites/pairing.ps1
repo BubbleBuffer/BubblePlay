@@ -261,6 +261,35 @@ function Invoke-Suite-pairing {
     Wait-BbContains 'Actions for Office PC'
   }
 
+  # Ask-first access: the PC asks its owner on each connect. The owner's answer comes through the Devices pipe
+  # (accessDeny / accessAllow), the same one the popup's buttons send.
+  Invoke-Test 'an ask-first PC makes the viewer wait, a Deny shows as denied, and a later Allow lets it in' {
+    Reset-State
+    $null = Pair-ByHand
+    $dev = @($Pipe.Last('list').devices)[0]
+    $mark = $Pipe.Mark()
+    $Pipe.Send(@{ type = 'setAccess'; id = $dev.id; access = 'ask' })
+    $null = Wait-Until { $Pipe.Pump(300); @($Pipe.Last('list').devices)[0].access -eq 'ask' } 20 'the host lists the device as ask first'
+    Use-App 'viewer'
+    $connect = Get-BbNodes | Where-Object { $_.Ident -like 'home.pc.connect.*' } | Select-Object -First 1
+    Assert-True $connect 'the PC row has a Connect button'
+    Tap-Id $connect.Ident
+    Wait-BbContains 'Waiting for the PC to allow this' 30
+    Assert-True ($Pipe.WaitFor('accessRequest', $mark, 20000)) 'the host asks its owner'
+    $Pipe.Send(@{ type = 'accessDeny'; id = $dev.id })
+    Wait-BbContains 'Not allowed' 30
+    Assert-True (-not (Test-BbContains 'Waiting for the PC to allow this')) 'the waiting panel is gone after the Deny'
+    # The host answers a repeat attempt with the same outcome for 15 s: wait that out, then ask again.
+    Start-Sleep -Seconds 17
+    $mark = $Pipe.Mark()
+    Tap-Label 'Try again'
+    Wait-BbContains 'Waiting for the PC to allow this' 30
+    Assert-True ($Pipe.WaitFor('accessRequest', $mark, 20000)) 'the host asks its owner again'
+    $Pipe.Send(@{ type = 'accessAllow'; id = $dev.id })
+    $null = Wait-Until { -not (Test-BbContains 'Waiting for the PC to allow this') } 30 'the viewer is past the gate after the Allow'
+    Assert-True (-not (Test-BbContains 'Not allowed')) 'an allowed connect does not show the denied outcome'
+  }
+
   # Last: it stops the host. The app asks the relay every 30 s who is online.
   Invoke-Test 'the PC shows Online while the host runs and Offline shortly after it stops' {
     Reset-State

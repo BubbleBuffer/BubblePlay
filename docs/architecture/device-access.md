@@ -41,6 +41,10 @@ The Devices window lists an **Ask first** check box in every device row. It show
 
 On Allow the host mints a random 128-bit resume token and binds it, in memory only, to the device ID and public key. It travels only inside the encrypted ctl channel. The viewer keeps it for its automatic reconnects of the same session and sends it in the first `caps`. The host accepts it while the session is live and for 60 seconds after it dropped, then forgets it. Each accepted resume rotates the token. A `bye` (the viewer leaving on purpose), a revoke, a host restart or a different device ends the token. A new connection from the user (no token) asks again.
 
+## Windows viewer
+
+`client-win` lists `approval-v1` in its first ctl `caps` (not in `auth-hello`) and keeps the token in memory (`net/approval.rs`, `net/session/approval.rs`). After the PC's caps it waits for `approval` before the offer, media start, input or anything else leaves: `waiting` stretches the wait to the PC's seconds plus a 10 s grace, so no connect timer fails first. `denied` and `timeout` end the session at once without a reconnect, and the app shows them as `Flow::Approval` with `Outcome::Denied` or `Outcome::TimedOut` (panel "Not allowed" / "No answer", each with Try again). While the PC waits the app shows `Outcome::Waiting` with Cancel; Cancel and any other user stop send `bye`. The app state shape is unchanged.
+
 ## Revoke
 
 Unchanged: a revoked device is removed and its live session ends.

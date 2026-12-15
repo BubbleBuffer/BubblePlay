@@ -37,6 +37,86 @@
       "key_path": "C:\\Users\\me\\AppData\\Local\\BubblePlay\\viewer\\device-key.bpkey"
     }
   },
+  "approval_denied": {
+    "flow": {
+      "Approval": {
+        "outcome": {
+          "Denied": {
+            "by": "Pc"
+          }
+        },
+        "pc_id": "77VH-7M56-8GJK-Y12J",
+        "waiting_secs": 0
+      }
+    },
+    "host": null,
+    "pcs": [
+      {
+        "allowed": "View and input",
+        "default_monitor": "DISPLAY1",
+        "id": "77VH-7M56-8GJK-Y12J",
+        "kind": "Desktop",
+        "last_mode": "Game",
+        "last_seen": "Today 09:12",
+        "name": "Studio",
+        "online": true,
+        "problem": null,
+        "relay": "https://relay.example",
+        "vouch_request": null
+      }
+    ],
+    "session": null,
+    "settings": {
+      "clipboard_auto_copy": true,
+      "default_monitor": null,
+      "follow_window": false,
+      "keyboard_lock": true,
+      "quality": "High",
+      "scroll_speed": "Normal"
+    },
+    "this_device": {
+      "id": "AB12-CD34-EF56-GH78",
+      "key_path": "C:\\Users\\me\\AppData\\Local\\BubblePlay\\viewer\\device-key.bpkey"
+    }
+  },
+  "approval_timed_out": {
+    "flow": {
+      "Approval": {
+        "outcome": "TimedOut",
+        "pc_id": "77VH-7M56-8GJK-Y12J",
+        "waiting_secs": 0
+      }
+    },
+    "host": null,
+    "pcs": [
+      {
+        "allowed": "View and input",
+        "default_monitor": "DISPLAY1",
+        "id": "77VH-7M56-8GJK-Y12J",
+        "kind": "Desktop",
+        "last_mode": "Game",
+        "last_seen": "Today 09:12",
+        "name": "Studio",
+        "online": true,
+        "problem": null,
+        "relay": "https://relay.example",
+        "vouch_request": null
+      }
+    ],
+    "session": null,
+    "settings": {
+      "clipboard_auto_copy": true,
+      "default_monitor": null,
+      "follow_window": false,
+      "keyboard_lock": true,
+      "quality": "High",
+      "scroll_speed": "Normal"
+    },
+    "this_device": {
+      "id": "AB12-CD34-EF56-GH78",
+      "key_path": "C:\\Users\\me\\AppData\\Local\\BubblePlay\\viewer\\device-key.bpkey"
+    }
+  },
   "connecting": {
     "flow": {
       "Connecting": {
