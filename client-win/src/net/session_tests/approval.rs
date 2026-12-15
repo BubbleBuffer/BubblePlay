@@ -126,3 +126,22 @@ fn a_reconnect_carries_the_resume_token_and_cancelling_says_bye() {
     assert!(!seen.iter().any(started));
     h.finish().expect("clean stop");
 }
+
+/// An older PC (no `approval-v1` in its caps) is joined exactly as before: no wait, nothing held
+/// back, even with a handshake step far shorter than any ask-first wait.
+#[test]
+fn a_pc_without_approval_v1_is_never_waited_for() {
+    let older = scenario(EPOCH_A, vec![key(1)]);
+    let short = Timing {
+        handshake: Duration::from_millis(400),
+        ..timing()
+    };
+    let h = start(vec![older], short, 8);
+    let _ = until_frame(&h.events);
+    assert_eq!(h.stats.approval_wait_secs(), None);
+    let seen = drain_log(&h.relay.log, QUIET);
+    let signal = texts(&seen, "/ws");
+    assert!(signal.iter().any(|m| m["type"] == "media-control"), "{signal:?}");
+    assert!(!signal.iter().any(|m| m["type"] == "bye"));
+    h.finish().expect("clean stop");
+}
