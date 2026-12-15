@@ -31,7 +31,7 @@ New-Item -ItemType Directory -Force $RunDir | Out-Null
 
 Write-Step 'Preflight'
 Assert-TestMachine
-$suites = if ($Suite -eq 'all') { @('pairing', 'session' | Where-Object { Test-Path (Join-Path $here "suites/$_.ps1") }) } else { @($Suite) }
+$suites = if ($Suite -eq 'all') { @('session', 'pairing' | Where-Object { Test-Path (Join-Path $here "suites/$_.ps1") }) } else { @($Suite) }
 
 try {
   Write-Step 'Relay'

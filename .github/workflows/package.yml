@@ -134,7 +134,7 @@ jobs:
           if ($files.Count -lt 2) { throw 'No release binaries to check.' }
           foreach ($file in $files) {
             $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($file.FullName))
-            foreach ($name in 'BUBBLEPLAY_TEST_PAIR_WINDOW_S', 'BUBBLEPLAY_TEST_PIPE_SUFFIX') {
+            foreach ($name in 'BUBBLEPLAY_TEST_PAIR_WINDOW_S', 'BUBBLEPLAY_TEST_PIPE_SUFFIX', 'BUBBLEPLAY_TEST_INPUT_FILE') {
               if ($text.Contains($name)) { throw "$($file.Name) holds the test hook $name." }
             }
           }

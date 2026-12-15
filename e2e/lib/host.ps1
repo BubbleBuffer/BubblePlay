@@ -14,6 +14,7 @@ function Start-E2EHost([string]$KitDir, [string]$RunDir, [string]$LogDir, $Relay
     LOCALAPPDATA = $data; BUBBLEPLAY_DEVICE_KEY = $keyJson; BUBBLEPLAY_TOKEN = $Relay.Token
     BUBBLEPLAY_LOG_DIR = (Join-Path $LogDir 'host-jsonl'); RUST_LOG = 'info'
   }
+  $envv.BUBBLEPLAY_TEST_INPUT_FILE = (Join-Path $RunDir 'host-input.jsonl')
   if ($PairWindowSeconds -gt 0) { $envv.BUBBLEPLAY_TEST_PAIR_WINDOW_S = "$PairWindowSeconds" }
   $argv = @('--mode', 'serve', '--worker', "ws://127.0.0.1:$($Relay.Port)/host-ws", '--token', $Relay.Token, '--encoder', 'mf-sw', '--no-audio')
   $null = Start-Tracked $Name $exe $argv $envv $LogDir $RunDir

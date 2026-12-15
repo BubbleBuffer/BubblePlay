@@ -5,7 +5,8 @@ if (-not ('E2eInput' -as [type])) {
 using System; using System.Runtime.InteropServices;
 public static class E2eInput {
   [StructLayout(LayoutKind.Sequential)] struct KI { public ushort vk, scan; public uint flags, time; public IntPtr extra; }
-  [StructLayout(LayoutKind.Explicit)] struct IU { [FieldOffset(0)] public KI ki; [FieldOffset(0)] public long pad1; [FieldOffset(8)] public long pad2; [FieldOffset(16)] public long pad3; [FieldOffset(24)] public long pad4; }
+  [StructLayout(LayoutKind.Sequential)] struct MI { public int dx, dy; public uint data, flags, time; public IntPtr extra; }
+  [StructLayout(LayoutKind.Explicit)] struct IU { [FieldOffset(0)] public KI ki; [FieldOffset(0)] public MI mi; [FieldOffset(0)] public long pad1; [FieldOffset(8)] public long pad2; [FieldOffset(16)] public long pad3; [FieldOffset(24)] public long pad4; }
   [StructLayout(LayoutKind.Sequential)] struct INP { public uint type; public IU u; }
   delegate bool EnumProc(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
@@ -17,6 +18,31 @@ public static class E2eInput {
   [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
   [DllImport("user32.dll")] static extern uint SendInput(uint n, INP[] i, int size);
   [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref POINT p);
+  [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+  [StructLayout(LayoutKind.Sequential)] struct RECT { public int l, t, r, b; }
+  [StructLayout(LayoutKind.Sequential)] struct POINT { public int x, y; }
+  // The client area of the app's window in screen pixels: x, y, width, height.
+  public static int[] ClientRect(uint pid) {
+    SetProcessDPIAware();
+    IntPtr h = WindowOf(pid); if (h == IntPtr.Zero) return null;
+    RECT r; GetClientRect(h, out r); POINT p = new POINT(); ClientToScreen(h, ref p);
+    return new int[] { p.x, p.y, r.r - r.l, r.b - r.t };
+  }
+  public static uint Scan(ushort vk) { return MapVirtualKey(vk, 0); }
+  static void Send(INP i) { SendInput(1, new INP[] { i }, Marshal.SizeOf(typeof(INP))); }
+  static void Mouse(uint flags, uint data) { INP i = new INP(); i.type = 0; i.u.mi.flags = flags; i.u.mi.data = data; Send(i); }
+  public static void MoveTo(int x, int y) { SetProcessDPIAware(); SetCursorPos(x, y); }
+  public static void Click(int x, int y) { MoveTo(x, y); System.Threading.Thread.Sleep(60); Mouse(2, 0); System.Threading.Thread.Sleep(40); Mouse(4, 0); }
+  public static void Wheel(int notches) { Mouse(0x800, unchecked((uint)(notches * 120))); }
+  // One key press with its scan code, as a keyboard sends it.
+  public static void Key(ushort vk) {
+    INP[] a = new INP[2];
+    for (int i = 0; i < 2; i++) { a[i].type = 1; a[i].u.ki.vk = vk; a[i].u.ki.scan = (ushort)MapVirtualKey(vk, 0); a[i].u.ki.flags = (uint)(i == 0 ? 0 : 2); }
+    SendInput(2, a, Marshal.SizeOf(typeof(INP)));
+  }
   public static IntPtr WindowOf(uint pid) {
     IntPtr found = IntPtr.Zero;
     EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p == pid && IsWindowVisible(h)) { found = h; return false; } return true; }, IntPtr.Zero);
@@ -52,4 +78,22 @@ function Send-CtrlV([int]$AppPid) {
 function Send-Escape([int]$AppPid) {
   $null = Wait-Until { [E2eInput]::Focus([uint32]$AppPid) } 15 'the app window comes to the front'
   [E2eInput]::Chord([uint16[]](0x1B))
+}
+
+# Real pointer and key input on the app's window (the caller has put it in front). Coordinates are in the client area.
+function Get-AppClient([int]$AppPid) { $r = [E2eInput]::ClientRect([uint32]$AppPid); if (-not $r) { throw 'no app window' }; [pscustomobject]@{ X = $r[0]; Y = $r[1]; W = $r[2]; H = $r[3] } }
+function Send-Click([int]$AppPid, [double]$Fx, [double]$Fy) {
+  $null = Wait-Until { [E2eInput]::Focus([uint32]$AppPid) } 15 'the app window comes to the front'
+  $c = Get-AppClient $AppPid
+  [E2eInput]::Click([int]($c.X + $c.W * $Fx), [int]($c.Y + $c.H * $Fy))
+}
+function Send-ClickPx([int]$AppPid, [double]$X, [double]$Y) {
+  $null = Wait-Until { [E2eInput]::Focus([uint32]$AppPid) } 15 'the app window comes to the front'
+  $c = Get-AppClient $AppPid
+  [E2eInput]::Click([int]($c.X + $X), [int]($c.Y + $Y))
+}
+function Send-Wheel([int]$AppPid, [int]$Notches) { [E2eInput]::Wheel($Notches) }
+function Send-Keys([int]$AppPid, [uint16[]]$Vks, [int]$GapMs = 15) {
+  $null = Wait-Until { [E2eInput]::Focus([uint32]$AppPid) } 15 'the app window comes to the front'
+  foreach ($vk in $Vks) { [E2eInput]::Key($vk); Start-Sleep -Milliseconds $GapMs }
 }
