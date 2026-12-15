@@ -35,14 +35,17 @@ pub struct Drag {
     pub types: Vec<String>,
 }
 
+/// Files are over a client point (physical pixels): whether they would be taken there.
+pub type Over = Box<dyn Fn(&Drag, f64, f64) -> bool>;
+/// Files were let go at a client point: whether they were taken.
+pub type Dropped = Box<dyn Fn(Vec<PathBuf>, f64, f64) -> bool>;
+
 /// What the window does with files dragged over it. Platform thread only.
 pub struct DropHooks {
-    /// Files are over a client point (physical pixels): whether they would be taken there.
-    pub over: Box<dyn Fn(&Drag, f64, f64) -> bool>,
+    pub over: Over,
     /// The drag left the window, or ended in a drop.
     pub leave: Box<dyn Fn()>,
-    /// Files were let go at a client point: whether they were taken.
-    pub dropped: Box<dyn Fn(Vec<PathBuf>, f64, f64) -> bool>,
+    pub dropped: Dropped,
 }
 
 #[implement(IDropTarget)]

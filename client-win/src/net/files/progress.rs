@@ -59,7 +59,7 @@ mod tests {
     fn a_large_drop_goes_from_sending_to_attaching_to_done_like_the_web_viewer() {
         let phase = |rows: &[FileRow]| progress(rows).phase;
         let active = row(100, 40, FileState::Active);
-        assert_eq!(phase(&[active.clone()]), DropPhase::Sending);
+        assert_eq!(phase(std::slice::from_ref(&active)), DropPhase::Sending);
         // Every byte is acknowledged but the PC app has not accepted: not done yet.
         let waiting = [row(100, 100, FileState::Verifying), row(50, 50, FileState::Done)];
         assert_eq!(phase(&waiting), DropPhase::Attaching);
