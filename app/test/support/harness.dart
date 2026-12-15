@@ -10,6 +10,7 @@ import 'package:bubbleplay_app/src/feedback/feedback_controller.dart';
 import 'package:bubbleplay_app/src/platform/key_files.dart';
 import 'package:bubbleplay_app/src/session/monitor_previews.dart';
 import 'package:bubbleplay_app/src/session/stream_channel.dart';
+import 'package:bubbleplay_app/src/update/update_channel.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -62,6 +63,7 @@ Future<TestApp> pumpApp(
   StreamChannel? stream,
   MonitorPreviewSource? previews,
   DevicesController? devices,
+  UpdateChannel? updates,
   String? section,
   FeedbackServices? feedback,
   LastUsedStore? lastUsed,
@@ -85,6 +87,7 @@ Future<TestApp> pumpApp(
         stream: stream ?? const NoStreamChannel(),
         previews: previews ?? const NoMonitorPreviews(),
         devices: devices,
+        updates: updates,
         initialSection: section,
         feedback: feedback,
       ),

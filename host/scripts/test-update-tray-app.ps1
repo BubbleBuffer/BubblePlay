@@ -9,14 +9,14 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 # The setup scripts share functions: the package-trust helpers live in setup-package.ps1.
-$asts = foreach ($file in 'setup-tray.ps1', 'setup-package.ps1') {
+$asts = foreach ($file in 'setup-tray.ps1', 'setup-package.ps1', 'setup-stage.ps1') {
     $tokens = $null; $errors = $null
     $parsed = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $file), [ref]$tokens, [ref]$errors)
     if ($errors.Count) { throw "$file has syntax errors." }
     $parsed
 }
 $names = 'Assert-NoReparse', 'Get-SafeTreeFiles', 'Remove-SafeTree', 'Test-AppPayloadPath', 'Get-PackageSources', 'Install-MachineFiles', 'Get-Sha256', 'Get-Sha256OrNull', 'ConvertTo-Hex', 'Test-SamePath',
-'Get-WriteMask', 'Get-OpenableWriteRights', 'Get-AclWriteFindings', 'Assert-TrustedPackageSources', 'New-StagedPackage', 'Restore-Swaps', 'Get-InstallMarkerPath', 'Set-InstallIncomplete', 'Clear-InstallIncomplete', 'Get-InstallIncompleteText', 'Set-SetupFailureNote', 'Get-SetupFailureNote', 'Remove-InstallLeftovers', 'Remove-ObsoleteBinaries'
+'Get-WriteMask', 'Get-OpenableWriteRights', 'Get-AclWriteFindings', 'Assert-TrustedPackageSources', 'New-StagedPackage', 'Copy-HashedFile', 'Get-BytesSha256', 'Assert-StagedInventory', 'Get-ElevationBootstrap', 'Restore-Swaps', 'Get-InstallMarkerPath', 'Set-InstallIncomplete', 'Clear-InstallIncomplete', 'Get-InstallIncompleteText', 'Set-SetupFailureNote', 'Get-SetupFailureNote', 'Remove-InstallLeftovers', 'Remove-ObsoleteBinaries'
 foreach ($name in $names) {
     $node = $asts | ForEach-Object { $_.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true) } | Select-Object -First 1
     if (-not $node) { throw "Missing tested function $name." }
@@ -88,7 +88,19 @@ try {
     Assert ($refused -like '*network or device path*') 'A network path is refused.'
     # The staging copy holds only the selected files and no entry for other users, so it passes the same check.
     $savedLocal = $env:LOCALAPPDATA; $env:LOCALAPPDATA = Join-Path $fixture 'local'
-    try { $stage = New-StagedPackage @{ 'tool.bin' = (Join-Path $closed 'tool.bin') } $PSScriptRoot } finally { $env:LOCALAPPDATA = $savedLocal }
+    try { $staged = New-StagedPackage @{ 'tool.bin' = (Join-Path $closed 'tool.bin') } $PSScriptRoot } finally { $env:LOCALAPPDATA = $savedLocal }
+    $stage = $staged.Dir
+    $manifestLines = (Get-Content -LiteralPath (Join-Path $stage 'stage-manifest.txt') -Raw).Trim().Split("`n")
+    Assert ((Get-BytesSha256 ([IO.File]::ReadAllBytes((Join-Path $stage 'stage-manifest.txt')))) -eq $staged.ManifestSha256) 'The manifest hash handed to the elevated side is the hash of the manifest file.'
+    Assert (@($manifestLines | Where-Object { $_ -like "*`ttool.bin" }).Count -eq 1) 'The manifest lists the staged file with its hash.'
+    # The bootstrap carries its values as literals: quotes in a path cannot end the literal early.
+    $text = Get-ElevationBootstrap "C:\Users\O'Neil\x" ('a' * 64) 'note-1' '-AppOnly'
+    Assert ($text -like "*'C:\Users\O''Neil\x'*") 'A quote in the staging path is doubled inside the literal.'
+    $tokens = $null; $errors = $null; [void][Management.Automation.Language.Parser]::ParseInput($text, [ref]$tokens, [ref]$errors)
+    Assert ($errors.Count -eq 0) 'The bootstrap parses.'
+    $refused = $null
+    try { Assert-StagedInventory $stage @{ 'release-manifest.json' = @{ Sha256 = 'a' * 64; Size = 1 } } ('b' * 64) } catch { $refused = $_.Exception.Message }
+    Assert ($refused -like '*does not match the installer*') 'A package whose manifest differs from the installer one is refused.'
     Assert ((Get-Acl -LiteralPath $stage).AreAccessRulesProtected) 'The staging folder does not inherit permissions.'
     Assert ((Get-AclWriteFindings $stage (Get-WriteMask) ($TrustedSids + $UserSid)).Count -eq 0) 'Only the user, SYSTEM and administrators can write the staging folder.'
     Assert ((Test-Path -LiteralPath (Join-Path $stage 'tool.bin')) -and (Test-Path -LiteralPath (Join-Path $stage 'setup-package.ps1'))) 'The staging copy has the files and the setup scripts.'

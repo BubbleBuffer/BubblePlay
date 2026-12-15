@@ -11,6 +11,9 @@
 #ifndef PayloadZip
   #error PayloadZip is required.
 #endif
+#ifndef ManifestSha256
+  #error ManifestSha256 is required (tools/build-installer.ps1 hashes release-manifest.json of the package).
+#endif
 #ifndef RelayCheck
   #error RelayCheck is required (host\scripts\setup-relay.ps1).
 #endif
@@ -234,7 +237,7 @@ begin
   TokenText := '';
   ViewerOnly := False;
   Args := '-NoProfile -ExecutionPolicy Bypass -File "' + Payload + '\setup-tray.ps1" -SourceDir "' + Payload + '"' +
-    ' -StatusFile "' + Status + '" -UninstallCommand "' + ExpandConstant('{app}\unins000.exe') + '"';
+    ' -ExpectedManifestSha256 {#ManifestSha256} -StatusFile "' + Status + '" -UninstallCommand "' + ExpandConstant('{app}\unins000.exe') + '"';
   if not HostConfigured then
   begin
     if WizardSilent then

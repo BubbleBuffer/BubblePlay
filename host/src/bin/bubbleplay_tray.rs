@@ -17,6 +17,8 @@
 
 #[path = "../tray/app_launch.rs"]
 mod app_launch;
+#[path = "../tray/cli.rs"]
+mod cli;
 #[path = "../tray/device_key_file.rs"]
 mod device_key_file;
 #[path = "../tray/feedback_ui.rs"]
@@ -27,6 +29,8 @@ mod key_ui;
 mod logic;
 #[path = "../tray/platform.rs"]
 mod platform;
+#[path = "../tray/self_update.rs"]
+mod self_update;
 #[path = "../tray/supervisor.rs"]
 mod supervisor;
 #[path = "../tray/update.rs"]
@@ -110,8 +114,8 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let code = match args.next().as_deref() {
         None => run_tray(),
-        Some("--quit") => quit_running_tray(),
-        Some("--send-files") => send_files(args.map(PathBuf::from).collect()),
+        Some("--quit") => cli::quit_running_tray(),
+        Some("--send-files") => cli::send_files(args.map(PathBuf::from).collect()),
         Some(_) => Ok(2),
     };
     std::process::exit(exit_code_logging(code, "tray", &logs_dir(&data_dir())));
@@ -180,7 +184,7 @@ fn supervisor_config(
         (ENV_PIPE.to_string(), agent_pipe()),
         (
             "BUBBLEPLAY_SENDTO_DIR".to_string(),
-            sendto_dir().to_string_lossy().into_owned(),
+            cli::sendto_dir().to_string_lossy().into_owned(),
         ),
         (
             "BUBBLEPLAY_LOG_DIR".to_string(),
@@ -197,39 +201,6 @@ fn supervisor_config(
         events,
         extra_env,
     })
-}
-
-// ---------------------------------------------------------------------------
-// --quit
-// ---------------------------------------------------------------------------
-
-/// Where `--send-files` spools requests for the host (`file_service`).
-fn sendto_dir() -> PathBuf {
-    data_dir().join("sendto")
-}
-
-/// Explorer "Send to > BubblePlay": write a spool request the running host
-/// turns into a file offer. Nothing is sent until the client downloads.
-fn send_files(paths: Vec<PathBuf>) -> Result<i32> {
-    let paths: Vec<PathBuf> = paths
-        .into_iter()
-        .filter(|path| !path.as_os_str().is_empty())
-        .map(|path| std::path::absolute(&path).unwrap_or(path))
-        .collect();
-    if paths.is_empty() {
-        return Ok(2);
-    }
-    bubbleplay_host::file_service::write_spool_request(&sendto_dir(), &paths)?;
-    Ok(0)
-}
-
-fn quit_running_tray() -> Result<i32> {
-    // This command only requests shutdown. Avoid desktop window discovery and
-    // never wait for the other process's message loop or child cleanup.
-    if named_mutex_exists(&scoped(TRAY_MUTEX)) {
-        platform::signal_existing_event(&scoped(TRAY_QUIT_EVENT))?;
-    }
-    Ok(0)
 }
 
 // ---------------------------------------------------------------------------
@@ -339,6 +310,7 @@ struct App {
     host_error: Option<String>,
     /// An export or import window flow is running on its own thread.
     key_ui_running: bool,
+    updater: self_update::Updater,
 }
 
 impl App {
@@ -1255,6 +1227,8 @@ impl App {
         self.refresh_admin_mode();
         self.drain_probes();
         self.watch_update();
+        let session_active = self.session_active();
+        self.updater.tick(session_active);
         self.gate_agent();
         self.check_agent(false);
         self.check_secure_helper(false);
@@ -1271,6 +1245,11 @@ impl App {
                 self.shown = Some(tip);
             }
         }
+    }
+
+    /// This PC hosts or views a session: an update must wait.
+    fn session_active(&self) -> bool {
+        self.viewers.viewer_connected() || named_mutex_exists(self_update::APP_SESSION_MUTEX)
     }
 
     fn restart_host(&mut self) {
@@ -1490,6 +1469,10 @@ impl App {
             CMD_FEEDBACK => self.open_feedback(),
             CMD_RESTART => self.restart_host(),
             CMD_ROLLBACK => self.roll_back("requested from tray menu", false),
+            self_update::CMD_UPDATE_APPLY..=self_update::CMD_UPDATE_CHECK => {
+                let session_active = self.session_active();
+                self.updater.command(command, session_active);
+            }
             CMD_LOGS => open_folder(&logs_dir(&self.data)),
             CMD_QUIT => {
                 self.shutdown();
@@ -1515,7 +1498,9 @@ fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
 }
 
 fn show_menu(hwnd: HWND) {
+    let mut update_menu = None;
     let Some(state) = with_app(|app| {
+        update_menu = Some(app.updater.menu());
         app.refresh_admin_mode();
         app.drain_probes();
         // Starts a probe if none is in flight; the menu shows the last known status.
@@ -1558,7 +1543,8 @@ fn show_menu(hwnd: HWND) {
         let Ok(menu) = CreatePopupMenu() else {
             return;
         };
-        append_menu_entries(menu, &menu_layout(&state));
+        let entries = self_update::decorate(menu_layout(&state), &update_menu.unwrap_or_default());
+        append_menu_entries(menu, &entries);
         // Bold "Open BubblePlay", the same action as a left-click on the icon.
         let _ = SetMenuDefaultItem(menu, CMD_DEVICES as u32, 0);
         let mut point = POINT::default();
@@ -1836,6 +1822,7 @@ fn run_tray() -> Result<i32> {
         left_clicks: ClickDebounce::default(),
         host_error: None,
         key_ui_running: false,
+        updater: self_update::Updater::new(&data, !test_mode),
     };
     APP.with(|cell| *cell.borrow_mut() = Some(app));
     with_app(|app| {

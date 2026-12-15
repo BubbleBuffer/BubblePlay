@@ -4,6 +4,7 @@ name: Package
 # uninstall scenarios on the disposable hosted runner. Not a release (release.yml does that).
 on:
   workflow_dispatch:
+  workflow_call:
   pull_request:
     paths:
       - ".github/workflows/package.yml"
@@ -23,6 +24,8 @@ jobs:
     env:
       # Same Flutter version as app.yml.
       FLUTTER_VERSION: "3.47.5"
+      # SHA-256 of flutter_windows_3.47.5-stable.zip, from Flutter's release list.
+      FLUTTER_WINDOWS_SHA256: "0ccd71931f49c2fbe394b1eeb6d79af3d624058a043ea0d03d34160581624fb8"
       NVIDIA_VIDEO_CODEC_SDK_PATH: ${{ github.workspace }}/host/sdk-stub/
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -78,6 +81,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $zip = Join-Path $env:RUNNER_TEMP 'flutter.zip'
           Invoke-WebRequest -Uri "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_$($env:FLUTTER_VERSION)-stable.zip" -OutFile $zip
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant() -ne $env:FLUTTER_WINDOWS_SHA256) { throw 'The Flutter download does not match its pinned SHA-256.' }
           Expand-Archive -LiteralPath $zip -DestinationPath $env:RUNNER_TEMP -Force
           Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:RUNNER_TEMP 'flutter\bin')
       - name: Build the Windows app
@@ -214,9 +218,22 @@ jobs:
           path: package-ci
       - name: Build the installers
         shell: pwsh
+        env:
+          INNO_VERSION: "6.7.1"
+          # SHA-256 of innosetup-6.7.1.exe as the publisher's own GitHub release (jrsoftware/issrc, tag is-6_7_1) lists it for that asset.
+          INNO_SETUP_SHA256: "4d11e8050b6185e0d49bd9e8cc661a7a59f44959a621d31d11033124c4e8a7b0"
         run: |
           $ErrorActionPreference = 'Stop'
-          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --no-progress -y }
+          # The compiler is the publisher's installer for the pinned version, checked against the published hash before it runs.
+          $setup = Join-Path $env:RUNNER_TEMP "innosetup-$env:INNO_VERSION.exe"
+          Invoke-WebRequest -Uri "https://github.com/jrsoftware/issrc/releases/download/is-$($env:INNO_VERSION.Replace('.', '_'))/innosetup-$env:INNO_VERSION.exe" -OutFile $setup
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $setup).Hash.ToLowerInvariant()
+          if ($hash -ne $env:INNO_SETUP_SHA256) { throw "innosetup-$env:INNO_VERSION.exe has SHA-256 $hash; expected $env:INNO_SETUP_SHA256." }
+          Start-Process -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-' -Wait
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          $installed = @('HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1') |
+            Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { (Get-ItemProperty -LiteralPath $_).DisplayVersion }
+          if ($installed -notcontains $env:INNO_VERSION) { throw "Inno Setup is registered as '$($installed -join ', ')'; expected $env:INNO_VERSION." }
           $version = (Get-Content VERSION -Raw).Trim()
           ./tools/build-installer.ps1 -PackageZip "package-out/BubblePlay-$version-windows-x64.zip" -OutputDir installer-out
           foreach ($v in '0.1.0-ci.1', '0.1.0-ci.2') {

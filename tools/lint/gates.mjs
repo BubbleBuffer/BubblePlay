@@ -61,6 +61,7 @@ const CLIPPY_PROJECTS = {
   "relay-rs": { dir: "relay-rs", args: ["--workspace"], skip: ["relay-rs/worker/"] },
   "relay-worker": { dir: "relay-rs/worker", args: ["--target", "wasm32-unknown-unknown"], skip: [] },
   "bp-device-key": { dir: "crates/bp-device-key", args: ["--all-features"], skip: [] },
+  "bp-update": { dir: "crates/bp-update", args: ["--all-features"], skip: [] },
 };
 // max-lines is the length gate's job (one place for the 500 limit).
 const ESLINT_SKIPPED_RULES = new Set(["max-lines"]);
