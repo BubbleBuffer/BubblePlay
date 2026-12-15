@@ -173,19 +173,36 @@ impl<'a> From<&'a DevicesEvent> for ServerMessage<'a> {
     }
 }
 
-/// Client to server. `AccessAllow` and `AccessDeny` answer an `accessRequest`, as the popup does.
+/// Client to server. `AccessAllow` and `AccessDeny` answer an `accessRequest` as the popup does; they
+/// exist only in end-to-end test builds (feature `test-hooks`), so nothing outside the popup can
+/// allow a connection in a shipped build.
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ClientMessage {
     Open,
-    Revoke { id: String },
+    Revoke {
+        id: String,
+    },
     StartPairing,
     CancelPairing,
-    Allow { id: String },
-    Deny { id: String },
-    SetAccess { id: String, access: AccessWire },
-    AccessAllow { id: String },
-    AccessDeny { id: String },
+    Allow {
+        id: String,
+    },
+    Deny {
+        id: String,
+    },
+    SetAccess {
+        id: String,
+        access: AccessWire,
+    },
+    #[cfg(feature = "test-hooks")]
+    AccessAllow {
+        id: String,
+    },
+    #[cfg(feature = "test-hooks")]
+    AccessDeny {
+        id: String,
+    },
 }
 
 /// The two values of `setAccess`. Anything else fails to decode, so the command is dropped.
@@ -205,7 +222,9 @@ impl From<ClientMessage> for DevicesCommand {
             ClientMessage::CancelPairing => Self::CancelPairing,
             ClientMessage::Allow { id } => Self::Allow(id),
             ClientMessage::Deny { id } => Self::Deny(id),
+            #[cfg(feature = "test-hooks")]
             ClientMessage::AccessAllow { id } => Self::AccessAllow(id),
+            #[cfg(feature = "test-hooks")]
             ClientMessage::AccessDeny { id } => Self::AccessDeny(id),
             ClientMessage::SetAccess { id, access } => Self::SetAccess(
                 id,
@@ -218,7 +237,18 @@ impl From<ClientMessage> for DevicesCommand {
     }
 }
 
-pub(super) const CLIENT_TYPES: [&str; 9] = [
+#[cfg(not(feature = "test-hooks"))]
+pub(super) const CLIENT_TYPES: &[&str] = &[
+    "open",
+    "revoke",
+    "startPairing",
+    "cancelPairing",
+    "allow",
+    "deny",
+    "setAccess",
+];
+#[cfg(feature = "test-hooks")]
+pub(super) const CLIENT_TYPES: &[&str] = &[
     "open",
     "revoke",
     "startPairing",
@@ -234,6 +264,23 @@ pub(super) const CLIENT_TYPES: [&str; 9] = [
 mod tests {
     use super::*;
 
+    #[cfg(not(feature = "test-hooks"))]
+    #[test]
+    fn a_shipped_build_cannot_allow_or_deny_a_connection_over_the_pipe() {
+        for line in [
+            r#"{"type":"accessAllow","id":"ABCD"}"#,
+            r#"{"type":"accessDeny","id":"ABCD"}"#,
+        ] {
+            assert!(
+                serde_json::from_str::<ClientMessage>(line).is_err(),
+                "{line}"
+            );
+            let kind = line.split('"').nth(3).unwrap();
+            assert!(!CLIENT_TYPES.contains(&kind), "{kind}");
+        }
+    }
+
+    #[cfg(feature = "test-hooks")]
     #[test]
     fn the_access_answers_decode_like_the_popups_buttons() {
         for (line, command) in [

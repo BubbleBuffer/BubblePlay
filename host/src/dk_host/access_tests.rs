@@ -376,3 +376,83 @@ fn an_open_device_connects_at_once_and_the_setting_applies_from_the_next_connect
     let _ = pc.connect();
     assert!(pc.caps(true, None).asked());
 }
+
+#[test]
+fn a_waiting_device_cannot_rename_itself_before_allow() {
+    let mut pc = Pc::new(Access::Ask);
+    let before = pc.host.trusted.get(&viewer_id()).unwrap().name.clone();
+    let _ = pc.connect();
+    pc.say(json!({"type": "caps", "caps": ["approval-v1"], "name": "Trusted Laptop"}));
+    let out = pc.drain();
+    // The popup shows the name as stored on the PC, not the one the device just sent.
+    assert!(out.ui.iter().any(|event| matches!(
+        event,
+        DevicesEvent::AccessRequest { name, .. } if *name == before
+    )));
+    assert_eq!(pc.host.trusted.get(&viewer_id()).unwrap().name, before);
+    // Later caps while waiting change nothing either.
+    pc.say(json!({"type": "caps", "caps": ["client-logs-v1"], "name": "Other"}));
+    assert_eq!(pc.host.trusted.get(&viewer_id()).unwrap().name, before);
+    assert!(!pc
+        .host
+        .viewer_caps
+        .iter()
+        .any(|cap| cap == "client-logs-v1"));
+    // Once the owner allowed it, its first caps count.
+    pc.command(DevicesCommand::AccessAllow(viewer_id()));
+    assert_eq!(
+        pc.host.trusted.get(&viewer_id()).unwrap().name,
+        "Trusted Laptop"
+    );
+}
+
+#[test]
+fn deny_no_answer_and_any_access_change_end_the_resume_token() {
+    let allowed_token = |pc: &mut Pc| {
+        let _ = pc.connect();
+        assert!(pc.caps(true, None).asked());
+        pc.command(DevicesCommand::AccessAllow(viewer_id()));
+        let token = pc.drain().approval("allowed").unwrap()["resume"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        pc.host.peer_left();
+        pc.drain();
+        token
+    };
+    let mut pc = Pc::new(Access::Ask);
+
+    // A switch of the setting, even to the same value, ends it.
+    let token = allowed_token(&mut pc);
+    pc.command(DevicesCommand::SetAccess(viewer_id(), Access::Ask));
+    pc.drain();
+    let _ = pc.connect();
+    assert!(pc.caps(true, Some(&token)).asked(), "setting changed");
+    pc.host.peer_left();
+    pc.drain();
+
+    // A Deny ends it: after the cool-down only a fresh popup and Allow lets the device in.
+    let token = allowed_token(&mut pc);
+    let _ = pc.connect();
+    pc.say(json!({"type": "caps", "caps": ["approval-v1"]}));
+    pc.drain();
+    pc.command(DevicesCommand::AccessDeny(viewer_id()));
+    pc.drain();
+    pc.host.gate.expire_cooldown();
+    let _ = pc.connect();
+    assert!(pc.caps(true, Some(&token)).asked(), "after Deny");
+    pc.host.peer_left();
+    pc.drain();
+
+    // So does no answer.
+    let token = allowed_token(&mut pc);
+    let _ = pc.connect();
+    pc.say(json!({"type": "caps", "caps": ["approval-v1"]}));
+    pc.drain();
+    pc.host
+        .access_poll(Instant::now() + ASK_WINDOW + Duration::from_secs(1));
+    pc.drain();
+    pc.host.gate.expire_cooldown();
+    let _ = pc.connect();
+    assert!(pc.caps(true, Some(&token)).asked(), "after no answer");
+}

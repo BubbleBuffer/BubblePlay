@@ -39,7 +39,7 @@ On connect the server sends `hello`, then the current state: the last `list` (an
 | `setAccess` | `id`, `access` (`"open"` or `"ask"`) | `SetAccess(id, access)`: the device connects unattended, or the PC asks its owner each time ([device access](../architecture/device-access.md)). The host answers with a fresh `list`; the app's "Ask first" switch shows the row's `access` and changes only then |
 | `startPairing`, `cancelPairing` | none | `StartPairing`, `CancelPairing` |
 | `allow`, `deny` | `id` | `Allow(id)`, `Deny(id)` |
-| `accessAllow`, `accessDeny` | `id` | `AccessAllow(id)`, `AccessDeny(id)`: the answer to an `accessRequest` event, the same one the popup's buttons give |
+| `accessAllow`, `accessDeny` | `id` | `AccessAllow(id)`, `AccessDeny(id)`: the answer to an `accessRequest` event, as the popup's buttons give it. End-to-end test builds only (feature `test-hooks`): a shipped build does not know these commands, and the package check fails if it names them |
 
 ## Tray
 

@@ -57,6 +57,8 @@ struct Cooldown {
 #[derive(Debug, Default)]
 pub struct Gate {
     phase: Phase,
+    /// The first ctl `caps` of a viewer that is still waiting, applied only on admission.
+    held_caps: Option<String>,
     resume: Option<Resume>,
     cooldown: Option<Cooldown>,
 }
@@ -144,27 +146,38 @@ impl HostProtocol {
         }
     }
 
-    /// The viewer's first ctl `caps` arrived (`json` is it, `viewer_caps` already merged).
+    /// The viewer's first ctl `caps` arrived (`json` is it). Nothing in it is applied (device
+    /// name, capabilities) until the viewer is admitted.
     pub(super) fn access_first_caps(&mut self, json: &str, now: Instant) {
-        let understands = self.viewer_caps.iter().any(|cap| cap == CAP_APPROVAL);
         match self.gate.phase {
             Phase::Admitted => {
-                if understands {
+                self.apply_first_caps(json);
+                if self.viewer_caps.iter().any(|cap| cap == CAP_APPROVAL) {
                     self.send_approval(json!({"type": "approval", "state": "allowed"}));
                 }
             }
             Phase::Undecided { .. } => {
+                let value = serde_json::from_str::<Value>(json).ok();
+                let understands = value
+                    .as_ref()
+                    .and_then(|value| value["caps"].as_array())
+                    .is_some_and(|caps| caps.iter().any(|cap| cap.as_str() == Some(CAP_APPROVAL)));
                 if !understands {
                     self.refuse_unaware_viewer();
                     return;
                 }
-                let token = serde_json::from_str::<Value>(json)
-                    .ok()
-                    .and_then(|value| value["resume"].as_str().map(str::to_owned));
+                let token = value.and_then(|value| value["resume"].as_str().map(str::to_owned));
+                self.gate.held_caps = Some(json.to_owned());
                 self.decide(token.as_deref(), now);
             }
             Phase::Closed | Phase::Waiting { .. } => {}
         }
+    }
+
+    /// The first `caps` of an admitted viewer: its name and capabilities count now.
+    fn apply_first_caps(&mut self, json: &str) {
+        self.update_name(json);
+        self.note_viewer_caps(json);
     }
 
     /// A viewer from before this setting cannot be asked, so it is not let in.
@@ -239,6 +252,9 @@ impl HostProtocol {
             return;
         };
         self.gate.phase = Phase::Admitted;
+        if let Some(held) = self.gate.held_caps.take() {
+            self.apply_first_caps(&held);
+        }
         self.gate.resume = Some(Resume {
             id: id.to_owned(),
             public: public.to_owned(),
@@ -280,6 +296,8 @@ impl HostProtocol {
 
     /// Deny and no answer end the same way: the viewer is told, the device cools down.
     fn finish_unanswered(&mut self, id: &str, outcome: &'static str, now: Instant) {
+        // After a Deny or no answer only a fresh popup followed by Allow lets the device in.
+        self.gate.forget_resume();
         self.gate.cooldown = Some(Cooldown {
             id: id.to_owned(),
             until: now + COOLDOWN,
@@ -311,6 +329,7 @@ impl HostProtocol {
 
     /// Any peer reset: closes a popup that is still up and starts the resume window.
     pub(super) fn access_reset(&mut self, now: Instant) {
+        self.gate.held_caps = None;
         match std::mem::take(&mut self.gate.phase) {
             Phase::Waiting { id, .. } => {
                 self.effects

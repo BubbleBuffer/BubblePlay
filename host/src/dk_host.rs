@@ -656,6 +656,8 @@ impl HostProtocol {
                 self.record_drop("stale pairing decision");
             }
             DevicesCommand::SetAccess(id, access) => {
+                // Any change of the setting ends the device's resume exemption.
+                self.gate.forget_resume_of(&id);
                 match self.trusted.set_access(&id, access) {
                     Ok(_) => {
                         tracing::info!(device = %id, access = access.as_str(), "access setting changed")
@@ -778,15 +780,16 @@ impl HostProtocol {
                         continue;
                     }
                     if kind == "caps" {
-                        if first_ctl {
-                            self.update_name(&json);
-                        }
-                        self.note_viewer_caps(&json);
+                        // Nothing a waiting device says in `caps` (name, capabilities) is applied
+                        // before the owner allowed it: `access_first_caps` applies the first one
+                        // on admission, and later ones count only once admitted.
                         if first_ctl {
                             self.access_first_caps(&json, Instant::now());
                             if self.session.is_ended() {
                                 incoming.clear();
                             }
+                        } else if self.gate.admitted() {
+                            self.note_viewer_caps(&json);
                         }
                         continue;
                     }
