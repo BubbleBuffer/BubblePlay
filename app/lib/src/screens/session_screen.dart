@@ -364,6 +364,7 @@ class _SessionScreenState extends State<SessionScreen> {
         ? StreamMode.work
         : StreamMode.game;
     final strip = EdgeStrip(
+      pinLast: true,
       groups: [
         Row(
           mainAxisSize: MainAxisSize.min,
