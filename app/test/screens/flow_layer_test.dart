@@ -368,7 +368,10 @@ void main() {
     testWidgets('an ask-first connect waits, and Cancel stops it', (tester) async {
       final app = await pumpApp(tester, contractState('approval'));
       expect(find.text('Waiting for the PC to allow this'), findsOneWidget);
-      expect(find.text('Studio'), findsOneWidget);
+      expect(
+        find.descendant(of: find.byType(FlowLayer), matching: find.text('Studio')),
+        findsOneWidget,
+      );
       expect(find.text('Try again'), findsNothing);
       await tester.tap(find.text('Cancel'));
       await tester.pump();

@@ -238,8 +238,14 @@ mod tests {
     #[test]
     fn the_access_answers_decode_like_the_popups_buttons() {
         for (line, command) in [
-            (r#"{"type":"accessAllow","id":"ABCD"}"#, DevicesCommand::AccessAllow("ABCD".into())),
-            (r#"{"type":"accessDeny","id":"ABCD"}"#, DevicesCommand::AccessDeny("ABCD".into())),
+            (
+                r#"{"type":"accessAllow","id":"ABCD"}"#,
+                DevicesCommand::AccessAllow("ABCD".into()),
+            ),
+            (
+                r#"{"type":"accessDeny","id":"ABCD"}"#,
+                DevicesCommand::AccessDeny("ABCD".into()),
+            ),
         ] {
             let message: ClientMessage = serde_json::from_str(line).expect(line);
             assert_eq!(DevicesCommand::from(message), command);
