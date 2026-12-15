@@ -27,6 +27,14 @@ void _addSecond(Map<String, Object?> state) {
   });
 }
 
+/// Waits (on the real clock) until the saved id is [expected]; the write is not awaited by the
+/// controller, so a fixed delay would make the test depend on the machine's speed.
+Future<void> _saved(LastUsedStore store, String? expected) async {
+  for (var i = 0; i < 100 && store.read() != expected; i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+}
+
 void main() {
   late Directory dir;
   late LastUsedStore store;
@@ -54,7 +62,7 @@ void main() {
     // Real file IO needs the real clock, not the test's fake one.
     await tester.runAsync(() async {
       await live.refresh();
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await _saved(store, _second);
     });
     live.dispose();
 
@@ -89,12 +97,12 @@ void main() {
         session['link'] = 'Live';
       }),
     );
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await _saved(store, _second);
     expect(store.read(), _second);
 
     // ... and the PC leaving the list forgets it.
     channel.push(contractState('home'));
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await _saved(store, null);
     expect(store.read(), isNull);
   });
 }
