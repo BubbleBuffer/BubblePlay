@@ -66,6 +66,7 @@ pub fn overlay_controls(state: &mut AppState, handles: &SessionHandles) {
             .iter()
             .position(|m| m.selected)
             .unwrap_or(0);
+        session.notice = controls.notice;
         session.monitor_pending = controls.pending.is_some();
         session.monitor_error = controls.error.as_ref().map(|error| error.reason.clone());
         // Quality has no live path yet. Sound is the viewer's own mute, as in the browser.

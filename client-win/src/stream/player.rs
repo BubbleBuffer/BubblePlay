@@ -270,7 +270,6 @@ impl StreamSession {
             transport: transport.clone(),
             audio: audio.clone(),
         };
-
         // The input capture, on this thread.
         let (capture, input_control) = LiveInput::new(
             crate::input::Mode::from(params.mode),
