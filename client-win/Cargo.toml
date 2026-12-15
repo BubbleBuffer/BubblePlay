@@ -19,6 +19,10 @@ required-features = ["egui-client"]
 # core library builds with `default-features = false`.
 default = ["egui-client"]
 egui-client = ["dep:egui", "dep:egui-directx11", "dep:resvg", "dep:png"]
+# Software H.264 decoding for test machines with no GPU video decoder (the live test VMs). Off in
+# every shipped build; the live test kit turns it on, and even then it needs the process switch
+# BUBBLEPLAY_SOFT_DECODE=1. The package workflow fails if that name is in a release binary.
+soft-decode = []
 
 [dependencies]
 # --- UI track: shell, ui, model, mock ---
@@ -33,6 +37,7 @@ anyhow = "1"
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D_Fxc",
     "Win32_Graphics_Direct3D11",
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",

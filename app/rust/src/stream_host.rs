@@ -437,6 +437,16 @@ mod imp {
         *logged = Some(line);
     }
 
+    /// Copies new net log lines (decoder errors among them) to the app's own log, so they
+    /// survive even when the host never receives them.
+    fn log_net(slot: &Slot) {
+        static SEEN: Mutex<u64> = Mutex::new(0);
+        let mut seen = lock(&SEEN);
+        for line in slot.0.new_log_lines(&mut seen) {
+            applog::info("stream::net", &line, json!({}));
+        }
+    }
+
     /// The capture's per-frame step; the runner calls it from a timer.
     #[no_mangle]
     pub extern "C" fn bp_stream_tick(hwnd: isize) {
@@ -444,6 +454,7 @@ mod imp {
             if let Some(slot) = guard.as_mut() {
                 slot.0.tick(hwnd_of(hwnd));
                 log_capture(slot);
+                log_net(slot);
             }
         }
     }

@@ -49,4 +49,40 @@ void main() {
     await tester.pump();
     expect(stream.sent.last, isEmpty);
   });
+
+  testWidgets('a dialog over the session turns the whole window into chrome until it closes',
+      (tester) async {
+    final stream = _Recording();
+    await tester.pumpWidget(MediaQuery(
+      data: const MediaQueryData(devicePixelRatio: 2, size: Size(400, 300)),
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Navigator(
+          onGenerateRoute: (_) => PageRouteBuilder<void>(
+            pageBuilder: (_, _, _) => ChromeScope(
+              stream: stream,
+              enabled: true,
+              child: const Stack(children: [
+                Positioned(left: 50, top: 10, child: ChromeRegion(child: SizedBox(width: 100, height: 20))),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.pump();
+    expect(stream.sent.last, [const Rect.fromLTWH(100, 20, 200, 40)]);
+
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    navigator.push(PageRouteBuilder<void>(
+      opaque: false,
+      pageBuilder: (_, _, _) => const SizedBox(),
+    ));
+    await tester.pumpAndSettle();
+    expect(stream.sent.last, [const Rect.fromLTWH(0, 0, 800, 600)]);
+
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(stream.sent.last, [const Rect.fromLTWH(100, 20, 200, 40)]);
+  });
 }

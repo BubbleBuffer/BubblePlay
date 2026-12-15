@@ -537,7 +537,7 @@ impl MfBackend {
 
 /// Prefer the valid display region, then the geometric aperture, then the full
 /// coded frame. Malformed aperture metadata must not silently display padding.
-unsafe fn output_source_rect(output: &IMFMediaType) -> Result<RECT> {
+pub(super) unsafe fn output_source_rect(output: &IMFMediaType) -> Result<RECT> {
     let frame_size = output
         .GetUINT64(&MF_MT_FRAME_SIZE)
         .context("negotiated NV12 output has no MF_MT_FRAME_SIZE")?;
@@ -614,7 +614,7 @@ fn aperture_rect(area: MFVideoArea, coded: (u32, u32)) -> Result<RECT> {
 /// Microsoft documents MF_LOW_LATENCY as the same GUID as CODECAPI_AVLowLatencyMode:
 /// https://learn.microsoft.com/windows/win32/medfound/mf-low-latency
 /// Setter/readback establishes configuration, not its latency effect.
-unsafe fn configure_low_latency(
+pub(super) unsafe fn configure_low_latency(
     transform: &IMFTransform,
     attrs: &IMFAttributes,
     codec: Codec,

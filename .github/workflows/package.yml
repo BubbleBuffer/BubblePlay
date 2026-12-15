@@ -109,6 +109,18 @@ jobs:
           $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($so.FullName))
           if ($text.Contains('x-bb-token')) { throw 'The release app holds the agent bridge.' }
           Write-Host 'The release app holds no agent bridge.'
+      - name: Check the release app holds no software decoder
+        # The soft-decode feature (test machines only) names its switch in the binary; the shipped
+        # build must not contain it, so there is no silent software fallback to find.
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem app/build/windows/x64/runner/Release -Recurse -Include *.dll, *.exe
+          if (-not $files) { throw 'No binaries in the release build.' }
+          foreach ($file in $files) {
+            $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($file.FullName))
+            if ($text.Contains('BUBBLEPLAY_SOFT_DECODE')) { throw "$($file.Name) holds the software decoder switch." }
+          }
+          Write-Host 'The release app holds no software decoder.'
       - name: Package release ZIP
         shell: pwsh
         run: |
