@@ -12,6 +12,7 @@ import '../model/model.dart';
 import '../session/chrome_regions.dart';
 import '../session/connection_status.dart';
 import '../session/diagnostics.dart';
+import '../session/files_panel.dart';
 import '../session/notice_intents.dart';
 import '../session/secure_notice.dart';
 import '../session/session_intents.dart';
@@ -89,6 +90,13 @@ class _SessionScreenState extends State<SessionScreen> {
   void _act(Action action) => AppScope.of(context).controller.act(action);
 
   void _toggleStrip() => setState(() => _open = !_open);
+
+  /// The system file dialog; what the person picks goes to the PC.
+  Future<void> _chooseFiles(BuildContext context) async {
+    final paths = await AppScope.of(context).keyFiles.pickToSend();
+    if (!mounted || paths.isEmpty) return;
+    _act(Files(SendFiles(paths)));
+  }
 
   void _toggleFullscreen() {
     final next = !_fullscreen;
@@ -196,6 +204,12 @@ class _SessionScreenState extends State<SessionScreen> {
         ),
         OpenShortcutsIntent: IntentAction<OpenShortcutsIntent>(
           (intent, context) => unawaited(openShortcuts(context)),
+        ),
+        OpenFilesIntent: IntentAction<OpenFilesIntent>(
+          (intent, context) => unawaited(openFiles(context)),
+        ),
+        ChooseFilesIntent: IntentAction<ChooseFilesIntent>(
+          (intent, context) => unawaited(_chooseFiles(context)),
         ),
         SendShortcutIntent: IntentAction<SendShortcutIntent>((intent, context) {
           Navigator.of(context).pop();
@@ -382,6 +396,14 @@ class _SessionScreenState extends State<SessionScreen> {
             icon: Ico.zoomOut,
             label: _zoom.chip,
             intent: const ResetZoomIntent(),
+          ),
+        if (_session.files.capable)
+          EdgeStripButton(
+            icon: Ico.folder,
+            label: 'Files',
+            menu: true,
+            signal: _session.files.attention,
+            intent: const OpenFilesIntent(),
           ),
         if (_session.clipboardPending)
           const EdgeStripButton(

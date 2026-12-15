@@ -1,0 +1,86 @@
+//! What the Files panel shows and what it can ask for. The PC's offer and the transfer rows are
+//! the web viewer's (`file-ui.js`): an offer chip, one row per file with a progress bar, and
+//! Cancel (running) or Dismiss (finished). Error codes are the protocol's; the screen words them.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FileDirection {
+    /// A file going to the PC.
+    Up,
+    /// A file coming from the PC.
+    Down,
+}
+
+/// The web's row states: queued, connecting, active, verifying, done, failed, cancelled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FileState {
+    Queued,
+    Connecting,
+    Active,
+    Verifying,
+    Done,
+    Failed,
+    Cancelled,
+}
+
+impl FileState {
+    /// Done, failed or cancelled: the row only waits to be dismissed.
+    pub fn finished(self) -> bool {
+        matches!(self, Self::Done | Self::Failed | Self::Cancelled)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FileRow {
+    pub id: u64,
+    pub direction: FileDirection,
+    pub name: String,
+    pub size: u64,
+    /// Bytes the other side has confirmed (upload) or this side has received (download).
+    pub bytes: u64,
+    pub state: FileState,
+    /// The protocol's error code of a failed row.
+    pub error: Option<String>,
+}
+
+/// The files the PC offers: "{count} files from PC · {size}".
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FileOffer {
+    pub count: u32,
+    pub bytes: u64,
+}
+
+/// The Files strip button's state.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct FilesState {
+    /// The host has file transfer (the strip button exists).
+    #[serde(default)]
+    pub capable: bool,
+    /// Files can be sent and downloaded right now: capable, not on the secure desktop and
+    /// remote input is ready.
+    #[serde(default)]
+    pub available: bool,
+    /// Why they cannot, as the web viewer words it.
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub offer: Option<FileOffer>,
+    #[serde(default)]
+    pub rows: Vec<FileRow>,
+}
+
+/// What the Files panel can ask for.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum FileAction {
+    /// Send these files (chosen in the Windows file picker) to the PC.
+    Send { paths: Vec<String> },
+    /// Download everything the PC offers.
+    Download,
+    /// Hide the offer chip.
+    DismissOffer,
+    /// Stop a running transfer.
+    Cancel { id: u64 },
+    /// Remove a finished row.
+    Dismiss { id: u64 },
+}

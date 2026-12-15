@@ -37,6 +37,8 @@
 
 use serde::{Deserialize, Serialize};
 
+#[path = "model/files.rs"]
+pub mod files;
 #[path = "model/host.rs"]
 mod host;
 #[path = "model/monitor.rs"]
@@ -52,6 +54,7 @@ mod settings;
 #[path = "model/shortcut.rs"]
 mod shortcut;
 
+pub use files::FileAction;
 pub use host::{BuildInfo, BuildState, ConnectedViewer, HostRun, HostSetting, HostSettings};
 pub use monitor::Monitor;
 pub use secure::SecureDesktop;
@@ -428,5 +431,7 @@ pub enum Action {
     SetAudio(bool),
     /// Put the PC's latest clipboard on this computer's clipboard.
     CopyRemoteClipboard,
+    /// The Files panel: send, download, cancel, dismiss.
+    Files(FileAction),
     Disconnect,
 }

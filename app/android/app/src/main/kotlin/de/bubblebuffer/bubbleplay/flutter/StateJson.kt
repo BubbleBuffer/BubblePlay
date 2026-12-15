@@ -108,6 +108,13 @@ internal object StateJson {
         "audio" to audio,
         "audio_controls_available" to false,
         "clipboard_pending" to false,
+        "files" to obj(
+            "capable" to false,
+            "available" to false,
+            "status" to null,
+            "offer" to null,
+            "rows" to JSONArray(),
+        ),
         "captured" to false,
         "link" to "Live",
         "notice" to null,

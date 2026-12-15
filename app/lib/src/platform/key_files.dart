@@ -18,6 +18,10 @@ abstract interface class KeyFiles {
 
   /// Asks where to save [text] as [fileName]; false when the person cancelled.
   Future<bool> save(String fileName, String text);
+
+  /// Asks for the files to send to the PC (the system file dialog); empty when the person
+  /// cancelled.
+  Future<List<String>> pickToSend();
 }
 
 /// The system file dialogs, on Windows and Android.
@@ -41,13 +45,22 @@ class SystemKeyFiles implements KeyFiles {
     );
     return saved != null;
   }
+
+  @override
+  Future<List<String>> pickToSend() async {
+    final files = await FilePicker.pickFiles();
+    return [for (final file in files) ?file.path];
+  }
 }
 
 /// For tests: returns [picked] and records what was saved.
 class FakeKeyFiles implements KeyFiles {
-  FakeKeyFiles({this.picked});
+  FakeKeyFiles({this.picked, this.toSend = const <String>[]});
 
   PickedKeyFile? picked;
+
+  /// What [pickToSend] returns.
+  List<String> toSend;
   final Map<String, String> saved = <String, String>{};
 
   @override
@@ -58,4 +71,7 @@ class FakeKeyFiles implements KeyFiles {
     saved[fileName] = text;
     return true;
   }
+
+  @override
+  Future<List<String>> pickToSend() async => toSend;
 }

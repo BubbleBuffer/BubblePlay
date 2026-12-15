@@ -1190,7 +1190,7 @@ impl Session {
                     }
                     return Ok(());
                 }
-                Some(kind @ ("host-capabilities" | "secure-action-result" | "clipboard" | "clipboard-image" | "media-view")) => {
+                Some(kind) if super::endpoint::is_host_message(kind) => {
                     host_message(&self.config.controls, kind, &value);
                     return Ok(());
                 }
