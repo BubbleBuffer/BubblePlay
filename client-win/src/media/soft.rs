@@ -137,9 +137,12 @@ impl SoftBackend {
             self.output_sample = if info.dwFlags & provided != 0 {
                 None
             } else {
-                let needed = self.stride as usize * self.coded.1 as usize * 3 / 2;
+                // The decoder copies whole macroblock rows: size for the height rounded up to 16.
+                let rows = self.coded.1.div_ceil(16) * 16;
+                let needed = self.stride as usize * rows as usize * 3 / 2;
                 let size = (info.cbSize as usize).max(needed) as u32;
-                let buffer = MFCreateMemoryBuffer(size)?;
+                let alignment = info.cbAlignment.saturating_sub(1).max(15);
+                let buffer = MFCreateAlignedMemoryBuffer(size, alignment)?;
                 let sample = MFCreateSample()?;
                 sample.AddBuffer(&buffer)?;
                 Some(sample)
@@ -269,7 +272,19 @@ impl DecodeBackend for SoftBackend {
                         }
                         return Ok(None);
                     }
-                    Err(e) => return Err(e).context("software decoder ProcessOutput"),
+                    Err(e) => {
+                        let have = self
+                            .output_sample
+                            .as_ref()
+                            .and_then(|sample| sample.GetBufferByIndex(0).ok())
+                            .and_then(|buffer| buffer.GetMaxLength().ok());
+                        return Err(e).with_context(|| {
+                            format!(
+                                "software decoder ProcessOutput (coded {:?}, stride {}, crop {}x{}, buffer {:?})",
+                                self.coded, self.stride, self.width, self.height, have
+                            )
+                        });
+                    }
                     Ok(()) => {}
                 }
                 let Some(sample) = sample else {
