@@ -1,0 +1,224 @@
+#Requires -Version 7.0
+<#
+.SYNOPSIS
+    Real install, failed upgrade, upgrade, uninstall and script-install-upgrade scenarios for the one-file installer.
+.DESCRIPTION
+    DISPOSABLE GITHUB-HOSTED RUNNER ONLY. It installs and uninstalls BubblePlay for real (Program Files, scheduled
+    tasks, registry), so it refuses to run anywhere else. The runner account is always an elevated administrator,
+    so the parent setup phase is told to accept that (BUBBLEPLAY_SETUP_CI_ELEVATED_PARENT); the elevated machine
+    phase and every package, ACL and task check run unchanged.
+    The registration token is a random value made here; each scenario asserts it never reaches a log, a receipt,
+    a temp file or the installed files.
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$InstallerV1,
+    [Parameter(Mandatory)][string]$InstallerV2,
+    [Parameter(Mandatory)][string]$PackageV1,
+    [Parameter(Mandatory)][string]$VersionV1,
+    [Parameter(Mandatory)][string]$VersionV2
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+    throw 'This test installs and removes BubblePlay for real. It runs only on a GitHub-hosted runner, never on a developer PC.'
+}
+$env:BUBBLEPLAY_SETUP_CI_ELEVATED_PARENT = '1'
+$bp = Join-Path $env:ProgramFiles 'BubblePlay'
+$data = Join-Path $env:LOCALAPPDATA 'BubblePlay'
+$setupDir = Join-Path $env:LOCALAPPDATA 'Programs\BubblePlay Setup'
+$uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BubblePlay'
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$relay = 'relay.ci.invalid'
+$logDir = Join-Path $env:RUNNER_TEMP 'installer-test-logs'
+New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+$rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+$tokenBytes = New-Object byte[] 30; $rng.GetBytes($tokenBytes)
+$token = 'CI' + [Convert]::ToBase64String($tokenBytes).Replace('+', 'a').Replace('/', 'b').Replace('=', 'c')
+$scenario = ''
+function Assert([bool]$Condition, [string]$Message) { if (-not $Condition) { throw "[$scenario] $Message" } }
+function Step([string]$Name) { $script:scenario = $Name; Write-Host "::group::$Name" }
+function Done { Write-Host '::endgroup::' }
+
+function Invoke-Installer([string]$Path, [string[]]$Arguments, [string]$Token) {
+    $log = Join-Path $logDir ("{0}-{1}.log" -f $script:scenario.Split(' ')[0], (Get-Date -Format 'HHmmss'))
+    if ($Token) { $env:BUBBLEPLAY_SETUP_TOKEN = $Token }
+    try {
+        $p = Start-Process -FilePath $Path -ArgumentList (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOLAUNCH', "/LOG=$log") + $Arguments) -Wait -PassThru
+    }
+    finally { Remove-Item Env:\BUBBLEPLAY_SETUP_TOKEN -ErrorAction SilentlyContinue }
+    Write-Host "installer exit code $($p.ExitCode)"
+    return $p.ExitCode
+}
+function Get-TreeHashes([string]$Root) {
+    $map = [ordered]@{}
+    if (Test-Path -LiteralPath $Root) {
+        Get-ChildItem -LiteralPath $Root -Recurse -File -Force | Sort-Object FullName | ForEach-Object {
+            $map[$_.FullName.Substring($Root.Length)] = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+        }
+    }
+    return $map
+}
+function Test-SameTree($A, $B) { (($A.Keys -join '|') -eq ($B.Keys -join '|')) -and (($A.Values -join '|') -eq ($B.Values -join '|')) }
+function Test-TaskExists([string]$Name) {
+    & schtasks.exe /query /tn "\BubblePlay\$Name" *> $null
+    return $LASTEXITCODE -eq 0
+}
+function Get-InstalledVersion {
+    $path = Join-Path $bp 'release-manifest.json'
+    if (-not (Test-Path -LiteralPath $path)) { return $null }
+    return [string](Get-Content -LiteralPath $path -Raw | ConvertFrom-Json).version
+}
+function Test-FileHasText([string]$Path, [string]$Text) {
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    foreach ($encoding in @([Text.Encoding]::ASCII, [Text.Encoding]::Unicode, [Text.Encoding]::UTF8)) {
+        if ($encoding.GetString($bytes).Contains($Text)) { return $true }
+    }
+    return $false
+}
+function Assert-TokenNowhere {
+    $roots = @($logDir, $data, $bp, $env:TEMP, $setupDir, (Join-Path $env:ProgramData 'BubblePlay')) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
+    foreach ($root in $roots) {
+        foreach ($file in Get-ChildItem -LiteralPath $root -Recurse -File -Force -ErrorAction SilentlyContinue) {
+            if ($file.Length -gt 200MB) { continue }
+            $hit = $false
+            try { $hit = Test-FileHasText $file.FullName $token } catch { continue }
+            Assert (-not $hit) "The registration token appears in $($file.FullName)."
+        }
+    }
+}
+function Assert-Installed([string]$Version, [string]$UninstallMode, [bool]$ExpectAutostart = $true) {
+    Assert ((Get-InstalledVersion) -eq $Version) "Installed version is not $Version."
+    foreach ($file in 'bubbleplay_tray.exe', 'bubbleplay-host.exe', 'bubbleplay_admin_agent.exe', 'setup-tray.ps1', 'uninstall-tray.ps1') {
+        Assert (Test-Path -LiteralPath (Join-Path $bp $file)) "Missing $file in Program Files."
+    }
+    Assert (-not (Test-Path -LiteralPath (Join-Path $bp 'install-incomplete.json'))) 'The install-incomplete marker is present.'
+    foreach ($task in 'AdminAgent', 'TrayAtLogon') { Assert (Test-TaskExists $task) "Scheduled task $task is missing." }
+    $writers = @((Get-Acl -LiteralPath $bp).Access | Where-Object {
+        $_.AccessControlType -eq 'Allow' -and $_.IdentityReference.Value -match '(^|\\)(Users|Everyone|Authenticated Users)$' -and
+        ($_.FileSystemRights -band ([Security.AccessControl.FileSystemRights]::WriteData -bor [Security.AccessControl.FileSystemRights]::AppendData -bor [Security.AccessControl.FileSystemRights]::Delete -bor [Security.AccessControl.FileSystemRights]::ChangePermissions))
+    })
+    Assert ($writers.Count -eq 0) ("Program Files\BubblePlay is writable by ordinary users: $((@($writers | ForEach-Object { "$($_.IdentityReference) $($_.FileSystemRights) inherit=$($_.IsInherited) flags=$($_.InheritanceFlags)" })) -join '; ')")
+    # Setup never turns autostart on for a user who turned it off.
+    if ($ExpectAutostart) { Assert ($null -ne (Get-ItemProperty -Path $runKey -Name BubblePlayTray -ErrorAction SilentlyContinue)) 'HKCU Run autostart is missing.' }
+    $entry = Get-ItemProperty -Path $uninstallKey -ErrorAction SilentlyContinue
+    Assert ($null -ne $entry) 'The Apps & Features entry is missing.'
+    Assert ($entry.DisplayVersion -eq $Version) "Apps & Features shows $($entry.DisplayVersion), not $Version."
+    $count = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { (Get-ItemProperty $_.PSPath).PSObject.Properties['DisplayName'] -and (Get-ItemProperty $_.PSPath).DisplayName -eq 'BubblePlay' }).Count
+    Assert ($count -eq 1) "Expected one BubblePlay entry in Apps & Features, found $count."
+    if ($UninstallMode -eq 'installer') {
+        Assert ($entry.UninstallString -like '*unins000.exe*') 'The uninstall entry does not use the installer uninstaller.'
+        Assert (Test-Path -LiteralPath (Join-Path $setupDir 'unins000.exe')) 'The uninstaller is missing.'
+    }
+    else { Assert ($entry.UninstallString -like '*uninstall-tray.ps1*') 'A script install must keep the script uninstaller.' }
+}
+function Assert-Removed {
+    Assert (-not (Test-Path -LiteralPath $bp)) 'Program Files\BubblePlay is still there.'
+    foreach ($task in 'AdminAgent', 'SecureDesktop', 'AdminModeOff', 'TrayAtLogon') { Assert (-not (Test-TaskExists $task)) "Scheduled task $task is still registered." }
+    Assert ($null -eq (Get-ItemProperty -Path $runKey -Name BubblePlayTray -ErrorAction SilentlyContinue)) 'The autostart entry is still there.'
+    Assert (-not (Test-Path -LiteralPath $uninstallKey)) 'The Apps & Features entry is still there.'
+    Assert (-not (Test-Path -LiteralPath (Join-Path $setupDir 'unins000.exe'))) 'The uninstaller is still there.'
+}
+function Show-Diagnostics {
+    Write-Host '--- diagnostics ---'
+    Get-ChildItem -LiteralPath $logDir -File -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "== $($_.Name)"; Get-Content $_.FullName -Tail 40 }
+    $receipts = Join-Path $data 'receipts'
+    if (Test-Path $receipts) { Get-ChildItem $receipts -File | Select-Object -Last 2 | ForEach-Object { Write-Host "== $($_.Name)"; Get-Content $_.FullName -Raw | ForEach-Object { $_ -replace [regex]::Escape($token), '<token>' } } }
+}
+
+try {
+    Step 'S0 bad relay is refused before anything is written'
+    foreach ($bad in 'http://relay.example', 'ftp://relay.example', 'https://relay.example/other') {
+        $code = Invoke-Installer $InstallerV1 @("/RELAY=$bad") $token
+        Assert ($code -ne 0) "A bad relay address ($bad) must fail the install."
+        Assert (-not (Test-Path -LiteralPath $bp) -and -not (Test-Path -LiteralPath (Join-Path $setupDir 'unins000.exe'))) 'A refused install left files behind.'
+    }
+    Done
+
+    Step 'S1 fresh install with relay and token'
+    Assert ((Invoke-Installer $InstallerV1 @("/RELAY=https://$relay") $token) -eq 0) 'Fresh install failed.'
+    Assert-Installed $VersionV1 'installer'
+    $config = Get-Content -LiteralPath (Join-Path $data 'host.json') -Raw | ConvertFrom-Json
+    Assert ($config.worker -eq "wss://$relay/host-ws") "The relay was stored as '$($config.worker)'."
+    Assert ($config.tokenDpapiHex -and $config.tokenDpapiHex -ne $token) 'The token is not stored DPAPI-wrapped.'
+    Assert-TokenNowhere
+    Done
+
+    Step 'S2 failed upgrade keeps the previous version working'
+    [IO.File]::WriteAllText((Join-Path $data 'device-key.bin'), 'synthetic key material')
+    [IO.File]::WriteAllText((Join-Path $data 'pairings.json'), '{"synthetic":true}')
+    $before = Get-TreeHashes $bp
+    $configHash = (Get-FileHash (Join-Path $data 'host.json')).Hash
+    $held = [IO.File]::Open((Join-Path $bp 'QUICKSTART.md'), 'Open', 'Read', 'None')
+    try { $code = Invoke-Installer $InstallerV2 @() '' } finally { $held.Dispose() }
+    Assert ($code -ne 0) 'An upgrade that cannot replace a file must fail.'
+    Assert (Test-SameTree $before (Get-TreeHashes $bp)) 'A failed upgrade changed the installed files.'
+    Assert-Installed $VersionV1 'installer'
+    Assert ((Get-FileHash (Join-Path $data 'host.json')).Hash -eq $configHash) 'A failed upgrade changed the relay configuration.'
+    Done
+
+    Step 'S3 upgrade keeps configuration, keys and pairings'
+    Assert ((Invoke-Installer $InstallerV2 @() '') -eq 0) 'Upgrade failed.'
+    Assert-Installed $VersionV2 'installer'
+    Assert ((Get-FileHash (Join-Path $data 'host.json')).Hash -eq $configHash) 'The upgrade rewrote host.json.'
+    Assert ([IO.File]::ReadAllText((Join-Path $data 'device-key.bin')) -eq 'synthetic key material') 'The device key changed.'
+    Assert ([IO.File]::ReadAllText((Join-Path $data 'pairings.json')) -eq '{"synthetic":true}') 'Pairings changed.'
+    Assert-TokenNowhere
+    Done
+
+    Step 'S4a uninstall keeps user data by default'
+    Assert ((Start-Process -FilePath (Join-Path $setupDir 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru).ExitCode -eq 0) 'Uninstall failed.'
+    Assert-Removed
+    Assert (Test-Path -LiteralPath (Join-Path $data 'host.json')) 'Uninstall removed the relay configuration without being asked.'
+    Assert (Test-Path -LiteralPath (Join-Path $data 'device-key.bin')) 'Uninstall removed the device key without being asked.'
+    Done
+
+    Step 'S4b reinstall over kept data, then uninstall with /REMOVEDATA'
+    Assert ((Invoke-Installer $InstallerV1 @() '') -eq 0) 'Reinstall over kept configuration failed.'
+    Assert-Installed $VersionV1 'installer'
+    Assert ((Get-FileHash (Join-Path $data 'host.json')).Hash -eq $configHash) 'Reinstall changed the kept configuration.'
+    Assert (-not (Test-Path -LiteralPath (Join-Path $data 'autostart-restore.json'))) 'The autostart record was not cleared by the reinstall.'
+    # Autostart was on before the uninstall, so it is on again (Assert-Installed checked HKCU Run). Now the other case:
+    # autostart off before the uninstall must stay off after the next install.
+    Remove-ItemProperty -Path $runKey -Name BubblePlayTray
+    Assert ((Start-Process -FilePath (Join-Path $setupDir 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru).ExitCode -eq 0) 'Second uninstall failed.'
+    Assert-Removed
+    Assert (Test-Path -LiteralPath (Join-Path $data 'autostart-restore.json')) 'The uninstaller did not record the autostart state in the kept data.'
+    Assert ((Invoke-Installer $InstallerV1 @() '') -eq 0) 'Second reinstall over kept data failed.'
+    Assert-Installed $VersionV1 'installer' $false
+    Assert ($null -eq (Get-ItemProperty -Path $runKey -Name BubblePlayTray -ErrorAction SilentlyContinue)) 'Autostart came back although it was off before the uninstall.'
+    Assert (-not (Test-Path -LiteralPath (Join-Path $data 'autostart-restore.json'))) 'The autostart record was not cleared by the second reinstall.'
+    Assert ((Start-Process -FilePath (Join-Path $setupDir 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/REMOVEDATA' -Wait -PassThru).ExitCode -eq 0) 'Uninstall with data removal failed.'
+    Assert-Removed
+    Assert (-not (Test-Path -LiteralPath $data)) 'The user data folder was not removed.'
+    Done
+
+    Step 'S5 upgrade over a script-based install'
+    $dir = Join-Path $env:USERPROFILE 'Downloads\script-install'  # setup refuses a package folder other users can change, and RUNNER_TEMP is one
+    Expand-Archive -LiteralPath $PackageV1 -DestinationPath $dir -Force
+    $helper = Join-Path $env:RUNNER_TEMP 'script-install.ps1'
+    @'
+$secure = ConvertTo-SecureString -String $env:BUBBLEPLAY_SETUP_TOKEN -AsPlainText -Force
+Remove-Item Env:\BUBBLEPLAY_SETUP_TOKEN
+& (Join-Path $env:SCRIPT_INSTALL_DIR 'setup-tray.ps1') -SourceDir $env:SCRIPT_INSTALL_DIR -WorkerUrl ('wss://' + $env:SCRIPT_RELAY + '/host-ws') -Token $secure -NoLaunch
+'@ | Set-Content -LiteralPath $helper -Encoding UTF8
+    $env:SCRIPT_INSTALL_DIR = $dir; $env:SCRIPT_RELAY = $relay; $env:BUBBLEPLAY_SETUP_TOKEN = $token
+    try { & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File $helper } finally { Remove-Item Env:\BUBBLEPLAY_SETUP_TOKEN -ErrorAction SilentlyContinue }
+    Assert ($LASTEXITCODE -eq 0) 'The script-based install failed.'
+    Assert-Installed $VersionV1 'script'
+    $scriptConfigHash = (Get-FileHash (Join-Path $data 'host.json')).Hash
+    Assert ((Invoke-Installer $InstallerV2 @() '') -eq 0) 'The installer could not upgrade a script-based install.'
+    Assert-Installed $VersionV2 'installer'
+    Assert ((Get-FileHash (Join-Path $data 'host.json')).Hash -eq $scriptConfigHash) 'The upgrade changed the script install configuration.'
+    Assert-TokenNowhere
+    Assert ((Start-Process -FilePath (Join-Path $setupDir 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/REMOVEDATA' -Wait -PassThru).ExitCode -eq 0) 'Final uninstall failed.'
+    Assert-Removed
+    Done
+    Write-Host 'All installer scenarios passed.'
+}
+catch {
+    Show-Diagnostics
+    throw
+}
+
+exit 0

@@ -305,3 +305,75 @@ function Register-LogonTask {
     if ($problem) { throw "The $LogonTaskName task was registered but did not verify: $problem." }
     Add-Step 'logon-task' 'done' "Registered and verified $fullName for $UserName."
 }
+
+# Services of the retired service-mode layout: removed by setup (decision 25); the helpers live here so the
+# elevated machine phase and the credential tests load them from the shared file.
+function Get-RemovableServiceNames {
+    if ($KeepServices) { return @($TransportServiceName) }
+    return @($ServiceNames)
+}
+
+function Remove-BubblePlayServices {
+    $present = @(Get-RemovableServiceNames | Where-Object { Get-Service -Name $_ -ErrorAction SilentlyContinue })
+    if ($present.Count -eq 0) {
+        Add-Step 'services' 'unchanged' 'No BubblePlay services registered.'
+    }
+    elseif ($PSCmdlet.ShouldProcess(($present -join ', '), 'Stop and delete service registrations')) {
+        $sc = Join-Path $SystemDirectory 'sc.exe'
+        foreach ($name in $present) {
+            $service = Get-Service -Name $name
+            if ($service.Status -ne 'Stopped') {
+                Stop-Service -Name $name -Force
+                $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
+            }
+            & $sc delete $name | Out-Null
+            if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 1072) { throw "sc.exe delete $name failed with $LASTEXITCODE" }
+        }
+        Add-Step 'services' 'done' "Stopped and deleted: $($present -join ', ')."
+    }
+    else {
+        Add-Step 'services' 'planned' "Stop and delete: $($present -join ', ') (ProgramData is kept)."
+    }
+    if ($KeepServices) { Add-Step 'services-kept' 'skipped' '-KeepServices given; only Transport is removed (decision 25).'; return }
+
+    $leftovers = @(Get-Process -Name $ServiceProcessNames -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -and $_.Path.StartsWith($MachineDir.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) })
+    if ($leftovers.Count -gt 0) {
+        if ($PSCmdlet.ShouldProcess(($leftovers | ForEach-Object { "$($_.Name):$($_.Id)" }) -join ', ', 'Stop leftover service processes')) {
+            $leftovers | Stop-Process -Force
+            Add-Step 'service-processes' 'done' "Stopped $($leftovers.Count) leftover process(es)."
+        }
+        else { Add-Step 'service-processes' 'planned' "Stop $($leftovers.Count) leftover process(es) under $MachineDir." }
+    }
+
+    # Old ProgramData hash receipts are user data and are never consumed by an
+    # elevated install. Obsolete files remain protected until full uninstall.
+
+    $qos = @()
+    if (Get-Command Get-NetQosPolicy -ErrorAction SilentlyContinue) {
+        foreach ($store in @('ActiveStore', $null)) {
+            $query = @{ ErrorAction = 'SilentlyContinue' }
+            if ($store) { $query.PolicyStore = $store }
+            $qos += @(Get-NetQosPolicy @query | Where-Object { $_.Name -like 'BubblePlay-StreamLab-*' -or $_.Name -like 'BubblePlayLab-*' } |
+                    ForEach-Object { [pscustomobject]@{ Name = $_.Name; Store = $store } })
+        }
+    }
+    if ($qos.Count -eq 0) { Add-Step 'qos' 'unchanged' 'No Stream Lab QoS policies present.'; return }
+    if ($PSCmdlet.ShouldProcess(($qos.Name -join ', '), 'Remove leftover Stream Lab QoS policies')) {
+        foreach ($policy in $qos) {
+            $remove = @{ Name = $policy.Name; Confirm = $false; ErrorAction = 'SilentlyContinue' }
+            if ($policy.Store) { $remove.PolicyStore = $policy.Store }
+            Remove-NetQosPolicy @remove
+        }
+        Add-Step 'qos' 'done' "Removed: $($qos.Name -join ', ')."
+    }
+    else { Add-Step 'qos' 'planned' "Remove: $($qos.Name -join ', ')." }
+}
+
+# CI only. The account of a GitHub-hosted runner is always an elevated administrator, so there is no unelevated
+# desktop session to run the real installer from. On such a runner, and only when the workflow asks for it, the
+# parent phase behaves as if it were unelevated. The elevated machine phase is never affected, and it still
+# starts through a real RunAs. Nothing about the package, ACL or task checks changes.
+function Test-CiElevatedParent {
+    return ($env:GITHUB_ACTIONS -eq 'true') -and ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') -and ($env:BUBBLEPLAY_SETUP_CI_ELEVATED_PARENT -eq '1')
+}
