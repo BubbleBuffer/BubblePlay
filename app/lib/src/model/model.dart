@@ -8,6 +8,7 @@ library;
 export 'action.dart';
 export 'app_state.dart';
 export 'common.dart';
+export 'conn_error.dart';
 export 'files.dart';
 export 'files_drop.dart';
 export 'flow.dart';

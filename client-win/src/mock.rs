@@ -582,20 +582,18 @@ fn scene_parts(index: usize) -> (AppState, View, SessionUi, Option<HomeEdit>) {
                 vec![
                     step("Relay reached", RELAY, StepStatus::Done),
                     step("Device key accepted", key, StepStatus::Done),
-                    step("PC busy", "another viewer is connected", StepStatus::Failed),
+                    step("PC answered", "no answer after 10 s", StepStatus::Failed),
                 ],
-                ConnError::PcBusy,
+                ConnError::PcOffline,
             ));
             View::Home(studio_sel())
         }
         43 => {
             s.flow = Some(studio_failed(
-                vec![
-                    step("Session ran", "41 min", StepStatus::Done),
-                    step("Connection dropped", "14:27", StepStatus::Failed),
-                    step("Reconnect", "3 attempts, gave up", StepStatus::Failed),
-                ],
-                ConnError::Lost { attempts: 3 },
+                vec![step("Connect", "relay refused the session (HTTP 403)", StepStatus::Failed)],
+                ConnError::Other {
+                    message: "relay refused the session (HTTP 403)".into(),
+                },
             ));
             View::Home(studio_sel())
         }

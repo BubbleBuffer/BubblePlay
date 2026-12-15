@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use crate::model::ConnError;
+
 /// Errors from the net module. Transient errors never leave [`crate::net::run`];
 /// they reconnect. Only the fatal ones are returned.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,6 +77,71 @@ impl fmt::Display for NetError {
 }
 
 impl std::error::Error for NetError {}
+
+/// The text of the error `start_stream` gives when the device key is not unlocked.
+pub const KEY_LOCKED: &str = "the viewer key is not unlocked";
+
+/// The text of the decoder error (`media::NoHardwareVideoDecoder`).
+const NO_DECODER: &str = "no hardware video decoder";
+
+/// What a failed connect means to the person. The session reports its end as text; this is the
+/// one place that reads it, from the texts this crate itself produces (pinned by the test
+/// below), so a reworded screen text never changes the outcome.
+pub fn classify_connect_error(text: &str) -> ConnError {
+    let lower = text.to_lowercase();
+    if lower.contains("pc key changed") {
+        ConnError::PcKeyChanged
+    } else if lower.contains(NO_DECODER) {
+        ConnError::NoHardwareDecoder {
+            codec: "H.264".to_owned(),
+            detail: text.to_owned(),
+        }
+    } else if lower.contains("first frame") {
+        ConnError::NoFirstFrame { secs: 10 }
+    } else if lower == super::phase2::NO_DEVICE_KEYS.to_lowercase() {
+        ConnError::PcOffline
+    } else if lower == KEY_LOCKED {
+        ConnError::KeyLocked
+    } else if lower.starts_with("socket error")
+        || lower.starts_with("handshake failed")
+        || lower.ends_with("socket silent past the dead interval")
+    {
+        ConnError::RelayUnreachable
+    } else {
+        ConnError::Other {
+            message: text.to_owned(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each way a connect ends, built from the real error types, lands in its own state; an
+    /// unknown reason keeps its text.
+    #[test]
+    fn connect_errors_land_in_their_own_state() {
+        let decoder = crate::media::NoHardwareVideoDecoder {
+            codec: crate::net::Codec::H264,
+            reason: "no adapter",
+        };
+        let cases: Vec<(String, ConnError)> = vec![
+            (NetError::DeviceKeys(super::super::phase2::NO_DEVICE_KEYS.into()).to_string(), ConnError::PcOffline),
+            (NetError::Socket("reset".into()).to_string(), ConnError::RelayUnreachable),
+            (NetError::Handshake("timed out".into()).to_string(), ConnError::RelayUnreachable),
+            (NetError::Stalled("signaling").to_string(), ConnError::RelayUnreachable),
+            (NetError::FirstFrameTimeout.to_string(), ConnError::NoFirstFrame { secs: 10 }),
+            (NetError::DeviceKeys("PC key changed (expected abc)".into()).to_string(), ConnError::PcKeyChanged),
+            (KEY_LOCKED.to_owned(), ConnError::KeyLocked),
+            (decoder.to_string(), ConnError::NoHardwareDecoder { codec: "H.264".into(), detail: decoder.to_string() }),
+            (NetError::Auth(403).to_string(), ConnError::Other { message: NetError::Auth(403).to_string() }),
+        ];
+        for (text, want) in cases {
+            assert_eq!(classify_connect_error(&text), want, "{text}");
+        }
+    }
+}
 
 impl From<super::phase2::Phase2Error> for NetError {
     fn from(error: super::phase2::Phase2Error) -> Self {

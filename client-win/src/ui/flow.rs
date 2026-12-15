@@ -1304,15 +1304,17 @@ fn fail_copy(pc: &str, relay: &str, error: &ConnError) -> FailCopy {
             title: "Can't reach the relay".into(),
             lead: format!("{relay} didn't answer. {pc} may be fine; this computer can't get to its relay right now."),
         },
-        ConnError::PcBusy => FailCopy {
-            rail: vec![key_done(), s("Stream", "PC busy", StepStatus::Failed)],
-            title: format!("{pc} is in use"),
-            lead: format!("Another device is connected to {pc}, and a PC takes one viewer at a time. Try again once it has left."),
+        ConnError::PcOffline => FailCopy {
+            rail: vec![s("Relay", "Reached", StepStatus::Done), s("Device key", "No answer from the PC", StepStatus::Failed)],
+            title: format!("{pc} is not reachable"), lead: format!("The relay answered, but {pc} did not. Its BubblePlay host is not running or not connected to the relay."),
         },
-        ConnError::Lost { attempts } => FailCopy {
-            rail: vec![key_done(), s("Stream", "Connection lost", StepStatus::Failed)],
-            title: format!("Lost the connection to {pc}"),
-            lead: format!("The session dropped and {attempts} reconnect attempts didn't bring it back."),
+        ConnError::KeyLocked => FailCopy {
+            rail: vec![s("Device key", "Locked", StepStatus::Failed)],
+            title: "This device's key is locked".into(), lead: "Unlock the key with its passphrase, then connect again.".into(),
+        },
+        ConnError::Other { message } => FailCopy {
+            rail: vec![s("Connect", "Failed", StepStatus::Failed)],
+            title: "Could not connect".into(), lead: message.clone(),
         },
         ConnError::NoHardwareDecoder { codec, .. } => FailCopy {
             rail: vec![key_done(), s("Stream", "No video decoder", StepStatus::Failed)],
@@ -1422,27 +1424,25 @@ fn failed(
                         "Check this computer's internet connection. If other PCs on the same relay fail too, the relay itself is down.".into(),
                     )
                 }
-                ConnError::PcBusy => {
+                ConnError::PcOffline | ConnError::Other { .. } => {
                     actions(ui, |ui| {
                         try_again(ui, cx, "Try again");
                         back(ui, cx, BtnKind::Secondary);
                     });
-                    (
-                        NoticeKind::Neutral,
-                        "info",
-                        format!("Nothing changed on {pc}: the other session keeps running."),
-                    )
-                }
-                ConnError::Lost { .. } => {
-                    actions(ui, |ui| {
-                        try_again(ui, cx, "Reconnect");
-                        back(ui, cx, BtnKind::Secondary);
-                    });
+                    let offline = matches!(error, ConnError::PcOffline);
                     (
                         NoticeKind::Info,
-                        "unplug",
-                        format!("If {pc} went to sleep or lost its network, Your PCs shows it as offline until it is back."),
+                        if offline { "unplug" } else { "info" },
+                        if offline {
+                            format!("Start BubblePlay on {pc}, or wake it. Your PCs shows it as online once it is back.")
+                        } else {
+                            format!("{pc} was not changed.")
+                        },
                     )
+                }
+                ConnError::KeyLocked => {
+                    actions(ui, |ui| back(ui, cx, BtnKind::Secondary));
+                    (NoticeKind::Info, "info", "The key is unlocked with its passphrase when BubblePlay starts.".into())
                 }
                 ConnError::NoHardwareDecoder { detail, .. } => {
                     ui.add_space(18.0);

@@ -315,8 +315,14 @@ fn states() -> BTreeMap<&'static str, AppState> {
             ConnError::NoFirstFrame { secs: 15 },
         ),
         ("failed_relay", ConnError::RelayUnreachable),
-        ("failed_busy", ConnError::PcBusy),
-        ("failed_lost", ConnError::Lost { attempts: 5 }),
+        ("failed_offline", ConnError::PcOffline),
+        ("failed_key_locked", ConnError::KeyLocked),
+        (
+            "failed_other",
+            ConnError::Other {
+                message: "relay refused the session (HTTP 403)".into(),
+            },
+        ),
         (
             "failed_decoder",
             ConnError::NoHardwareDecoder {

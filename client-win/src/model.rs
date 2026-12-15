@@ -343,10 +343,12 @@ pub enum ConnError {
     NoFirstFrame { secs: u32 },
     /// The relay did not answer.
     RelayUnreachable,
-    /// Another viewer is connected (one viewer per PC).
-    PcBusy,
-    /// A running session dropped and reconnecting gave up.
-    Lost { attempts: u32 },
+    /// The relay took the viewer but the PC never answered: its host is not connected.
+    PcOffline,
+    /// This device's key is not unlocked, so nothing could be signed.
+    KeyLocked,
+    /// Any other reason; `message` is the real one, shown as it is.
+    Other { message: String },
     /// This computer has no hardware decoder for the stream's codec
     /// (`media::NoHardwareVideoDecoder`); `detail` is its one-line reason.
     NoHardwareDecoder { codec: String, detail: String },

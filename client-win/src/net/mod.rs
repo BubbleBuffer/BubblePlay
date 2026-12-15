@@ -48,7 +48,7 @@ pub use controls::MonitorError;
 pub use controls::{ModeOutcome, MonitorEntry, PickOutcome, SessionControls};
 pub use cursor_feed::CursorFeed;
 pub use ctl_hook::{CtlLogEvent, CtlLogHook, CAP_CLIENT_LOGS};
-pub use error::NetError;
+pub use error::{classify_connect_error, NetError, KEY_LOCKED};
 pub use events::{DecoderFeedback, NetEvent, VideoFrame};
 pub use guard::run_guarded;
 pub use input::{InputLink, InputSnapshot};

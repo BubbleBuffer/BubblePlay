@@ -1,4 +1,5 @@
 import 'common.dart';
+import 'conn_error.dart';
 import 'json_util.dart';
 import 'pair_error_kind.dart';
 
@@ -417,107 +418,6 @@ class Device extends Answerer {
 
   @override
   Object? toJson() => <String, Object?>{'Device': name};
-}
-
-/// Why a connect attempt ended, for [Failed].
-sealed class ConnError {
-  const ConnError();
-
-  factory ConnError.fromJson(Object? json) {
-    final variant = JsonVariant.parse(json);
-    switch (variant.name) {
-      case 'NoFirstFrame':
-        {
-          final map = jsonMap(variant.value);
-          return NoFirstFrame(secs: jsonInt(jsonField(map, 'secs')));
-        }
-      case 'RelayUnreachable':
-        return const RelayUnreachable();
-      case 'PcBusy':
-        return const PcBusy();
-      case 'Lost':
-        {
-          final map = jsonMap(variant.value);
-          return Lost(attempts: jsonInt(jsonField(map, 'attempts')));
-        }
-      case 'NoHardwareDecoder':
-        {
-          final map = jsonMap(variant.value);
-          return NoHardwareDecoder(
-            codec: jsonString(jsonField(map, 'codec')),
-            detail: jsonString(jsonField(map, 'detail')),
-          );
-        }
-      case 'PcKeyChanged':
-        return const PcKeyChanged();
-    }
-    throw FormatException('Unknown ConnError variant: ${variant.name}');
-  }
-
-  Object? toJson();
-}
-
-/// Key accepted, stream negotiated, but no video within [secs].
-class NoFirstFrame extends ConnError {
-  const NoFirstFrame({required this.secs});
-
-  final int secs;
-
-  @override
-  Object? toJson() => <String, Object?>{
-        'NoFirstFrame': <String, Object?>{'secs': secs},
-      };
-}
-
-/// The relay did not answer.
-class RelayUnreachable extends ConnError {
-  const RelayUnreachable();
-
-  @override
-  Object? toJson() => 'RelayUnreachable';
-}
-
-/// Another viewer is connected (one viewer per PC).
-class PcBusy extends ConnError {
-  const PcBusy();
-
-  @override
-  Object? toJson() => 'PcBusy';
-}
-
-/// A running session dropped and reconnecting gave up.
-class Lost extends ConnError {
-  const Lost({required this.attempts});
-
-  final int attempts;
-
-  @override
-  Object? toJson() => <String, Object?>{
-        'Lost': <String, Object?>{'attempts': attempts},
-      };
-}
-
-/// This computer has no hardware decoder for the stream's codec.
-class NoHardwareDecoder extends ConnError {
-  const NoHardwareDecoder({required this.codec, required this.detail});
-
-  final String codec;
-
-  /// The one-line reason from `media::NoHardwareVideoDecoder`.
-  final String detail;
-
-  @override
-  Object? toJson() => <String, Object?>{
-        'NoHardwareDecoder': <String, Object?>{'codec': codec, 'detail': detail},
-      };
-}
-
-/// The PC's key does not match the pinned one; nothing was sent.
-class PcKeyChanged extends ConnError {
-  const PcKeyChanged();
-
-  @override
-  Object? toJson() => 'PcKeyChanged';
 }
 
 /// One line of the connect progress list.

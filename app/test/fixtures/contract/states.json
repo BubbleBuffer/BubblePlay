@@ -242,60 +242,6 @@
       "key_path": "C:\\Users\\me\\AppData\\Local\\BubblePlay\\viewer\\device-key.bpkey"
     }
   },
-  "failed_busy": {
-    "flow": {
-      "Failed": {
-        "error": "PcBusy",
-        "pc_id": "77VH-7M56-8GJK-Y12J",
-        "steps": [
-          {
-            "detail": "relay.example",
-            "label": "Reach relay",
-            "status": "Done"
-          },
-          {
-            "detail": "",
-            "label": "Wait for first frame",
-            "status": "Now"
-          },
-          {
-            "detail": "",
-            "label": "Start stream",
-            "status": "Waiting"
-          }
-        ]
-      }
-    },
-    "host": null,
-    "pcs": [
-      {
-        "allowed": "View and input",
-        "default_monitor": "DISPLAY1",
-        "id": "77VH-7M56-8GJK-Y12J",
-        "kind": "Desktop",
-        "last_mode": "Game",
-        "last_seen": "Today 09:12",
-        "name": "Studio",
-        "online": true,
-        "problem": null,
-        "relay": "https://relay.example",
-        "vouch_request": null
-      }
-    ],
-    "session": null,
-    "settings": {
-      "clipboard_auto_copy": true,
-      "default_monitor": null,
-      "follow_window": false,
-      "keyboard_lock": true,
-      "quality": "High",
-      "scroll_speed": "Normal"
-    },
-    "this_device": {
-      "id": "AB12-CD34-EF56-GH78",
-      "key_path": "C:\\Users\\me\\AppData\\Local\\BubblePlay\\viewer\\device-key.bpkey"
-    }
-  },
   "failed_decoder": {
     "flow": {
       "Failed": {
@@ -409,14 +355,10 @@
       "key_path": "C:\\Users\\me\\AppData\\Local\\BubblePlay\\viewer\\device-key.bpkey"
     }
   },
-  "failed_lost": {
+  "failed_key_locked": {
     "flow": {
       "Failed": {
-        "error": {
-          "Lost": {
-            "attempts": 5
-          }
-        },
+        "error": "KeyLocked",
         "pc_id": "77VH-7M56-8GJK-Y12J",
         "steps": [
           {
@@ -473,6 +415,118 @@
         "error": {
           "NoFirstFrame": {
             "secs": 15
+          }
+        },
+        "pc_id": "77VH-7M56-8GJK-Y12J",
+        "steps": [
+          {
+            "detail": "relay.example",
+            "label": "Reach relay",
+            "status": "Done"
+          },
+          {
+            "detail": "",
+            "label": "Wait for first frame",
+            "status": "Now"
+          },
+          {
+            "detail": "",
+            "label": "Start stream",
+            "status": "Waiting"
+          }
+        ]
+      }
+    },
+    "host": null,
+    "pcs": [
+      {
+        "allowed": "View and input",
+        "default_monitor": "DISPLAY1",
+        "id": "77VH-7M56-8GJK-Y12J",
+        "kind": "Desktop",
+        "last_mode": "Game",
+        "last_seen": "Today 09:12",
+        "name": "Studio",
+        "online": true,
+        "problem": null,
+        "relay": "https://relay.example",
+        "vouch_request": null
+      }
+    ],
+    "session": null,
+    "settings": {
+      "clipboard_auto_copy": true,
+      "default_monitor": null,
+      "follow_window": false,
+      "keyboard_lock": true,
+      "quality": "High",
+      "scroll_speed": "Normal"
+    },
+    "this_device": {
+      "id": "AB12-CD34-EF56-GH78",
+      "key_path": "C:\\Users\\me\\AppData\\Local\\BubblePlay\\viewer\\device-key.bpkey"
+    }
+  },
+  "failed_offline": {
+    "flow": {
+      "Failed": {
+        "error": "PcOffline",
+        "pc_id": "77VH-7M56-8GJK-Y12J",
+        "steps": [
+          {
+            "detail": "relay.example",
+            "label": "Reach relay",
+            "status": "Done"
+          },
+          {
+            "detail": "",
+            "label": "Wait for first frame",
+            "status": "Now"
+          },
+          {
+            "detail": "",
+            "label": "Start stream",
+            "status": "Waiting"
+          }
+        ]
+      }
+    },
+    "host": null,
+    "pcs": [
+      {
+        "allowed": "View and input",
+        "default_monitor": "DISPLAY1",
+        "id": "77VH-7M56-8GJK-Y12J",
+        "kind": "Desktop",
+        "last_mode": "Game",
+        "last_seen": "Today 09:12",
+        "name": "Studio",
+        "online": true,
+        "problem": null,
+        "relay": "https://relay.example",
+        "vouch_request": null
+      }
+    ],
+    "session": null,
+    "settings": {
+      "clipboard_auto_copy": true,
+      "default_monitor": null,
+      "follow_window": false,
+      "keyboard_lock": true,
+      "quality": "High",
+      "scroll_speed": "Normal"
+    },
+    "this_device": {
+      "id": "AB12-CD34-EF56-GH78",
+      "key_path": "C:\\Users\\me\\AppData\\Local\\BubblePlay\\viewer\\device-key.bpkey"
+    }
+  },
+  "failed_other": {
+    "flow": {
+      "Failed": {
+        "error": {
+          "Other": {
+            "message": "relay refused the session (HTTP 403)"
           }
         },
         "pc_id": "77VH-7M56-8GJK-Y12J",

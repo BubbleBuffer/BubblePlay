@@ -25,6 +25,7 @@ function Reset-Screens {
   if (Test-BbId 'this-pc.deny') { Tap-Id 'this-pc.deny'; Start-Sleep -Milliseconds 500 }
   Use-App 'viewer'
   if (Test-BbId 'pair.cancel') { Tap-Id 'pair.cancel'; Start-Sleep -Milliseconds 500 }
+  if (Test-BbText 'Back to PCs') { Tap-Label 'Back to PCs'; Start-Sleep -Milliseconds 500 }
 }
 
 # Viewer side: opens Add a PC and types the PC ID, code and relay.
@@ -268,5 +269,12 @@ function Invoke-Suite-pairing {
     Wait-BbContains 'Online' 60
     Stop-Tracked 'host'
     Wait-BbContains 'Offline' 90
+    # Connecting to the stopped host says the PC is not reachable (the relay took the viewer, nobody answered), not a relay or decoder trouble.
+    $connect = Get-BbNodes | Where-Object { $_.Ident -like 'home.pc.connect.*' } | Select-Object -First 1
+    Assert-True $connect 'the PC row has a Connect button'
+    Tap-Id $connect.Ident
+    Wait-BbContains 'Its BubblePlay host is not running' 40
+    Assert-True (-not (Test-BbContains 'decoder')) 'the panel does not blame the decoder'
+    Tap-Label 'Back to PCs'
   }
 }

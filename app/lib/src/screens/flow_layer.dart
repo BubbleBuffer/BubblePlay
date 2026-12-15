@@ -27,7 +27,12 @@ class FlowLayer extends StatelessWidget {
     PairConfirm(outcome: Waiting(), number: 0) => 'Connecting',
     PairConfirm(outcome: Waiting()) => 'Compare the number',
     PairConfirm() => 'Add a PC',
-    Failed() => 'Session unavailable',
+    Failed(:final error) => switch (error) {
+      PcOffline() => 'PC not reachable',
+      PcKeyChanged() => 'PC key changed',
+      OtherConnError() => 'Could not connect',
+      _ => 'Session unavailable',
+    },
     Refused() => 'Not admitted',
     _ => 'Not available yet',
   };
@@ -64,7 +69,9 @@ class FlowLayer extends StatelessWidget {
     void cancel() => controller.act(const CancelFlow());
     final step = _step(controller);
     return Focus(
-      autofocus: true,
+      // A form's own autofocus (the code, the relay) only counts when this panel does not take
+      // the focus first; the other steps have no field, so Escape needs the panel to hold it.
+      autofocus: flow is! PairEnter,
       onKeyEvent: (node, event) {
         if (event is KeyDownEvent &&
             event.logicalKey == LogicalKeyboardKey.escape) {
@@ -215,7 +222,10 @@ class _UnavailableStep extends StatelessWidget {
               'This step is not available in this version.',
         ),
         const Gap(Space.xl),
-        const SecondaryButton(label: 'Close', intent: ActIntent(CancelFlow())),
+        const SecondaryButton(
+          label: 'Back to PCs',
+          intent: ActIntent(CancelFlow()),
+        ),
       ],
     );
   }
@@ -257,17 +267,28 @@ class _FailedStep extends StatelessWidget {
 
   final ConnError error;
 
+  /// What happened, said for the person; each outcome has its own, none says "not reachable"
+  /// for another cause.
   String get _message => switch (error) {
-    NoFirstFrame() => 'Stream did not start',
-    RelayUnreachable() => 'This PC is not reachable',
-    PcBusy() => 'This PC is busy',
-    Lost() => 'Connection lost',
-    NoHardwareDecoder(:final codec) => 'No hardware decoder for $codec',
-    PcKeyChanged() => 'The key of this PC changed',
+    NoFirstFrame() => 'The PC accepted this device but sent no video. Try again.',
+    RelayUnreachable() =>
+      'The relay could not be reached. Check the relay address and the network.',
+    PcOffline() =>
+      'This PC is not reachable. Its BubblePlay host is not running or not connected to the relay.',
+    KeyLocked() => "This device's key is locked, so it cannot connect. Unlock it first.",
+    NoHardwareDecoder(:final codec) =>
+      "No hardware decoder for $codec. This computer's graphics adapter cannot decode the stream.",
+    PcKeyChanged() =>
+      'This PC answered with a different key than the one this device paired with. The session was closed before anything was sent. If the PC was reinstalled, forget it and pair again.',
+    OtherConnError(:final message) => message,
   };
 
-  /// Another connect can help unless the PC's key changed or this PC cannot decode the stream.
-  bool get _retryable => error is! PcKeyChanged && error is! NoHardwareDecoder;
+  /// Another connect can help unless the PC's key changed, this PC cannot decode the stream or
+  /// the key is locked.
+  bool get _retryable =>
+      error is! PcKeyChanged &&
+      error is! NoHardwareDecoder &&
+      error is! KeyLocked;
 
   @override
   Widget build(BuildContext context) {
@@ -281,7 +302,10 @@ class _FailedStep extends StatelessWidget {
           const PrimaryButton(label: 'Try again', intent: ActIntent(Retry())),
           const Gap(Space.sm),
         ],
-        const SecondaryButton(label: 'Close', intent: ActIntent(CancelFlow())),
+        const SecondaryButton(
+          label: 'Back to PCs',
+          intent: ActIntent(CancelFlow()),
+        ),
       ],
     );
   }

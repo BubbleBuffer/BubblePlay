@@ -116,19 +116,15 @@ void main() {
       expect(hasFocus(tester, 'pair.code'), isTrue);
     });
 
-    testWidgets('the typed pairing values are kept only while pairing runs and dropped when the form closes', (tester) async {
-      final app = await failedAttempt(tester, 'x', 'RelayUnreachable');
-      expect(app.controller.pairDraft, isNotNull);
-      app.channel.push(contractState('pair_approved_pc'));
-      await app.controller.refresh();
-      expect(app.controller.pairDraft, isNull, reason: 'success drops them');
-
-      final again = await failedAttempt(tester, 'x', 'RelayUnreachable');
-      expect(again.controller.pairDraft, isNotNull);
-      again.channel.push(contractState('home'));
-      await again.controller.refresh();
-      expect(again.controller.pairDraft, isNull, reason: 'Cancel or closing the form drops them');
-    });
+    for (final (name, next) in [('success', 'pair_approved_pc'), ('closing the form', 'home')]) {
+      testWidgets('the typed pairing values are kept while pairing runs and dropped on $name', (tester) async {
+        final app = await failedAttempt(tester, 'x', 'RelayUnreachable');
+        expect(app.controller.pairDraft, isNotNull);
+        app.channel.push(contractState(next));
+        await app.controller.refresh();
+        expect(app.controller.pairDraft, isNull);
+      });
+    }
 
     testWidgets('a pasted lower-case PC ID and code are shown in upper case', (tester) async {
       await pumpApp(tester, contractState('pair_enter'));
@@ -335,20 +331,27 @@ void main() {
       expect(app.actions.single, 'CancelFlow');
     });
 
-    testWidgets('a failed connect says what happened and offers Try again', (tester) async {
-      final app = await pumpApp(tester, contractState('failed_relay'));
-      expect(find.text('Session unavailable'), findsOneWidget);
-      expect(find.text('This PC is not reachable'), findsOneWidget);
-      await tester.tap(find.text('Try again'));
-      await tester.pump();
-      expect(app.actions.single, 'Retry');
-    });
-
-    testWidgets('a changed PC key offers no Try again', (tester) async {
-      await pumpApp(tester, contractState('failed_key_changed'));
-      expect(find.text('The key of this PC changed'), findsOneWidget);
-      expect(find.text('Try again'), findsNothing);
-    });
+    // Every outcome has its own title and words; only the causes another connect can cure offer Try again.
+    for (final (fixture, title, message, retry) in [
+      ('failed_offline', 'PC not reachable', 'Its BubblePlay host is not running', true),
+      ('failed_relay', 'Session unavailable', 'The relay could not be reached', true),
+      ('failed_decoder', 'Session unavailable', 'No hardware decoder for hevc', false),
+      ('failed_key_locked', 'Session unavailable', "This device's key is locked", false),
+      ('failed_key_changed', 'PC key changed', 'answered with a different key', false),
+      ('failed_no_first_frame', 'Session unavailable', 'sent no video', true),
+      ('failed_other', 'Could not connect', 'relay refused the session (HTTP 403)', true),
+    ]) {
+      testWidgets('a failed connect, $fixture, says its own cause', (tester) async {
+        final app = await pumpApp(tester, contractState(fixture));
+        expect(find.text(title), findsOneWidget);
+        expect(find.textContaining(message), findsOneWidget);
+        if (fixture != 'failed_offline') expect(find.textContaining('not reachable'), findsNothing);
+        expect(find.text('Try again'), retry ? findsOneWidget : findsNothing);
+        await tester.tap(find.text(retry ? 'Try again' : 'Back to PCs'));
+        await tester.pump();
+        expect(app.actions.single, retry ? 'Retry' : 'CancelFlow');
+      });
+    }
 
     testWidgets('a refused connect says so and goes back to the list', (
       tester,

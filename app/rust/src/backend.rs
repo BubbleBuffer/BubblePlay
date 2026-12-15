@@ -579,7 +579,7 @@ impl AppBackend {
             .identity
             .as_ref()
             .map(DeviceIdentity::duplicate)
-            .ok_or_else(|| anyhow::anyhow!("the viewer key is not unlocked"))?;
+            .ok_or_else(|| anyhow::anyhow!(net::KEY_LOCKED))?;
         let device = DeviceId::parse(pc.id.trim())
             .map_err(|_| anyhow::anyhow!("invalid PC ID {:?}", pc.id))?;
         let viewer = ViewerAuth::new(identity, Some(device)).with_paired(self.paths.pcs.pinned()?);
@@ -639,32 +639,22 @@ impl AppBackend {
                 },
             )
         } else {
-            let (problem, error) = if lower.contains("pc key changed") {
-                (Some(PcProblem::KeyChanged), ConnError::PcKeyChanged)
-            } else if lower.contains("decoder") {
+            let error = net::classify_connect_error(text);
+            let problem = match &error {
+                ConnError::PcKeyChanged => Some(PcProblem::KeyChanged),
+                ConnError::RelayUnreachable => Some(PcProblem::RelayUnreachable),
+                _ => None,
+            };
+            if matches!(error, ConnError::NoHardwareDecoder { .. }) {
                 // The dialog shows the short form; the log keeps the failed check, the codec
                 // and the adapter name from the error text.
                 crate::applog::error(
                     Some(pc_id),
                     "session::decoder",
                     "No hardware decoder for H.264",
-                    &text,
+                    text,
                 );
-                (
-                    None,
-                    ConnError::NoHardwareDecoder {
-                        codec: "H.264".to_owned(),
-                        detail: text.to_owned(),
-                    },
-                )
-            } else if lower.contains("first frame") {
-                (None, ConnError::NoFirstFrame { secs: 10 })
-            } else {
-                (
-                    Some(PcProblem::RelayUnreachable),
-                    ConnError::RelayUnreachable,
-                )
-            };
+            }
             (
                 problem,
                 Flow::Failed {
