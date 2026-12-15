@@ -320,7 +320,14 @@ impl StreamSession {
         }
         match self.drop_spot(x, y) {
             DropSpot::Save => files.drop_files(paths, None),
-            DropSpot::Drop(at) => files.drop_files(paths, Some(at)),
+            DropSpot::Drop(at) => {
+                tracing::info!(
+                    x, y, rect = ?self.video_rect, px = at.x, py = at.y,
+                    generation = at.generation, revision = at.viewport_revision,
+                    "file drop point"
+                );
+                files.drop_files(paths, Some(at));
+            }
             DropSpot::NotReady => {
                 files.reject_drop(paths, "drop-not-ready");
                 return false;
