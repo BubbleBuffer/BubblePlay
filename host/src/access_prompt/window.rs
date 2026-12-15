@@ -25,7 +25,7 @@ use windows::Win32::System::Registry::{
     RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ, REG_VALUE_TYPE,
 };
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
-use windows::Win32::UI::Controls::SetWindowTheme;
+use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
 use windows::Win32::UI::HiDpi::{
     AdjustWindowRectExForDpi, GetDpiForSystem, SetThreadDpiAwarenessContext,
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
@@ -33,6 +33,7 @@ use windows::Win32::UI::HiDpi::{
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+mod paint;
 mod popup;
 mod procs;
 #[cfg(test)]
@@ -49,33 +50,34 @@ use crate::devices_window::{
 };
 
 const CLIENT_W: i32 = 360;
-const CLIENT_H: i32 = 140;
+const CLIENT_H: i32 = 152;
 const MARGIN: i32 = 16;
 const GAP: i32 = 8;
 const ID_NAME: i32 = 101;
 const ID_COUNT: i32 = 102;
 const ID_ALLOW: i32 = 103;
 const ID_DENY: i32 = 104;
+const ID_IDLINE: i32 = 105;
 const TIMER_ID: usize = 1;
 const TICK_MS: u32 = 250;
 const WM_APP_EVENT: u32 = WM_APP + 1;
 const POPUP_STYLE: WINDOW_STYLE = WINDOW_STYLE(WS_CAPTION.0 | WS_SYSMENU.0 | WS_CLIPCHILDREN.0);
 const POPUP_EX_STYLE: WINDOW_EX_STYLE =
     WINDOW_EX_STYLE(WS_EX_TOPMOST.0 | WS_EX_TOOLWINDOW.0 | WS_EX_DLGMODALFRAME.0);
-const SS_NOPREFIX_: u32 = 0x80;
-const SS_ENDELLIPSIS_: u32 = 0x4000;
-const BS_PUSHBUTTON_: u32 = 0x0;
-const BS_DEFPUSHBUTTON_: u32 = 0x1;
+const BS_OWNERDRAW_: u32 = 0xB;
+const BS_NOTIFY_: u32 = 0x4000;
 /// Far off every monitor, for the test harness.
 const OFFSCREEN_WORK: [i32; 4] = [-31_000, -30_000, -29_000, -28_800];
 
-/// Where a control sits, in 96-dpi client pixels: `[x, y, width, height]`.
+/// Where a line of text or a button sits, in 96-dpi client pixels: `[x, y, width, height]`.
+/// The texts (`ID_NAME` is the heading) are painted on the popup, the buttons are controls.
 fn place(id: i32) -> [i32; 4] {
     match id {
-        ID_NAME => [20, 18, 320, 28],
-        ID_COUNT => [20, 56, 320, 20],
-        ID_ALLOW => [140, 92, 100, 32],
-        _ => [250, 92, 100, 32],
+        ID_NAME => [20, 16, 320, 28],
+        ID_IDLINE => [20, 48, 320, 18],
+        ID_COUNT => [20, 68, 320, 18],
+        ID_ALLOW => [140, 106, 100, 32],
+        _ => [250, 106, 100, 32],
     }
 }
 
@@ -118,6 +120,8 @@ impl Shared {
 struct Popup {
     id: String,
     hwnd: HWND,
+    /// The text last painted, so a tick repaints only when something changed.
+    shown: String,
 }
 
 /// The popup thread's state. It lives on that thread's stack; the window procedures reach it
@@ -223,9 +227,12 @@ impl Ui {
         Some(hwnd)
     }
 
+    fn hfont(&self, kind: FontKind) -> HFONT {
+        self.fonts.borrow().get(&kind).copied().unwrap_or_default()
+    }
+
     fn font(&self, kind: FontKind) -> WPARAM {
-        let handle = self.fonts.borrow().get(&kind).copied().unwrap_or_default();
-        WPARAM(handle.0 as usize)
+        WPARAM(self.hfont(kind).0 as usize)
     }
 
     /// Takes the events the host queued and applies them.
@@ -294,32 +301,28 @@ impl Ui {
         self.refresh_popup_at(id, SystemTime::now());
     }
 
-    /// Name and countdown text, written only when they changed.
+    /// Repaints the popup when its name, ID or countdown text changed.
     unsafe fn refresh_popup_at(&self, id: &str, now: SystemTime) {
-        let Some(hwnd) = self
-            .popups
-            .borrow()
-            .iter()
-            .find(|popup| popup.id == id)
-            .map(|popup| popup.hwnd)
-        else {
-            return;
-        };
-        let (name, count) = {
+        let state = {
             let model = self.model.borrow();
-            (model.name_text(id), model.countdown_text(id, now))
+            format!(
+                "{}\n{}\n{}",
+                model.name_text(id),
+                model.id_text(id),
+                model.countdown_text(id, now)
+            )
         };
-        for (control, text) in [(ID_NAME, name), (ID_COUNT, count)] {
-            let Ok(child) = GetDlgItem(Some(hwnd), control) else {
-                continue;
-            };
-            let mut current = [0u16; 256];
-            let length = GetWindowTextW(child, &mut current) as usize;
-            if String::from_utf16_lossy(&current[..length]) != text {
-                let wide_text = wide(&text);
-                ignore(SetWindowTextW(child, PCWSTR(wide_text.as_ptr())));
+        let hwnd = {
+            let mut popups = self.popups.borrow_mut();
+            match popups.iter_mut().find(|popup| popup.id == id) {
+                Some(popup) if popup.shown != state => {
+                    popup.shown = state;
+                    popup.hwnd
+                }
+                _ => return,
             }
-        }
+        };
+        ignore(InvalidateRect(Some(hwnd), None, false));
     }
 
     pub(super) unsafe fn close_popup(&self, id: &str) {

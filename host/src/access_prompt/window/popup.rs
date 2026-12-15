@@ -51,6 +51,7 @@ impl Ui {
         self.popups.borrow_mut().push(Popup {
             id: id.to_owned(),
             hwnd,
+            shown: String::new(),
         });
         self.apply_theme(hwnd);
         self.refresh_popup(id);
@@ -59,33 +60,13 @@ impl Ui {
     }
 
     unsafe fn make_controls(&self, hwnd: HWND, instance: HINSTANCE) {
-        for (control, class, style, label) in [
-            (
-                ID_NAME,
-                w!("STATIC"),
-                SS_NOPREFIX_ | SS_ENDELLIPSIS_,
-                w!(""),
-            ),
-            (ID_COUNT, w!("STATIC"), SS_NOPREFIX_, w!("")),
-            (
-                ID_ALLOW,
-                w!("BUTTON"),
-                BS_PUSHBUTTON_ | WS_TABSTOP.0,
-                w!("Allow"),
-            ),
-            (
-                ID_DENY,
-                w!("BUTTON"),
-                BS_DEFPUSHBUTTON_ | WS_TABSTOP.0,
-                w!("Deny"),
-            ),
-        ] {
+        for (control, label) in [(ID_ALLOW, w!("Allow")), (ID_DENY, w!("Deny"))] {
             let [cx, cy, cw, ch] = place(control);
             let child = CreateWindowExW(
                 WINDOW_EX_STYLE(0),
-                class,
+                w!("BUTTON"),
                 label,
-                WS_CHILD | WS_VISIBLE | WINDOW_STYLE(style),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW_ | BS_NOTIFY_),
                 self.px(cx),
                 self.px(cy),
                 self.px(cw),
@@ -96,15 +77,10 @@ impl Ui {
                 None,
             );
             if let Ok(child) = child {
-                let kind = match control {
-                    ID_NAME => FontKind::Semi20,
-                    ID_COUNT => FontKind::Semi13,
-                    _ => FontKind::Message,
-                };
                 ignore(SendMessageW(
                     child,
                     WM_SETFONT,
-                    Some(self.font(kind)),
+                    Some(self.font(FontKind::Message)),
                     Some(LPARAM(1)),
                 ));
             }
@@ -146,7 +122,7 @@ impl Ui {
             SWP_NOZORDER | SWP_NOACTIVATE,
         ));
         for (_, popup) in self.popup_handles() {
-            for control in [ID_NAME, ID_COUNT, ID_ALLOW, ID_DENY] {
+            for control in [ID_ALLOW, ID_DENY] {
                 let Ok(child) = GetDlgItem(Some(popup), control) else {
                     continue;
                 };
@@ -159,18 +135,14 @@ impl Ui {
                     self.px(height),
                     true,
                 ));
-                let kind = match control {
-                    ID_NAME => FontKind::Semi20,
-                    ID_COUNT => FontKind::Semi13,
-                    _ => FontKind::Message,
-                };
                 ignore(SendMessageW(
                     child,
                     WM_SETFONT,
-                    Some(self.font(kind)),
+                    Some(self.font(FontKind::Message)),
                     Some(LPARAM(1)),
                 ));
             }
+            ignore(InvalidateRect(Some(popup), None, false));
         }
     }
 }

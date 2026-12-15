@@ -18,6 +18,7 @@ use crate::devices_window::DevicesWindow;
 mod model;
 #[cfg(test)]
 mod tests;
+mod text;
 mod window;
 
 pub use model::{popup_capacity, popup_origin, Answer, Change, Prompt, Prompts, DEFAULT_ANSWER};

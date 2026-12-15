@@ -49,6 +49,12 @@ fn rfc3339_ago(secs: i64) -> String {
 
 /// Writes a 32-bit BMP of `window` by asking it to paint itself into a memory bitmap.
 pub(crate) unsafe fn capture(window: HWND, path: &std::path::Path) {
+    capture_crop(window, path, None);
+}
+
+/// Like [`capture`], keeping only `crop` (`[left, top, right, bottom]`, window pixels), which
+/// leaves the frame and shadow out of the picture.
+pub(crate) unsafe fn capture_crop(window: HWND, path: &std::path::Path, crop: Option<[i32; 4]>) {
     let mut rect = RECT::default();
     GetWindowRect(window, &mut rect).expect("window rect");
     let (width, height) = (rect.right - rect.left, rect.bottom - rect.top);
@@ -90,19 +96,26 @@ pub(crate) unsafe fn capture(window: HWND, path: &std::path::Path) {
     let _ = DeleteObject(bitmap.into());
     let _ = DeleteDC(dc);
     ReleaseDC(None, screen);
-    let mut file = Vec::with_capacity(54 + size);
+    let [left, top, right, bottom] = crop.unwrap_or([0, 0, width, height]);
+    let (out_width, out_height) = (right - left, bottom - top);
+    let out_size = (out_width * out_height * 4) as usize;
+    let mut file = Vec::with_capacity(54 + out_size);
     file.extend_from_slice(b"BM");
-    file.extend_from_slice(&((54 + size) as u32).to_le_bytes());
+    file.extend_from_slice(&((54 + out_size) as u32).to_le_bytes());
     file.extend_from_slice(&[0; 4]);
     file.extend_from_slice(&54u32.to_le_bytes());
     file.extend_from_slice(&40u32.to_le_bytes());
-    file.extend_from_slice(&width.to_le_bytes());
-    file.extend_from_slice(&height.to_le_bytes()); // positive: rows are written bottom-up
+    file.extend_from_slice(&out_width.to_le_bytes());
+    file.extend_from_slice(&out_height.to_le_bytes()); // positive: rows are written bottom-up
     file.extend_from_slice(&1u16.to_le_bytes());
     file.extend_from_slice(&32u16.to_le_bytes());
     file.extend_from_slice(&[0; 24]);
-    for row in pixels.chunks(width as usize * 4).rev() {
-        file.extend_from_slice(row);
+    let rows = pixels
+        .chunks(width as usize * 4)
+        .skip(top as usize)
+        .take(out_height as usize);
+    for row in rows.rev() {
+        file.extend_from_slice(&row[left as usize * 4..right as usize * 4]);
     }
     std::fs::write(path, file).expect("write bmp");
 }

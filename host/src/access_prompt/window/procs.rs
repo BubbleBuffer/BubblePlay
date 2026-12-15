@@ -47,7 +47,17 @@ pub(super) unsafe extern "system" fn popup_proc(
                 let notify = ((wp.0 >> 16) & 0xffff) as u32;
                 if id == ID_ALLOW && notify == BN_CLICKED {
                     ui.answer(hwnd, Answer::Allow);
-                } else if id == ID_DENY || id == IDCANCEL.0 || id == IDOK.0 {
+                } else if notify == BN_SETFOCUS || notify == BN_KILLFOCUS {
+                    // The ring follows the focus: both buttons look again.
+                    for button in [ID_ALLOW, ID_DENY] {
+                        if let Ok(child) = GetDlgItem(Some(hwnd), button) {
+                            ignore(InvalidateRect(Some(child), None, false));
+                        }
+                    }
+                } else if (id == ID_DENY && notify == BN_CLICKED)
+                    || id == IDCANCEL.0
+                    || id == IDOK.0
+                {
                     ui.answer(hwnd, DEFAULT_ANSWER);
                 }
                 return LRESULT(0);
@@ -63,18 +73,15 @@ pub(super) unsafe extern "system" fn popup_proc(
                 ui.focus_deny(hwnd);
                 return LRESULT(0);
             }
-            WM_ERASEBKGND => {
-                let dc = HDC(wp.0 as *mut _);
-                let mut rect = RECT::default();
-                ignore(GetClientRect(hwnd, &mut rect));
-                FillRect(dc, &rect, ui.brush(ui.colours().0));
-                return LRESULT(1);
+            // The paint covers the whole client area, so there is nothing to erase.
+            WM_ERASEBKGND => return LRESULT(1),
+            WM_PAINT => {
+                ui.paint(hwnd);
+                return LRESULT(0);
             }
-            WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => {
-                let dc = HDC(wp.0 as *mut _);
-                ignore(SetBkMode(dc, TRANSPARENT));
-                ignore(SetTextColor(dc, ui.text_colour()));
-                return LRESULT(ui.brush(ui.colours().0).0 as isize);
+            WM_DRAWITEM => {
+                ui.draw_button(&*(lp.0 as *const DRAWITEMSTRUCT));
+                return LRESULT(1);
             }
             WM_DPICHANGED => {
                 ui.on_dpi_changed(hwnd, ((wp.0 >> 16) & 0xffff) as u32, *(lp.0 as *const RECT));
