@@ -2,14 +2,11 @@ import 'package:bb_ui/bb_ui.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart' hide Action, Flow;
 
-import '../app.dart';
-import '../app_intents.dart';
 import '../app_tokens.dart';
-import '../model/model.dart';
 import 'session_intents.dart';
 
-/// The session's settings: what the pointer does and whether the stream metrics are shown. A
-/// panel over the video; its intents are answered by the session screen's Actions.
+/// The session's settings: whether the stream metrics are shown. A panel over the video; its
+/// intents are answered by the session screen's Actions.
 Future<void> openSessionSettings(
   BuildContext context,
   ValueListenable<bool> diagnostics,
@@ -27,11 +24,9 @@ class _SessionSettings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final controller = AppScope.of(context).controller;
     return ListenableBuilder(
-      listenable: Listenable.merge([controller, diagnostics]),
+      listenable: diagnostics,
       builder: (context, _) {
-        final session = controller.state?.session;
         return Padding(
           padding: const EdgeInsets.all(Space.xl),
           child: Column(
@@ -52,19 +47,6 @@ class _SessionSettings extends StatelessWidget {
                     intent: DismissIntent(),
                   ),
                 ],
-              ),
-              const SettingsHeading('Input', top: Space.lg),
-              const Gap(Space.sm),
-              SettingsRow(
-                label: 'Pointer',
-                trailing: Segmented<StreamMode>(
-                  value: session?.mode ?? StreamMode.work,
-                  options: const [
-                    SegmentOption(value: StreamMode.work, label: 'Work'),
-                    SegmentOption(value: StreamMode.game, label: 'Game'),
-                  ],
-                  intent: (mode) => ActIntent(SetMode(mode)),
-                ),
               ),
               const SettingsHeading('Diagnostics', top: Space.lg),
               const Gap(Space.sm),

@@ -209,7 +209,8 @@ class _SessionScreenState extends State<SessionScreen> {
                         child: ChromeRegion(
                           child: EdgeTab(
                             label: _session.pcName,
-                            value: status.label,
+                            // The tab has no room for the words on a narrow window; the mark still says live or not.
+                            value: MediaQuery.sizeOf(context).width >= 480 ? status.label : null,
                             mark: status.live
                                 ? context.colors.accent
                                 : context.colors.iconTertiary,

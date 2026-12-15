@@ -1,5 +1,4 @@
 import 'package:bb_ui/bb_ui.dart';
-import 'package:bubbleplay_app/src/model/model.dart';
 import 'package:bubbleplay_app/src/session/stream_channel.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -190,19 +189,7 @@ void main() {
       await showMetrics(tester, contractState('session_placeholder'));
       expect(find.text('-'), findsNWidgets(3));
     });
-
-    testWidgets('the pointer setting sends the mode', (tester) async {
-      final app = await openStrip(tester, contractState('session'));
-      await tester.tap(inStrip('Settings'));
-      await tester.pumpAndSettle();
-      final work = find.descendant(
-        of: find.byType(Segmented<StreamMode>),
-        matching: find.text('Work'),
-      );
-      await tester.tap(work);
-      await tester.pump();
-      expect(app.actions.single, {'SetMode': 'Work'});
-    });
+  });
   });
 
   group('what the session says', () {
