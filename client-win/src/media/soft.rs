@@ -65,9 +65,11 @@ impl SoftBackend {
             let transform: IMFTransform =
                 CoCreateInstance(&SOFT_H264_DECODER, None, CLSCTX_INPROC_SERVER)
                     .context("software H.264 decoder MFT")?;
-            if let Ok(attrs) = transform.GetAttributes() {
-                let _ = attrs.SetUINT32(&MF_LOW_LATENCY, 1);
-            }
+            // Without low latency the decoder holds the newest picture until the next one
+            // arrives, which a still desktop never sends: the session would see no progress.
+            let attrs = transform.GetAttributes()?;
+            super::mf::configure_low_latency(&transform, &attrs, Codec::H264)
+                .context("software decoder low-latency mode")?;
             let input = MFCreateMediaType()?;
             input.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
             input.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_H264)?;

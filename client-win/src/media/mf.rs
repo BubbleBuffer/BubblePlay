@@ -614,7 +614,7 @@ fn aperture_rect(area: MFVideoArea, coded: (u32, u32)) -> Result<RECT> {
 /// Microsoft documents MF_LOW_LATENCY as the same GUID as CODECAPI_AVLowLatencyMode:
 /// https://learn.microsoft.com/windows/win32/medfound/mf-low-latency
 /// Setter/readback establishes configuration, not its latency effect.
-unsafe fn configure_low_latency(
+pub(super) unsafe fn configure_low_latency(
     transform: &IMFTransform,
     attrs: &IMFAttributes,
     codec: Codec,
