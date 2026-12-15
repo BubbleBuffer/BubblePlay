@@ -39,11 +39,11 @@ function Click-Node([string]$Ident) {
 # Where a client-area point lands in the host's 0..65535 space: the picture is the host screen scaled to fit the area.
 function Get-ExpectedHostPoint($Client, [double]$Fx, [double]$Fy) {
   Add-Type -AssemblyName System.Windows.Forms
-  $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $b = [Windows.Forms.SystemInformation]::VirtualScreen
   $scale = [Math]::Min($Client.W / $b.Width, $Client.H / $b.Height)
   $pw = [Math]::Round($b.Width * $scale); $ph = [Math]::Round($b.Height * $scale)
   $px = [Math]::Floor(($Client.W - $pw) / 2); $py = [Math]::Floor(($Client.H - $ph) / 2)
-  [pscustomobject]@{ X = [Math]::Min(1, [Math]::Max(0, ($Client.W * $Fx - $px) / $pw)); Y = [Math]::Min(1, [Math]::Max(0, ($Client.H * $Fy - $py) / $ph)) }
+  [pscustomobject]@{ ScreenW = $b.Width; ScreenH = $b.Height; X = [Math]::Min(1, [Math]::Max(0, ($Client.W * $Fx - $px) / $pw)); Y = [Math]::Min(1, [Math]::Max(0, ($Client.H * $Fy - $py) / $ph)) }
 }
 
 function Connect-Session {
@@ -66,6 +66,22 @@ function Invoke-Suite-session {
   $null = Start-E2EApp $Kit $RunDir $LogDir 'viewer' -NoHost
   foreach ($a in 'host-ui', 'viewer') { Use-App $a; Run-J 'first-run' }
   $null = Pair-ByHand
+
+  # A user closes BubblePlay and opens it again while the host keeps running: the app must find the host again.
+  Invoke-Test 'closing and reopening the app: the running host is found again' {
+    Use-App 'host-ui'
+    Wait-BbId 'this-pc.let-connect' 30
+    Stop-E2EApp 'host-ui'
+    $null = Start-E2EApp $Kit $RunDir $LogDir 'host-ui'
+    try { Wait-BbId 'this-pc.let-connect' 40 }
+    catch {
+      $pipes = @([IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_ -like '*bubbleplay*' })
+      New-Item -ItemType Directory -Force (Join-Path $Out 'state') | Out-Null
+      Set-Content (Join-Path $Out 'state\pipes-after-reopen.txt') (@("host process alive: $(Test-Tracked 'host')") + $pipes)
+      throw "after reopening, the app does not find the host (host process alive: $(Test-Tracked 'host'); pipes: $($pipes -join ', ')): $_"
+    }
+    Assert-True (Test-Tracked 'host') 'the host is still running'
+  }
   # The strip, the settings and the keys are tested in one session: it costs about a minute to reach the picture.
   $script:Mark = 0
 
@@ -103,7 +119,7 @@ function Invoke-Suite-session {
     Assert-True $move 'the press has an absolute position'
     $want = Get-ExpectedHostPoint $client 0.25 0.7
     Write-Info ("click: host got {0:N3},{1:N3}; expected {2:N3},{3:N3}" -f ($move.dx / 65535), ($move.dy / 65535), $want.X, $want.Y)
-    $detail = ('host got {0:N3},{1:N3}, expected {2:N3},{3:N3} (client {4}x{5})' -f ($move.dx / 65535), ($move.dy / 65535), $want.X, $want.Y, $client.W, $client.H)
+    $detail = ('host got {0:N3},{1:N3}, expected {2:N3},{3:N3} (client {4}x{5}, host screen {6}x{7})' -f ($move.dx / 65535), ($move.dy / 65535), $want.X, $want.Y, $client.W, $client.H, $want.ScreenW, $want.ScreenH)
     Assert-True ([Math]::Abs($move.dx / 65535 - $want.X) -lt 0.04) "the click is at the right horizontal place on the PC: $detail"
     Assert-True ([Math]::Abs($move.dy / 65535 - $want.Y) -lt 0.04) "the click is at the right vertical place on the PC: $detail"
     $mark = Get-HostInputCount
@@ -142,7 +158,7 @@ function Invoke-Suite-session {
 
   Invoke-Test 'keys still arrive once and in order while the picture recovers from decoder errors' {
     # The viewer's software decoder refuses every 40th picture (its test switch), so the session keeps recovering.
-    $null = Start-E2EApp $Kit $RunDir $LogDir 'viewer' -NoHost -KeepData -ExtraEnv @{ BUBBLEPLAY_SOFT_DAMAGE = '40' }
+    $null = Start-E2EApp $Kit $RunDir $LogDir 'viewer' -NoHost -ExtraEnv @{ BUBBLEPLAY_SOFT_DAMAGE = '40' }
     Use-App 'viewer'
     Connect-Session
     Send-Click (Get-ViewerPid) 0.5 0.6
@@ -155,8 +171,8 @@ function Invoke-Suite-session {
     $downs = @($keys | Where-Object { ($_.flags -band 2) -eq 0 } | ForEach-Object { Get-KeyId $_ })
     $want = @($vks[0..59] | ForEach-Object { [int][E2eInput]::Scan($_) })
     Assert-Equal ($downs -join ',') ($want -join ',') 'the key presses on the PC while the picture recovers'
-    $logs = Get-ChildItem $script:Apps['viewer'].Data -Recurse -File -ErrorAction SilentlyContinue | Select-String -Pattern 'decoder-error' -List
-    Assert-True $logs 'the viewer logged a decoder recovery (decoder-error), so the recovery really happened'
+    $logs = Get-ChildItem $script:Apps['viewer'].Data -Recurse -File -ErrorAction SilentlyContinue | Select-String -Pattern 'decoder error #3' -List
+    Assert-True $logs 'the viewer logged at least three decoder errors, so the recovery really happened'
     Leave-Session
   }
 }

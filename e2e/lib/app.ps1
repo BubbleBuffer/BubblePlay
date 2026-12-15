@@ -7,9 +7,9 @@ $script:BbExe = $null
 $script:BbInfo = $null
 $script:Apps = @{}
 
-function Start-E2EApp([string]$KitDir, [string]$RunDir, [string]$LogDir, [string]$Name = 'app', [switch]$NoHost, [ValidateSet('min', 'noactivate')][string]$Mode = 'noactivate', [hashtable]$ExtraEnv = @{}, [switch]$KeepData) {
-  # A suite starts the apps it needs: one that an earlier suite left running is stopped, and starts with fresh data.
-  if ($script:Apps.ContainsKey($Name)) { Stop-E2EApp $Name; if (-not $KeepData) { Remove-Item $script:Apps[$Name].Data -Recurse -Force -ErrorAction SilentlyContinue } }
+function Start-E2EApp([string]$KitDir, [string]$RunDir, [string]$LogDir, [string]$Name = 'app', [switch]$NoHost, [ValidateSet('min', 'noactivate')][string]$Mode = 'noactivate', [hashtable]$ExtraEnv = @{}) {
+  # An instance still running under this name is closed first; its data folder stays (a reopened app keeps its key and PCs).
+  if ($script:Apps.ContainsKey($Name)) { Stop-E2EApp $Name }
   $tools = Join-Path $KitDir 'e2e-app\tools'
   $script:BbExe = Join-Path $tools 'bb.exe'
   $info = Join-Path $RunDir "$Name-bb-agent.json"
