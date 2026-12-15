@@ -181,7 +181,9 @@ mod tests {
     impl Drop for Windows {
         fn drop(&mut self) {
             unsafe {
-                let _ = DestroyWindow(self.top);
+                if let Err(e) = DestroyWindow(self.top) {
+                    eprintln!("test window cleanup failed: {e}");
+                }
             }
         }
     }
