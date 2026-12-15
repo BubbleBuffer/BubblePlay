@@ -7,6 +7,7 @@
 mod clipboard;
 mod config;
 mod controls;
+mod cursor_feed;
 mod ctl_hook;
 mod endpoint;
 mod error;
@@ -43,6 +44,7 @@ pub use config::{Codec, NetConfig, TransportChoice, ViewerAuth, AUTO_ICE_CHECKIN
 #[cfg(test)]
 pub use controls::MonitorError;
 pub use controls::{ModeOutcome, MonitorEntry, PickOutcome, SessionControls};
+pub use cursor_feed::CursorFeed;
 pub use ctl_hook::{CtlLogEvent, CtlLogHook, CAP_CLIENT_LOGS};
 pub use error::NetError;
 pub use events::{DecoderFeedback, NetEvent, VideoFrame};

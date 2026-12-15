@@ -26,7 +26,6 @@ class StreamVideo extends StatefulWidget {
     this.zoom,
     this.captured = false,
     this.crop,
-    this.cursor,
     this.follow = false,
     this.onView,
     this.pollInterval = const Duration(milliseconds: 500),
@@ -53,8 +52,8 @@ class StreamVideo extends StatefulWidget {
   /// The picture is this part of the desktop (the PC sends only what is in view); null is all of it.
   final SharpCrop? crop;
 
-  /// The PC's cursor; the zoomed view follows it while [follow] is set.
-  final CursorAt? cursor;
+  /// The zoomed view follows the PC's cursor ([StreamChannel.cursor]) at the rate its samples
+  /// arrive, one move per display frame, without rebuilding anything but the picture.
   final bool follow;
 
   /// Told the zoom and the part of the desktop in view (fractions of the desktop) whenever they
@@ -75,10 +74,19 @@ class _StreamVideoState extends State<StreamVideo> {
   bool _frameQueued = false;
   double _ratio = 1;
   (double, Rect)? _view;
+  Timer? _viewHold;
+  bool _viewDirty = false;
+  StreamSubscription<Offset>? _cursorSub;
+  bool _following = false;
+  Offset? _at;
+  bool _moveQueued = false;
 
   @override
   void initState() {
     super.initState();
+    _cursorSub = widget.stream.cursor.listen(_cursorAt);
+    widget.zoom?.addListener(_syncFollow);
+    _syncFollow();
     _ask();
     _poll = Timer.periodic(widget.pollInterval, (_) => _ask());
   }
@@ -86,6 +94,10 @@ class _StreamVideoState extends State<StreamVideo> {
   @override
   void dispose() {
     _poll?.cancel();
+    _viewHold?.cancel();
+    unawaited(_cursorSub?.cancel());
+    widget.zoom?.removeListener(_syncFollow);
+    if (_following) unawaited(widget.stream.followCursor(false).catchError((_) {}));
     // The picture is gone: let the platform stop clipping and mapping for it.
     unawaited(widget.stream.setVideoRect(0, 0, 0, 0, _ratio).catchError((_) {}));
     super.dispose();
@@ -105,18 +117,39 @@ class _StreamVideoState extends State<StreamVideo> {
   @override
   void didUpdateWidget(StreamVideo old) {
     super.didUpdateWidget(old);
-    final cursor = widget.cursor;
-    if (cursor == null || !widget.follow || cursor == old.cursor) return;
-    // After this frame: moving the zoom now would rebuild the screen in the middle of its build.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _follow(cursor));
+    if (old.zoom != widget.zoom) {
+      old.zoom?.removeListener(_syncFollow);
+      widget.zoom?.addListener(_syncFollow);
+    }
+    _syncFollow();
   }
 
-  void _follow(CursorAt cursor) {
+  /// The platform sends the cursor only while the view is zoomed and follows it.
+  void _syncFollow() {
+    final want = widget.follow && (widget.zoom?.zoomed ?? false);
+    if (want == _following) return;
+    _following = want;
+    unawaited(widget.stream.followCursor(want).catchError((_) {}));
+  }
+
+  /// A cursor sample: keeps the newest and moves the view once, at the start of the next frame.
+  void _cursorAt(Offset at) {
+    _at = at;
+    if (_moveQueued || !_following) return;
+    _moveQueued = true;
+    WidgetsBinding.instance.scheduleFrameCallback((_) {
+      _moveQueued = false;
+      _follow();
+    });
+  }
+
+  void _follow() {
+    final at = _at;
     final zoom = widget.zoom;
     final area = mounted ? context.size : null;
     final picture = _box.currentContext?.size;
-    if (zoom == null || area == null || picture == null) return;
-    zoom.centerOn(Offset(cursor.x, cursor.y), area, picture);
+    if (!_following || at == null || zoom == null || area == null || picture == null) return;
+    zoom.centerOn(at, area, picture);
   }
 
   /// Aspect ratio of the picture, or null while unknown: the whole desktop's while the PC sends a
@@ -176,8 +209,20 @@ class _StreamVideoState extends State<StreamVideo> {
     if (visible.isEmpty) return;
     final old = _view;
     if (old != null && old.$1 == zoom.zoom && _near(old.$2, visible)) return;
+    // The PC needs the view about ten times a second, not at the cursor's rate.
+    if (_viewHold != null) {
+      _viewDirty = true;
+      return;
+    }
     _view = (zoom.zoom, visible);
     onView(zoom.zoom, visible);
+    _viewHold = Timer(const Duration(milliseconds: 100), () {
+      _viewHold = null;
+      if (!_viewDirty || !mounted) return;
+      _viewDirty = false;
+      _queueReport();
+      WidgetsBinding.instance.scheduleFrame();
+    });
   }
 
   /// Ctrl and the wheel zoom, as in the web viewer; the capture hands such a turn over unread.

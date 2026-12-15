@@ -80,7 +80,10 @@ mod imp {
         surface::Rect,
     };
     use serde_json::json;
-    use std::sync::OnceLock;
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        OnceLock,
+    };
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 
     /// The session is only touched on the platform thread, except `is_stopped`, `front`, `state`,
@@ -90,6 +93,10 @@ mod imp {
 
     static SESSION: Mutex<Option<Slot>> = Mutex::new(None);
     static FRAME: OnceLock<Mutex<Option<extern "C" fn()>>> = OnceLock::new();
+    /// Told when the PC's cursor has a new position to read (any thread).
+    static CURSOR: Mutex<Option<extern "C" fn()>> = Mutex::new(None);
+    /// The shell wants cursor wakes (zoomed and following); a session that starts later gets it.
+    static FOLLOW: AtomicBool = AtomicBool::new(false);
 
     /// The subclass on the Flutter view window. It belongs to the platform thread, like the
     /// session, and is only touched there.
@@ -128,6 +135,13 @@ mod imp {
         })?;
         let mut slot = Slot(session);
         slot.0.set_chrome(&lock(&CHROME));
+        let feed = bubbleplay_client::stream::cursor_feed(&slot.0);
+        feed.set_hook(Arc::new(|| {
+            if let Some(callback) = *lock(&CURSOR) {
+                callback();
+            }
+        }));
+        feed.want(FOLLOW.load(Ordering::Acquire));
         *lock(&SESSION) = Some(slot);
         *lock(&LOGGED) = None;
         Ok(())
@@ -207,6 +221,42 @@ mod imp {
     #[no_mangle]
     pub extern "C" fn bp_stream_set_frame_callback(callback: Option<extern "C" fn()>) {
         *lock(frame_cb()) = callback;
+    }
+
+    /// Registers the function called when the PC's cursor has a new position, once per burst
+    /// and only while [`bp_stream_follow_cursor`] is on. It may run on any thread.
+    #[no_mangle]
+    pub extern "C" fn bp_stream_set_cursor_callback(callback: Option<extern "C" fn()>) {
+        *lock(&CURSOR) = callback;
+    }
+
+    /// Whether the shell wants cursor wakes: the view is zoomed and follows the cursor.
+    #[no_mangle]
+    pub extern "C" fn bp_stream_follow_cursor(on: bool) {
+        FOLLOW.store(on, Ordering::Release);
+        if let Some(slot) = lock(&SESSION).as_ref() {
+            bubbleplay_client::stream::cursor_feed(&slot.0).want(on);
+        }
+    }
+
+    /// The newest cursor position as fractions of the desktop; false when the PC shows no
+    /// cursor on the picture. Re-arms the wake.
+    ///
+    /// # Safety
+    /// Both pointers must be valid for writes.
+    #[no_mangle]
+    pub unsafe extern "C" fn bp_stream_cursor(x: *mut f32, y: *mut f32) -> bool {
+        let at = lock(&SESSION)
+            .as_ref()
+            .and_then(|slot| bubbleplay_client::stream::cursor_feed(&slot.0).take());
+        let Some((cx, cy)) = at else {
+            return false;
+        };
+        unsafe {
+            *x = cx;
+            *y = cy;
+        }
+        true
     }
 
     /// The picture to show: writes the shared handle, width, height and serial. Returns false

@@ -100,7 +100,7 @@ pub struct StreamSession {
     stop: Arc<AtomicBool>,
     handles: SessionHandles,
     stats: SessionStats,
-    input_link: InputLink,
+    pub(super) input_link: InputLink,
     shared: Arc<Shared>,
     capture: LiveInput,
     video_rect: Option<Rect>,

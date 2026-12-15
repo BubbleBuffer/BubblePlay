@@ -1,10 +1,17 @@
 //! The part of the session state the media pipeline owns: link, quality, statistics.
-use super::stats::SessionStats;
+use std::sync::Arc;
+
+use super::{player::StreamSession, stats::SessionStats};
 use crate::{
     media::Codec,
     model::{session_parts::CursorAt, Link, Quality, Session, Stats},
-    net::{InputLink, NetState},
+    net::{CursorFeed, InputLink, NetState},
 };
+
+/// The session's cursor path to the shell.
+pub fn cursor_feed(session: &StreamSession) -> &Arc<CursorFeed> {
+    session.input_link.cursor_feed()
+}
 
 pub(super) fn media_session(stats: &SessionStats, input: &InputLink) -> Session {
     let sample = stats.snapshot();

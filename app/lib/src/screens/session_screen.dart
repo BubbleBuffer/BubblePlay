@@ -52,6 +52,7 @@ class _SessionScreenState extends State<SessionScreen> {
 
   /// How far the picture is zoomed (Ctrl and the wheel, Windows); the strip's chip resets it.
   final VideoZoom _zoom = VideoZoom();
+  double _shownZoom = 1;
 
   Session get _session => widget.session;
 
@@ -69,7 +70,11 @@ class _SessionScreenState extends State<SessionScreen> {
     _zoom.addListener(_zoomed);
   }
 
-  void _zoomed() => setState(() {});
+  /// Only a new zoom level changes the screen (chip, diagnostics); following the cursor moves
+  /// the picture alone.
+  void _zoomed() {
+    if (_zoom.zoom != _shownZoom) setState(() => _shownZoom = _zoom.zoom);
+  }
 
   @override
   void dispose() {
@@ -244,7 +249,6 @@ class _SessionScreenState extends State<SessionScreen> {
                   zoom: AppScope.of(context).isWindows ? _zoom : null,
                   captured: _session.captured,
                   crop: _session.crop,
-                  cursor: _session.cursor,
                   follow: _session.mode == StreamMode.work,
                   onView: (zoom, v) => _act(
                     SetZoomView(zoom: zoom, x: v.left, y: v.top, w: v.width, h: v.height),
