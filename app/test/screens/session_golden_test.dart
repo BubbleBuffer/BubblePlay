@@ -17,6 +17,9 @@ Future<void> openStrip(WidgetTester tester) async {
 Future<void> openSettings(WidgetTester tester) async {
   await openStrip(tester);
   final settings = find.descendant(of: find.byType(EdgeStrip), matching: find.text('Settings'));
+  // The strip scrolls when its controls do not fit the width, so bring Settings into view first.
+  await tester.ensureVisible(settings);
+  await tester.pumpAndSettle();
   await tester.tap(settings);
   await tester.pumpAndSettle();
 }
