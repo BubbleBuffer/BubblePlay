@@ -3,6 +3,7 @@
   "app/lib/src/logging/upload/client_log_uploader.dart": 690,
   "app/lib/src/model/action.dart": 507,
   "app/lib/src/model/flow.dart": 601,
+  "app/lib/src/screens/this_pc_detail.dart": 583,
   "client-win/spikes/decode-latency/src/mf.rs": 594,
   "client-win/spikes/decode-latency/src/pacing.rs": 566,
   "client-win/spikes/decode-latency/src/presenter.rs": 510,
