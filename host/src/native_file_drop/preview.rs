@@ -3,8 +3,15 @@ use super::*;
 
 const PREVIEW_LEASE: Duration = Duration::from_secs(2);
 const PREVIEW_LIMIT: Duration = Duration::from_secs(120);
-const CANCEL_BARRIER: Duration = Duration::from_secs(2);
-static PREVIEW_ACTIVE: AtomicBool = AtomicBool::new(false);
+/// How long the wake helper keeps nudging a cancelled preview before it posts WM_QUIT.
+const CANCEL_BARRIER: Duration = Duration::from_secs(1);
+/// A cancelled preview whose thread is still inside DoDragDrop after this long is abandoned: the
+/// thread may be stuck in a cross-process call to a target that does not answer, and nothing
+/// else may wait for it. Its gate is released so the next preview and the next drop go ahead.
+const ABANDON_AFTER: Duration = Duration::from_millis(1500);
+/// The id of the preview that owns the hover gate, or 0 when free.
+static PREVIEW_ACTIVE: AtomicU64 = AtomicU64::new(0);
+static NEXT_PREVIEW: AtomicU64 = AtomicU64::new(1);
 
 struct PreviewUpdate {
     point: POINT,
@@ -14,16 +21,53 @@ struct PreviewUpdate {
 struct PreviewState {
     update: Mutex<PreviewUpdate>,
     cancelled: AtomicBool,
+    cancelled_at: Mutex<Option<Instant>>,
     finished: AtomicBool,
+    abandoned: AtomicBool,
     created: Instant,
+    id: u64,
 }
 impl PreviewState {
     fn fail(&self, reason: &str) {
-        let mut update = self.update.lock().unwrap();
-        if update.error.is_none() {
-            update.error = Some(reason.into());
+        {
+            let mut update = self.update.lock().unwrap();
+            if update.error.is_none() {
+                update.error = Some(reason.into());
+            }
         }
+        self.mark_cancelled();
+    }
+    fn mark_cancelled(&self) {
         self.cancelled.store(true, Ordering::Release);
+        self.cancelled_at
+            .lock()
+            .unwrap()
+            .get_or_insert_with(Instant::now);
+    }
+    fn release_gate(&self, gate: &AtomicU64) {
+        let _ = gate.compare_exchange(self.id, 0, Ordering::AcqRel, Ordering::Acquire);
+    }
+    /// True once the preview no longer holds anything: its thread ended, or it was cancelled (by
+    /// its owner, or by its own time limit) and the thread did not end in time, in which case it
+    /// is abandoned and its gate released. The owner polls this; it never waits on the thread.
+    fn is_over(&self, gate: &AtomicU64, now: Instant) -> bool {
+        if self.finished.load(Ordering::Acquire) || self.abandoned.load(Ordering::Acquire) {
+            return true;
+        }
+        if self.expired() {
+            self.mark_cancelled();
+        }
+        let stuck = self
+            .cancelled_at
+            .lock()
+            .unwrap()
+            .is_some_and(|at| now.saturating_duration_since(at) >= ABANDON_AFTER);
+        if stuck {
+            self.abandoned.store(true, Ordering::Release);
+            self.release_gate(gate);
+            tracing::warn!("native hover preview abandoned: its thread did not end after cancel");
+        }
+        stuck
     }
     fn expired(&self) -> bool {
         let update = self.update.lock().unwrap();
@@ -46,8 +90,9 @@ impl NativeDropPreview {
     }
     pub fn start_with_types(count: u16, mime_hints: &[String], point: POINT) -> Result<Self> {
         let names = preview_names(count, mime_hints)?;
+        let id = NEXT_PREVIEW.fetch_add(1, Ordering::Relaxed);
         if PREVIEW_ACTIVE
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .compare_exchange(0, id, Ordering::AcqRel, Ordering::Acquire)
             .is_err()
         {
             bail!("native hover preview already active");
@@ -59,8 +104,11 @@ impl NativeDropPreview {
                 error: None,
             }),
             cancelled: AtomicBool::new(false),
+            cancelled_at: Mutex::new(None),
             finished: AtomicBool::new(false),
+            abandoned: AtomicBool::new(false),
             created: Instant::now(),
+            id,
         });
         let thread_state = state.clone();
         if let Err(error) = std::thread::Builder::new()
@@ -69,18 +117,20 @@ impl NativeDropPreview {
                 struct Finish(Arc<PreviewState>);
                 impl Drop for Finish {
                     fn drop(&mut self) {
-                        PREVIEW_ACTIVE.store(false, Ordering::Release);
+                        self.0.release_gate(&PREVIEW_ACTIVE);
                         self.0.finished.store(true, Ordering::Release);
+                        tracing::info!("native hover preview thread ended");
                     }
                 }
                 let _finish = Finish(thread_state.clone());
+                tracing::info!("native hover preview thread started");
                 if let Err(error) = run_preview(thread_state.clone(), names) {
                     tracing::warn!(%error, "native hover preview failed");
                     thread_state.fail("drop-preview-unavailable");
                 }
             })
         {
-            PREVIEW_ACTIVE.store(false, Ordering::Release);
+            state.release_gate(&PREVIEW_ACTIVE);
             return Err(error).context("spawn native hover preview");
         }
         Ok(Self { state })
@@ -95,10 +145,11 @@ impl NativeDropPreview {
         Ok(())
     }
     pub fn cancel(&self) {
-        self.state.cancelled.store(true, Ordering::Release);
+        self.state.mark_cancelled();
     }
+    /// The preview holds nothing any more (see `PreviewState::is_over`).
     pub fn finished(&self) -> bool {
-        self.state.finished.load(Ordering::Acquire)
+        self.state.is_over(&PREVIEW_ACTIVE, Instant::now())
     }
     pub fn error(&self) -> Option<String> {
         self.state.update.lock().unwrap().error.clone()
@@ -337,9 +388,11 @@ fn run_preview(state: Arc<PreviewState>, names: Vec<String>) -> Result<()> {
             bail!("preview input desktop unavailable");
         }
         let drag = DragGuard::acquire()?;
+        tracing::info!("native hover preview holds the drag gate");
         let queue = InputQueueGuard::attach()?; // refuses every held physical key/button
         let point = state.update.lock().unwrap().point;
         SetCursorPos(point.x, point.y).context("position native preview")?;
+        tracing::info!("native hover preview positioned the cursor");
         let routing = Arc::new(DropRouting { queue, drag });
         let data: IDataObject = PreviewFiles {
             formats: Formats::register(),
@@ -404,6 +457,9 @@ impl PreviewWake {
                         cancel_since = Some(Instant::now());
                     }
                     if cancel_since.is_some_and(|at: Instant| at.elapsed() >= CANCEL_BARRIER) {
+                        tracing::warn!(
+                            "native hover preview did not end after cancel; quitting its loop"
+                        );
                         unsafe {
                             let _ = PostThreadMessageW(native, WM_QUIT, WPARAM(0), LPARAM(0));
                         }
@@ -517,6 +573,55 @@ unsafe fn send_preview_mouse(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn bare_state(id: u64) -> PreviewState {
+        PreviewState {
+            update: Mutex::new(PreviewUpdate {
+                point: POINT::default(),
+                heartbeat: Instant::now(),
+                error: None,
+            }),
+            cancelled: AtomicBool::new(false),
+            cancelled_at: Mutex::new(None),
+            finished: AtomicBool::new(false),
+            abandoned: AtomicBool::new(false),
+            created: Instant::now(),
+            id,
+        }
+    }
+
+    #[test]
+    fn a_cancelled_preview_whose_thread_is_stuck_is_abandoned_and_frees_its_gate() {
+        let gate = AtomicU64::new(7);
+        let state = bare_state(7);
+        let now = Instant::now();
+        // Running: not over, and the gate stays taken.
+        assert!(!state.is_over(&gate, now));
+        assert_eq!(gate.load(Ordering::Acquire), 7);
+        // Cancelled but the thread is still inside DoDragDrop: not abandoned at once...
+        state.mark_cancelled();
+        assert!(!state.is_over(&gate, now));
+        // ...but the next drop must not wait for it for ever.
+        let later = Instant::now() + ABANDON_AFTER;
+        assert!(state.is_over(&gate, later));
+        assert_eq!(gate.load(Ordering::Acquire), 0);
+        // A newer preview that took the gate meanwhile keeps it when the old thread ends late.
+        gate.store(8, Ordering::Release);
+        state.release_gate(&gate);
+        assert_eq!(gate.load(Ordering::Acquire), 8);
+    }
+
+    #[test]
+    fn a_preview_past_its_time_limit_ends_without_anyone_cancelling_it() {
+        let gate = AtomicU64::new(3);
+        let mut state = bare_state(3);
+        state.created = Instant::now() - PREVIEW_LIMIT;
+        assert!(state.expired());
+        let now = Instant::now();
+        assert!(!state.is_over(&gate, now));
+        assert!(state.cancelled.load(Ordering::Acquire));
+        assert!(state.is_over(&gate, Instant::now() + ABANDON_AFTER));
+    }
     #[test]
     fn preview_descriptor_leaves_unknown_file_size_unspecified() {
         let names = preview_names(1, &["image/png".into()]).unwrap();
