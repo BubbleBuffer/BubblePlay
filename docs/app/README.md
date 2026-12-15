@@ -84,10 +84,18 @@ The session screen mirrors the web viewer's strip (`worker/public/index.html`, `
 | Secure desktop badge and notice | Working: `desktop-state.desktop` reaches the notice (`net/endpoint.rs`); the kind (UAC, lock) and `secureCapabilities` are not read, so the notice has one text and there is no Deny prompt |
 | Admin required / unavailable | Working: `input-status.reason` reaches the notice; not yet seen against a real host |
 | Monitors | Working; a refresh rate is shown only when the host sends one (it does not today); with one monitor the control is inert, as on the web |
-| Pointer mode | Working in the strip and in Settings; Ctrl+Alt+Shift+M is not handled |
+| Pointer mode | Working in the strip (Work/Game); the Settings panel does not repeat it; Ctrl+Alt+Shift+M is not handled |
 | Sound | Working: a local mute (`control.rs`, `SetAudio`) |
 | Diagnostics | Working through Settings; no bitrate is shown because the host sends none and the client samples none |
 | Leave (Settings, Browser access) | Native Leave button in the strip |
+| Fullscreen | Working on Windows: a borderless window over its monitor, restored on the second tap and on leaving (`stream_plugin.cc`); not shown on Android |
+| Zoom reset | Absent: the native view has no zoom |
+| Shortcuts (key chords) | Absent: Dart has no way to inject a chord (`bp_stream_key` does nothing on Windows) |
+| Follow active window, Default monitor, Quality | Absent: `net/controls` has no outbound path or action for them (`Action::Retry` and the quality actions are dropped in `stream/control.rs`) |
+| Files, Copy remote clipboard, Auto copy | Absent: the native client has no file transfer or host clipboard support |
+| Keyboard lock, Scroll speed | Absent: no settings storage or native support yet |
+| Device key, Browser access, Report a problem, About, Copy report | Absent from the session settings; the app's own Settings screen holds the device key |
+| Touch-only controls (keyboard, Keys, Arrows, More) | Out of scope on Windows |
 
 ### Measured latency
 
