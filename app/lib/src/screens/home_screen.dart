@@ -221,6 +221,7 @@ class _PcList extends StatelessWidget {
                     ? null
                     : IntrinsicWidth(
                         child: const SecondaryButton(
+                          key: ValueKey('home-pair'),
                           label: 'Pair a new PC',
                           icon: Ico.plus,
                           size: ControlSize.lg,
@@ -235,6 +236,7 @@ class _PcList extends StatelessWidget {
                   title: 'No PCs yet',
                   message: 'Pair a PC to stream from it.',
                   action: const PrimaryButton(
+                    key: ValueKey('home-pair-empty'),
                     label: 'Pair a PC',
                     intent: ActIntent(StartPairing()),
                   ),
@@ -362,12 +364,14 @@ class PcRow extends StatelessWidget {
             )
           : (selected
                 ? PrimaryButton(
+                    key: ValueKey('connect-${pc.id}'),
                     label: 'Connect',
                     size: ControlSize.md,
                     icon: Ico.monitorPlay,
                     intent: connect,
                   )
                 : SecondaryButton(
+                    key: ValueKey('connect-${pc.id}'),
                     label: 'Connect',
                     size: ControlSize.md,
                     intent: connect,
@@ -430,6 +434,7 @@ class _DeviceFooter extends StatelessWidget {
           ),
           const Gap(Space.sm),
           const PrimaryButton(
+            key: ValueKey('home-pair-side'),
             label: 'Pair a PC',
             expand: true,
             intent: ActIntent(StartPairing()),

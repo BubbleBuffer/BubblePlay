@@ -41,6 +41,15 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.13.1"
+  bb_agent:
+    dependency: "direct main"
+    description:
+      path: "packages/bb_agent"
+      ref: "v0.15.2"
+      resolved-ref: "5c9dc9304a565161ec1fd05eb4b96d3c345f3505"
+      url: "https://github.com/BubbleBuffer/bb-ui.git"
+    source: git
+    version: "0.2.0"
   bb_tokens:
     dependency: transitive
     description:

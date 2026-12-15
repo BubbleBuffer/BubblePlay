@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:bb_agent/bb_agent.dart';
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/widgets.dart';
 
 import 'src/app.dart';
@@ -28,6 +30,9 @@ Future<void> main(List<String> args) async => runGuarded(() => _start(args));
 
 Future<void> _start(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Operable by an agent in debug and profile builds when BB_AGENT is set. The constant guard lets
+  // release builds drop the bridge altogether (CI checks that the release app holds none of it).
+  if (!kReleaseMode) await BbAgent.start();
   final logRoot = resolveLogRoot();
   try {
     await AppLog.open(root: logRoot);

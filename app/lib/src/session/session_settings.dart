@@ -54,6 +54,7 @@ class _SessionSettings extends StatelessWidget {
                     ),
                   ),
                   const IconBtn(
+                    key: ValueKey('session-settings-close'),
                     Ico.close,
                     semanticLabel: 'Close settings',
                     intent: DismissIntent(),
@@ -68,6 +69,7 @@ class _SessionSettings extends StatelessWidget {
               SettingsRow(
                 label: 'Stream metrics',
                 trailing: OutlineButton(
+                  key: const ValueKey('session-diagnostics-toggle'),
                   label: diagnostics.value ? 'Hide' : 'Show',
                   intent: const ToggleDiagnosticsIntent(),
                 ),
@@ -89,6 +91,7 @@ class _SessionSettings extends StatelessWidget {
         SettingsRow(
           label: 'Quality',
           trailing: SelectButton<Quality>(
+            key: const ValueKey('session-quality'),
             title: 'Quality',
             value: session?.quality ?? settings.quality,
             options: Quality.values,
@@ -104,6 +107,7 @@ class _SessionSettings extends StatelessWidget {
         SettingsRow(
           label: 'Capture keyboard shortcuts in fullscreen',
           trailing: Toggle(
+            key: const ValueKey('session-keyboard-lock'),
             value: settings.keyboardLock,
             semanticLabel: 'Capture keyboard shortcuts in fullscreen',
             intent: (on) => ActIntent(SetKeyboardLock(on)),
@@ -112,6 +116,7 @@ class _SessionSettings extends StatelessWidget {
         SettingsRow(
           label: 'Copy from the PC automatically',
           trailing: Toggle(
+            key: const ValueKey('session-auto-copy'),
             value: settings.clipboardAutoCopy,
             semanticLabel: 'Copy from the PC automatically',
             intent: (on) => ActIntent(SetAutoCopy(on)),
@@ -120,6 +125,7 @@ class _SessionSettings extends StatelessWidget {
         SettingsRow(
           label: 'Scroll speed',
           trailing: SelectButton<ScrollSpeed>(
+            key: const ValueKey('session-scroll-speed'),
             title: 'Scroll speed',
             value: settings.scrollSpeed,
             options: ScrollSpeed.values,
@@ -144,6 +150,7 @@ class _SessionSettings extends StatelessWidget {
       SettingsRow(
         label: 'Default monitor for new sessions',
         trailing: SelectButton<String?>(
+          key: const ValueKey('session-default-monitor'),
           title: 'Default monitor',
           value: saved,
           options: names.keys.toList(),
