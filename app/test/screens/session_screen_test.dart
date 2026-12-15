@@ -125,7 +125,10 @@ void main() {
     });
 
     testWidgets('a pending clipboard shows the button and tapping it asks for the copy', (tester) async {
-      final app = await openStrip(tester, contractState('session'));
+      final state = contractState('session', (snapshot) {
+        (snapshot['session']! as Map<String, Object?>)['clipboard_pending'] = true;
+      });
+      final app = await openStrip(tester, state);
       await tester.tap(inStrip('Copy remote clipboard'));
       await tester.pump();
       expect(app.actions.single, 'CopyRemoteClipboard');
