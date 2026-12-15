@@ -51,6 +51,28 @@ enum FileState {
   Object? toJson() => wire;
 }
 
+/// Why a file goes to the PC: picked (saved in its Downloads), pasted with Ctrl+V (saved and
+/// pasted there) or dropped on a spot of the PC's screen.
+enum FilePurpose {
+  save('Save'),
+  paste('Paste'),
+  drop('Drop');
+
+  const FilePurpose(this.wire);
+
+  factory FilePurpose.fromJson(Object? json) {
+    final name = jsonString(json);
+    for (final value in values) {
+      if (value.wire == name) return value;
+    }
+    throw FormatException('Unknown FilePurpose: $name');
+  }
+
+  final String wire;
+
+  Object? toJson() => wire;
+}
+
 /// One transfer row of the Files panel.
 class FileRow {
   const FileRow({
@@ -61,6 +83,7 @@ class FileRow {
     required this.bytes,
     required this.state,
     this.error,
+    this.purpose = FilePurpose.save,
   });
 
   factory FileRow.fromJson(Object? json) {
@@ -73,6 +96,9 @@ class FileRow {
       bytes: jsonInt(jsonField(map, 'bytes')),
       state: FileState.fromJson(jsonField(map, 'state')),
       error: jsonStringOrNull(map['error']),
+      purpose: map['purpose'] == null
+          ? FilePurpose.save
+          : FilePurpose.fromJson(map['purpose']),
     );
   }
 
@@ -88,10 +114,14 @@ class FileRow {
   /// The protocol's error code of a failed row.
   final String? error;
 
+  /// Where an upload goes; a download is always a save.
+  final FilePurpose purpose;
+
   Object? toJson() => <String, Object?>{
         'id': id,
         'direction': direction.toJson(),
         'name': name,
+        'purpose': purpose.toJson(),
         'size': size,
         'bytes': bytes,
         'state': state.toJson(),
@@ -287,6 +317,33 @@ String describeFileError(String? code) {
       return 'The connection dropped; the transfer was stopped.';
     case 'too-many':
       return 'More than 64 files in one go.';
+    case 'invalid-drop':
+      return 'The file drop could not be prepared. Try again.';
+    case 'drop-not-ready':
+      return 'Wait for the PC stream to be ready, then drop again.';
+    case 'drop-stale-view':
+      return 'The PC view changed. Drop the files again at the new spot.';
+    case 'drop-desktop-unavailable':
+      return 'Wait for the PC desktop to return, then drop again.';
+    case 'drop-timeout':
+      return 'The PC app took too long to accept the files. Try again.';
+    case 'drop-input-busy':
+      return "Release the PC's keys and mouse buttons, then drop again.";
+    case 'drop-target-moved':
+    case 'drop-target-changed':
+      return 'The drop target changed. Drop the files again.';
+    case 'drop-interrupted':
+      return 'PC input changed while sending. Drop the files again.';
+    case 'drop-rejected':
+      return 'The PC app did not accept these files. Try another drop area.';
+    case 'drop-failed':
+      return 'The PC could not complete the file drop.';
+    case 'drop-unavailable':
+      return 'File dropping is unavailable on the PC right now.';
+    case 'drop-cancelled':
+      return 'The file drop was cancelled.';
+    case 'drop-too-large':
+      return 'The files exceed the 2 GB limit for one drop.';
     case null:
     case '':
       return 'Stopped.';

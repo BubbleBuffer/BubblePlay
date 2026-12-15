@@ -131,7 +131,7 @@ impl Engine {
     async fn command(&mut self, command: Cmd) {
         match command {
             Cmd::Bind(grant) => self.bind(grant).await,
-            Cmd::Upload(seeds) => self.start_hashing(seeds),
+            Cmd::Upload(seeds, dest) => self.start_hashing(seeds, dest),
             Cmd::Prepared(prepared) => self.on_prepared(prepared).await,
             Cmd::Download { offer_id, items } => {
                 for (row, item) in items {

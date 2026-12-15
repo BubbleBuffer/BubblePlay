@@ -3,6 +3,7 @@
 
 use std::time::{Duration, Instant};
 
+use super::dest::Dest;
 use super::engine::Engine;
 use super::wire;
 
@@ -20,6 +21,7 @@ pub(super) enum Announce {
 
 pub(super) struct Batch {
     pub(super) files: Vec<wire::Announced>,
+    pub(super) dest: Dest,
     pub(super) announce: Announce,
     pub(super) deadline: Option<Instant>,
     pub(super) retry_at: Option<Instant>,
@@ -35,7 +37,7 @@ impl Engine {
         match batch.announce {
             Announce::Acked => true,
             Announce::New => {
-                let message = wire::batch_message(id, wire::PURPOSE_SAVE, &batch.files);
+                let message = wire::batch_message(id, batch.dest, &batch.files);
                 self.shared.push_outbound(message);
                 batch.announce = Announce::Sent;
                 batch.deadline = Some(Instant::now() + ACK_WAIT);

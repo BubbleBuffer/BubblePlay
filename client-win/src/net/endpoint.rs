@@ -58,7 +58,8 @@ pub(super) fn host_message(controls: &SessionControls, kind: &str, value: &Value
     match kind {
         "host-capabilities" => {
             controls.live().host_capabilities(&value["followWindow"]);
-            controls.live().files().set_capable(&value["fileTransfer"]);
+            let files = controls.live().files();
+            files.set_capable(&value["fileTransfer"], &value["fileDrop"]);
         }
         "media-view" => controls.sharp_media_view(value),
         "file-offer" => controls.live().files().on_offer(value),
@@ -108,6 +109,7 @@ pub(super) fn desktop_kind(controls: &SessionControls, value: &Value) {
     // The PC's clipboard is not taken while a secure desktop is on screen.
     let secure = controls.snapshot().secure.is_some();
     controls.live().clipboard().set_secure(secure);
+    controls.live().files().set_secure(secure);
 }
 
 /// `input-status`: the host's warning about input. Only an explicit `reason` changes it, and
