@@ -389,11 +389,9 @@ fn run_preview(state: Arc<PreviewState>, names: Vec<String>) -> Result<()> {
             bail!("preview input desktop unavailable");
         }
         let drag = DragGuard::acquire()?;
-        tracing::info!("native hover preview holds the drag gate");
         let queue = InputQueueGuard::attach()?; // refuses every held physical key/button
         let point = state.update.lock().unwrap().point;
         SetCursorPos(point.x, point.y).context("position native preview")?;
-        tracing::info!("native hover preview positioned the cursor");
         let routing = Arc::new(DropRouting { queue, drag });
         let data: IDataObject = PreviewFiles {
             formats: Formats::register(),
@@ -414,16 +412,21 @@ fn run_preview(state: Arc<PreviewState>, names: Vec<String>) -> Result<()> {
         returned.store(true, Ordering::Release);
         drop(helper);
         routing.release();
-        tracing::info!(
-            hresult = result.0,
-            effect = effect.0,
-            "native hover preview cancelled"
-        );
-        if result == DRAGDROP_S_DROP {
-            bail!("preview source unexpectedly committed");
-        }
-        Ok(())
+        end_of_drag(result, effect)
     }
+}
+
+/// The drag loop returned: log how, and refuse a drop (the preview never commits one).
+fn end_of_drag(result: HRESULT, effect: DROPEFFECT) -> Result<()> {
+    tracing::info!(
+        hresult = result.0,
+        effect = effect.0,
+        "native hover preview cancelled"
+    );
+    if result == DRAGDROP_S_DROP {
+        bail!("preview source unexpectedly committed");
+    }
+    Ok(())
 }
 
 struct PreviewWake {
