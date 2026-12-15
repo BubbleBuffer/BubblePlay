@@ -17,6 +17,8 @@ void main() {
     }
     expect(UpdateState.parse({'status': 'idle', 'available': 5, 'autoCheck': 'yes'}).available, isNull);
     expect(UpdateState.parse({'status': 'idle', 'autoCheck': 'yes'}).autoCheck, isTrue);
+    expect(UpdateState.parse({'status': 'idle', 'adminMode': 'on'}).adminMode, isNull);
+    expect(UpdateState.parse({'status': 'idle', 'adminMode': true, 'adminPending': true}).adminPending, isTrue);
   });
 
   testWidgets('Update ready sits beside Settings only while an update is offered, and asks the tray once per press', (
@@ -50,6 +52,22 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('settings.autoUpdate')));
     await tester.pump();
     expect(updates.autoCheckAsks, [false]);
+  });
+
+  testWidgets('the Admin mode switch shows the tray report and asks the tray to switch it', (tester) async {
+    final updates = FakeUpdateChannel(const UpdateState(phase: UpdatePhase.idle, adminMode: false));
+    addTearDown(updates.dispose);
+    await pumpApp(tester, contractState('home'), updates: updates);
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Admin mode'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('settings.adminMode')));
+    await tester.pump();
+    expect(updates.adminModeAsks, [true]);
+    // Pending: a second press while the person is at the prompt asks nothing more.
+    await tester.tap(find.byKey(const ValueKey('settings.adminMode')));
+    await tester.pump();
+    expect(updates.adminModeAsks, [true]);
   });
 
   testWidgets('without a tray report there is no update control anywhere', (tester) async {

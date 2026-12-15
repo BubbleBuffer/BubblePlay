@@ -32,6 +32,16 @@ class SetAutoUpdateIntent extends ValueIntent {
   List<Object?> get props => [on];
 }
 
+/// Turns Admin mode on or off at this PC.
+class SetAdminModeIntent extends ValueIntent {
+  const SetAdminModeIntent(this.on);
+
+  final bool on;
+
+  @override
+  List<Object?> get props => [on];
+}
+
 /// Opens the "Report a problem" sheet.
 class ShowFeedbackIntent extends Intent {
   const ShowFeedbackIntent();
@@ -148,6 +158,10 @@ class _SettingsBodyState extends State<_SettingsBody> {
           (intent, context) => updates?.setAutoCheck(intent.on),
           enabled: (intent) => updates != null,
         ),
+        SetAdminModeIntent: IntentAction<SetAdminModeIntent>(
+          (intent, context) => updates?.setAdminMode(intent.on),
+          enabled: (intent) => updates != null && !updates.state.value.adminPending,
+        ),
       },
       child: ListView(
         padding: EdgeInsets.all(compact ? Layout.gutter : Space.xl),
@@ -201,6 +215,19 @@ class _SettingsBodyState extends State<_SettingsBody> {
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        if (update.adminMode != null) ...[
+                          const SettingsHeading('This PC', top: Space.xl),
+                          const Gap(Space.sm),
+                          SettingsRow(
+                            label: 'Admin mode',
+                            trailing: Toggle(
+                              key: const ValueKey('settings.adminMode'),
+                              value: update.adminMode ?? false,
+                              semanticLabel: 'Admin mode',
+                              intent: SetAdminModeIntent.new,
+                            ),
+                          ),
+                        ],
                         const SettingsHeading('Updates', top: Space.xl),
                         const Gap(Space.sm),
                         SettingsRow(
