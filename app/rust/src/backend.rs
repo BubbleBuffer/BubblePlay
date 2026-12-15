@@ -652,7 +652,7 @@ impl AppBackend {
                     Some(pc_id),
                     "session::decoder",
                     "No hardware decoder for H.264",
-                    text,
+                    &text,
                 );
             }
             (

@@ -369,7 +369,7 @@ void main() {
       final app = await pumpApp(tester, contractState('approval'));
       expect(find.text('Not available yet'), findsOneWidget);
       expect(
-        find.text('This step is not available in this version.'),
+        find.text('This step needs streaming, which this version does not have.'),
         findsOneWidget,
       );
       await tester.tap(find.text('Close'));

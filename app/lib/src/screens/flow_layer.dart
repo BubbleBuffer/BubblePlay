@@ -69,9 +69,7 @@ class FlowLayer extends StatelessWidget {
     void cancel() => controller.act(const CancelFlow());
     final step = _step(controller);
     return Focus(
-      // A form's own autofocus (the code, the relay) only counts when this panel does not take
-      // the focus first; the other steps have no field, so Escape needs the panel to hold it.
-      autofocus: flow is! PairEnter,
+      autofocus: true,
       onKeyEvent: (node, event) {
         if (event is KeyDownEvent &&
             event.logicalKey == LogicalKeyboardKey.escape) {
@@ -206,7 +204,7 @@ class _PhonePane extends StatelessWidget {
 }
 
 /// Approval, connecting and key rotation have no screen here: the core never raises them in this
-/// version (only the mock does).
+/// version (only the mock does), so this only stands in for them.
 class _UnavailableStep extends StatelessWidget {
   const _UnavailableStep();
 
@@ -219,13 +217,10 @@ class _UnavailableStep extends StatelessWidget {
         const NoticeBanner(
           kind: NoticeKind.attention,
           message:
-              'This step is not available in this version.',
+              'This step needs streaming, which this version does not have.',
         ),
         const Gap(Space.xl),
-        const SecondaryButton(
-          label: 'Back to PCs',
-          intent: ActIntent(CancelFlow()),
-        ),
+        const SecondaryButton(label: 'Close', intent: ActIntent(CancelFlow())),
       ],
     );
   }

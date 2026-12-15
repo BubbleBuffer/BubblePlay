@@ -123,7 +123,7 @@ mod tests {
     #[test]
     fn connect_errors_land_in_their_own_state() {
         let decoder = crate::media::NoHardwareVideoDecoder {
-            codec: crate::net::Codec::H264,
+            codec: crate::media::Codec::H264,
             reason: "no adapter",
         };
         let cases: Vec<(String, ConnError)> = vec![

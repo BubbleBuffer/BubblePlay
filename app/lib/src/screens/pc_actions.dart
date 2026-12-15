@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart' hide Action, Flow;
 
 import '../app.dart';
 import '../model/model.dart';
+import 'focus_field.dart';
 
 /// Connects to the PC the surrounding actions are for.
 class ConnectPcIntent extends Intent {
@@ -177,24 +178,6 @@ class _RenameBox extends StatefulWidget {
   State<_RenameBox> createState() => _RenameBoxState();
 }
 
-/// Gives the first text field below [root] the focus.
-bool _focusFirstField(Element root) {
-  var found = false;
-  void visit(Element element) {
-    if (found) return;
-    final widget = element.widget;
-    if (widget is EditableText) {
-      widget.focusNode.requestFocus();
-      found = true;
-      return;
-    }
-    element.visitChildren(visit);
-  }
-
-  root.visitChildren(visit);
-  return found;
-}
-
 class _RenameBoxState extends State<_RenameBox> {
   late final TextEditingController _controller = TextEditingController(
     text: widget.initial,
@@ -211,7 +194,7 @@ class _RenameBoxState extends State<_RenameBox> {
     // The dialog's own autofocus does not win over the panel's focus, so the field asks once,
     // after the first frame.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _focusFirstField(context as Element);
+      if (mounted) focusFirstField(context as Element);
     });
   }
 

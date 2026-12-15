@@ -10,6 +10,7 @@ import '../../app_intents.dart';
 import '../../model/model.dart';
 import '../../pairing/pairing_link.dart';
 import '../../pairing/relay_address.dart';
+import '../focus_field.dart';
 
 /// Sends the pairing request typed or pasted into the form.
 class _SubmitPairingIntent extends Intent {
@@ -82,6 +83,14 @@ class _PairEnterFormState extends State<PairEnterForm> {
         _focusRelay = true;
       case PairErrorKind.other:
         _code.text = draft.code;
+    }
+    // The panel around the form holds the focus after the first frame, so the wrong field asks for it
+    // once, then.
+    if (_focusCode || _focusRelay) {
+      final key = ValueKey(_focusCode ? 'pair.code' : 'pair.relay');
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) focusFirstField(context as Element, key: key);
+      });
     }
   }
 
