@@ -138,8 +138,7 @@ struct State {
     epoch: Option<String>,
     /// The secure desktop the host shows, and the Deny request (`desktop-state`).
     secure: SecureState,
-    /// Sharp zoom: the crop asked for and the one the host runs.
-    sharp: SharpState,
+    sharp: SharpState, // the crop asked for and the one the host runs
     /// The host's last `input-status` warning (`admin-required`, `admin-unavailable`).
     input_warning: Option<SessionNotice>,
     outbox: Outbox,
@@ -203,6 +202,7 @@ impl SessionControls {
     /// mode, mode revision and epoch. It runs on the thread that made the change,
     /// with no lock held, so it may call `snapshot` or any other method here.
     pub fn set_notifier(&self, notifier: Notifier) {
+        self.live.clipboard().set_wake(notifier.clone());
         self.state().hook = Some(Hook(notifier));
     }
 

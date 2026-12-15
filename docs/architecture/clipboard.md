@@ -26,4 +26,4 @@ The decision is `Recency::accepts` in [`clipboard_recency.rs`](../../host/src/cl
 
 - Browser viewer: text goes to the PC only on Ctrl/Cmd+V. It is fresh when it differs from the text last sent and from the text the PC last sent here; a copy or cut in the page, or a lost capability, starts over. A copy made earlier in another application that the viewer has never seen counts as fresh.
 - Android: text goes to the PC only when the user taps Paste phone clipboard, so it always says fresh.
-- Windows client and Flutter app: no clipboard sync yet.
+- Windows client and Flutter app: the PC's clipboard (text and PNG images) comes to this computer, with the browser's limits and gating (`net/clipboard.rs`). It is written to the Windows clipboard on its own while Auto copy is on and the app is in front, otherwise the strip's Copy remote clipboard button writes it; the secure desktop or a lost capability drops it. Nothing goes from this computer to the PC yet.

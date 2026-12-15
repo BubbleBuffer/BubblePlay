@@ -5,6 +5,7 @@
 use serde_json::Value;
 
 use super::controls::SessionControls;
+use super::input::InputLink;
 use super::protocol::{parse_monitor_error, parse_monitor_list};
 use crate::model::SessionNotice;
 
@@ -38,16 +39,33 @@ pub(super) fn monitor_message(controls: &SessionControls, wire: &str, value: &Va
 }
 
 
-/// `host-capabilities` (what the host offers; only Follow active window is read here),
-/// `secure-action-result` (the host's answer to Deny) and `media-view` (the crop the host sends).
+/// `host-capabilities` (what the host offers; only Follow active window is read here), the PC's
+/// clipboard chunks, `secure-action-result` (the host's answer to Deny) and `media-view` (the crop
+/// the host sends).
 pub(super) fn host_message(controls: &SessionControls, kind: &str, value: &Value) {
     if kind == "host-capabilities" {
         controls.live().host_capabilities(&value["followWindow"]);
     } else if kind == "media-view" {
         controls.sharp_media_view(value);
+    } else if kind == "clipboard" || kind == "clipboard-image" {
+        controls.live().clipboard().receive(value);
     } else if value["action"] == "deny" {
         let ok = value["ok"].as_bool().unwrap_or(false);
         controls.secure_deny_answer(ok, value["reason"].as_str());
+    }
+}
+
+/// `input-capabilities`: what the host takes from native input, and whether it syncs the clipboard.
+pub(super) fn input_capabilities(
+    controls: &SessionControls,
+    input: Option<&InputLink>,
+    value: &Value,
+) {
+    let version_1 = value["protocol"] == 1;
+    let clipboard = version_1 && value["clipboard"] == true;
+    controls.live().clipboard().set_capable(clipboard);
+    if let Some(input) = input {
+        input.capabilities(version_1 && value["scancode"] == true);
     }
 }
 
@@ -70,6 +88,9 @@ pub(super) fn desktop_kind(controls: &SessionControls, value: &Value) {
         value["secureKind"].as_str(),
         capabilities.as_deref(),
     );
+    // The PC's clipboard is not taken while a secure desktop is on screen.
+    let secure = controls.snapshot().secure.is_some();
+    controls.live().clipboard().set_secure(secure);
 }
 
 /// `input-status`: the host's warning about input. Only an explicit `reason` changes it, and

@@ -1454,6 +1454,7 @@
       "audio": true,
       "audio_controls_available": true,
       "captured": true,
+      "clipboard_pending": false,
       "crop": {
         "desktop_h": 1440,
         "desktop_w": 2560,
@@ -1568,6 +1569,7 @@
       "audio": false,
       "audio_controls_available": false,
       "captured": false,
+      "clipboard_pending": false,
       "crop": null,
       "cursor": null,
       "follow_window": false,

@@ -107,6 +107,7 @@ internal object StateJson {
         "follow_window" to false,
         "audio" to audio,
         "audio_controls_available" to false,
+        "clipboard_pending" to false,
         "captured" to false,
         "link" to "Live",
         "notice" to null,
