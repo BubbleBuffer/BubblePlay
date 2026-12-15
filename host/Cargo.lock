@@ -388,6 +388,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bp-update"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "ed25519-dalek",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "bubblebuffer-device-key"
 version = "0.1.0"
 source = "git+https://github.com/BubbleBuffer/bubblebuffer-identity?tag=v0.1.0#a539c7e8ba505734e9b0bae1a23a4eb5c3ef7f6e"
@@ -410,6 +421,7 @@ dependencies = [
  "base64 0.22.1",
  "bp-device-key",
  "bp-relay-server",
+ "bp-update",
  "cudarc",
  "jpeg-encoder",
  "nvidia-video-codec-sdk",

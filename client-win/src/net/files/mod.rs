@@ -9,9 +9,13 @@
 mod batch;
 mod dest;
 mod download;
+mod drag;
 mod engine;
 mod hash;
 mod names;
+mod pasted;
+mod preview;
+mod progress;
 mod state;
 mod upload;
 mod wire;
@@ -92,7 +96,7 @@ impl FileHub {
 
     /// `host-capabilities.fileTransfer`: the host takes files from protocol 3 on; `fileDrop` 1
     /// or more: it also drops them on a spot of its screen.
-    pub(crate) fn set_capable(&self, transfer: &Value, drop: &Value) {
+    pub(crate) fn set_capable(&self, transfer: &Value, drop: &Value, preview: &Value) {
         let capable = transfer
             .as_u64()
             .is_some_and(|version| version >= wire::PROTOCOL);
@@ -100,6 +104,7 @@ impl FileHub {
             let mut state = self.shared.lock();
             state.capable = capable;
             state.drop_capable = capable && drop.as_u64().is_some_and(|version| version >= 1);
+            state.preview_capable = state.drop_capable && preview.as_u64() == Some(1);
         }
         self.shared.wake();
     }
@@ -150,6 +155,7 @@ impl FileHub {
 
     /// Called every turn of the session loop: the file socket follows the current `/ws` epoch.
     pub(crate) fn sync(&self, link: Link<'_>) {
+        self.renew_preview();
         let Link {
             relay,
             pc,
@@ -190,6 +196,7 @@ impl FileHub {
     /// The Files panel's state; `secure` is the Windows secure desktop.
     pub(crate) fn view(&self, secure: bool) -> FilesState {
         let rows = self.shared.rows();
+        let drop_progress = self.drop_card(&rows);
         let state = self.shared.lock();
         let available = state.capable && state.ready && !secure;
         let status = match (state.capable, available, secure) {
@@ -211,6 +218,8 @@ impl FileHub {
             status,
             offer,
             rows,
+            drag: state.drag,
+            drop_progress,
         }
     }
 
@@ -224,6 +233,8 @@ impl FileHub {
             }
             FileAction::Cancel { id } => self.send(Cmd::Cancel(id)),
             FileAction::Dismiss { id } => self.shared.dismiss(id),
+            FileAction::CancelDrop => self.cancel_drop(),
+            FileAction::DismissDrop => self.dismiss_drop(),
         }
     }
 
@@ -283,6 +294,9 @@ impl FileHub {
                 meta.as_ref().map_or(0, |m| m.len()),
                 purpose,
             );
+            if pasted::is_paste_temp(&path) {
+                self.shared.mark_temp(row, path.clone());
+            }
             if let Some(code) = whole {
                 self.shared.fail(row, code);
                 continue;
@@ -301,6 +315,12 @@ impl FileHub {
             }
         }
         if !seeds.is_empty() {
+            if matches!(dest, Dest::Drop(_)) {
+                self.note_drop(
+                    seeds.iter().map(|seed| seed.row).collect(),
+                    seeds.iter().map(|seed| seed.size).sum(),
+                );
+            }
             self.send(Cmd::Upload(seeds, dest));
         }
     }

@@ -2,7 +2,7 @@
 <#
 .SYNOPSIS
     Package-trust helpers of setup-tray.ps1, dot-sourced at its start in every phase: who may change a
-    package folder, the admin-only staging copy the elevated child runs from, ACL findings, the
+    package folder, ACL findings, the
     install-incomplete marker, the collecting rollback of a failed file swap and the TrayAtLogon task.
 #>
 
@@ -113,32 +113,15 @@ function Assert-TrustedPackageSources([hashtable]$Sources, [string[]]$Roots) {
     if ($findings.Count) { throw "The package folder $folder can be changed by other users ($($findings[0])). $advice" }
 }
 
-# A private, admin-only copy of exactly the files setup installs (plus the setup scripts themselves). The
-# elevated child runs from it, so nothing it executes or copies can be swapped by a standard user.
-function New-StagedPackage([hashtable]$Sources, [string]$ScriptsDir) {
-    $base = Join-Path $env:LOCALAPPDATA 'BubblePlay'
-    [void][IO.Directory]::CreateDirectory($base)
-    foreach ($old in @(Get-ChildItem -LiteralPath $base -Directory -Filter 'setup-*' -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^setup-[0-9a-f]{32}$' -and $_.LastWriteTime -lt (Get-Date).AddDays(-1) })) {
-        try { Remove-SafeTree $old.FullName } catch { Write-Verbose "Could not remove the old setup copy $($old.FullName)." }
+# A running session (the app as viewer, or the tray hosting) holds one of these mutexes. Setup asks again after the
+# administrator prompt, right before it stops any process; an unreadable mutex counts as a session.
+function Test-SessionActive {
+    foreach ($name in 'Local\BubblePlay.App.ViewerSession', 'Local\BubblePlay.Tray.HostSession') {
+        $mutex = $null
+        try { if ([Threading.Mutex]::TryOpenExisting($name, [ref]$mutex)) { $mutex.Dispose(); return $true } }
+        catch [UnauthorizedAccessException] { return $true }
     }
-    $stage = Join-Path $base ('setup-' + [Guid]::NewGuid().ToString('N'))
-    [void][IO.Directory]::CreateDirectory($stage)
-    $acl = Get-Acl -LiteralPath $stage
-    $acl.SetAccessRuleProtection($true, $false)
-    foreach ($rule in @($acl.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier]))) { [void]$acl.RemoveAccessRule($rule) }
-    foreach ($sid in @($UserSid, 'S-1-5-18', 'S-1-5-32-544')) {
-        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]$sid, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
-    }
-    Set-Acl -LiteralPath $stage -AclObject $acl
-    $files = @{}
-    foreach ($relative in $Sources.Keys) { $files[$relative] = $Sources[$relative] }
-    foreach ($name in 'setup-tray.ps1', 'setup-package.ps1') { if (-not $files.ContainsKey($name)) { $files[$name] = Join-Path $ScriptsDir $name } }
-    foreach ($relative in $files.Keys) {
-        $target = Join-Path $stage $relative
-        [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
-        [IO.File]::Copy($files[$relative], $target, $false)
-    }
-    return $stage
+    return $false
 }
 
 # Install-state marker in the install folder: written when the file swap starts and removed only after
@@ -163,7 +146,7 @@ function Get-InstallIncompleteText {
 }
 
 # The elevated child cannot show text, and the marker is gone after a full restore. It leaves the reason in its
-# private package copy, which the parent reads before it removes that copy.
+# verified copy; the elevation bootstrap (setup-stage.ps1) hands it to the parent.
 function Set-SetupFailureNote([string]$Text) {
     if (-not $SourceDir -or (Test-SamePath $SourceDir $MachineDir)) { return }
     try { [IO.File]::WriteAllText((Join-Path $SourceDir 'setup-failure.txt'), $Text, [Text.UTF8Encoding]::new($false)) } catch { Write-Verbose "could not leave the failure note: $($_.Exception.Message)" }

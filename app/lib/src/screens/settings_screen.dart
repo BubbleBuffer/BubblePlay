@@ -6,6 +6,7 @@ import '../app_tokens.dart';
 import '../feedback/feedback_controller.dart';
 import '../logging/app_log.dart';
 import '../model/model.dart';
+import '../update/update_channel.dart';
 import 'key_export.dart';
 
 /// The app version shown in About.
@@ -19,6 +20,16 @@ class SetThemeIntent extends ValueIntent {
 
   @override
   List<Object?> get props => [name];
+}
+
+/// Turns the automatic update check on or off.
+class SetAutoUpdateIntent extends ValueIntent {
+  const SetAutoUpdateIntent(this.on);
+
+  final bool on;
+
+  @override
+  List<Object?> get props => [on];
 }
 
 /// Opens the "Report a problem" sheet.
@@ -120,6 +131,7 @@ class _SettingsBodyState extends State<_SettingsBody> {
     final env = AppScope.of(context);
     final compact = context.sizeClass.isCompact;
     final theme = env.theme;
+    final updates = env.updates;
     return Actions(
       actions: {
         ExportKeyIntent: IntentAction<ExportKeyIntent>(
@@ -131,6 +143,10 @@ class _SettingsBodyState extends State<_SettingsBody> {
         ),
         ShowFeedbackIntent: IntentAction<ShowFeedbackIntent>(
           (intent, context) => showFeedbackSheet(context),
+        ),
+        SetAutoUpdateIntent: IntentAction<SetAutoUpdateIntent>(
+          (intent, context) => updates?.setAutoCheck(intent.on),
+          enabled: (intent) => updates != null,
         ),
       },
       child: ListView(
@@ -176,6 +192,28 @@ class _SettingsBodyState extends State<_SettingsBody> {
                   intent: SetThemeIntent.new,
                 ),
               ),
+            ),
+          if (updates != null)
+            ValueListenableBuilder<UpdateState>(
+              valueListenable: updates.state,
+              builder: (context, update, _) => update.phase == UpdatePhase.unavailable
+                  ? const SizedBox.shrink()
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const SettingsHeading('Updates', top: Space.xl),
+                        const Gap(Space.sm),
+                        SettingsRow(
+                          label: 'Check for updates automatically',
+                          trailing: Toggle(
+                            key: const ValueKey('settings.autoUpdate'),
+                            value: update.autoCheck,
+                            semanticLabel: 'Check for updates automatically',
+                            intent: SetAutoUpdateIntent.new,
+                          ),
+                        ),
+                      ],
+                    ),
             ),
           const SettingsHeading('About', top: Space.xl),
           const Gap(Space.sm),

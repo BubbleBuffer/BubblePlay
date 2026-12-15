@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart' hide Action, Flow;
 import '../app.dart';
 import '../app_tokens.dart';
 import '../model/model.dart';
+import '../update/update_channel.dart';
 import 'home_pcs.dart';
 import 'pc_actions.dart';
 import 'settings_screen.dart';
@@ -16,6 +17,11 @@ export 'home_pcs.dart' show ShowPcActionsIntent;
 /// Opens the Settings panel.
 class OpenSettingsIntent extends Intent {
   const OpenSettingsIntent();
+}
+
+/// Installs the downloaded update: the tray starts the installer, which asks for administrator rights.
+class ApplyUpdateIntent extends Intent {
+  const ApplyUpdateIntent();
 }
 
 /// The main screen, two roles side by side: connect out to another PC (left) and let a device in
@@ -161,6 +167,10 @@ class _HomeScreenState extends State<HomeScreen> {
         OpenSettingsIntent: IntentAction<OpenSettingsIntent>(
           (intent, context) => openSettings(context, widget.state),
         ),
+        ApplyUpdateIntent: IntentAction<ApplyUpdateIntent>(
+          (intent, context) => AppScope.of(context).updates?.apply(),
+          enabled: (intent) => AppScope.of(context).updates != null,
+        ),
       },
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -181,14 +191,15 @@ class _Footer extends StatelessWidget {
   Widget build(BuildContext context) {
     final compact = !context.sizeClass.atLeast(SizeClass.expanded);
     final pad = compact ? Layout.gutter : Space.xxl;
+    final updates = AppScope.of(context).updates;
     return SafeArea(
       top: false,
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: pad, vertical: Space.md),
-        // Settings sits at the left edge; the space to its right is for what other lanes add.
-        child: const Row(
+        // Settings sits at the left edge; "Update ready" appears beside it when the tray has a verified update.
+        child: Row(
           children: [
-            IntrinsicWidth(
+            const IntrinsicWidth(
               child: TextBtn(
                 'Settings',
                 key: ValueKey('home.settings'),
@@ -196,7 +207,24 @@ class _Footer extends StatelessWidget {
                 intent: OpenSettingsIntent(),
               ),
             ),
-            Spacer(),
+            if (updates != null)
+              ValueListenableBuilder<UpdateState>(
+                valueListenable: updates.state,
+                builder: (context, update, _) => update.offered
+                    ? const Padding(
+                        padding: EdgeInsets.only(left: Space.lg),
+                        child: IntrinsicWidth(
+                          child: TextBtn(
+                            'Update ready',
+                            key: ValueKey('home.update'),
+                            icon: Ico.download,
+                            intent: ApplyUpdateIntent(),
+                          ),
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            const Spacer(),
           ],
         ),
       ),

@@ -7,6 +7,7 @@ import 'app_controller.dart';
 import 'app_intents.dart';
 import 'app_tokens.dart';
 import 'devices/devices_controller.dart';
+import 'update/update_channel.dart';
 import 'feedback/feedback_controller.dart';
 import 'feedback/shake_detector.dart';
 import 'platform/key_files.dart';
@@ -25,6 +26,7 @@ class AppEnv {
     this.stream = const NoStreamChannel(),
     this.previews = const NoMonitorPreviews(),
     this.devices,
+    this.updates,
     this.initialSection,
     this.feedback,
     this.shakeSamples,
@@ -45,6 +47,9 @@ class AppEnv {
 
   /// The host's Devices pipe (Windows only); null where there is no "This PC" to manage.
   final DevicesController? devices;
+
+  /// The tray's update state and the two asks the app can make of it (Windows only); null elsewhere.
+  final UpdateChannel? updates;
 
   /// The section to open on start (`--section=this-pc`); null opens the PC list's first PC.
   final String? initialSection;

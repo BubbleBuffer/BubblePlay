@@ -42,6 +42,9 @@ abstract final class AppSizes {
 
   /// Notices over the session video.
   static const double sessionNotice = 620;
+
+  /// The drop veil's card in the middle, and its badge and marker beside the pointer.
+  static const double dropCard = 420, dropBadge = 252, dropMarker = 18;
 }
 
 /// Behind the session video: the picture's own black, the same in both themes.

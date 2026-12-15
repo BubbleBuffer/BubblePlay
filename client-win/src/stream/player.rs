@@ -254,11 +254,11 @@ impl StreamSession {
         let (capture, input_control) = LiveInput::new(
             crate::input::Mode::from(params.mode),
             controls.clone(),
-            live_input::session_input_factory(
+            live_input::live_session_input_factory(
                 input_link.clone(),
                 stop.clone(),
                 on_change.clone(),
-                controls.live().prefs(),
+                controls.live(),
             ),
         );
         let handles = SessionHandles {

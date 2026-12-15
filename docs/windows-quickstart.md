@@ -13,6 +13,10 @@ The Windows binaries link the C runtime statically, so no Visual C++ redistribut
 
 Use infrastructure you trust: TLS protects each WebSocket connection, but the relay can inspect stream, input, clipboard and file payloads. WebRTC media uses its own encrypted transport.
 
+## Install with the installer
+
+When a release offers `BubblePlay-Setup-<version>.exe`, run it instead of the steps below: see [Installer and updates](installer-and-updates.md). The ZIP route stays supported.
+
 ## Install the candidate ZIP
 
 Extract the complete ZIP into a new folder inside your own user folder (for example under Downloads), keeping all executables, scripts and runtime assets together. Setup refuses a folder that other users can write (a new folder directly under `C:\`, a second drive's root, a USB stick formatted FAT or exFAT, a network share) and tells you which one. Open a normal PowerShell as the desktop user in that folder and enter your own relay address and TOKEN:
