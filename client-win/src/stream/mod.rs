@@ -2,6 +2,7 @@
 //! the input capture adapter and the session statistics. Nothing here depends on a window
 //! toolkit.
 
+mod codec_pick;
 pub mod control;
 pub mod decode;
 pub mod live_input;

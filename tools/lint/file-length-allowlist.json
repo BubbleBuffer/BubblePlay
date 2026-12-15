@@ -27,7 +27,7 @@
   "client-win/src/session/options.rs": 848,
   "client-win/src/session/relay_e2e_tests.rs": 610,
   "client-win/src/shell/window.rs": 909,
-  "client-win/src/stream/player.rs": 616,
+  "client-win/src/stream/player.rs": 597,
   "client-win/src/ui/flow.rs": 2366,
   "client-win/src/ui/home.rs": 2005,
   "client-win/src/ui/session.rs": 1381,

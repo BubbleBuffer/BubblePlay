@@ -10,6 +10,7 @@
 //! thread. The session module owns the threads and connects their channels.
 
 mod backend;
+mod diagnose;
 mod mf;
 mod runtime;
 #[cfg(feature = "soft-decode")]
@@ -21,9 +22,10 @@ mod video;
 mod tests;
 
 pub use backend::{Codec, DecodeBackend, DecodedFrame};
+pub use diagnose::adapter_name;
 pub use mf::{
-    adapter_name, availability_report, hardware_decoder_available, resolve_codec, CodecRequest,
-    MfBackend, NoHardwareVideoDecoder,
+    availability_report, hardware_decoder_available, resolve_codec, CodecRequest, MfBackend,
+    NoHardwareVideoDecoder,
 };
 pub use runtime::MediaRuntime;
 pub use stats::{MediaStats, StatsSnapshot};
