@@ -21,7 +21,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Probe
-        shell: pwsh
+        shell: powershell
         run: ./e2e/probe/probe.ps1
   host:
     runs-on: windows-latest
