@@ -34,7 +34,7 @@ mod update_pipe;
 use update_fetch::{check_and_download, load_ready};
 use update_keys::trusted_keys;
 pub use update_menu::{decorate, UpdateMenu};
-use update_pipe::Command;
+use update_pipe::PipeCommand;
 
 pub const CMD_UPDATE_APPLY: usize = 17;
 pub const CMD_UPDATE_AUTO: usize = 18;
@@ -122,11 +122,10 @@ pub struct Updater {
     last_check_ms: Option<u64>,
     worker: Option<Receiver<Result<Outcome, String>>>,
     /// The verified installer, kept open (no write or delete sharing) until this tray exits.
-    #[allow(dead_code)] // only held: the open handle is the protection
     held: Option<File>,
     published: String,
     keys: Vec<TrustedKey>,
-    commands: Option<Receiver<Command>>,
+    commands: Option<Receiver<PipeCommand>>,
     session_mutex: update_pipe::SessionMutex,
 }
 
@@ -189,9 +188,9 @@ impl Updater {
         self.collect_result();
         while let Some(command) = self.commands.as_ref().and_then(|rx| rx.try_recv().ok()) {
             match command {
-                Command::Apply => self.apply(session_active),
-                Command::Check => self.next_check = Some(Instant::now()),
-                Command::AutoCheck(on) => self.set_auto_check(on),
+                PipeCommand::Apply => self.apply(session_active),
+                PipeCommand::Check => self.next_check = Some(Instant::now()),
+                PipeCommand::AutoCheck(on) => self.set_auto_check(on),
             }
         }
         if let Status::Blocked(version) = &self.status {
@@ -302,6 +301,9 @@ impl Updater {
         let (Status::Ready(version) | Status::Blocked(version)) = self.status.clone() else {
             return;
         };
+        if self.held.is_some() {
+            return; // an installer was already started by this tray
+        }
         if session_active {
             self.status = Status::Blocked(version);
             return;

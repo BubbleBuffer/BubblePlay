@@ -58,19 +58,19 @@ impl Drop for SessionMutex {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Command {
+pub enum PipeCommand {
     Apply,
     Check,
     AutoCheck(bool),
 }
 
 /// Parses one command line; anything else is ignored.
-pub fn parse_command(text: &str) -> Option<Command> {
+pub fn parse_command(text: &str) -> Option<PipeCommand> {
     match text.trim() {
-        "apply" => Some(Command::Apply),
-        "check" => Some(Command::Check),
-        "auto-on" => Some(Command::AutoCheck(true)),
-        "auto-off" => Some(Command::AutoCheck(false)),
+        "apply" => Some(PipeCommand::Apply),
+        "check" => Some(PipeCommand::Check),
+        "auto-on" => Some(PipeCommand::AutoCheck(true)),
+        "auto-off" => Some(PipeCommand::AutoCheck(false)),
         _ => None,
     }
 }
@@ -98,7 +98,7 @@ fn wide(text: &str) -> Vec<u16> {
 
 /// Starts the server thread. Returns the commands it accepts, or `None` (and logs why) when the pipe cannot be
 /// created; the tray menu still works without it.
-pub fn start() -> Option<Receiver<Command>> {
+pub fn start() -> Option<Receiver<PipeCommand>> {
     let own = std::env::current_exe().ok()?;
     let user = std::env::var("USERNAME").ok()?;
     let sid = current_user_sid().ok()?;
@@ -152,7 +152,7 @@ pub fn start() -> Option<Receiver<Command>> {
     Some(rx)
 }
 
-fn serve(pipe: HANDLE, own: &Path, tx: &Sender<Command>) {
+fn serve(pipe: HANDLE, own: &Path, tx: &Sender<PipeCommand>) {
     loop {
         // SAFETY: valid server pipe handle, blocking mode, no overlapped I/O. An error with the client already
         // connected is fine; any other error ends the server.
@@ -189,7 +189,7 @@ fn client_allowed(pipe: HANDLE, own: &Path) -> bool {
     client_is_installed_app(&image, own, is_under_program_files(own))
 }
 
-fn read_command(pipe: HANDLE) -> Option<Command> {
+fn read_command(pipe: HANDLE) -> Option<PipeCommand> {
     let mut buffer = [0u8; MAX_COMMAND];
     let mut used = 0usize;
     while used < MAX_COMMAND {
@@ -232,10 +232,10 @@ mod tests {
 
     #[test]
     fn commands_parse_and_garbage_is_ignored() {
-        assert_eq!(parse_command("apply\n"), Some(Command::Apply));
+        assert_eq!(parse_command("apply\n"), Some(PipeCommand::Apply));
         assert_eq!(
             parse_command("auto-off\r\n"),
-            Some(Command::AutoCheck(false))
+            Some(PipeCommand::AutoCheck(false))
         );
         assert_eq!(parse_command("install"), None);
         assert_eq!(parse_command(""), None);

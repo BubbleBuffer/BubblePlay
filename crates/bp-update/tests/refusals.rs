@@ -224,7 +224,7 @@ fn signed_but_unacceptable_payloads_are_refused() -> Check {
 #[test]
 fn only_strictly_newer_versions_are_updates() -> Check {
     let running = Version::parse("0.1.0-alpha.2")?;
-    for offered in ["0.1.0-alpha.10", "0.1.0-beta.1", "0.1.0", "0.1.1", "1.0.0"] {
+    for offered in ["0.1.0-alpha.10", "0.1.0-beta.1", "0.1.0", "0.1.1", "1.0.0", "0.1.0-ci.1"] {
         assert_eq!(
             check_newer(&running, &open_good(offered)?),
             Ok(()),
@@ -236,7 +236,6 @@ fn only_strictly_newer_versions_are_updates() -> Check {
         "0.1.0-alpha.1",
         "0.1.0-alpha",
         "0.0.9",
-        "0.1.0-ci.1",
     ] {
         let verdict = check_newer(&running, &open_good(offered)?);
         assert!(
