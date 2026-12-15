@@ -252,6 +252,14 @@ impl DecodeBackend for SoftBackend {
     fn poll(&mut self) -> Result<Option<DecodedFrame>> {
         unsafe {
             for _ in 0..8 {
+                // The decoder refuses a buffer that still holds the previous picture.
+                if let Some(buffer) = self
+                    .output_sample
+                    .as_ref()
+                    .and_then(|sample| sample.GetBufferByIndex(0).ok())
+                {
+                    let _ = buffer.SetCurrentLength(0);
+                }
                 let mut output = [MFT_OUTPUT_DATA_BUFFER {
                     dwStreamID: 0,
                     pSample: ManuallyDrop::new(self.output_sample.clone()),
