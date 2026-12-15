@@ -615,9 +615,8 @@ impl AppBackend {
             }
             return;
         }
-        let mut session = status.session;
-        session.quality = current.quality;
-        inner.state.session = Some(session);
+        // The stream reads the quality back from its live controls, so the label follows the choice.
+        inner.state.session = Some(status.session);
     }
 
     /// Records why a connect or a running session ended: the PC's problem for Your PCs, and the
