@@ -1,8 +1,10 @@
 name: Checks
 
+# One run per commit: pull requests run on the pull_request event, master on push, and a branch without a pull
+# request is started by hand (workflow_dispatch). The APK workflows only follow master push runs.
 on:
   push:
-    branches: [master, "lane/**"]
+    branches: [master]
   pull_request:
     branches: [master, "lane/**"]
   workflow_dispatch:
