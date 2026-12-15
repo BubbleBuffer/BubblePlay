@@ -311,6 +311,9 @@ impl AppBackend {
             Action::SendShortcut(shortcut) => {
                 stream_host::act(Action::SendShortcut(shortcut));
             }
+            Action::DenySecurePrompt => {
+                stream_host::act(Action::DenySecurePrompt);
+            }
             Action::SetMonitor(index) => {
                 stream_host::act(Action::SetMonitor(index));
             }

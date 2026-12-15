@@ -12,6 +12,7 @@
     }
   },
   "create_key": "CreateKey",
+  "deny_secure_prompt": "DenySecurePrompt",
   "disconnect": "Disconnect",
   "export_key": "ExportKey",
   "forget": {

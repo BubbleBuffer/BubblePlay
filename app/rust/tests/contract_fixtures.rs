@@ -377,6 +377,14 @@ fn states() -> BTreeMap<&'static str, AppState> {
             secs: 4,
         },
         notice: Some(SessionNotice::SecureDesktop),
+        secure: Some(SecureDesktop {
+            kind: SecureKind::Uac,
+            view: true,
+            deny: true,
+            input: false,
+            deny_pending: true,
+            deny_error: None,
+        }),
         stats: Stats {
             resolution: "2560x1440".into(),
             fps: 59.5,
@@ -386,6 +394,9 @@ fn states() -> BTreeMap<&'static str, AppState> {
             dropped: 3,
             transport: "WebRTC".into(),
             codec: "H.264".into(),
+            route: "host->srflx".into(),
+            jitter_ms: 1.5,
+            loss_percent: 0.25,
             frame_ms: vec![16.5, 16.75, 17.0],
         },
     });
@@ -409,6 +420,7 @@ fn actions() -> BTreeMap<&'static str, Action> {
     let id = || "77VH-7M56-8GJK-Y12J".to_owned();
     put("connect", Action::Connect { pc_id: id() });
     put("cancel_flow", Action::CancelFlow);
+    put("deny_secure_prompt", Action::DenySecurePrompt);
     put("retry", Action::Retry);
     put("retry_web_socket", Action::RetryWebSocket);
     put("forget", Action::Forget { pc_id: id() });

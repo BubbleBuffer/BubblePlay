@@ -274,8 +274,53 @@ void main() {
       );
     });
 
-    testWidgets('SecureDesktop says a secure screen is open on the PC', (tester) async {
-      await pumpApp(tester, contractState('session'));
+    testWidgets('an admin prompt says what the PC lets you do and Deny sends one action', (tester) async {
+      final state = contractState('session', (snapshot) {
+        final session = snapshot['session']! as Map<String, Object?>;
+        session['secure'] = {
+          'kind': 'Uac',
+          'view': true,
+          'deny': true,
+          'input': false,
+          'deny_pending': false,
+          'deny_error': null,
+        };
+      });
+      final app = await pumpApp(tester, state);
+      expect(find.text('Admin prompt open on the PC'), findsOneWidget);
+      expect(
+        find.text('View only. Turn on Admin mode on the PC to approve prompts.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Deny prompt'));
+      await tester.pump();
+      expect(app.actions.single, 'DenySecurePrompt');
+    });
+
+    testWidgets('a locked PC offers no Deny and says you can sign in', (tester) async {
+      final state = contractState('session', (snapshot) {
+        final session = snapshot['session']! as Map<String, Object?>;
+        session['secure'] = {
+          'kind': 'Lock',
+          'view': true,
+          'deny': false,
+          'input': true,
+          'deny_pending': false,
+          'deny_error': null,
+        };
+      });
+      await pumpApp(tester, state);
+      expect(find.text('PC is locked'), findsOneWidget);
+      expect(find.text('You can sign in with the keyboard.'), findsOneWidget);
+      expect(find.text('Deny prompt'), findsNothing);
+    });
+
+    testWidgets('a host that sends no secure details keeps the plain notice', (tester) async {
+      final state = contractState('session', (snapshot) {
+        final session = snapshot['session']! as Map<String, Object?>;
+        session['secure'] = null;
+      });
+      await pumpApp(tester, state);
       expect(find.text('Secure screen open on the PC'), findsOneWidget);
     });
 
