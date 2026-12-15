@@ -144,6 +144,7 @@ Cleartext HTTP is allowed only for `10.0.2.2`, `127.0.0.1` and `localhost`. See 
 - **File transfer:** every packet, rejected case, receiver session and signaling case in `fixtures/file-transfer-contract.json`; the send window and ACK pacing; size and hash mismatch; MediaStore names; share-intent parsing.
 - **Resume:** the reconnect loop (backoff reset on start, no attempts while in the background), the surface watchdog not counting while signaling is down, and the frozen-frame overlay state (shown on return with a snapshot, cleared on the first presented frame, dropped on disconnect).
 - **Also covered:** clipboard chunking and reassembly, the touch gesture state machine and viewport, input coalescing and text splitting, and IME text reconciliation.
+- **Robolectric SDK:** `ReadmeScreenshotTest` uses Robolectric's `android-all` jar. Gradle resolves it as the `robolectricSdk` configuration in `app/build.gradle.kts`, so CI gets it from the Gradle cache. The tests run offline: a missing jar fails the test instead of downloading it from Maven Central.
 
 ### End-to-end tests
 
