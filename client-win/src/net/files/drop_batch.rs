@@ -10,7 +10,7 @@ use super::dest::Dest;
 use super::engine::Engine;
 use super::hash::Sha256;
 use super::upload::{ActiveUp, UpJob};
-use super::wire;
+use super::{wire, Seed};
 
 impl Engine {
     pub(super) fn active_for(
@@ -59,7 +59,7 @@ impl Engine {
         let (jobs, keep): (Vec<UpJob>, Vec<UpJob>) = std::mem::take(&mut self.ups)
             .into_iter()
             .partition(|job| job.batch == id);
-        self.ups = keep;
+        self.ups = keep.into();
         let hashers: Result<Vec<Sha256>, _> = jobs.iter().map(|_| Sha256::new()).collect();
         let Ok(hashers) = hashers else {
             for job in &jobs {
