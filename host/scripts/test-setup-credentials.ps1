@@ -91,6 +91,7 @@ $relayAccepted = [ordered]@{
     'https://relay.example/'              = 'wss://relay.example/host-ws'
     'wss://relay.example'                 = 'wss://relay.example/host-ws'
     'wss://relay.example/host-ws'         = 'wss://relay.example/host-ws'
+    'https://relay.example/host-ws/'      = 'wss://relay.example/host-ws'
     'relay.example:8443'                  = 'wss://relay.example:8443/host-ws'
     'https://relay.example:8443/host-ws'  = 'wss://relay.example:8443/host-ws'
     'ws://localhost:8080'                 = 'ws://localhost:8080/host-ws'
@@ -113,6 +114,8 @@ $relayRejected = [ordered]@{
     'https://relay.example/host-ws?x=1'  = 'query'
     'https://relay.example/#frag'        = 'fragment'
     'https://'                           = 'valid address'
+    'http://127.0.0.2:8080'              = 'another computer'
+    'https://relay_x.example'            = 'valid host'
 }
 foreach ($entry in $relayRejected.GetEnumerator()) {
     Assert-Rejected { ConvertTo-RelayWorkerUrl $entry.Key } $entry.Value

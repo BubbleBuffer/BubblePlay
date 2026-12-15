@@ -13,11 +13,11 @@
 #>
 
 function Test-LoopbackRelayHost([string]$HostName) {
-    if ($HostName -ieq 'localhost') { return $true }
+    # The same three names the app accepts for cleartext (app/lib/src/relay_address.dart).
     $bare = $HostName.Trim('[', ']')
     $address = $null
-    if (-not [Net.IPAddress]::TryParse($bare, [ref]$address)) { return $false }
-    return [Net.IPAddress]::IsLoopback($address)
+    if ($bare.Contains(':') -and [Net.IPAddress]::TryParse($bare, [ref]$address)) { $bare = $address.ToString() }
+    return ($bare -ieq 'localhost') -or $bare -eq '127.0.0.1' -or $bare -eq '::1'
 }
 
 function ConvertTo-RelayWorkerUrl([string]$Address) {
@@ -31,7 +31,9 @@ function ConvertTo-RelayWorkerUrl([string]$Address) {
     if ($scheme -notin @('wss', 'https', 'ws', 'http')) { throw "The relay address must start with https:// or wss:// (got ${scheme}://)." }
     if ($uri.UserInfo) { throw 'The relay address must not contain a user name or password.' }
     if ($uri.Query -or $uri.Fragment) { throw 'The relay address must not contain a query or fragment.' }
-    if ($uri.AbsolutePath -notin @('/', '/host-ws')) { throw 'The relay address must be the relay itself (no path, or /host-ws).' }
+    if ($uri.AbsolutePath -notin @('/', '/host-ws', '/host-ws/')) { throw 'The relay address must be the relay itself (no path, or /host-ws).' }
+    # Same host rule as the app: letters, digits, dots and hyphens (an IPv6 literal is checked by the parser).
+    if ($uri.HostNameType -ne [UriHostNameType]::IPv6 -and $uri.DnsSafeHost.ToLowerInvariant() -notmatch '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$') { throw 'The relay address has no valid host name.' }
     if ([Uri]::CheckHostName($uri.DnsSafeHost) -eq [UriHostNameType]::Unknown) { throw 'The relay address has no valid host name.' }
     $secure = $scheme -in @('wss', 'https')
     if (-not $secure -and -not (Test-LoopbackRelayHost $uri.Host)) {
