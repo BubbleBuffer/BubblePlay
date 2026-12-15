@@ -1576,20 +1576,15 @@ fn a_recycled_session_retries_a_silent_pc_and_logs_the_recovery() {
     );
     let (_, first) = until_frame(&h.events);
     present(&h, &first);
+    // The net log keeps its last 64 lines and the silent retries add more, so wait for the close
+    // line now, before they can push it out.
+    let saw = |text: &str| h.stats.log_lines().iter().any(|line| line.contains(text));
+    wait_for(|| saw("closeCode=1001"));
     let (_, second) = until_frame(&h.events);
     present(&h, &second);
-    wait_for(|| {
-        h.stats
-            .log_lines()
-            .iter()
-            .any(|line| line.starts_with("recovered after"))
-    });
+    wait_for(|| saw("recovered after"));
     assert!(h.stats.snapshot().attempts >= 4);
     let lines = h.stats.log_lines();
-    assert!(
-        lines.iter().any(|l| l.contains("closeCode=1001")),
-        "{lines:?}"
-    );
     let recovered: Vec<_> = lines
         .iter()
         .filter(|l| l.starts_with("recovered after"))

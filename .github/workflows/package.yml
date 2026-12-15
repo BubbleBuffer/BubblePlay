@@ -99,6 +99,16 @@ jobs:
           if ($crt.Count -lt 3) { throw 'The VC++ redistributable DLLs were not found on the runner.' }
           $crt | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $release -Force }
           Get-ChildItem $release | Format-Table Name, Length
+      - name: Check the release app holds no agent bridge
+        # bb_agent is started only outside release mode; the constant guard in main.dart must let the
+        # compiler drop it. The live-test-kit workflow finds the same string in its profile build.
+        shell: pwsh
+        run: |
+          $so = Get-ChildItem app/build/windows/x64/runner/Release -Recurse -Filter app.so | Select-Object -First 1
+          if (-not $so) { throw 'No app.so in the release build.' }
+          $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($so.FullName))
+          if ($text.Contains('x-bb-token')) { throw 'The release app holds the agent bridge.' }
+          Write-Host 'The release app holds no agent bridge.'
       - name: Package release ZIP
         shell: pwsh
         run: |

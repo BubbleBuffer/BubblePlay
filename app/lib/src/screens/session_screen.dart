@@ -178,6 +178,7 @@ class _SessionScreenState extends State<SessionScreen> {
       builder: (context, _) => SettingsRow(
         label: 'Follow active window',
         trailing: Toggle(
+          key: const ValueKey('session-follow-window'),
           value: controller.state?.session?.followWindow ?? false,
           semanticLabel: 'Follow active window',
           intent: (on) => ActIntent(SetFollowWindow(on)),
@@ -369,12 +370,14 @@ class _SessionScreenState extends State<SessionScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             const EdgeStripButton(
+              key: ValueKey('session-monitors'),
               icon: Ico.monitor,
               label: 'Monitors',
               menu: true,
               intent: PickDisplayIntent(),
             ),
             EdgeStripButton(
+              key: const ValueKey('session-mode'),
               icon: _session.mode == StreamMode.game
                   ? Ico.gamepad
                   : Ico.pointer,
@@ -384,6 +387,7 @@ class _SessionScreenState extends State<SessionScreen> {
             ),
             if (AppScope.of(context).isWindows)
               const EdgeStripButton(
+                key: ValueKey('session-shortcuts'),
                 icon: Ico.keyboard,
                 label: 'Shortcuts',
                 menu: true,
@@ -393,6 +397,7 @@ class _SessionScreenState extends State<SessionScreen> {
         ),
         if (_zoom.zoomed)
           EdgeStripButton(
+            key: const ValueKey('session-zoom-reset'),
             icon: Ico.zoomOut,
             label: _zoom.chip,
             intent: const ResetZoomIntent(),
@@ -407,18 +412,21 @@ class _SessionScreenState extends State<SessionScreen> {
           ),
         if (_session.clipboardPending)
           const EdgeStripButton(
+            key: ValueKey('session-copy-clipboard'),
             icon: Ico.copy,
             label: 'Copy remote clipboard',
             intent: ActIntent(CopyRemoteClipboard()),
           ),
         if (AppScope.of(context).isWindows && _session.link is Reconnecting)
           const EdgeStripButton(
+            key: ValueKey('session-retry'),
             icon: Ico.refresh,
             label: 'Retry',
             intent: ActIntent(Retry()),
           ),
         if (_session.audioControlsAvailable)
           EdgeStripButton(
+            key: const ValueKey('session-sound'),
             icon: Ico.volume,
             label: _session.audio ? 'Mute' : 'Unmute',
             selected: !_session.audio,
@@ -426,17 +434,20 @@ class _SessionScreenState extends State<SessionScreen> {
           ),
         if (AppScope.of(context).isWindows)
           EdgeStripButton(
+            key: const ValueKey('session-fullscreen'),
             icon: _fullscreen ? Ico.minimize2 : Ico.maximize,
             label: _fullscreen ? 'Exit fullscreen' : 'Fullscreen',
             selected: _fullscreen,
             intent: const ToggleFullscreenIntent(),
           ),
         const EdgeStripButton(
+          key: ValueKey('session-settings'),
           icon: Ico.slidersHorizontal,
           label: 'Settings',
           intent: OpenSessionSettingsIntent(),
         ),
         const EdgeStripButton(
+          key: ValueKey('session-leave'),
           icon: Ico.logOut,
           label: 'Leave',
           intent: ActIntent(Disconnect()),

@@ -1,0 +1,98 @@
+name: Live test kit
+
+# A Windows build of the app that an agent can operate while it runs (bb_agent, profile mode), the agent's
+# command line, and a Windows build of the relay, for testing the real app on a test machine against a
+# throwaway relay. Not a release: the bridge is compiled out of release builds (see the check in package.yml).
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/live-test-kit.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  kit:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      # Same Flutter version as app.yml and package.yml.
+      FLUTTER_VERSION: "3.47.5"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --no-self-update
+          rustup default 1.97.1
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: relay-rs -> target
+          cache-bin: "false"
+      - name: Build the relay
+        working-directory: relay-rs
+        run: cargo build --locked --release -p bp-relay-server
+      - name: Flutter SDK
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'flutter.zip'
+          Invoke-WebRequest -Uri "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_$($env:FLUTTER_VERSION)-stable.zip" -OutFile $zip
+          Expand-Archive -LiteralPath $zip -DestinationPath $env:RUNNER_TEMP -Force
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:RUNNER_TEMP 'flutter\bin')
+      - name: Build the app (profile)
+        shell: pwsh
+        working-directory: app
+        run: |
+          $ErrorActionPreference = 'Stop'
+          flutter config --no-analytics
+          flutter pub get
+          flutter build windows --profile
+          if ($LASTEXITCODE -ne 0) { throw "flutter build windows failed with $LASTEXITCODE" }
+      - name: Compile the agent command line
+        shell: pwsh
+        working-directory: app
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $config = Get-Content .dart_tool/package_config.json -Raw | ConvertFrom-Json
+          $pkg = $config.packages | Where-Object name -eq 'bb_agent'
+          $root = [Uri]::new([Uri]::new((Resolve-Path .dart_tool/package_config.json).Path), $pkg.rootUri).LocalPath
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/kit-tools" | Out-Null
+          dart compile exe (Join-Path $root 'bin/bb.dart') -o "$env:RUNNER_TEMP/kit-tools/bb.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'dart compile exe failed' }
+          Copy-Item (Join-Path $root 'tool/launch_windows.ps1') "$env:RUNNER_TEMP/kit-tools/"
+      - name: Check the profile app holds the bridge
+        # The positive control for the release check in package.yml: the same search must find the bridge here.
+        shell: pwsh
+        run: |
+          $so = Get-ChildItem app/build/windows/x64/runner/Profile -Recurse -Filter app.so | Select-Object -First 1
+          if (-not $so) { throw 'No app.so in the profile build.' }
+          $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($so.FullName))
+          if (-not $text.Contains('x-bb-token')) { throw 'The profile app does not hold the agent bridge.' }
+          Write-Host 'The profile app holds the agent bridge.'
+      - name: Assemble the kit
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $kit = Join-Path $PWD 'kit'
+          New-Item -ItemType Directory -Force "$kit/app", "$kit/relay", "$kit/tools" | Out-Null
+          Copy-Item app/build/windows/x64/runner/Profile/* "$kit/app" -Recurse -Force
+          # The VC++ runtime beside the app, as the release package does, so a clean machine can start it.
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          Get-ChildItem (Join-Path $vsPath 'VC\Redist\MSVC') -Recurse -Include vcruntime140.dll, vcruntime140_1.dll, msvcp140.dll |
+            Where-Object { $_.FullName -match '\\x64\\Microsoft\.VC\d+\.CRT\\' } |
+            ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination "$kit/app" -Force; Copy-Item -LiteralPath $_.FullName -Destination "$kit/relay" -Force }
+          Copy-Item relay-rs/target/release/bp-relay.exe "$kit/relay/"
+          Copy-Item worker/public "$kit/relay/assets" -Recurse
+          Copy-Item "$env:RUNNER_TEMP/kit-tools/*" "$kit/tools/"
+          Get-ChildItem $kit -Recurse -File | Measure-Object Length -Sum | Format-List Count, Sum
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: bubbleplay-live-test-kit
+          path: kit
+          if-no-files-found: error
+          retention-days: 7
