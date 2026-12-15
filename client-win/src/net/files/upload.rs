@@ -262,6 +262,9 @@ impl Engine {
                     self.abort_upload("unexpected").await;
                 }
                 Some((ok, error)) => {
+                    if !ok {
+                        self.save_up_instead(error.as_deref().unwrap_or("refused"));
+                    }
                     self.finish_up(ok, Some(error.as_deref().unwrap_or("refused")));
                     self.pump().await;
                 }
@@ -269,6 +272,7 @@ impl Engine {
             },
             wire::CANCEL => {
                 let reason = wire::parse_cancel(&packet.payload);
+                self.save_up_instead(reason.as_deref().unwrap_or("refused"));
                 self.finish_up(false, Some(reason.as_deref().unwrap_or("refused")));
                 self.pump().await;
             }

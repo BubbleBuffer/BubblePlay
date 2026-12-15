@@ -4,7 +4,7 @@
 
 use std::fs::File;
 
-use crate::model::files::FileState;
+use crate::model::files::{FileDirection, FilePurpose, FileState};
 
 use super::dest::Dest;
 use super::engine::Engine;
@@ -114,8 +114,64 @@ impl Engine {
         }
     }
 
+    /// The PC could not take a drop at its spot: the same files are sent to its Downloads
+    /// instead, so they arrive and are never lost. The failed rows keep the reason.
+    pub(super) fn save_instead(&mut self, batch: &str, code: &str) {
+        let lost = code.starts_with("drop-")
+            && !matches!(code, "drop-cancelled" | "drop-too-large")
+            || code == "invalid-drop";
+        if !lost
+            || !self
+                .batches
+                .get(batch)
+                .is_some_and(|b| b.dest.point().is_some())
+        {
+            return;
+        }
+        let jobs = self
+            .up
+            .iter()
+            .chain(self.offered.iter())
+            .chain(self.settling.iter())
+            .map(|active| &active.job)
+            .chain(self.ups.iter());
+        let seeds: Vec<Seed> = jobs
+            .filter(|job| job.batch == batch)
+            .map(|job| Seed {
+                row: self.shared.add_row(
+                    FileDirection::Up,
+                    job.name.clone(),
+                    job.size,
+                    FilePurpose::Save,
+                ),
+                path: job.path.clone(),
+                name: job.name.clone(),
+                size: job.size,
+                mtime_ms: job.mtime_ms,
+            })
+            .collect();
+        if !seeds.is_empty() {
+            self.start_hashing(seeds, Dest::Save);
+        }
+    }
+
+    pub(super) fn save_up_instead(&mut self, code: &str) {
+        if let Some(batch) = self.up.as_ref().map(|active| active.job.batch.clone()) {
+            self.save_instead(&batch, code);
+        }
+    }
+
     /// One file of a drop failed: the drop is one piece, so every file of it fails with it.
     pub(super) async fn fail_drop_file(&mut self, tid: u32, code: &str) {
+        let batch = self
+            .offered
+            .iter()
+            .chain(self.settling.iter())
+            .find(|a| a.tid == tid)
+            .map(|a| a.job.batch.clone());
+        if let Some(batch) = batch {
+            self.save_instead(&batch, code);
+        }
         let item = if let Some(at) = self.offered.iter().position(|a| a.tid == tid) {
             self.offered.remove(at)
         } else {
@@ -271,6 +327,39 @@ mod tests {
                 .on_upload_packet(packet(wire::ACCEPT, tids[2], &[]))
                 .await;
             assert!(engine.up.as_ref().unwrap().accepted);
+        });
+    }
+
+    #[test]
+    fn a_drop_the_pc_cannot_take_is_sent_to_its_downloads_instead() {
+        run(async {
+            let mut engine = engine_with_drop(3);
+            engine.next_upload().await;
+            let first = engine.up.as_ref().unwrap().tid;
+            engine
+                .on_upload_packet(packet(
+                    wire::CANCEL,
+                    first,
+                    b"{\"reason\":\"drop-unavailable\"}",
+                ))
+                .await;
+            assert_eq!(
+                engine.shared.rows().len(),
+                3,
+                "a Downloads row for each file of the drop"
+            );
+            // What the user stopped, or what is too large for any spot, is not sent anywhere.
+            let mut engine = engine_with_drop(2);
+            engine.next_upload().await;
+            let first = engine.up.as_ref().unwrap().tid;
+            engine
+                .on_upload_packet(packet(
+                    wire::CANCEL,
+                    first,
+                    b"{\"reason\":\"drop-cancelled\"}",
+                ))
+                .await;
+            assert!(engine.shared.rows().is_empty());
         });
     }
 

@@ -317,10 +317,7 @@ impl FileHub {
         }
         if !seeds.is_empty() {
             if matches!(dest, Dest::Drop(_)) {
-                self.note_drop(
-                    seeds.iter().map(|seed| seed.row).collect(),
-                    seeds.iter().map(|seed| seed.size).sum(),
-                );
+                self.note_drop(seeds.iter().map(|seed| seed.row).collect());
             }
             self.send(Cmd::Upload(seeds, dest));
         }
