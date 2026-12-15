@@ -598,7 +598,7 @@ async fn a_session_without_a_hook_does_not_advertise_or_route_log_messages() {
         "auth-hello caps are unchanged"
     );
     let caps = viewer_caps(&mut host, &mut pc).await;
-    assert_eq!(caps["caps"], json!([CAP_CONTROL_AEAD, CAP_DTLS_BIND]));
+    assert_eq!(caps["caps"], json!([CAP_CONTROL_AEAD, CAP_DTLS_BIND, "approval-v1"])); // auth-hello is unchanged
     pc_caps_with_logs(&mut host, &mut pc).await;
     pc.send(&mut host, contract("logs-state")).await;
     until("the unrouted kind to be rejected", || {

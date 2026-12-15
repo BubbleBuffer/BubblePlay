@@ -184,6 +184,9 @@ pub enum ClientMessage {
     Allow { id: String },
     Deny { id: String },
     SetAccess { id: String, access: AccessWire },
+    /// The answer to an `accessRequest`, the same one the popup gives.
+    AccessAllow { id: String },
+    AccessDeny { id: String },
 }
 
 /// The two values of `setAccess`. Anything else fails to decode, so the command is dropped.
@@ -203,6 +206,8 @@ impl From<ClientMessage> for DevicesCommand {
             ClientMessage::CancelPairing => Self::CancelPairing,
             ClientMessage::Allow { id } => Self::Allow(id),
             ClientMessage::Deny { id } => Self::Deny(id),
+            ClientMessage::AccessAllow { id } => Self::AccessAllow(id),
+            ClientMessage::AccessDeny { id } => Self::AccessDeny(id),
             ClientMessage::SetAccess { id, access } => Self::SetAccess(
                 id,
                 match access {
@@ -214,7 +219,7 @@ impl From<ClientMessage> for DevicesCommand {
     }
 }
 
-pub(super) const CLIENT_TYPES: [&str; 7] = [
+pub(super) const CLIENT_TYPES: [&str; 9] = [
     "open",
     "revoke",
     "startPairing",
@@ -222,4 +227,22 @@ pub(super) const CLIENT_TYPES: [&str; 7] = [
     "allow",
     "deny",
     "setAccess",
+    "accessAllow",
+    "accessDeny",
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_access_answers_decode_like_the_popups_buttons() {
+        for (line, command) in [
+            (r#"{"type":"accessAllow","id":"ABCD"}"#, DevicesCommand::AccessAllow("ABCD".into())),
+            (r#"{"type":"accessDeny","id":"ABCD"}"#, DevicesCommand::AccessDeny("ABCD".into())),
+        ] {
+            let message: ClientMessage = serde_json::from_str(line).expect(line);
+            assert_eq!(DevicesCommand::from(message), command);
+        }
+    }
+}

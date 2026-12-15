@@ -13,6 +13,8 @@ void main() {
     'pair_approved_device': contractState('pair_approved_device'),
     'pair_denied': contractState('pair_denied'),
     'pair_timed_out': contractState('pair_timed_out'),
-    'approval': contractState('approval'),
+    'approval_waiting': contractState('approval'),
+    'approval_denied': contractState('approval_denied'),
+    'approval_timed_out': contractState('approval_timed_out'),
   });
 }

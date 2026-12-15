@@ -31,6 +31,8 @@ pub struct Status {
     /// The session ended by itself; `error` is the last worker error, if any.
     pub ended: bool,
     pub error: Option<String>,
+    /// Seconds the PC has been asking its owner whether this session may start, if it does.
+    pub approval_wait: Option<u32>,
 }
 
 static PREVIEWS: OnceLock<bubbleplay_client::net::MonitorPreviews> = OnceLock::new();
@@ -190,6 +192,7 @@ mod imp {
             session: session.state(),
             ended: session.is_stopped(),
             error: session.last_error(),
+            approval_wait: bubbleplay_client::stream::approval_wait_secs(session),
         })
     }
 
