@@ -811,7 +811,7 @@ fn place(ctl: Ctl, page: Page) -> [i32; 4] {
         Ctl::Status => [16, 124, 528, 20],
         Ctl::ListFrame => [16, 150, 528, 242],
         Ctl::LvHead => [17, 151, 526, 26],
-        Ctl::ColName => [28, 156, 110, 18],
+        Ctl::ColName => [28, 156, 100, 18],
         Ctl::ColId => [130, 156, 130, 18],
         Ctl::ColSeen => [274, 156, 110, 18],
         Ctl::Empty => LIST_BODY,
