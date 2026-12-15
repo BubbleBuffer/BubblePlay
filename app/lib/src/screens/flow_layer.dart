@@ -9,6 +9,7 @@ import '../app_tokens.dart';
 import '../model/model.dart';
 import '../pairing/relay_address.dart';
 import 'home_pcs.dart';
+import 'pairing/approval_view.dart';
 import 'pairing/pair_confirm_view.dart';
 import 'pairing/pair_enter_form.dart';
 
@@ -27,6 +28,8 @@ class FlowLayer extends StatelessWidget {
     PairConfirm(outcome: Waiting(), number: 0) => 'Connecting',
     PairConfirm(outcome: Waiting()) => 'Compare the number',
     PairConfirm() => 'Add a PC',
+    Approval(outcome: Waiting()) => 'Connecting',
+    Approval(outcome: Denied() || TimedOut()) => 'Could not connect',
     Failed(:final error) => switch (error) {
       PcOffline() => 'PC not reachable',
       PcKeyChanged() => 'PC key changed',
@@ -48,6 +51,14 @@ class FlowLayer extends StatelessWidget {
     return origin == null ? pc.relay : relayDisplay(origin);
   }
 
+  /// The PC's name as Your PCs shows it; its ID when the list does not have it.
+  String _pcName(String id) {
+    for (final pc in state.pcs) {
+      if (pc.id == id) return pc.name;
+    }
+    return id;
+  }
+
   /// The step itself. The form is keyed so a new snapshot does not throw away what the person
   /// typed.
   Widget _step(AppController controller) => switch (flow) {
@@ -58,6 +69,11 @@ class FlowLayer extends StatelessWidget {
       initialRelay: _lastRelay(controller),
     ),
     final PairConfirm confirm => PairConfirmView(confirm: confirm),
+    final Approval approval
+        when approval.outcome is Waiting ||
+            approval.outcome is Denied ||
+            approval.outcome is TimedOut =>
+      ApprovalView(approval: approval, pcName: _pcName(approval.pcId)),
     final Failed failed => _FailedStep(error: failed.error),
     final Refused refused => _RefusedStep(pcId: refused.pcId),
     _ => const _UnavailableStep(),
@@ -203,8 +219,8 @@ class _PhonePane extends StatelessWidget {
   }
 }
 
-/// Approval, connecting and key rotation have no screen here: the core never raises them in this
-/// version (only the mock does), so this only stands in for them.
+/// Connecting, key rotation and the approval outcomes the core never raises have no screen here
+/// (only the mock does), so this only stands in for them.
 class _UnavailableStep extends StatelessWidget {
   const _UnavailableStep();
 

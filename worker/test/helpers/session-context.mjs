@@ -2,7 +2,7 @@
 // `sessionState`; this builds it from the fields a test sets, and keeps `sandbox.<field>` readable
 // and writable on the same object, so a test says what it means ("usingWssMedia: true").
 import vm from "node:vm";
-import { createSessionState } from "../../public/session-state.js";
+import { createSessionState, detachSignaling } from "../../public/session-state.js";
 
 const SESSION_FIELDS = Object.keys(createSessionState({ wssSelected: false }));
 
@@ -13,6 +13,8 @@ export function sessionSandbox(sandbox = {}) {
     if (Object.hasOwn(sandbox, key)) { sessionState[key] = sandbox[key]; delete sandbox[key]; }
   }
   sandbox.sessionState = sandbox.sessionState ?? sessionState;
+  sandbox.detachSignaling = sandbox.detachSignaling ?? detachSignaling;
+  sandbox.approval = sandbox.approval ?? { resume: () => null, handle() {}, forget() {} };
   sandbox.lastFrame = sandbox.lastFrame ?? { keep() {}, notePresented() {}, drop() {} };
   for (const key of SESSION_FIELDS) {
     Object.defineProperty(sandbox, key, {

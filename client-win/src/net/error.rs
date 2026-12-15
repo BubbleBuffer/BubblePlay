@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::model::ConnError;
+use crate::model::{Answerer, ConnError, Outcome};
 
 /// Errors from the net module. Transient errors never leave [`crate::net::run`];
 /// they reconnect. Only the fatal ones are returned.
@@ -114,6 +114,19 @@ pub fn classify_connect_error(text: &str) -> ConnError {
     }
 }
 
+/// Whether a failed connect is the PC's ask-first answer: its owner chose Deny, or nobody
+/// answered. Those end as their own outcome, not as a connect error.
+pub fn approval_outcome(text: &str) -> Option<Outcome> {
+    let lower = text.to_lowercase();
+    if lower.contains(&super::approval::DENIED.to_lowercase()) {
+        Some(Outcome::Denied { by: Answerer::Pc })
+    } else if lower.contains(&super::approval::TIMED_OUT.to_lowercase()) {
+        Some(Outcome::TimedOut)
+    } else {
+        None
+    }
+}
+
 impl From<super::phase2::Phase2Error> for NetError {
     fn from(error: super::phase2::Phase2Error) -> Self {
         NetError::DeviceKeys(error.to_string())
@@ -148,5 +161,21 @@ mod tests {
         for (text, want) in cases {
             assert_eq!(classify_connect_error(&text), want, "{text}");
         }
+    }
+
+    /// The owner's Deny and a silent PC come out of the session as the errors the app reads back
+    /// as `Denied` and `TimedOut`; a plain failure is neither.
+    #[test]
+    fn the_pcs_ask_first_answers_land_in_their_own_outcome() {
+        let denied = NetError::DeviceKeys(super::super::approval::DENIED.into());
+        let silent = NetError::DeviceKeys(super::super::approval::TIMED_OUT.into());
+        assert!(denied.is_fatal() && silent.is_fatal(), "no reconnect after an answer");
+        assert_eq!(
+            approval_outcome(&format!("network: {denied}")),
+            Some(Outcome::Denied { by: Answerer::Pc })
+        );
+        assert_eq!(approval_outcome(&silent.to_string()), Some(Outcome::TimedOut));
+        assert_eq!(approval_outcome(&NetError::Socket("reset".into()).to_string()), None);
+        assert!(matches!(classify_connect_error(&denied.to_string()), ConnError::Other { .. }));
     }
 }

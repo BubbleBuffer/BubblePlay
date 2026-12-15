@@ -64,6 +64,9 @@ struct Inner {
     pair_generation: u64,
     /// When the pairing wait began, for `waiting_secs`.
     pair_started: Option<Instant>,
+    /// The session while its PC asks its owner (ask-first access): the stream runs, the snapshot
+    /// shows the waiting panel instead, and the session comes back when the PC allows it.
+    waiting_session: Option<Session>,
 }
 
 pub struct AppBackend {
@@ -101,6 +104,7 @@ impl AppBackend {
             import_pending: None,
             pair_generation: 0,
             pair_started: None,
+            waiting_session: None,
         };
         inner.state.this_device.key_path = paths.keys.path().display().to_string();
         load_key(&paths, &mut inner);
@@ -335,7 +339,9 @@ impl AppBackend {
             // the host app picks key files and calls ImportKeyText / export_key itself.
             // A failed connect starts again; in a live session the wait before the next attempt ends.
             Action::Retry => match inner.state.flow.clone() {
-                Some(Flow::Failed { pc_id, .. }) => self.connect(inner, &pc_id),
+                Some(Flow::Failed { pc_id, .. } | Flow::Approval { pc_id, .. }) => {
+                    self.connect(inner, &pc_id)
+                }
                 _ => {
                     stream_host::act(Action::Retry);
                 }
@@ -505,6 +511,12 @@ impl AppBackend {
                 inner.import_pending = None;
                 inner.state.flow = Some(Flow::Enroll(EnrollStep::Choose));
             }
+            // Cancel while the PC asks: the stream ends, and with it the PC's popup (`bye`).
+            Some(Flow::Approval { .. }) if inner.waiting_session.is_some() => {
+                stream_host::stop();
+                inner.waiting_session = None;
+                inner.state.flow = None;
+            }
             Some(Flow::PairConfirm { .. }) | Some(Flow::Approval { .. }) => {
                 inner.pair_generation += 1;
                 inner.pair_started = None;
@@ -606,10 +618,32 @@ impl AppBackend {
         let Some(status) = stream_host::status() else {
             return;
         };
-        let Some(current) = inner.state.session.clone() else {
+        let Some(current) = inner
+            .state
+            .session
+            .clone()
+            .or_else(|| inner.waiting_session.clone())
+        else {
             stream_host::stop();
             return;
         };
+        // The PC asks its owner: the panel stands in for the session until it answers.
+        if let Some(waiting_secs) = status.approval_wait.filter(|_| !status.ended) {
+            inner.state.session = None;
+            inner.state.flow = Some(Flow::Approval {
+                pc_id: current.pc_id.clone(),
+                waiting_secs,
+                outcome: Outcome::Waiting,
+            });
+            inner.waiting_session = Some(current);
+            return;
+        }
+        if inner.waiting_session.take().is_some() {
+            inner.state.session = Some(current.clone());
+            if matches!(inner.state.flow, Some(Flow::Approval { .. })) {
+                inner.state.flow = None;
+            }
+        }
         if status.ended {
             stream_host::stop();
             inner.state.session = None;
@@ -637,6 +671,14 @@ impl AppBackend {
                     pc_id: pc_id.to_owned(),
                 },
             )
+        } else if let Some(outcome) = net::approval_outcome(text) {
+            // The PC's owner said no, or nobody answered: its own panel, not a connect error.
+            let flow = Flow::Approval {
+                pc_id: pc_id.to_owned(),
+                waiting_secs: 0,
+                outcome,
+            };
+            (None, flow)
         } else {
             let error = net::classify_connect_error(text);
             let problem = match &error {

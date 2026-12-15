@@ -21,6 +21,8 @@ internal enum class SessionProblem(val resource: String, val text: String) {
     AUTH_TIMEOUT("session_auth_timeout", "This PC is not reachable."),
     CONTROL_FAILED("session_control_failed", "The encrypted control channel failed a check, so the session ended."),
     CAP_REFUSED("session_cap_refused", "The PC refused this viewer: %s"),
+    APPROVAL_DENIED("session_approval_denied", "The owner of the PC said no to this connection."),
+    APPROVAL_TIMEOUT("session_approval_timeout", "Nobody at the PC answered in time."),
     AUTH_FAILED("session_auth_failed", "The PC's device-key authentication failed. Pair again at the PC to reconnect."),
     RELAY_ERROR("session_relay_error", "The relay refused the connection: %s"),
     ;
@@ -105,6 +107,8 @@ internal class SessionWire(
     private val deviceName: String,
     private val send: (String) -> Boolean,
     private val random: AuthRandom = AuthRandom.secure(),
+    /** The resume token of this session's last owner Allow, for an automatic reconnect's first caps. */
+    private val resume: String? = null,
 ) : AutoCloseable {
     private enum class State { NEW, CHALLENGE, ADMISSION, AUTH, READY, CLOSED }
     private var state = State.NEW
@@ -113,11 +117,16 @@ internal class SessionWire(
     private var firstPcControl = true
     var admitted = false
         private set
+    private val gate = ApprovalGate()
+
+    /** The PC let this connection in: it may send more than caps, ping and bye. */
+    val approvalOpen: Boolean @Synchronized get() = gate.open
 
     sealed class Event {
         data class Admitted(val hello: HelloOk) : Event()
         object Authenticated : Event()
         data class Endpoint(val text: String) : Event()
+        data class Approval(val state: ApprovalState) : Event()
         data class Cursor(val bytes: ByteArray) : Event()
         data class Relay(val text: String) : Event()
         data class Failed(val problem: SessionProblem, val detail: String? = null) : Event()
@@ -138,12 +147,16 @@ internal class SessionWire(
         val type = AuthJson.parseObject(text)["type"] as? String ?: return false
         if (state != State.READY) return false
         if (type == "ping" || type == "pong") return send(text)
+        if (!gate.mayLeave(type)) return false
         return send(channel!!.seal(type, text.toByteArray(Charsets.UTF_8)))
     }
 
     @Synchronized
     fun sendInput(bytes: ByteArray): Boolean =
-        state == State.READY && send(channel!!.seal(CtlChannel.KIND_INPUT, bytes))
+        state == State.READY && gate.open && send(channel!!.seal(CtlChannel.KIND_INPUT, bytes))
+
+    /** The viewer leaves on purpose (disconnect or cancel): the PC drops any resume token. Sent whatever the gate says. */
+    fun bye(): Boolean = try { sendJson("""{"type":"bye"}""") } catch (_: Exception) { false }
 
     /** Called by the runner's 10-second auth-host timer; late timers cannot end a ready session. */
     @Synchronized
@@ -188,8 +201,7 @@ internal class SessionWire(
                             auth = null
                             state = State.READY
                             // The caps/name message must precede all application control and input.
-                            if (!sendJson(AuthJson.write(linkedMapOf("type" to "caps", "caps" to listOf(CtlChannel.CAP, CtlPassThrough.CAP, MonitorPreviews.CAP),
-                                "name" to cleanDeviceName(deviceName))))) return disconnected()
+                            if (!sendJson(AuthJson.write(viewerCaps()))) return disconnected()
                             Event.Authenticated
                         }
                         is AuthEvent.Failed -> fail(if (event.reason == AuthFailure.PC_KEY_CHANGED)
@@ -212,6 +224,11 @@ internal class SessionWire(
                     }
                     if (firstPcControl && opened.kind != CtlChannel.KIND_CAPS) return fail(SessionProblem.CONTROL_FAILED)
                     firstPcControl = false
+                    if (opened.kind == CtlChannel.KIND_CAPS) gate.onPcCaps(capsOf(opened.text()))
+                    if (opened.kind == KIND_APPROVAL) {
+                        val state = ApprovalState.parse(opened.text())
+                        return if (state != null && gate.onApproval(state)) Event.Approval(state) else Event.Ignored
+                    }
                     if (opened.kind == CtlChannel.KIND_CURSOR) Event.Cursor(opened.plaintext)
                     else if (opened.kind == CtlChannel.KIND_INPUT) fail(SessionProblem.CONTROL_FAILED)
                     else Event.Endpoint(opened.text())
@@ -227,6 +244,16 @@ internal class SessionWire(
             fail(if (state == State.READY) SessionProblem.CONTROL_FAILED else SessionProblem.AUTH_FAILED)
         }
     }
+
+    /** The viewer's first ctl message: its caps and name, and the resume token when it holds one. */
+    private fun viewerCaps(): Map<String, Any> = linkedMapOf<String, Any>(
+        "type" to "caps",
+        "caps" to listOf(CtlChannel.CAP, CtlPassThrough.CAP, MonitorPreviews.CAP, ApprovalState.CAP),
+        "name" to cleanDeviceName(deviceName),
+    ).also { if (resume != null) it["resume"] = resume }
+
+    private fun capsOf(text: String): List<String> =
+        try { (AuthJson.parseObject(text)["caps"] as? List<*>)?.filterIsInstance<String>().orEmpty() } catch (_: Exception) { emptyList() }
 
     @Synchronized
     private fun fail(problem: SessionProblem, detail: String? = null): Event.Failed {
@@ -248,6 +275,8 @@ internal class SessionWire(
     }
 
     companion object {
+        private const val KIND_APPROVAL = "approval"
+
         fun cleanDeviceName(name: String): String = name.filterNot { Character.isISOControl(it) }.take(64)
             .let { if (it.lastOrNull()?.isHighSurrogate() == true) it.dropLast(1) else it }
     }

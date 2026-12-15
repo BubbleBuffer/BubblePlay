@@ -258,6 +258,8 @@ jobs:
       # Read by the nvidia-video-codec-sdk build script. Set for every step, because
       # clippy and fmt run cargo from the repo root, which skips host/.cargo/config.toml.
       NVIDIA_VIDEO_CODEC_SDK_PATH: ${{ github.workspace }}/host/sdk-stub/
+      # The host's window screenshot tests (Devices window, access popup) write their images here.
+      BP_SCREENSHOT_DIR: ${{ github.workspace }}/host-screenshots
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -360,6 +362,16 @@ jobs:
       - name: Clippy ratchet
         if: ${{ !cancelled() }}
         run: node tools/lint/gates.mjs clippy host -- --offline
+      - name: Upload host screenshots
+        if: always()
+        # A full artifact storage quota must not fail the checks.
+        continue-on-error: true
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: host-screenshots
+          path: host-screenshots/
+          if-no-files-found: warn
+          retention-days: 14
 
   client-win:
     name: Windows client checks (windows-latest)

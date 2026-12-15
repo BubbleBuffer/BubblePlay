@@ -9,6 +9,7 @@ import de.bubblebuffer.bubbleplay.log.BpLog
 import de.bubblebuffer.bubbleplay.log.CtlPassThrough
 import de.bubblebuffer.bubbleplay.log.LogLevel
 import de.bubblebuffer.bubbleplay.log.withTestLog
+import de.bubblebuffer.bubbleplay.net.ApprovalState
 import de.bubblebuffer.bubbleplay.net.MonitorPreviews
 import de.bubblebuffer.bubbleplay.net.SessionWire
 import okhttp3.OkHttpClient
@@ -130,7 +131,7 @@ class LogUploadE2eTest {
         val rig = Rig()
         val conn = rig.connect()
         assertEquals(listOf(CtlChannel.CAP, CtlPassThrough.CAP, MonitorPreviews.CAP), conn.handshake.viewerCaps)
-        assertEquals(listOf(CtlChannel.CAP, CtlPassThrough.CAP, MonitorPreviews.CAP), conn.ctlCaps)
+        assertEquals(listOf(CtlChannel.CAP, CtlPassThrough.CAP, MonitorPreviews.CAP, ApprovalState.CAP), conn.ctlCaps)
         assertEquals(contract.getString("capability"), CtlPassThrough.CAP)
     }
 

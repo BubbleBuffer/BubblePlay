@@ -301,6 +301,19 @@ fn states() -> BTreeMap<&'static str, AppState> {
             outcome: Outcome::Waiting,
         }),
     );
+    for (name, outcome) in [
+        ("approval_denied", Outcome::Denied { by: Answerer::Pc }),
+        ("approval_timed_out", Outcome::TimedOut),
+    ] {
+        put(
+            name,
+            with_flow(Flow::Approval {
+                pc_id: "77VH-7M56-8GJK-Y12J".into(),
+                waiting_secs: 0,
+                outcome,
+            }),
+        );
+    }
     put(
         "connecting",
         with_flow(Flow::Connecting {

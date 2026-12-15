@@ -38,57 +38,8 @@ pub(crate) const FAKE_NONCE: [u8; 32] = [0x5a; 32];
 /// The media ticket in the fake relay's `/ws` hello-ok (32 bytes of base64url).
 pub(crate) const FAKE_TICKET: &str = "4OHi4-Tl5ufo6err7O3u7_Dx8vP09fb3-Pn6-_z9_v8";
 
-/// What one accepted connection does. Connections use scenarios in order; the
-/// last one repeats.
-#[derive(Clone, Default)]
-pub(crate) struct Scenario {
-    /// `mediaEpoch` sent in the `/ws` hello-ok.
-    pub epoch: String,
-    /// Answer the `/ws` hello with `{"type":"error","message":...}` and close.
-    pub signal_error: Option<String>,
-    /// Refuse the WebSocket upgrade with this HTTP status.
-    pub refuse: Option<u16>,
-    /// Stop answering on `/ws` after hello-ok, keeping the socket open.
-    pub signal_silent: bool,
-    /// Refuse the viewer after its proof (close 1008, as for a key not admitted).
-    pub refuse_viewer: bool,
-    /// Value of `present` in the `media-peer` sent after the media hello-ok.
-    pub host_present: bool,
-    /// Sent on `/media-ws`, in order, after the media hello-ok and `media-peer`.
-    pub media: Vec<Step>,
-    /// Stop answering on `/media-ws` after `media`, keeping the socket open.
-    pub media_silent: bool,
-    /// The PC never answers `auth-hello`.
-    pub no_auth_host: bool,
-    /// The PC's caps in its first `ctl` message; `None` sends both mandatory caps.
-    pub pc_caps: Option<Vec<String>>,
-    /// The PC answers the viewer's caps with a `ctl` error (`code`, `message`) instead.
-    pub pc_error: Option<(String, String)>,
-    /// A pairing hello (with `pair`) gets a pairing-mode `hello-ok`; then the PC sends its
-    /// `pair-proof` for this code, followed by `pair-done` (true) or `pair-denied` (false).
-    pub pair: Option<(String, bool)>,
-    /// Close `/ws` with this code once the viewer sent its first-frame request (it is
-    /// then in its session loop).
-    pub close_in_session: Option<u16>,
-    /// The PC skips one `ctl` sequence number before its first message (a seq gap).
-    pub pc_ctl_gap: bool,
-}
-
-impl Scenario {
-    pub(crate) fn new(epoch: &str) -> Self {
-        Self {
-            epoch: epoch.to_owned(),
-            ..Self::default()
-        }
-    }
-}
-
-#[derive(Clone)]
-pub(crate) enum Step {
-    Binary(Vec<u8>),
-    Text(String),
-    Pause(Duration),
-}
+mod scenario;
+pub(crate) use scenario::{Scenario, Step};
 
 /// What the relay saw from the client.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -512,6 +463,30 @@ async fn serve_signal(mut ws: ServerSocket, scenario: Scenario, origin: &str, lo
                 .expect("seal");
         }
         send_ctl(&mut ws, &mut pc, first).await;
+        for step in &scenario.pc_after_caps {
+            match step {
+                Step::Text(text) => {
+                    if let Ok(value) = serde_json::from_str(text) {
+                        send_ctl(&mut ws, &mut pc, value).await;
+                    }
+                }
+                Step::Pause(wait) => {
+                    let until = tokio::time::Instant::now() + *wait;
+                    while let Ok(read) =
+                        tokio::time::timeout_at(until, read_signal(&mut ws, &mut pc, &log)).await
+                    {
+                        match read {
+                            Some(text) if message_type(&text).as_deref() == Some("ping") => {
+                                send_json(&mut ws, json!({ "type": "pong" })).await;
+                            }
+                            Some(_) => {}
+                            None => return,
+                        }
+                    }
+                }
+                Step::Binary(_) => {}
+            }
+        }
         if let Some(code) = scenario.close_in_session {
             // Once the viewer is in its session loop (its first-frame request).
             while let Some(text) = read_signal(&mut ws, &mut pc, &log).await {

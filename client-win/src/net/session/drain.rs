@@ -118,3 +118,22 @@ impl Session {
         }
     }
 }
+
+/// Log and feedback messages go last: a loop turn that wrote or still holds control or input
+/// work writes none. Video recovery (a pending keyframe request) never silences the log.
+pub(super) fn logs_may_drain(controls_sent: bool, input_busy: bool) -> bool {
+    !(controls_sent || input_busy)
+}
+
+#[cfg(test)]
+mod log_priority_tests {
+    use super::logs_may_drain;
+
+    #[test]
+    fn control_and_input_work_hold_logs_back_but_video_recovery_does_not() {
+        assert!(logs_may_drain(false, false));
+        assert!(!logs_may_drain(true, false));
+        assert!(!logs_may_drain(false, true));
+        assert!(!logs_may_drain(true, true));
+    }
+}

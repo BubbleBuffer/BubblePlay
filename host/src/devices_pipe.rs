@@ -26,9 +26,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
-use serde::{Deserialize, Serialize};
 use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
     LocalFree, ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, HANDLE,
@@ -56,7 +55,7 @@ use windows::Win32::System::Threading::{
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use zeroize::Zeroizing;
 
-use crate::devices_ui_api::{DeviceRow, DevicesCommand, DevicesEvent, DevicesUi, StdinRequest};
+use crate::devices_ui_api::{DevicesCommand, DevicesEvent, DevicesUi, StdinRequest};
 
 /// Protocol version sent in `hello`.
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -79,180 +78,8 @@ const PIPE_BUFFER: u32 = 16 * 1024;
 /// How long an `openFeedback` sent with no client connected waits for one.
 const FEEDBACK_REPLAY_WINDOW: Duration = Duration::from_secs(30);
 
-// ---------------------------------------------------------------------------
-// Wire types
-// ---------------------------------------------------------------------------
-
-/// One device of a `list` message.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WireDevice<'a> {
-    pub id: &'a str,
-    pub name: &'a str,
-    pub last_seen: Option<&'a str>,
-    pub connected: bool,
-}
-
-impl<'a> From<&'a DeviceRow> for WireDevice<'a> {
-    fn from(row: &'a DeviceRow) -> Self {
-        Self {
-            id: &row.id,
-            name: &row.name,
-            last_seen: row.last_seen.as_deref(),
-            connected: row.connected,
-        }
-    }
-}
-
-/// Server to client. Deliberately no `Debug` derive: the manual impl prints
-/// only the message type.
-#[derive(Serialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum ServerMessage<'a> {
-    #[serde(rename_all = "camelCase")]
-    Hello {
-        protocol: u32,
-        pc_name: &'a str,
-        pc_id: &'a str,
-        relay_origin: &'a str,
-        relay_online: bool,
-    },
-    Relay {
-        online: bool,
-    },
-    List {
-        devices: Vec<WireDevice<'a>>,
-    },
-    #[serde(rename_all = "camelCase")]
-    PairWaiting {
-        code_display: &'a str,
-        qr_uri: &'a str,
-        pc_id: &'a str,
-        expires_at_ms: u64,
-    },
-    PairExpired,
-    PairStopped,
-    PairFailed,
-    PairDenied,
-    #[serde(rename_all = "camelCase")]
-    PairRequest {
-        id: &'a str,
-        name: &'a str,
-        sas_display: &'a str,
-    },
-    PairDone {
-        id: &'a str,
-        name: &'a str,
-    },
-    SaveError {
-        message: &'a str,
-    },
-    Show,
-    OpenFeedback,
-}
-
-impl ServerMessage<'_> {
-    /// The `type` value, safe to log.
-    pub fn kind(&self) -> &'static str {
-        match self {
-            Self::Hello { .. } => "hello",
-            Self::Relay { .. } => "relay",
-            Self::List { .. } => "list",
-            Self::PairWaiting { .. } => "pairWaiting",
-            Self::PairExpired => "pairExpired",
-            Self::PairStopped => "pairStopped",
-            Self::PairFailed => "pairFailed",
-            Self::PairDenied => "pairDenied",
-            Self::PairRequest { .. } => "pairRequest",
-            Self::PairDone { .. } => "pairDone",
-            Self::SaveError { .. } => "saveError",
-            Self::Show => "show",
-            Self::OpenFeedback => "openFeedback",
-        }
-    }
-}
-
-impl fmt::Debug for ServerMessage<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "ServerMessage({})", self.kind())
-    }
-}
-
-fn unix_ms(time: SystemTime) -> u64 {
-    time.duration_since(SystemTime::UNIX_EPOCH)
-        .map(|elapsed| u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX))
-        .unwrap_or(0)
-}
-
-impl<'a> From<&'a DevicesEvent> for ServerMessage<'a> {
-    fn from(event: &'a DevicesEvent) -> Self {
-        match event {
-            DevicesEvent::List(rows) => Self::List {
-                devices: rows.iter().map(WireDevice::from).collect(),
-            },
-            DevicesEvent::PairWaiting {
-                code_display,
-                qr_uri,
-                pc_id,
-                expires_at,
-            } => Self::PairWaiting {
-                code_display,
-                qr_uri,
-                pc_id,
-                expires_at_ms: unix_ms(*expires_at),
-            },
-            DevicesEvent::PairExpired => Self::PairExpired,
-            DevicesEvent::PairStopped => Self::PairStopped,
-            DevicesEvent::PairFailed => Self::PairFailed,
-            DevicesEvent::PairDenied => Self::PairDenied,
-            DevicesEvent::PairRequest {
-                id,
-                name,
-                sas_display,
-            } => Self::PairRequest {
-                id,
-                name,
-                sas_display,
-            },
-            DevicesEvent::PairDone { id, name } => Self::PairDone { id, name },
-            DevicesEvent::SaveError(message) => Self::SaveError { message },
-        }
-    }
-}
-
-/// Client to server.
-#[derive(Debug, Deserialize, PartialEq, Eq)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum ClientMessage {
-    Open,
-    Revoke { id: String },
-    StartPairing,
-    CancelPairing,
-    Allow { id: String },
-    Deny { id: String },
-}
-
-impl From<ClientMessage> for DevicesCommand {
-    fn from(message: ClientMessage) -> Self {
-        match message {
-            ClientMessage::Open => Self::Open,
-            ClientMessage::Revoke { id } => Self::Revoke(id),
-            ClientMessage::StartPairing => Self::StartPairing,
-            ClientMessage::CancelPairing => Self::CancelPairing,
-            ClientMessage::Allow { id } => Self::Allow(id),
-            ClientMessage::Deny { id } => Self::Deny(id),
-        }
-    }
-}
-
-const CLIENT_TYPES: [&str; 6] = [
-    "open",
-    "revoke",
-    "startPairing",
-    "cancelPairing",
-    "allow",
-    "deny",
-];
+mod wire;
+pub use wire::*;
 
 // ---------------------------------------------------------------------------
 // Line codec
@@ -826,7 +653,9 @@ impl DevicesUi for DevicesPipeHandle {
             | DevicesEvent::PairFailed
             | DevicesEvent::PairDenied
             | DevicesEvent::PairDone { .. } => state.pairing = Pairing::None,
-            DevicesEvent::SaveError(_) => {}
+            DevicesEvent::SaveError(_)
+            | DevicesEvent::AccessRequest { .. }
+            | DevicesEvent::AccessEnded { .. } => {}
         }
         self.shared.broadcast(&mut state, &line);
     }
@@ -1140,8 +969,9 @@ pub fn route_stdin_requests(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::devices_ui_api::DeviceRow;
     use std::sync::mpsc;
-    use std::time::Instant;
+    use std::time::{Instant, SystemTime};
     use windows::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE};
     use windows::Win32::Security::Authorization::{GetSecurityInfo, SE_KERNEL_OBJECT};
     use windows::Win32::Security::{
@@ -1180,12 +1010,14 @@ mod tests {
                 name: "Pixel \"8\"".into(),
                 last_seen: Some("2026-10-30T12:00:00Z".into()),
                 connected: true,
+                access: crate::devices_ui_api::Access::Open,
             },
             DeviceRow {
                 id: "ABCD".into(),
                 name: "Laptop".into(),
                 last_seen: None,
                 connected: false,
+                access: crate::devices_ui_api::Access::Ask,
             },
         ])
     }
@@ -1220,7 +1052,7 @@ mod tests {
         );
         assert_eq!(
             event_text(&list()),
-            r#"{"type":"list","devices":[{"id":"47Z3-3QX1-AJH6-2RKB","name":"Pixel \"8\"","lastSeen":"2026-10-30T12:00:00Z","connected":true},{"id":"ABCD","name":"Laptop","lastSeen":null,"connected":false}]}"#
+            r#"{"type":"list","devices":[{"id":"47Z3-3QX1-AJH6-2RKB","name":"Pixel \"8\"","lastSeen":"2026-10-30T12:00:00Z","connected":true,"access":"open"},{"id":"ABCD","name":"Laptop","lastSeen":null,"connected":false,"access":"ask"}]}"#
         );
         assert_eq!(
             event_text(&DevicesEvent::List(Vec::new())),
@@ -1288,7 +1120,7 @@ mod tests {
 
     #[test]
     fn every_client_command_decodes() {
-        let cases: [(&str, DevicesCommand); 6] = [
+        let cases: [(&str, DevicesCommand); 8] = [
             (r#"{"type":"open"}"#, DevicesCommand::Open),
             (
                 r#"{"type":"revoke","id":"ABCD"}"#,
@@ -1303,6 +1135,14 @@ mod tests {
             (
                 r#" {"type":"deny","id":"ABCD","extra":1} "#,
                 DevicesCommand::Deny("ABCD".into()),
+            ),
+            (
+                r#"{"type":"setAccess","id":"ABCD","access":"ask"}"#,
+                DevicesCommand::SetAccess("ABCD".into(), crate::devices_ui_api::Access::Ask),
+            ),
+            (
+                r#"{"type":"setAccess","id":"ABCD","access":"open"}"#,
+                DevicesCommand::SetAccess("ABCD".into(), crate::devices_ui_api::Access::Open),
             ),
         ];
         for (line, command) in cases {

@@ -46,6 +46,17 @@ class RevokeDeviceIntent extends ValueIntent {
   List<Object?> get props => [deviceId];
 }
 
+/// Sets whether the PC asks its owner each time a paired device connects.
+class SetDeviceAskFirstIntent extends ValueIntent {
+  const SetDeviceAskFirstIntent(this.deviceId, this.ask);
+
+  final String deviceId;
+  final bool ask;
+
+  @override
+  List<Object?> get props => [deviceId, ask];
+}
+
 /// Copies the pairing link (the one the QR code carries) and says so.
 class CopyPairingLinkIntent extends Intent {
   const CopyPairingLinkIntent();
