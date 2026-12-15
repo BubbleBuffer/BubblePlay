@@ -40,9 +40,6 @@ pub type Over = Box<dyn Fn(&Drag, f64, f64) -> bool>;
 /// Files were let go at a client point: whether they were taken.
 pub type Dropped = Box<dyn Fn(Vec<PathBuf>, f64, f64) -> bool>;
 
-/// How long the view stays still after a drop while the PC checks it.
-const DROP_SETTLE: std::time::Duration = std::time::Duration::from_secs(2);
-
 /// How a drag over the window ended.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum DragEnd {
@@ -50,7 +47,7 @@ pub enum DragEnd {
     Left,
     /// It is ending in a drop that is about to be handled: the veil goes, the view stays.
     Dropping,
-    /// The drop was handed on: the PC is still checking the view it was dropped on.
+    /// The drop was sent: the PC checks the view once, on the offer, and keeps the point.
     Dropped,
 }
 
@@ -323,17 +320,8 @@ impl StreamSession {
     /// The drag left or ended: the veil goes and the host is told to stop showing the spot.
     pub fn drag_end(&self, end: DragEnd) {
         match end {
-            DragEnd::Left => self.input_link.cursor_feed().hold_drag(false),
+            DragEnd::Left | DragEnd::Dropped => self.input_link.cursor_feed().hold_drag(false),
             DragEnd::Dropping => {}
-            DragEnd::Dropped => {
-                // The PC checks the view the files were dropped on after it has staged them, so
-                // the view is let go only once that is done.
-                let feed = self.input_link.cursor_feed().clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(DROP_SETTLE);
-                    feed.hold_drag(false);
-                });
-            }
         }
         let files = self.handles.controls.live().files();
         files.set_drag(None);

@@ -30,9 +30,78 @@ pub fn drop_media_binding<'a>(
     }
 }
 
+/// The stream a drop is checked against: whether it is up, its epoch, the media generation and
+/// the viewport revision now.
+pub struct DropStream<'a> {
+    pub ready: bool,
+    pub epoch: Option<&'a str>,
+    pub generation: u32,
+    pub revision: u32,
+}
+
+/// Why a drop is refused, or `None`. The view the point was taken in is checked once, when the
+/// drop is offered (`offered`): the point is a fixed place on the desktop from then on, so a view
+/// that moves while the files are staged does not matter, however long that takes. Later checks
+/// (`offered` false) only look at the stream and the desktop.
+pub fn drop_rejection(
+    stream: &DropStream<'_>,
+    desktop: bool,
+    epoch: &str,
+    generation: u32,
+    revision: u32,
+    offered: bool,
+) -> Option<&'static str> {
+    if !desktop {
+        Some("drop-desktop-unavailable")
+    } else if !stream.ready || stream.epoch != Some(epoch) {
+        Some("drop-not-ready")
+    } else if offered && (generation != stream.generation || revision != stream.revision) {
+        Some("drop-stale-view")
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_drop_offered_in_an_outdated_view_is_refused_and_one_whose_view_moved_later_goes_on() {
+        let epoch = "0123456789abcdef0123456789abcdef";
+        let now = DropStream {
+            ready: true,
+            epoch: Some(epoch),
+            generation: 7,
+            revision: 5,
+        };
+        assert_eq!(
+            drop_rejection(&now, true, epoch, 7, 4, true),
+            Some("drop-stale-view")
+        );
+        assert_eq!(
+            drop_rejection(&now, true, epoch, 6, 5, true),
+            Some("drop-stale-view")
+        );
+        assert_eq!(drop_rejection(&now, true, epoch, 7, 5, true), None);
+        // Staging takes a while and the view moves on: the offer was fine, so the drop goes on.
+        let later = DropStream {
+            ready: true,
+            epoch: Some(epoch),
+            generation: 9,
+            revision: 8,
+        };
+        assert_eq!(drop_rejection(&later, true, epoch, 7, 5, false), None);
+        // A stream that is gone still ends it.
+        let gone = DropStream {
+            ready: false,
+            ..later
+        };
+        assert_eq!(
+            drop_rejection(&gone, true, epoch, 7, 5, false),
+            Some("drop-not-ready")
+        );
+    }
 
     #[test]
     fn webrtc_route_binds_to_the_viewer_epoch_and_wss_keeps_its_own() {

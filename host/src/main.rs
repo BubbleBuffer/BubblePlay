@@ -528,6 +528,8 @@ struct PendingNativeDrop {
     since: Instant,
     target: Option<bubbleplay_host::native_file_drop::NativeDropTarget>,
     input: Option<bubbleplay_host::native_file_drop::NativeDropInputGuard>,
+    /// Where the drop lands on the desktop, fixed when it was offered.
+    point: POINT,
 }
 impl PendingNativeDrop {
     fn note_input(&mut self, data: &[u8]) -> bool {
@@ -566,18 +568,23 @@ fn native_drop_view_rejection(
     view: &NativeDropView<'_>,
     desktop: bool,
     request: &bubbleplay_host::native_file_drop::NativeDropRequest,
+    offered: bool,
 ) -> Option<&'static str> {
-    if !desktop {
-        Some("drop-desktop-unavailable")
-    } else if !view.ready || view.epoch != Some(request.epoch.as_str()) {
-        Some("drop-not-ready")
-    } else if request.point.generation != view.generation
-        || request.point.viewport_revision != view.revision
-    {
-        Some("drop-stale-view")
-    } else {
-        None
-    }
+    let stream = bubbleplay_host::drop_binding::DropStream {
+        ready: view.ready,
+        epoch: view.epoch,
+        generation: view.generation,
+        revision: view.revision,
+    };
+    let point = request.point;
+    bubbleplay_host::drop_binding::drop_rejection(
+        &stream,
+        desktop,
+        request.epoch.as_str(),
+        point.generation,
+        point.viewport_revision,
+        offered,
+    )
 }
 
 fn main() -> Result<()> {
@@ -2762,11 +2769,12 @@ fn run_serve(
                     request.reject("busy");
                     continue;
                 }
-                if let Some(reason) = native_drop_view_rejection(&view, desktop, &request) {
+                if let Some(reason) = native_drop_view_rejection(&view, desktop, &request, true) {
                     request.reject(reason);
                     info!(reason, "native file drop rejected");
                     continue;
                 }
+                // The point is a fixed place on the desktop from here on, whatever the view does.
                 let point = native_drop_pixel(request.point.x, request.point.y, capture.region());
                 let target = if request.preparation_required() {
                     match bubbleplay_host::native_file_drop::NativeDropTarget::capture(point) {
@@ -2792,11 +2800,12 @@ fn run_serve(
                     since: Instant::now(),
                     target,
                     input: None,
+                    point,
                 });
             }
             if let Some(mut pending) = pending_native_drop.take() {
                 let mut reason =
-                    native_drop_view_rejection(&view, desktop, &pending.request).map(str::to_owned);
+                    native_drop_view_rejection(&view, desktop, &pending.request, false).map(str::to_owned);
                 let preparation = pending.request.preparation_status();
                 if let Err(error) = &preparation {
                     reason.get_or_insert_with(|| error.clone());
@@ -2837,11 +2846,7 @@ fn run_serve(
                     pending.request.reject(&reason);
                     info!(%reason, "prepared native file drop cancelled");
                 } else if preview_finished && input_ready && preparation == Ok(true) {
-                    let point = native_drop_pixel(
-                        pending.request.point.x,
-                        pending.request.point.y,
-                        capture.region(),
-                    );
+                    let point = pending.point;
                     let started = if let Some(target) = pending.target {
                         info!(
                             elapsed_ms = pending.since.elapsed().as_millis() as u64,
