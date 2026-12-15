@@ -4,6 +4,7 @@ name: Package
 # uninstall scenarios on the disposable hosted runner. Not a release (release.yml does that).
 on:
   workflow_dispatch:
+  workflow_call:
   pull_request:
     paths:
       - ".github/workflows/package.yml"

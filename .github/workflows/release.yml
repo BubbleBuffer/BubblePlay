@@ -1,0 +1,98 @@
+name: Release
+
+# Builds a release from a version tag and leaves it as a DRAFT: nothing is public until the owner reviews the
+# draft and presses Publish. The tag must be vX.Y.Z[-pre.N] and equal "v" + the VERSION file, and its commit must
+# be on master. The update manifest is signed with the release key held in the GitHub environment "release"
+# (secret BP_UPDATE_SIGNING_KEY; variables BP_UPDATE_KEY_ID and BP_UPDATE_PUBLIC_KEY). Without the key the
+# workflow fails before it creates anything.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  check-tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Tag matches VERSION and master
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "Tag $GITHUB_REF_NAME does not equal v$version (VERSION file)."; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/master || { echo "Tag commit is not on master."; exit 1; }
+
+  package:
+    needs: check-tag
+    uses: ./.github/workflows/package.yml
+
+  draft:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: write
+    env:
+      BP_UPDATE_SIGNING_KEY: ${{ secrets.BP_UPDATE_SIGNING_KEY }}
+      BP_UPDATE_KEY_ID: ${{ vars.BP_UPDATE_KEY_ID }}
+      BP_UPDATE_PUBLIC_KEY: ${{ vars.BP_UPDATE_PUBLIC_KEY }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Fail closed without the signing key
+        shell: pwsh
+        run: |
+          foreach ($name in 'BP_UPDATE_SIGNING_KEY', 'BP_UPDATE_KEY_ID', 'BP_UPDATE_PUBLIC_KEY') {
+            if (-not [Environment]::GetEnvironmentVariable($name)) { throw "$name is not set in the release environment: refusing to build a release." }
+          }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: bubbleplay-windows-package
+          path: release
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: bubbleplay-windows-installer
+          path: release
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --no-self-update
+          rustup default 1.97.1
+      - name: Sign the update manifest
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content VERSION -Raw).Trim()
+          $manifestPath = 'crates/bp-update/Cargo.toml'
+          $tool = { param($arguments) & cargo run --quiet --release --manifest-path $manifestPath --features tool --bin bp-update-tool -- @arguments; if ($LASTEXITCODE -ne 0) { throw 'bp-update-tool failed' } }
+          $installer = "release/BubblePlay-Setup-$version.exe"
+          if (-not (Test-Path $installer)) { throw "$installer is missing" }
+          # Authenticode hook: BUBBLEPLAY_AUTHENTICODE_COMMAND is handled inside tools/build-installer.ps1, before this point.
+          $published = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+          & $tool @('sign', '--installer', $installer, '--key-id', $env:BP_UPDATE_KEY_ID, '--version', $version, '--published', $published, '--out', 'release/update-manifest.json')
+          & $tool @('verify', '--manifest', 'release/update-manifest.json', '--key-id', $env:BP_UPDATE_KEY_ID, '--public-key', $env:BP_UPDATE_PUBLIC_KEY, '--installer', $installer)
+      - name: Checksums
+        shell: pwsh
+        run: |
+          Set-Location release
+          Remove-Item SHA256SUMS, SHA256SUMS-installer -ErrorAction SilentlyContinue
+          Get-ChildItem -File | Sort-Object Name |
+            ForEach-Object { "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())  $($_.Name)" } | Set-Content SHA256SUMS -Encoding ascii
+          Get-Content SHA256SUMS
+      - name: Create the draft release
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Never a pre-release flag: /releases/latest must always resolve to the newest build, alphas included.
+          gh release create $env:GITHUB_REF_NAME --draft --verify-tag --title $env:GITHUB_REF_NAME --notes "Draft: review, then publish." `
+            (Get-ChildItem release -File | ForEach-Object { $_.FullName })
+          if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
