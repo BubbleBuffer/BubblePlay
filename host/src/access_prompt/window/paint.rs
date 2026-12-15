@@ -142,20 +142,10 @@ impl Ui {
         colorref(if self.dark() { RGB_CREAM } else { RGB_TAUPE })
     }
 
-    /// An owner-drawn Allow or Deny. The button with the ring is the one that Enter answers or
-    /// that Space presses: Deny until the owner tabs to Allow.
-    pub(super) unsafe fn draw_button(&self, item: &DRAWITEMSTRUCT) {
-        let dc = item.hDC;
-        let button = item.CtlID as i32;
-        let pressed = item.itemState.0 & ODS_SELECTED.0 != 0;
-        let focused = item.itemState.0 & ODS_FOCUS.0 != 0;
-        let allow_focused = GetParent(item.hwndItem)
-            .ok()
-            .and_then(|parent| GetDlgItem(Some(parent), ID_ALLOW).ok())
-            .is_some_and(|allow| GetFocus() == allow);
-        let on = ring(button, focused, allow_focused);
+    /// Face, border, text and accent colours of a button, as `COLORREF`s.
+    fn button_colours(&self, pressed: bool) -> (COLORREF, COLORREF, COLORREF, COLORREF) {
         let high = self.high_contrast.get();
-        let (face, border, text, accent) = if high {
+        if high {
             (
                 COLORREF(GetSysColor(COLOR_BTNFACE)),
                 COLORREF(GetSysColor(COLOR_BTNTEXT)),
@@ -182,7 +172,22 @@ impl Ui {
                 colorref(RGB_INK),
                 colorref(RGB_APRICOT),
             )
-        };
+        }
+    }
+
+    /// An owner-drawn Allow or Deny. The button with the ring is the one that Enter answers or
+    /// that Space presses: Deny until the owner tabs to Allow.
+    pub(super) unsafe fn draw_button(&self, item: &DRAWITEMSTRUCT) {
+        let dc = item.hDC;
+        let button = item.CtlID as i32;
+        let pressed = item.itemState.0 & ODS_SELECTED.0 != 0;
+        let focused = item.itemState.0 & ODS_FOCUS.0 != 0;
+        let allow_focused = GetParent(item.hwndItem)
+            .ok()
+            .and_then(|parent| GetDlgItem(Some(parent), ID_ALLOW).ok())
+            .is_some_and(|allow| GetFocus() == allow);
+        let on = ring(button, focused, allow_focused);
+        let (face, border, text, accent) = self.button_colours(pressed);
         FillRect(dc, &item.rcItem, self.brush(self.colours().0));
         let radius = self.px(8);
         let none = GetStockObject(NULL_BRUSH);
