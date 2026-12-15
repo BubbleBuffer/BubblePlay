@@ -117,6 +117,7 @@ jobs:
             relay-rs -> target
             relay-rs/worker -> target
             crates/bp-device-key -> target
+            crates/bp-update -> target
       # The browser job is skipped on lane/rust-relay*, so check the shared fixture's JS contract test here.
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
@@ -127,6 +128,12 @@ jobs:
         run: node tools/device-keys/gen-contract.mjs --check
       - name: bp-device-key tests, clippy and fmt
         working-directory: crates/bp-device-key
+        run: |
+          cargo test --all-features
+          cargo clippy --all-targets --all-features -- -D warnings
+          cargo fmt --all -- --check
+      - name: bp-update tests, clippy and fmt
+        working-directory: crates/bp-update
         run: |
           cargo test --all-features
           cargo clippy --all-targets --all-features -- -D warnings
@@ -143,6 +150,7 @@ jobs:
           status=0
           node tools/lint/gates.mjs clippy relay-rs || status=1
           node tools/lint/gates.mjs clippy bp-device-key || status=1
+          node tools/lint/gates.mjs clippy bp-update || status=1
           exit $status
       - name: bp-relay-core builds for wasm32
         working-directory: relay-rs

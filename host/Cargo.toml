@@ -8,6 +8,7 @@ build = "build.rs"
 
 [dependencies]
 bp-device-key = { path = "../crates/bp-device-key", features = ["keygen", "keyfile", "phase2"] }
+bp-update = { path = "../crates/bp-update" }
 windows-capture = "2.0.0"
 nvidia-video-codec-sdk = "0.4.0"
 # Select CUDA bindings before the SDK's auto-detection feature can invoke nvcc.

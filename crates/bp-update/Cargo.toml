@@ -1,0 +1,28 @@
+[package]
+name = "bp-update"
+version = "0.1.0"
+edition = "2021"
+description = "BubblePlay update trust: signed update manifest, version and URL policy, installer file verification"
+license = "AGPL-3.0-or-later"
+
+# Standalone crate: never look for a parent workspace.
+[workspace]
+
+[features]
+default = []
+# The key generation / signing / verification command line used by the release workflow.
+tool = ["dep:rand_core", "rand_core/getrandom"]
+
+[[bin]]
+name = "bp-update-tool"
+path = "src/bin/tool.rs"
+required-features = ["tool"]
+
+[dependencies]
+# Same exact pins as bp-device-key: one ed25519 and one SHA-2 build in the whole product.
+base64 = "0.22"
+ed25519-dalek = { version = "=2.2.0", default-features = false, features = ["fast", "std", "zeroize"] }
+sha2 = "=0.10.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rand_core = { version = "=0.6.4", default-features = false, optional = true }

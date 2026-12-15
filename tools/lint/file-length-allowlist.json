@@ -52,7 +52,7 @@
   "host/src/benchmark.rs": 983,
   "host/src/bin/bubbleplay_admin_agent.rs": 729,
   "host/src/bin/bubbleplay_lab_helper.rs": 2864,
-  "host/src/bin/bubbleplay_tray.rs": 1865,
+  "host/src/bin/bubbleplay_tray.rs": 1852,
   "host/src/bin/probe_encoder_color.rs": 1196,
   "host/src/bin/probe_mf.rs": 1580,
   "host/src/bin/probe_secure_helper.rs": 1371,
