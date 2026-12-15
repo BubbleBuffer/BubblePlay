@@ -243,12 +243,12 @@ void main() {
           });
       final running = await pumpApp(tester, drop('Sending', false));
       expect(find.text('Sending files to PC\u2026 8%'), findsOneWidget);
-      expect(find.text('2 files \u00b7 1.0 MB of 12 MB'), findsOneWidget);
+      expect(find.text('2 files \u00b7 1.0 MB of 12.0 MB'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pump();
       final done = await pumpApp(tester, drop('Done', true, bytes: 12582912));
       expect(find.text('Dropped on PC'), findsOneWidget);
-      expect(find.text('2 files \u00b7 12 MB'), findsOneWidget);
+      expect(find.text('2 files \u00b7 12.0 MB'), findsOneWidget);
       await tester.tap(find.text('Dismiss'));
       await tester.pump();
       expect(running.actions, [
