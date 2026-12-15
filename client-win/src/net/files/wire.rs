@@ -8,6 +8,8 @@
 
 use serde_json::{json, Value};
 
+use super::dest::{Dest, DropPoint};
+
 /// `protocol` of the sealed file messages and the `fileTransfer` capability a host must have.
 pub(crate) const PROTOCOL: u64 = 3;
 pub(crate) const HEADER: usize = 16;
@@ -173,16 +175,29 @@ pub(crate) struct Meta {
     pub batch_id: String,
     pub batch_index: u64,
     pub batch_count: u64,
+    /// Only a drop has one: where on the PC's screen the files land.
+    pub drop: Option<DropPoint>,
 }
 
 impl Meta {
     pub(crate) fn to_json(&self) -> Value {
-        json!({
+        let mut meta = json!({
             "name": self.name, "size": self.size, "mime": self.mime, "mtimeMs": self.mtime_ms,
             "purpose": self.purpose, "batchId": self.batch_id, "batchIndex": self.batch_index,
             "batchCount": self.batch_count,
-        })
+        });
+        if let Some(point) = self.drop {
+            meta["drop"] = drop_json(point);
+        }
+        meta
     }
+}
+
+fn drop_json(point: DropPoint) -> Value {
+    json!({
+        "x": point.x, "y": point.y, "generation": point.generation,
+        "viewportRevision": point.viewport_revision,
+    })
 }
 
 pub(crate) fn parse_meta(payload: &[u8]) -> Option<Meta> {
@@ -202,6 +217,7 @@ pub(crate) fn parse_meta(payload: &[u8]) -> Option<Meta> {
         batch_id,
         batch_index: index,
         batch_count: count,
+        drop: None,
     })
 }
 
@@ -320,7 +336,7 @@ pub(crate) struct Announced {
     pub sha256: [u8; 32],
 }
 
-pub(crate) fn batch_message(batch_id: &str, purpose: &str, files: &[Announced]) -> String {
+pub(crate) fn batch_message(batch_id: &str, dest: Dest, files: &[Announced]) -> String {
     let files: Vec<Value> = files
         .iter()
         .map(|file| {
@@ -330,11 +346,14 @@ pub(crate) fn batch_message(batch_id: &str, purpose: &str, files: &[Announced]) 
             })
         })
         .collect();
-    json!({
-        "type": "file-batch", "protocol": PROTOCOL, "batchId": batch_id, "purpose": purpose,
+    let mut message = json!({
+        "type": "file-batch", "protocol": PROTOCOL, "batchId": batch_id, "purpose": dest.purpose(),
         "files": files,
-    })
-    .to_string()
+    });
+    if let Some(point) = dest.point() {
+        message["drop"] = drop_json(point);
+    }
+    message.to_string()
 }
 
 pub(crate) fn batch_cancel_message(batch_id: &str) -> String {
@@ -385,7 +404,32 @@ mod tests {
             batch_id: "0123456789abcdef0123456789abcdef".into(),
             batch_index: 0,
             batch_count: 1,
+            drop: None,
         }
+    }
+
+    /// A drop is announced and offered with the same purpose and spot, as the host demands; a
+    /// save or a paste has no spot.
+    #[test]
+    fn a_drop_carries_its_spot_in_the_batch_and_every_offer() {
+        let point = DropPoint { x: 100, y: 200, generation: 3, viewport_revision: 0 };
+        let file = Announced {
+            name: "a.txt".into(),
+            size: 3,
+            mime: String::new(),
+            mtime_ms: 5,
+            sha256: [0; 32],
+        };
+        let batch = |dest| serde_json::from_str::<Value>(&batch_message("id", dest, &[file.clone()])).unwrap();
+        let spot = json!({"x": 100, "y": 200, "generation": 3, "viewportRevision": 0});
+        assert_eq!((batch(Dest::Drop(point))["purpose"].clone(), batch(Dest::Drop(point))["drop"].clone()), (json!("drop"), spot.clone()));
+        for dest in [Dest::Save, Dest::Paste] {
+            assert!(batch(dest).get("drop").is_none());
+            assert_eq!(batch(dest)["purpose"], dest.purpose());
+        }
+        let offer = Meta { purpose: "drop".into(), drop: Some(point), ..meta() };
+        assert_eq!(offer.to_json()["drop"], spot);
+        assert!(meta().to_json().get("drop").is_none());
     }
 
     /// The framing and the payload checks the host also enforces (a malformed packet from the

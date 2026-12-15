@@ -118,6 +118,8 @@ struct Source {
     enabled: bool,
     /// The media generation whose frames have this crop.
     generation: Option<u32>,
+    /// The revision of the view request the host answers.
+    revision: u32,
 }
 
 impl Source {
@@ -136,7 +138,8 @@ impl Source {
             h,
         };
         let enabled = value["state"] != "full" && (w < desktop.0 || h < desktop.1);
-        Self { area, desktop, enabled, generation: value["generation"].as_u64().and_then(|g| u32::try_from(g).ok()) }
+        let word = |key: &str| value[key].as_u64().and_then(|n| u32::try_from(n).ok());
+        Self { area, desktop, enabled, generation: word("generation"), revision: word("revision").unwrap_or(0) }
     }
 
     fn crop(&self) -> Crop {
@@ -345,6 +348,23 @@ impl SharpState {
         self.dirty = true;
     }
 
+    /// The view revision a file drop on the frame of `generation` binds to. None while the host's
+    /// view and the picture may disagree: a request is pending, or the crop in force is not the one
+    /// the frame was made with.
+    fn drop_revision(&self, generation: u32) -> Option<u32> {
+        if self.pending.is_some() {
+            return None;
+        }
+        if let Some(source) = self.history.iter().find(|s| s.generation == Some(generation)) {
+            return Some(source.revision);
+        }
+        match &self.committed {
+            Some((_, source)) if source.enabled => None,
+            Some((revision, _)) => Some(*revision),
+            None => Some(0),
+        }
+    }
+
     /// The crop of the frames of `generation`, as the web places a frame by its generation. Without
     /// generations from the host the committed crop stands.
     fn crop_of(&self, generation: Option<u32>) -> Option<Source> {
@@ -429,6 +449,12 @@ impl SessionControls {
             });
             (crop, false)
         })
+    }
+
+    /// The view revision a file drop on the picture of `generation` carries; None when the drop
+    /// must wait for the view to settle.
+    pub fn drop_view(&self, generation: u32) -> Option<u32> {
+        self.update(|state| (state.sharp.drop_revision(generation), false))
     }
 
     /// Tells input the size the pointer maps over for a frame of `generation`: the whole desktop

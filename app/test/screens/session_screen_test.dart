@@ -193,6 +193,32 @@ void main() {
       expect(find.text('Choose files…'), findsNothing);
     });
 
+    testWidgets('dropped and pasted files read as the web viewer words them', (tester) async {
+      await openStrip(
+        tester,
+        contractState('session', (snapshot) {
+          final files = (snapshot['session']! as Map<String, Object?>)['files']! as Map<String, Object?>;
+          files['capable'] = true;
+          files['available'] = true;
+          files['rows'] = [
+            for (final (id, purpose, state) in [
+              (1, 'Drop', 'Done'),
+              (2, 'Paste', 'Done'),
+              (3, 'Drop', 'Cancelled'),
+              (4, 'Drop', 'Verifying'),
+            ])
+              {'id': id, 'direction': 'Up', 'name': 'f$id', 'size': 10, 'bytes': 10, 'state': state, 'error': null, 'purpose': purpose},
+          ];
+        }),
+      );
+      await tester.tap(inStrip('Files'));
+      await tester.pumpAndSettle();
+      for (final text in ['Dropped on PC', 'Saved and pasted on the PC', 'File drop cancelled', 'Waiting for the PC app to accept…']) {
+        expect(find.text(text), findsOneWidget);
+      }
+      expect(describeFileError('drop-stale-view'), 'The PC view changed. Drop the files again at the new spot.');
+    });
+
     test('error codes and sizes read as in the web viewer', () {
       expect(describeFileError('too-large'), 'Larger than 2 GB, the limit per file.');
       expect(describeFileError('no-peer'), 'The PC is not ready for files. Try again in a moment.');

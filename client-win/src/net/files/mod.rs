@@ -7,6 +7,7 @@
 //! and the UI. The engine (its own thread and runtime) owns the socket and the files.
 
 mod batch;
+mod dest;
 mod download;
 mod engine;
 mod hash;
@@ -22,9 +23,11 @@ use std::sync::{Arc, Mutex};
 use serde_json::Value;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
-use crate::model::files::{FileAction, FileDirection, FileOffer, FilesState};
+use crate::model::files::{FileAction, FileDirection, FileOffer, FilePurpose, FilesState};
 
 use super::config::RelayEndpoint;
+use dest::Dest;
+pub use dest::DropPoint;
 use state::{Shared, Wake};
 
 const NOT_READY_STATUS: &str = "Files are available once remote input is ready.";
@@ -60,7 +63,7 @@ pub(crate) struct Seed {
 
 pub(crate) enum Cmd {
     Bind(Option<Grant>),
-    Upload(Vec<Seed>),
+    Upload(Vec<Seed>, Dest),
     Prepared(upload::Prepared),
     Download {
         offer_id: String,
@@ -87,13 +90,35 @@ impl FileHub {
         self.shared.set_wake(wake);
     }
 
-    /// `host-capabilities.fileTransfer`: the host takes files from protocol 3 on.
-    pub(crate) fn set_capable(&self, value: &Value) {
-        let capable = value
+    /// `host-capabilities.fileTransfer`: the host takes files from protocol 3 on; `fileDrop` 1
+    /// or more: it also drops them on a spot of its screen.
+    pub(crate) fn set_capable(&self, transfer: &Value, drop: &Value) {
+        let capable = transfer
             .as_u64()
             .is_some_and(|version| version >= wire::PROTOCOL);
-        self.shared.lock().capable = capable;
+        {
+            let mut state = self.shared.lock();
+            state.capable = capable;
+            state.drop_capable = capable && drop.as_u64().is_some_and(|version| version >= 1);
+        }
         self.shared.wake();
+    }
+
+    /// The Windows secure desktop came or went; files wait there.
+    pub(crate) fn set_secure(&self, secure: bool) {
+        self.shared.lock().secure = secure;
+        self.shared.wake();
+    }
+
+    /// Files can go to the PC right now (the Files panel's `available`).
+    pub fn ready(&self) -> bool {
+        let state = self.shared.lock();
+        state.capable && state.ready && !state.secure
+    }
+
+    /// The host drops files on a spot of its screen.
+    pub fn drop_capable(&self) -> bool {
+        self.shared.lock().drop_capable
     }
 
     /// The sealed `file-offer`; no items withdraws the previous offer.
@@ -191,7 +216,7 @@ impl FileHub {
 
     pub(crate) fn act(&self, action: FileAction) {
         match action {
-            FileAction::Send { paths } => self.send_files(paths),
+            FileAction::Send { paths } => self.send_files(paths, Dest::Save),
             FileAction::Download => self.download(),
             FileAction::DismissOffer => {
                 self.shared.lock().offer_hidden = true;
@@ -202,19 +227,66 @@ impl FileHub {
         }
     }
 
-    /// One row per picked file. A file that cannot be sent fails its own row; the rest go as one
-    /// batch.
-    fn send_files(&self, paths: Vec<String>) {
+    /// Files dropped on the session window: on a spot of the PC's screen when `at` has one and
+    /// the host takes drops, otherwise saved in its Downloads like picked files. Folders are left
+    /// out. Does nothing while files cannot go.
+    pub fn drop_files(&self, paths: Vec<PathBuf>, at: Option<DropPoint>) {
+        let dest = match at {
+            Some(point) if self.drop_capable() => Dest::Drop(point),
+            _ => Dest::Save,
+        };
+        self.send_dropped(paths, dest);
+    }
+
+    /// Files taken from the clipboard with Ctrl+V: the PC saves and pastes them.
+    pub fn paste_files(&self, paths: Vec<PathBuf>) {
+        self.send_dropped(paths, Dest::Paste);
+    }
+
+    fn send_dropped(&self, paths: Vec<PathBuf>, dest: Dest) {
+        if !self.ready() {
+            return;
+        }
+        let paths: Vec<String> = paths
+            .into_iter()
+            .filter(|path| path.is_file())
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect();
+        self.send_files(paths, dest);
+    }
+
+    /// One row per file. A file that cannot be sent fails its own row; the rest go as one batch.
+    /// A drop is all or nothing: more than 64 files or more than 2 GiB together fail every row.
+    fn send_files(&self, paths: Vec<String>, dest: Dest) {
+        let purpose = dest.row_purpose();
         let mut seeds = Vec::new();
-        for path in paths {
+        let metas: Vec<_> = paths
+            .iter()
+            .map(|path| std::fs::metadata(path).ok().filter(|meta| meta.is_file()))
+            .collect();
+        let whole = match dest {
+            Dest::Drop(_) if paths.len() > wire::MAX_BATCH => Some("too-many"),
+            Dest::Drop(_)
+                if metas.iter().flatten().map(std::fs::Metadata::len).sum::<u64>()
+                    > wire::MAX_FILE =>
+            {
+                Some("drop-too-large")
+            }
+            _ => None,
+        };
+        for (path, meta) in paths.into_iter().zip(metas) {
             let path = PathBuf::from(path);
             let name = upload::upload_name(&path);
-            let meta = std::fs::metadata(&path).ok().filter(|meta| meta.is_file());
             let row = self.shared.add_row(
                 FileDirection::Up,
                 name.clone(),
                 meta.as_ref().map_or(0, |m| m.len()),
+                purpose,
             );
+            if let Some(code) = whole {
+                self.shared.fail(row, code);
+                continue;
+            }
             match meta {
                 None => self.shared.fail(row, "unreadable"),
                 Some(_) if seeds.len() >= wire::MAX_BATCH => self.shared.fail(row, "too-many"),
@@ -229,7 +301,7 @@ impl FileHub {
             }
         }
         if !seeds.is_empty() {
-            self.send(Cmd::Upload(seeds));
+            self.send(Cmd::Upload(seeds, dest));
         }
     }
 
@@ -249,7 +321,7 @@ impl FileHub {
             .map(|item| {
                 let name = names::sanitize_file_name(&item.name);
                 (
-                    self.shared.add_row(FileDirection::Down, name, item.size),
+                    self.shared.add_row(FileDirection::Down, name, item.size, FilePurpose::Save),
                     item,
                 )
             })

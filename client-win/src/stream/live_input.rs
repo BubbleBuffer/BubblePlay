@@ -109,6 +109,11 @@ impl LiveInputControl {
 }
 
 impl LiveInput {
+    /// Where the app's chrome sits over the video (client pixels).
+    pub(super) fn chrome(&self) -> &[Rect] {
+        &self.chrome
+    }
+
     /// Installs the capture for `mode` straight away, as the first shell
     /// input capture. `controls` must be the handle `NetConfig.controls` uses.
     pub fn new(

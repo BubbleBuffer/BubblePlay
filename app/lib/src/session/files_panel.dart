@@ -122,11 +122,20 @@ class _FileRowView extends StatelessWidget {
         return '${formatBytes(row.bytes)} of ${formatBytes(row.size)} · '
             '${up ? 'sending to PC' : 'downloading'}';
       case FileState.verifying:
-        return 'Checking the file…';
+        return up && row.purpose == FilePurpose.drop
+            ? 'Waiting for the PC app to accept…'
+            : 'Checking the file…';
       case FileState.done:
-        return up ? 'Saved in Downloads\\BubblePlay' : 'Downloaded';
+        if (!up) return 'Downloaded';
+        return switch (row.purpose) {
+          FilePurpose.drop => 'Dropped on PC',
+          FilePurpose.paste => 'Saved and pasted on the PC',
+          FilePurpose.save => 'Saved in Downloads\\BubblePlay',
+        };
       case FileState.cancelled:
-        return 'Cancelled; nothing was kept';
+        return row.purpose == FilePurpose.drop
+            ? 'File drop cancelled'
+            : 'Cancelled; nothing was kept';
       case FileState.failed:
         return describeFileError(row.error);
     }
