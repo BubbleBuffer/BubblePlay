@@ -228,8 +228,8 @@ try {
     Assert ($null -eq (Get-Process -Id $tray.Id -ErrorAction SilentlyContinue)) 'The old tray still runs.'
     $state = Wait-Until { $s = Get-UpdateState; if ($s -and $s.current -eq $VersionB -and $s.status -eq 'idle') { $s } } 120 'the new tray to report the new version'
     Assert ($null -eq $state.available -and $null -eq $state.error) 'state.json still shows an update or an error.'
-    Assert (@(Get-ChildItem -LiteralPath $updateDir -Filter 'BubblePlay-Setup-*').Count -eq 0) 'A downloaded installer is left behind.'
-    Assert (-not (Test-Path -LiteralPath (Join-Path $updateDir 'manifest.json'))) 'The downloaded manifest is left behind.'
+    # The new tray first finds the old installer still held by the setup that started it, and removes it on a later tick.
+    Wait-Until { (@(Get-ChildItem -LiteralPath $updateDir -Filter 'BubblePlay-Setup-*').Count -eq 0) -and -not (Test-Path -LiteralPath (Join-Path $updateDir 'manifest.json')) } 60 'the downloaded installer and manifest to be removed' | Out-Null
     $entry = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BubblePlay' -ErrorAction SilentlyContinue
     Assert ($null -ne $entry -and $entry.DisplayVersion -eq $VersionB) 'Apps & Features does not show the new version.'
     Assert ((Get-FileHash (Join-Path $data 'host.json')).Hash -eq $configHash) 'The update rewrote host.json.'
