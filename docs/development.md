@@ -113,9 +113,11 @@ and always supervises `bubbleplay-host.exe --mode serve --worker <url>` as that
 user (local DXGI capture + SendInput). The relay token reaches the host only as
 `BUBBLEPLAY_TOKEN` environment variable.
 
-- Install: `%LOCALAPPDATA%\Programs\BubblePlay` (host, tray, staged admin
-  agent, `setup-tray.ps1`, `uninstall-tray.ps1`), HKCU Run autostart, a
-  Start-menu shortcut and a per-user "Apps" entry (HKCU `...\Uninstall\BubblePlay`).
+- Install: `%ProgramFiles%\BubblePlay` (host, tray, admin agent, secure helper,
+  `setup-tray.ps1`, `uninstall-tray.ps1`), HKCU Run autostart and a Start-menu
+  shortcut. The one-file installer and the update check are described in
+  [Installer and updates](installer-and-updates.md); the elevation step runs
+  only files that were hashed before the prompt (`host/scripts/setup-stage.ps1`).
 - Config: `%LOCALAPPDATA%\BubblePlay\host.json` (`worker`, `tokenDpapiHex`,
   optional `monitor`; secrets CurrentUser DPAPI) and
   `tray.json` (`startAtLogin`). The Admin-mode switch is not in it; it is the HKLM policy
