@@ -61,7 +61,11 @@ class ConnectPane extends StatelessWidget {
     return Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const SectionLabel('Connect to another PC', icon: Ico.monitorPlay),
+      const FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: SectionLabel('Connect to another PC', icon: Ico.monitorPlay),
+      ),
       const Gap(Space.sm),
       SectionHeader('Your PCs', trailing: stacked || pcs.isEmpty ? null : addPc),
       if (stacked && pcs.isNotEmpty) ...[const Gap(Space.sm), addPc],

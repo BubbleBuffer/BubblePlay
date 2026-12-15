@@ -20,7 +20,10 @@ void main() {
       expect(find.text('Relay'), findsOneWidget);
       expect(find.text('Pair without a code'), findsNothing);
       expect(find.byKey(const ValueKey('pair.submit')), findsOneWidget);
-      expect(find.byType(PrimaryButton), findsOneWidget);
+      expect(
+        find.descendant(of: find.byType(FlowLayer), matching: find.byType(PrimaryButton)),
+        findsOneWidget,
+      );
     });
 
     testWidgets('the relay is filled in from the last used PC', (tester) async {
