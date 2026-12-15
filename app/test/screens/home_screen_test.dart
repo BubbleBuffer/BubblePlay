@@ -110,9 +110,10 @@ void main() {
       expect(find.text('Add a PC'), findsOneWidget);
     });
 
-    testWidgets('tapping a row connects', (tester) async {
+    testWidgets('each row has a labelled Connect button', (tester) async {
       final app = await pumpApp(tester, contractState('home'), screen: Screen.phone, windows: false);
-      await tester.tap(find.text('Studio'));
+      expect(find.text('Connect'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('home.pc.connect.$_studio')));
       await tester.pump();
       expect(app.actions.single, {
         'Connect': {'pc_id': _studio},

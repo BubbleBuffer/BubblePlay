@@ -185,14 +185,19 @@ class _Footer extends StatelessWidget {
       top: false,
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: pad, vertical: Space.md),
-        child: const Align(
-          alignment: Alignment.centerLeft,
-          child: TextBtn(
-            'Settings',
-            key: ValueKey('home.settings'),
-            icon: Ico.settings,
-            intent: OpenSettingsIntent(),
-          ),
+        // Settings sits at the left edge; the space to its right is for what other lanes add.
+        child: const Row(
+          children: [
+            IntrinsicWidth(
+              child: TextBtn(
+                'Settings',
+                key: ValueKey('home.settings'),
+                icon: Ico.settings,
+                intent: OpenSettingsIntent(),
+              ),
+            ),
+            Spacer(),
+          ],
         ),
       ),
     );

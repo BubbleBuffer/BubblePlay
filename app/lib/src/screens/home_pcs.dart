@@ -119,37 +119,46 @@ class PcRow extends StatelessWidget {
       intent: ShowPcActionsIntent(pc.id),
     );
     final connectKey = ValueKey('home.pc.connect.${pc.id}');
-    return DeviceRow(
+    final connectButton = accent
+        ? PrimaryButton(
+            key: connectKey,
+            label: 'Connect',
+            size: compact ? ControlSize.lg : ControlSize.md,
+            icon: Ico.monitorPlay,
+            expand: compact,
+            intent: connect,
+          )
+        : SecondaryButton(
+            key: connectKey,
+            label: 'Connect',
+            size: compact ? ControlSize.lg : ControlSize.md,
+            expand: compact,
+            intent: connect,
+          );
+    final row = DeviceRow(
       icon: pc.kind == PcKind.laptop ? Ico.laptop : Ico.monitor,
       title: pc.name,
       status: pcStatusPill(pc),
       id: pc.id,
       meta: [pcLastText(pc)],
-      intent: compact ? connect : null,
       trailing: compact
           ? more
           : Row(
               mainAxisSize: MainAxisSize.min,
-              children: [
-                if (accent)
-                  PrimaryButton(
-                    key: connectKey,
-                    label: 'Connect',
-                    size: ControlSize.md,
-                    icon: Ico.monitorPlay,
-                    intent: connect,
-                  )
-                else
-                  SecondaryButton(
-                    key: connectKey,
-                    label: 'Connect',
-                    size: ControlSize.md,
-                    intent: connect,
-                  ),
-                const Gap(Space.xs),
-                more,
-              ],
+              children: [connectButton, const Gap(Space.xs), more],
             ),
+    );
+    if (!compact) return row;
+    // Narrow: Connect is a labelled button under the row, as wide as the row.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        row,
+        Padding(
+          padding: const EdgeInsets.only(bottom: Space.md),
+          child: connectButton,
+        ),
+      ],
     );
   }
 }
