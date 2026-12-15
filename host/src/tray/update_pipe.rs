@@ -8,6 +8,7 @@ use std::ffi::c_void;
 use std::path::Path;
 use std::sync::mpsc::{channel, Receiver, Sender};
 
+#[cfg(not(feature = "update-test"))]
 use bubbleplay_host::admin_agent::trust::{is_under_program_files, process_image_path};
 use bubbleplay_host::devices_pipe::{current_user_sid, pipe_sddl};
 use windows::core::PCWSTR;
@@ -19,9 +20,11 @@ use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows::Win32::Storage::FileSystem::{
     ReadFile, FILE_FLAGS_AND_ATTRIBUTES, FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX,
 };
+#[cfg(not(feature = "update-test"))]
+use windows::Win32::System::Pipes::GetNamedPipeClientProcessId;
 use windows::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientProcessId,
-    PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
+    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE,
+    PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
 };
 use windows::Win32::System::Threading::CreateMutexW;
 
@@ -75,6 +78,7 @@ pub fn parse_command(text: &str) -> Option<PipeCommand> {
     }
 }
 
+#[cfg(not(feature = "update-test"))]
 /// Whether the process image `client` is the installed app: `bubbleplay_app.exe` beside the tray `own`, and the
 /// folder is the protected Program Files one. Pure, so the table test can try the refusals.
 pub fn client_is_installed_app(client: &Path, own: &Path, under_program_files: bool) -> bool {
@@ -177,6 +181,14 @@ fn serve(pipe: HANDLE, own: &Path, tx: &Sender<PipeCommand>) {
     }
 }
 
+/// The update end-to-end build takes commands from any process of the same user (the pipe's own access list still
+/// admits nobody else): there is no installed app on the runner to send them.
+#[cfg(feature = "update-test")]
+fn client_allowed(_pipe: HANDLE, _own: &Path) -> bool {
+    true
+}
+
+#[cfg(not(feature = "update-test"))]
 fn client_allowed(pipe: HANDLE, own: &Path) -> bool {
     let mut pid = 0u32;
     // SAFETY: valid pipe handle and out-pointer.
@@ -211,6 +223,7 @@ fn read_command(pipe: HANDLE) -> Option<PipeCommand> {
 mod tests {
     use super::*;
 
+    #[cfg(not(feature = "update-test"))]
     #[test]
     fn only_the_installed_app_is_accepted() {
         let own = Path::new(r"C:\Program Files\BubblePlay\bubbleplay_tray.exe");
