@@ -380,4 +380,20 @@ mod tests {
             assert!(engine.batches.is_empty());
         });
     }
+
+    #[test]
+    fn a_pc_that_stops_answering_ends_every_row_of_the_drop_with_an_error() {
+        run(async {
+            let mut engine = engine_with_drop(3);
+            engine.next_upload().await;
+            engine.host_went_silent();
+            let rows = engine.shared.rows();
+            assert_eq!(rows.len(), 3);
+            assert!(rows
+                .iter()
+                .all(|row| row.error.as_deref() == Some("timeout")));
+            assert!(engine.up.is_none() && engine.offered.is_empty() && engine.settling.is_empty());
+            assert!(engine.batches.is_empty());
+        });
+    }
 }
