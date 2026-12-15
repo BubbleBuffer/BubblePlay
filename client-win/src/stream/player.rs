@@ -202,6 +202,7 @@ impl StreamSession {
                         &stop,
                         &shared,
                         &media_stats,
+                        &transport,
                         transport_choice,
                         event_rx,
                         feedback_tx,
@@ -216,7 +217,6 @@ impl StreamSession {
                         stop.store(true, Ordering::Release);
                         let _ = ready_tx.send(Err(anyhow::anyhow!("{error:#}")));
                     }
-                    let _ = &transport;
                     result
                 }
             })
@@ -415,6 +415,7 @@ fn owner_thread(
     stop: &Arc<AtomicBool>,
     shared: &Arc<Shared>,
     media_stats: &MediaStats,
+    net_stats: &Arc<net::TransportStats>,
     transport: net::TransportChoice,
     events: mpsc::Receiver<net::NetEvent>,
     feedback: mpsc::Sender<DecoderFeedback>,
@@ -496,7 +497,10 @@ fn owner_thread(
             let error = {
                 let stats = media_stats.clone();
                 let shared = shared.clone();
+                let net_stats = net_stats.clone();
                 move |error: String| {
+                    // The decoder's own words reach the session log, not only the metrics list.
+                    net_stats.log_info(format!("decoder error: {error}"));
                     stats.note_decode_error();
                     let mut errors = lock(&shared.errors);
                     if errors.len() < 16 {
