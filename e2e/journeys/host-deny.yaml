@@ -1,0 +1,7 @@
+goal: Deny the device on this PC
+steps:
+  - expect:
+      find:
+        key: this-pc.deny
+  - tap:
+      key: this-pc.deny

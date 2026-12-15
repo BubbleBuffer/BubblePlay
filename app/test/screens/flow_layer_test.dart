@@ -42,6 +42,90 @@ void main() {
       expect(app.actions, isEmpty);
     });
 
+    testWidgets('Paste reads the clipboard when pressed, also for a link copied after the form opened', (tester) async {
+      var clipboard = '';
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.getData') return <String, Object?>{'text': clipboard};
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await pumpApp(tester, contractState('pair_enter'));
+
+      await tester.tap(find.byKey(const ValueKey('pair.paste')));
+      await tester.pumpAndSettle();
+      expect(find.text('The clipboard holds no pairing link.'), findsOneWidget);
+
+      clipboard = 'bubbleplay://pair?relay=https%3A%2F%2Frelay.example&pc=k7qx9m2pd4wh6r3t&code=70q1k9mxr1';
+      await tester.tap(find.byKey(const ValueKey('pair.paste')));
+      await tester.pumpAndSettle();
+      expect(find.text('Link read'), findsOneWidget);
+      expect(find.text('K7QX-9M2P-D4WH-6R3T'), findsWidgets);
+
+      clipboard = 'hello';
+      await tester.tap(find.byKey(const ValueKey('pair.paste')));
+      await tester.pumpAndSettle();
+      expect(find.text('This is not a BubblePlay pairing link.'), findsOneWidget);
+    });
+
+    // The attempt leaves the form and comes back with the core's error; what was typed must still be there.
+    Future<TestApp> failedAttempt(WidgetTester tester, String error, String kind) async {
+      final app = await pumpApp(tester, contractState('pair_enter'));
+      await tester.enterText(find.byType(CodeField).first, '77vh7m568gjky12j');
+      await tester.enterText(find.byType(CodeField).at(1), '70q1k9mxr1');
+      await tester.enterText(
+        find.descendant(of: find.byKey(const ValueKey('pair.relay')), matching: find.byType(EditableText)),
+        'http://127.0.0.1:9',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('pair.submit')));
+      await tester.pump();
+      app.channel.push(contractState('pair_waiting'));
+      await app.controller.refresh();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.byKey(const ValueKey('pair.relay')), findsNothing);
+      app.channel.push(contractState('pair_enter', (state) {
+        (state['flow'] as Map)['PairEnter'] = <String, Object?>{'error': error, 'error_kind': kind, 'remote': false};
+      }));
+      await app.controller.refresh();
+      await tester.pumpAndSettle();
+      return app;
+    }
+
+    bool hasFocus(WidgetTester tester, String key) => tester
+        .widget<EditableText>(find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(EditableText)))
+        .focusNode
+        .hasFocus;
+
+    testWidgets('an unreachable relay keeps the ID, the code and the relay, with Pair enabled', (tester) async {
+      final app = await failedAttempt(tester, 'Some other wording for the same trouble.', 'RelayUnreachable');
+      expect(find.text('77VH-7M56-8GJK-Y12J'), findsWidgets);
+      expect(find.text('70Q1K-9MXR1'), findsOneWidget);
+      expect(find.text('http://127.0.0.1:9'), findsOneWidget);
+      expect(find.text('Pairing did not start'), findsOneWidget);
+      expect(hasFocus(tester, 'pair.relay'), isTrue);
+      await tester.tap(find.byKey(const ValueKey('pair.submit')));
+      await tester.pump();
+      expect(app.actions.length, 2, reason: 'Pair is enabled and sends the kept values again');
+    });
+
+    testWidgets('a refused code keeps the ID and the relay, clears the code and focuses it', (tester) async {
+      await failedAttempt(tester, 'Reworded: the code was not good.', 'CodeRefused');
+      expect(find.text('77VH-7M56-8GJK-Y12J'), findsWidgets);
+      expect(find.text('http://127.0.0.1:9'), findsOneWidget);
+      expect(find.text('70Q1K-9MXR1'), findsNothing);
+      expect(hasFocus(tester, 'pair.code'), isTrue);
+    });
+
+    for (final (name, next) in [('success', 'pair_approved_pc'), ('closing the form', 'home')]) {
+      testWidgets('the typed pairing values are kept while pairing runs and dropped on $name', (tester) async {
+        final app = await failedAttempt(tester, 'x', 'RelayUnreachable');
+        expect(app.controller.pairDraft, isNotNull);
+        app.channel.push(contractState(next));
+        await app.controller.refresh();
+        expect(app.controller.pairDraft, isNull);
+      });
+    }
+
     testWidgets('a pasted lower-case PC ID and code are shown in upper case', (tester) async {
       await pumpApp(tester, contractState('pair_enter'));
       await tester.enterText(find.byType(CodeField).first, '77vh7m568gjky12j');
@@ -247,19 +331,38 @@ void main() {
       expect(app.actions.single, 'CancelFlow');
     });
 
-    testWidgets('a failed connect says what happened and offers Try again', (tester) async {
-      final app = await pumpApp(tester, contractState('failed_relay'));
-      expect(find.text('Session unavailable'), findsOneWidget);
-      expect(find.text('This PC is not reachable'), findsOneWidget);
-      await tester.tap(find.text('Try again'));
-      await tester.pump();
-      expect(app.actions.single, 'Retry');
-    });
+    // Every outcome has its own title and words; only the causes another connect can cure offer Try again.
+    for (final (fixture, title, message, retry) in [
+      ('failed_offline', 'PC not reachable', 'Its BubblePlay host is not running', true),
+      ('failed_relay', 'Session unavailable', 'The relay could not be reached', true),
+      ('failed_decoder', 'Session unavailable', 'No hardware decoder for hevc', false),
+      ('failed_key_locked', 'Session unavailable', "This device's key is locked", false),
+      ('failed_key_changed', 'PC key changed', 'answered with a different key', false),
+      ('failed_no_first_frame', 'Session unavailable', 'sent no video', true),
+      ('failed_other', 'Could not connect', 'relay refused the session (HTTP 403)', true),
+    ]) {
+      testWidgets('a failed connect, $fixture, says its own cause', (tester) async {
+        final app = await pumpApp(tester, contractState(fixture));
+        expect(find.text(title), findsOneWidget);
+        expect(find.textContaining(message), findsOneWidget);
+        if (fixture != 'failed_offline') expect(find.textContaining('not reachable'), findsNothing);
+        expect(find.text('Try again'), retry ? findsOneWidget : findsNothing);
+        await tester.tap(find.text(retry ? 'Try again' : 'Back to PCs'));
+        await tester.pump();
+        expect(app.actions.single, retry ? 'Retry' : 'CancelFlow');
+      });
+    }
 
-    testWidgets('a changed PC key offers no Try again', (tester) async {
-      await pumpApp(tester, contractState('failed_key_changed'));
-      expect(find.text('The key of this PC changed'), findsOneWidget);
-      expect(find.text('Try again'), findsNothing);
+    testWidgets('a refused connect says so and goes back to the list', (
+      tester,
+    ) async {
+      final app = await pumpApp(tester, contractState('refused'));
+      expect(find.text('Not admitted'), findsOneWidget);
+      expect(find.textContaining('did not let this device through'), findsOneWidget);
+      expect(find.textContaining('streaming'), findsNothing);
+      await tester.tap(find.text('Back to PCs'));
+      await tester.pump();
+      expect(app.actions.single, 'CancelFlow');
     });
 
     testWidgets('approval falls back to Not available yet', (tester) async {

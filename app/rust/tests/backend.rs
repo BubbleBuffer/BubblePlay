@@ -176,7 +176,8 @@ fn pairing_input_is_checked_before_anything_is_sent() {
         backend.snapshot().flow,
         Some(Flow::PairEnter {
             remote: false,
-            error: None
+            error: None,
+            ..
         })
     ));
 
