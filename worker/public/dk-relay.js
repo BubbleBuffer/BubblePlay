@@ -113,12 +113,13 @@ export function signalingUrl(href, pcId) {
 
 /**
  * Opens /ws in pairing mode: hello with `pair`, register-proof, then hello-ok with pairing:true.
+ * A hello-ok without pairing:true means the PC already trusts this key: onAlreadyTrusted fires.
  * After admission, onMessage receives pairing messages in socket order. Callback failures close
  * the socket and report onError. There are no session/media/control hooks on this socket.
  */
 export function openPairingSocket({
   identity, pc, pair, href, origin = relayOrigin(href), WebSocketImpl = globalThis.WebSocket,
-  onPairingAdmitted, onMessage, onRefused, onClosed, onError,
+  onPairingAdmitted, onMessage, onRefused, onAlreadyTrusted, onClosed, onError,
 }) {
   const socket = new WebSocketImpl(signalingUrl(href, pc));
   let admitted = false;
@@ -139,7 +140,12 @@ export function openPairingSocket({
       if (proof) send(proof);
       else socket.close();
     } else if (message.type === "hello-ok" && !admitted) {
-      if (message.pairing !== true) { socket.close(); return; }
+      if (message.pairing !== true) {
+        // The relay admitted this key as a normal viewer: the PC already trusts it.
+        socket.close();
+        onAlreadyTrusted?.();
+        return;
+      }
       admitted = true;
       await onPairingAdmitted?.({ socket, message });
     } else if (admitted) {

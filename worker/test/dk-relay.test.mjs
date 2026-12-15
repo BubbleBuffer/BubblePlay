@@ -131,18 +131,18 @@ test("pairing socket serializes asynchronous admission and closes on callback er
   assert.equal(socket.closed, true);
 });
 
-test("pairing socket: 1008 before hello-ok is a refusal; hello-ok without pairing closes", async () => {
+test("pairing socket: 1008 before hello-ok is a refusal; hello-ok without pairing is reported as already trusted", async () => {
   const identity = await fixtureIdentity(VIEWER_VECTOR.public);
   const { sockets, Socket } = fakeSocketClass();
   const events = [];
   const open = () => openPairingSocket({ identity, pc: "77VH-7M56-8GJK-Y12J", pair: "PAIR", href: "https://example.test/pair",
     WebSocketImpl: Socket, onPairingAdmitted: () => events.push("admitted"),
-    onRefused: () => events.push("refused"), onClosed: () => events.push("closed") });
+    onRefused: () => events.push("refused"), onAlreadyTrusted: () => events.push("already-trusted"), onClosed: () => events.push("closed") });
   open();
   sockets[0].onopen();
   sockets[0].onclose({ code: 1008 });
   open();
   await sockets[1].onmessage({ data: JSON.stringify({ type: "hello-ok", ticket: "t" }) });
   assert.ok(sockets[1].closed);
-  assert.deepEqual(events, ["refused"]);
+  assert.deepEqual(events, ["refused", "already-trusted"]);
 });
