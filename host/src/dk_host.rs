@@ -15,6 +15,12 @@ use crate::dk_session::{
 use crate::log_upload::{self, LogUpload, CAP_CLIENT_LOGS};
 use crate::trusted_devices::{self, TrustedDevices, UNNAMED_DEVICE};
 
+mod access;
+#[cfg(test)]
+mod access_tests;
+mod uploads;
+pub use access::CAP_APPROVAL;
+
 pub type SharedDevicesUi = Arc<Mutex<HostEnds>>;
 
 pub enum Effect {
@@ -102,6 +108,8 @@ pub struct HostProtocol {
     early_hello: Option<(String, Instant)>,
     /// The caps the authenticated viewer advertised (auth-hello and later ctl `caps`).
     viewer_caps: Vec<String>,
+    /// Whether the authenticated viewer may start anything: see `access`.
+    gate: access::Gate,
 }
 
 /// How long an early `auth-hello` waits for its `peer-joined`.
@@ -166,6 +174,7 @@ impl HostProtocol {
         pc_caps.extend(upload.is_some().then(|| CAP_CLIENT_LOGS.to_owned()));
         pc_caps.push(crate::monitor_previews::CAPABILITY.to_owned());
         pc_caps.push(crate::window_list::CAPABILITY.to_owned());
+        pc_caps.push(CAP_APPROVAL.to_owned());
         let session = Session::new(
             SessionConfig {
                 identity,
@@ -197,6 +206,7 @@ impl HostProtocol {
             park_cause: "none",
             upload,
             viewer_caps: Vec::new(),
+            gate: access::Gate::default(),
         })
     }
 
@@ -217,18 +227,19 @@ impl HostProtocol {
     /// Whether the authenticated normal viewer advertised `cap`.
     pub fn viewer_has_cap(&self, cap: &str) -> bool {
         !self.peer_pairing
+            && self.gate.admitted()
             && self.session.is_established()
             && self.viewer_caps.iter().any(|known| known == cap)
     }
 
     pub fn application_ready(&self) -> bool {
-        !self.peer_pairing && self.session.media_ready()
+        !self.peer_pairing && self.gate.admitted() && self.session.media_ready()
     }
 
     /// The exact relay epoch, available only for an authenticated normal viewer. Pairing never
     /// obtains data sockets. Callers must also check `application_ready` before enabling them.
     pub fn viewer_epoch(&self) -> Option<&str> {
-        (self.session.is_established() && !self.peer_pairing)
+        (self.session.is_established() && !self.peer_pairing && self.gate.admitted())
             .then_some(self.epoch.as_deref())
             .flatten()
     }
@@ -416,7 +427,10 @@ impl HostProtocol {
             .as_str()
             .context("endpoint message has no type")?;
         if !self.application_ready()
-            && !matches!(kind, "answer" | "ice" | "caps" | "error" | "ping" | "pong")
+            && !matches!(
+                kind,
+                "answer" | "ice" | "caps" | "error" | "ping" | "pong" | "approval"
+            )
         {
             return Ok(None);
         }
@@ -485,6 +499,7 @@ impl HostProtocol {
     pub fn poll(&mut self) -> Result<()> {
         let now = Instant::now();
         self.expire_pairing(now);
+        self.access_poll(now);
         let commands: Vec<_> = self
             .ui
             .lock()
@@ -498,82 +513,6 @@ impl HostProtocol {
         }
         self.drain_upload();
         Ok(())
-    }
-
-    /// The viewer's ctl `caps` may advertise `client-logs-v1` (the cap is also read from its
-    /// auth-hello). Turning it on queues `logs-state`.
-    fn note_viewer_caps(&mut self, json: &str) {
-        if let Some(caps) = serde_json::from_str::<Value>(json)
-            .ok()
-            .and_then(|value| value["caps"].as_array().cloned())
-        {
-            for cap in caps.iter().filter_map(Value::as_str) {
-                if !self.viewer_caps.iter().any(|known| known == cap) {
-                    self.viewer_caps.push(cap.to_owned());
-                }
-            }
-        }
-        let offered = serde_json::from_str::<Value>(json)
-            .ok()
-            .and_then(|value| value["caps"].as_array().cloned())
-            .is_some_and(|caps| caps.iter().any(|cap| cap.as_str() == Some(CAP_CLIENT_LOGS)));
-        if offered && self.session.is_established() && !self.peer_pairing {
-            if let Some(upload) = self.upload.as_mut() {
-                upload.offer();
-            }
-        }
-    }
-
-    /// One upload ctl message from the authenticated viewer. Answers that need no disk work are
-    /// queued here, the rest come from `drain_upload`.
-    fn upload_message(&mut self, kind: &str, json: &str) {
-        if self.peer_pairing || !self.session.is_established() {
-            self.record_drop("client log message before authentication");
-            return;
-        }
-        let Some(upload) = self.upload.as_mut() else {
-            self.record_drop("client log message while the upload is off");
-            return;
-        };
-        match upload.on_message(kind, json) {
-            Ok(replies) => self.send_upload(replies),
-            Err(reason) => self.record_drop(reason),
-        }
-    }
-
-    /// Worker results, a deferred `logs-state` and feedback timeouts. Never blocks.
-    fn drain_upload(&mut self) {
-        let Some(upload) = self.upload.as_mut() else {
-            return;
-        };
-        let replies = upload.poll();
-        if !replies.is_empty() {
-            self.send_upload(replies);
-        }
-    }
-
-    /// Seals upload answers as ctl messages. They are allowed before the transport latch: like `caps`
-    /// they are ours, small and need no media.
-    fn send_upload(&mut self, replies: Vec<Value>) {
-        for reply in replies {
-            if !self.session.is_established() || self.peer_pairing {
-                return;
-            }
-            let Some(kind) = reply["type"].as_str().map(str::to_owned) else {
-                continue;
-            };
-            match self.session.seal_text(&kind, &reply.to_string()) {
-                Ok(envelope) => match serde_json::from_str(&envelope) {
-                    Ok(value) => self.effects.push(Effect::Send(value)),
-                    Err(error) => tracing::warn!(%error, "sealed upload answer is not JSON"),
-                },
-                Err(error) => {
-                    tracing::warn!(%error, "sealing a client log answer failed; ending the viewer");
-                    self.terminate();
-                    return;
-                }
-            }
-        }
     }
 
     pub fn take_effects(&mut self) -> Vec<Effect> {
@@ -623,6 +562,7 @@ impl HostProtocol {
             upload.stop();
         }
         self.session.stop(End::Stopped("viewer reset"));
+        self.access_reset(Instant::now());
         self.early_hello = None;
         self.epoch = None;
         self.peer_pairing = false;
@@ -715,10 +655,22 @@ impl HostProtocol {
                 );
                 self.record_drop("stale pairing decision");
             }
+            DevicesCommand::SetAccess(id, access) => {
+                match self.trusted.set_access(&id, access) {
+                    Ok(_) => {
+                        tracing::info!(device = %id, access = access.as_str(), "access setting changed")
+                    }
+                    Err(error) => self.save_error(error),
+                }
+                self.queue_list();
+            }
+            DevicesCommand::AccessAllow(id) => self.access_allow(&id),
+            DevicesCommand::AccessDeny(id) => self.access_deny(&id, now),
             DevicesCommand::Revoke(id) => {
                 let connected = self.session.viewer().is_some_and(|viewer| viewer.id == id);
                 match self.trusted.revoke(&id) {
                     Ok(true) => {
+                        self.gate.forget_resume_of(&id);
                         // Persistence commits before either the live gate or relay admit changes.
                         // An in-flight handshake holds a trust snapshot. Invalidate it too,
                         // so auth-finish cannot establish a key revoked after auth-hello.
@@ -758,16 +710,9 @@ impl HostProtocol {
                     self.queue_list();
                     self.viewer_caps = viewer.caps.clone();
                     // The device id comes from the authenticated session, never from a message.
+                    // Whether anything may start is decided here (see `access`).
                     if !self.peer_pairing {
-                        let offered = viewer.caps.iter().any(|cap| cap == CAP_CLIENT_LOGS);
-                        let name = self
-                            .trusted
-                            .get(&viewer.id)
-                            .map(|device| device.name.clone())
-                            .unwrap_or_else(|| UNNAMED_DEVICE.into());
-                        if let Some(upload) = self.upload.as_mut() {
-                            upload.start(&viewer.id, &name, offered);
-                        }
+                        self.admission_established(&viewer, Instant::now());
                     }
                 }
                 Event::PairRequest(request) => {
@@ -826,6 +771,8 @@ impl HostProtocol {
                         continue;
                     }
                     if kind == "bye" {
+                        // Leaving on purpose: a later connection asks again.
+                        self.gate.forget_resume();
                         self.end_peer(End::Stopped("viewer bye"));
                         incoming.clear();
                         continue;
@@ -835,6 +782,18 @@ impl HostProtocol {
                             self.update_name(&json);
                         }
                         self.note_viewer_caps(&json);
+                        if first_ctl {
+                            self.access_first_caps(&json, Instant::now());
+                            if self.session.is_ended() {
+                                incoming.clear();
+                            }
+                        }
+                        continue;
+                    }
+                    // Until the owner allowed the connection nothing else gets through, on any
+                    // transport: no offer, ice, media start, clipboard, file or log message.
+                    if !self.gate.admitted() {
+                        self.record_drop("endpoint message before the connection was allowed");
                         continue;
                     }
                     // Client log and feedback upload: valid for any authenticated viewer once the
@@ -1000,7 +959,8 @@ impl HostProtocol {
                     id: device.id.clone(),
                     name: device.name.clone(),
                     last_seen: Some(device.last_seen.clone()),
-                    connected: current == Some(device.id.as_str()),
+                    connected: current == Some(device.id.as_str()) && self.gate.admitted(),
+                    access: device.access,
                 })
                 .collect(),
         )));
@@ -1081,12 +1041,12 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    const ORIGIN: &str = "https://example.test";
+    pub(super) const ORIGIN: &str = "https://example.test";
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
-    struct Scratch(PathBuf);
+    pub(super) struct Scratch(PathBuf);
     impl Scratch {
-        fn new() -> Self {
+        pub(super) fn new() -> Self {
             let path = std::env::temp_dir().join(format!(
                 "bubbleplay-dk-host-{}-{}",
                 std::process::id(),
@@ -1096,7 +1056,7 @@ mod tests {
             std::fs::create_dir(&path).expect("fresh test directory");
             Self(path)
         }
-        fn list(&self) -> PathBuf {
+        pub(super) fn list(&self) -> PathBuf {
             self.0.join("trusted.json")
         }
     }
@@ -1106,13 +1066,13 @@ mod tests {
         }
     }
 
-    fn fixture() -> Value {
+    pub(super) fn fixture() -> Value {
         serde_json::from_str(include_str!("../../fixtures/device-keys-contract.json")).unwrap()
     }
-    fn string(value: &Value) -> &str {
+    pub(super) fn string(value: &Value) -> &str {
         value.as_str().expect("fixture string")
     }
-    fn hex32(value: &Value) -> [u8; 32] {
+    pub(super) fn hex32(value: &Value) -> [u8; 32] {
         let text = string(value);
         std::array::from_fn(|index| {
             u8::from_str_radix(&text[index * 2..index * 2 + 2], 16).unwrap()
@@ -1134,7 +1094,10 @@ mod tests {
             Ok(hex32(&fixture()["handshake"]["pc"]["ephemeralPrivateHex"]))
         }
     }
-    fn controller(path: &Path, paired: bool) -> (HostProtocol, crate::devices_ui_api::UiEnds) {
+    pub(super) fn controller(
+        path: &Path,
+        paired: bool,
+    ) -> (HostProtocol, crate::devices_ui_api::UiEnds) {
         controller_at(path, paired, SystemTime::now())
     }
     fn controller_at(
@@ -1166,7 +1129,7 @@ mod tests {
         .unwrap();
         (host, ui)
     }
-    fn joined(pairing: bool) -> String {
+    pub(super) fn joined(pairing: bool) -> String {
         json!({"type":"peer-joined", "mediaEpoch":fixture()["handshake"]["sessionEpoch"], "pairing":pairing}).to_string()
     }
     #[test]
@@ -1206,7 +1169,7 @@ mod tests {
     }
 
     /// The device-key handshake only: the transport mode is still unset.
-    fn handshake(host: &mut HostProtocol) {
+    pub(super) fn handshake(host: &mut HostProtocol) {
         let f = fixture();
         host.peer_joined(&joined(false)).unwrap();
         host.receive(&f["handshake"]["messages"]["authHello"].to_string())
@@ -1217,15 +1180,15 @@ mod tests {
         assert!(!host.application_ready());
     }
     /// The handshake plus a WSS latch, so application traffic flows.
-    fn establish(host: &mut HostProtocol) {
+    pub(super) fn establish(host: &mut HostProtocol) {
         handshake(host);
         host.session.latch_wss().unwrap();
         assert!(host.application_ready());
     }
-    fn wss_start(epoch: &Value, protocol: u64) -> Value {
+    pub(super) fn wss_start(epoch: &Value, protocol: u64) -> Value {
         json!({"type":"media-control","action":"start","protocol":protocol,"epoch":epoch})
     }
-    fn webrtc_offer_and_binds(host: &mut HostProtocol, viewer: &mut CtlSealer) {
+    pub(super) fn webrtc_offer_and_binds(host: &mut HostProtocol, viewer: &mut CtlSealer) {
         let f = fixture();
         let offer = format!(
             "v=0\r\na=fingerprint:{}\r\n",
@@ -1383,7 +1346,7 @@ mod tests {
         assert!(!host.application_ready());
         host.waiting_decision.clone().expect("pending pair request")
     }
-    fn sent(effects: &[Effect]) -> Vec<Value> {
+    pub(super) fn sent(effects: &[Effect]) -> Vec<Value> {
         effects
             .iter()
             .filter_map(|effect| match effect {
@@ -1392,17 +1355,17 @@ mod tests {
             })
             .collect()
     }
-    fn viewer_sealer() -> CtlSealer {
+    pub(super) fn viewer_sealer() -> CtlSealer {
         CtlSealer::new(&hex32(
             &fixture()["handshake"]["controlKeys"]["viewerToPcHex"],
         ))
     }
-    fn ctl(sealer: &mut CtlSealer, kind: &str, bytes: &[u8]) -> String {
+    pub(super) fn ctl(sealer: &mut CtlSealer, kind: &str, bytes: &[u8]) -> String {
         let (seq, data) = sealer.seal(kind, bytes).unwrap();
         json!({"type":"ctl", "kind":kind, "seq":seq, "data":URL_SAFE_NO_PAD.encode(data)})
             .to_string()
     }
-    fn ctl_json(sealer: &mut CtlSealer, value: Value) -> String {
+    pub(super) fn ctl_json(sealer: &mut CtlSealer, value: Value) -> String {
         ctl(sealer, string(&value["type"]), value.to_string().as_bytes())
     }
 
@@ -2175,14 +2138,14 @@ mod tests {
         .unwrap()
     }
 
-    fn pc_opener() -> CtlOpener {
+    pub(super) fn pc_opener() -> CtlOpener {
         CtlOpener::new(&hex32(
             &fixture()["handshake"]["controlKeys"]["pcToViewerHex"],
         ))
     }
 
     /// The ctl messages among `effects`, opened in order with `opener`.
-    fn open_ctl(opener: &mut CtlOpener, effects: &[Effect]) -> Vec<Value> {
+    pub(super) fn open_ctl(opener: &mut CtlOpener, effects: &[Effect]) -> Vec<Value> {
         sent(effects)
             .into_iter()
             .filter(|message| message["type"] == "ctl")
@@ -2229,7 +2192,7 @@ mod tests {
             .clone()
     }
 
-    fn viewer_id() -> String {
+    pub(super) fn viewer_id() -> String {
         string(&fixture()["handshake"]["viewer"]["id"]).to_owned()
     }
 
@@ -2242,7 +2205,7 @@ mod tests {
         let messages = open_ctl(&mut opener, &host.take_effects());
         assert_eq!(
             messages[0],
-            json!({"type":"caps","caps":["control-aead-v1","dtls-bind-v1","client-logs-v1","monitor-previews-v1","window-list-v1"]})
+            json!({"type":"caps","caps":["control-aead-v1","dtls-bind-v1","client-logs-v1","monitor-previews-v1","window-list-v1","approval-v1"]})
         );
         // Without the upload the cap is absent, as before.
         let scratch2 = Scratch::new();
@@ -2251,7 +2214,7 @@ mod tests {
         let messages = open_ctl(&mut pc_opener(), &plain.take_effects());
         assert_eq!(
             messages[0],
-            json!({"type":"caps","caps":["control-aead-v1","dtls-bind-v1","monitor-previews-v1","window-list-v1"]})
+            json!({"type":"caps","caps":["control-aead-v1","dtls-bind-v1","monitor-previews-v1","window-list-v1","approval-v1"]})
         );
     }
 
