@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use super::access::{ASK_WINDOW, COOLDOWN, RESUME_WINDOW};
 use super::tests::{
-    controller, ctl, ctl_json, fixture, handshake, open_ctl, pc_opener, string, viewer_id,
+    controller, ctl, ctl_json, fixture, joined, open_ctl, pc_opener, string, viewer_id,
     viewer_sealer, wss_start, Scratch,
 };
 use super::{Effect, HostProtocol, Inbound};
@@ -67,7 +67,13 @@ impl Pc {
     fn connect(&mut self) -> Out {
         self.opener = pc_opener();
         self.viewer = viewer_sealer();
-        handshake(&mut self.host);
+        let f = fixture();
+        self.host.peer_joined(&joined(false)).unwrap();
+        for name in ["authHello", "authFinish"] {
+            self.host
+                .receive(&f["handshake"]["messages"][name].to_string())
+                .unwrap();
+        }
         self.drain()
     }
 
