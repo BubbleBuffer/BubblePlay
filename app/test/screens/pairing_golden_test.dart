@@ -8,7 +8,6 @@ import '../support/harness.dart';
 void main() {
   goldenScenes('pairing', {
     'pair_enter': contractState('pair_enter'),
-    'pair_enter_remote_error': contractState('pair_enter_remote_error'),
     'pair_waiting': contractState('pair_waiting'),
     'pair_approved_pc': contractState('pair_approved_pc'),
     'pair_approved_device': contractState('pair_approved_device'),

@@ -1,0 +1,223 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BubblePlay main screen rework mockup</title><style>
+:root{--desk:#222428;--bg:#2F3138;--bg2:#2A2D33;--raised:#363940;--tile:#3B3E45;--field:#26292E;--ink:#F3EFE7;--muted:#C6BAAC;--faint:#999DA6;--disabled:#575B64;
+--seam:#41444C;--thread:#575B64;--accent:#F0A064;--accent-ink:#282A2F;--ok:#93BD9B;--attn:#F0D29C;--danger:#E0A3A3;--focus:#7AB7FF}
+*{box-sizing:border-box}
+body{margin:0;background:#17181B;color:var(--ink);font:14px/1.45 "Segoe UI",system-ui,sans-serif}
+main{width:1312px;margin:0 auto;padding:28px 16px 64px}
+h1{font:800 26px/1.1 "Segoe UI",sans-serif;letter-spacing:-.02em;margin:0 0 8px}
+p.lead{margin:0 0 16px;color:var(--muted);max-width:110ch}
+code{font:12px Consolas,"Cascadia Mono",monospace;background:#ffffff14;padding:0 4px;border-radius:3px}
+.tabs>input{position:absolute;opacity:0;pointer-events:none}
+.tabs>label{display:inline-block;padding:7px 14px;margin:0 4px 12px 0;border:1px solid var(--thread);border-radius:6px;cursor:pointer;color:var(--muted);font-weight:600;font-size:13px}
+.tabs>input:focus-visible+label{outline:2px solid var(--focus)}
+.tabs>input:checked+label{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.shot{display:none}
+#t1:checked~.s1,#t2:checked~.s2,#t3:checked~.s3,#t4:checked~.s4,#t5:checked~.s5,#t6:checked~.s6{display:block}
+.note{margin:0 0 10px;color:var(--muted);font-size:13px}
+.note b{color:var(--ink)}
+/* window: client 1280x720 + 32 native title bar */
+.win{width:1280px;background:var(--bg);outline:1px solid #4a4d55;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.tb{height:32px;background:#1F2023;display:flex;align-items:center;justify-content:space-between;padding-left:12px;font-size:12px;color:#d8d8d8}
+.tb i{font-style:normal;width:46px;text-align:center}.tb span:last-child{display:flex}
+.cl{position:relative;height:720px;overflow:hidden;display:flex;flex-direction:column}
+.panes{display:flex;height:676px}
+.left{flex:1;background:var(--bg);padding:32px 32px 24px;overflow:hidden}
+.right{width:420px;background:var(--bg2);border-left:1px solid var(--seam);padding:32px 24px 24px;overflow:hidden}
+.foot{height:44px;border-top:1px solid var(--seam);display:flex;align-items:center;padding:0 24px;background:var(--bg)}
+.inner{max-width:760px}
+/* type */
+.eyebrow{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;letter-spacing:.02em;color:var(--muted);margin-bottom:6px}
+.h1{font:800 32px/1.1 "Segoe UI",sans-serif;letter-spacing:-.025em;margin:0}
+.h3{font:800 20px/1.2 "Segoe UI",sans-serif;letter-spacing:-.015em;margin:0}
+.mono{font-family:Consolas,"Cascadia Mono",monospace;letter-spacing:.02em}
+.sm{font-size:12px;color:var(--muted)}
+.hd{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+.hd .l{display:flex;align-items:center;gap:12px}
+/* kit glyph placeholder: shows the Ico name */
+.ico{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 3px;border:1px dashed var(--thread);border-radius:3px;font:9px/1 Consolas,monospace;color:var(--faint);letter-spacing:0;flex:none}
+.pbtn .ico{border-color:#282A2F66;color:#282A2F}
+/* controls */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:32px;padding:0 14px;border-radius:6px;font-weight:700;font-size:13px;white-space:nowrap;border:1px solid transparent;color:var(--ink);background:none}
+.btn.lg{height:36px}.btn.xl{height:44px;font-size:14px}.btn.sm2{height:28px;font-size:12px}
+.pbtn{background:var(--accent);color:var(--accent-ink)}
+.pbtn .ico{border-color:#282A2F66;color:#282A2F}
+.sbtn{border-color:var(--thread)}
+.sbtn.danger{color:var(--accent);border-color:#8a6a55}
+.tbtn{padding:0 8px;color:var(--ink)}
+.tbtn.dis,.btn.dis{opacity:.45}
+.expand{display:flex;width:100%}
+.pill{display:inline-flex;align-items:center;gap:6px;height:20px;padding:0 8px;border-radius:999px;font-size:11.5px;font-weight:700;background:#ffffff14;color:var(--muted);white-space:nowrap}
+.pill.online{background:#CAD8CD38;color:#CAD8CD}.pill.online:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--ok)}
+.pill.attn{background:#F0D29C33;color:var(--attn)}
+.pill.off{background:#ffffff14;color:var(--muted)}
+.field{display:flex;align-items:center;height:36px;padding:0 10px;background:var(--field);border:1px solid var(--thread);border-radius:6px;font-size:13px;color:var(--ink);gap:8px}
+.field.hi{border-color:var(--focus);box-shadow:0 0 0 1px var(--focus)}
+.field .ph{color:var(--faint)}
+.field .v{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.field.lgf{height:44px;font-size:16px}
+.lbl{font-size:12px;font-weight:700;color:var(--muted);margin:0 0 6px}
+/* rows */
+.row{display:flex;align-items:center;gap:12px;padding:12px;border-radius:6px;background:var(--raised);margin-bottom:6px}
+.tile{width:40px;height:40px;border-radius:6px;background:var(--tile);display:flex;align-items:center;justify-content:center;flex:none}
+.row .tx{flex:1;min-width:0}
+.row .t{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px}
+.row .m{font-size:12px;color:var(--faint);margin-top:1px}
+.row .id{font-size:12.5px;color:var(--muted)}
+.kv{display:flex;gap:12px;padding:5px 0;align-items:center;font-size:13px}.kv .k{width:64px;color:var(--muted);font-size:12px}
+.copy{display:inline-flex;align-items:center;gap:8px}
+.hline{height:1px;background:var(--seam);margin:20px 0}
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:80px 0}
+.empty .t{font:800 20px/1.2 "Segoe UI";}
+.empty .tile{width:56px;height:56px}
+/* modal */
+.scrim{position:absolute;inset:0;background:#00000099;display:flex;align-items:center;justify-content:center}
+.dim{filter:none}
+.modal{background:#30333A;border:1px solid var(--seam);border-radius:12px;box-shadow:0 8px 32px rgba(0,0,0,.55);padding:24px}
+.cols{display:flex;gap:24px}
+.codecard{background:var(--field);border:1px solid var(--seam);border-radius:10px;padding:16px}
+.codecard .lbl{margin-bottom:4px}
+.code{font:700 32px/1.2 Consolas,"Cascadia Mono",monospace;letter-spacing:.06em}
+.qr{width:200px;height:200px;background:#FFFAF1;border-radius:6px;position:relative;display:flex;align-items:center;justify-content:center;
+background-image:repeating-linear-gradient(0deg,#282A2F 0 8px,transparent 8px 16px),repeating-linear-gradient(90deg,#282A2F 0 8px,transparent 8px 16px);background-blend-mode:multiply;background-size:100% 100%}
+.qrbox{background:#FFFAF1;padding:12px;border-radius:10px;display:inline-block}
+.qr{background:#FFFAF1;background-image:repeating-conic-gradient(#282A2F 0 25%,#FFFAF1 0 50%);background-size:20px 20px;opacity:.9;color:#282A2F;font:700 12px Consolas,monospace}
+.qr span{background:#FFFAF1;padding:3px 6px}
+.toast{position:absolute;top:56px;left:50%;transform:translateX(-50%);width:420px;background:#363940;border:1px solid var(--seam);border-radius:10px;box-shadow:0 8px 24px #0008;padding:12px 16px;display:flex;gap:12px;align-items:center;font-weight:700}
+.or{display:flex;align-items:center;gap:12px;margin:18px 0 14px;color:var(--faint);font-size:12px;font-weight:700}.or:before,.or:after{content:"";flex:1;height:1px;background:var(--seam)}
+/* legend */
+h2{font:800 18px/1.2 "Segoe UI";margin:40px 0 10px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{border:1px solid var(--seam);padding:7px 10px;text-align:left;vertical-align:top}th{background:#2A2D33}
+td:first-child{width:260px}
+ul{margin:6px 0;padding-left:20px}li{margin:3px 0}
+</style></head><body><main>
+<h1>BubblePlay &mdash; main screen rework</h1>
+<p class="lead">Mockup, 2026-12-15, Windows window 1280 x 720 (client), dark theme, bb-ui 0.15.2 only. Placeholder data. Static HTML: tabs switch screens, no scripts. The link format is a placeholder; the real one is <code>waiting.qrUri</code>.</p>
+<div class="tabs"><input type="radio" name="t" id="t1" checked><label for="t1">A &middot; Main screen</label><input type="radio" name="t" id="t2"><label for="t2">B1 &middot; Add a PC</label><input type="radio" name="t" id="t3"><label for="t3">B2 &middot; Add a PC, link pasted</label><input type="radio" name="t" id="t4"><label for="t4">C1 &middot; Let a device connect</label><input type="radio" name="t" id="t5"><label for="t5">C2 &middot; Link copied</label><input type="radio" name="t" id="t6"><label for="t6">D &middot; No PCs yet</label><div class="shot s1"><p class="note">Two panes, one role each. Left: connect out (accent button on the last-used PC). Right: let someone in (accent button <b>Let a device connect</b>). The darker right pane marks ownership; its eyebrow says <b>This PC</b>.</p><div class="win"><div class="tb"><span>BubblePlay</span><span><i>&#8211;</i><i>&#9633;</i><i>&#10005;</i></span></div>
+<div class="cl"><div class="panes"><div class="left"><div class="inner"><div class="eyebrow"><span class="ico" title="Ico.monitorPlay">monitorPlay</span> Connect to another PC</div>
+<div class="hd"><div class="h1">Your PCs</div><span class="btn sbtn lg "><span class="ico" title="Ico.plus">plus</span>Add a PC</span></div><div class="row"><div class="tile"><span class="ico" title="Ico.monitor">monitor</span></div><div class="tx"><div class="t">Studio <span class="pill online">Online</span></div>
+<div class="id mono">77VH-7M56-8GJK-Y12J</div><div class="m">Game, today 09:12</div></div>
+<span class="btn pbtn  "><span class="ico" title="Ico.monitorPlay">monitorPlay</span>Connect</span><span class="btn tbtn sm2" title="IconBtn Ico.more"><span class="ico" title="Ico.more">more</span></span></div><div class="row"><div class="tile"><span class="ico" title="Ico.laptop">laptop</span></div><div class="tx"><div class="t">Laptop <span class="pill off">Offline</span></div>
+<div class="id mono">3FWD-8NCH-QX2J-V6LA</div><div class="m">Last seen 2 Oct</div></div>
+<span class="btn sbtn  ">Connect</span><span class="btn tbtn sm2" title="IconBtn Ico.more"><span class="ico" title="Ico.more">more</span></span></div><div class="row"><div class="tile"><span class="ico" title="Ico.monitor">monitor</span></div><div class="tx"><div class="t">Office tower <span class="pill attn">Relay unreachable</span></div>
+<div class="id mono">M2ZT-5PRE-9KGY-C4HW</div><div class="m">Never connected</div></div>
+<span class="btn sbtn  ">Connect</span><span class="btn tbtn sm2" title="IconBtn Ico.more"><span class="ico" title="Ico.more">more</span></span></div></div></div><div class="right"><div class="eyebrow"><span class="ico" title="Ico.server">server</span> This PC</div>
+<div class="hd" style="margin-bottom:12px"><div class="l"><div class="h1">Atelier</div><span class="pill online">Relay online</span></div></div>
+<div class="kv"><span class="k">PC ID</span><span class="copy mono">B7QK-2M9X-H4PD-R8TN <span class="ico" title="Ico.copy">copy</span></span></div>
+<div class="kv"><span class="k">Relay</span><span class="copy mono">relay.example <span class="ico" title="Ico.copy">copy</span></span></div>
+<div style="margin:16px 0 0"><span class="btn pbtn xl expand "><span class="ico" title="Ico.qrCode">qrCode</span>Let a device connect</span></div>
+<div class="hline"></div>
+<div class="h3" style="margin-bottom:12px">Allowed devices</div><div class="row"><div class="tile"><span class="ico" title="Ico.userCheck">userCheck</span></div><div class="tx"><div class="t">Pixel 8 <span class="pill online">Connected</span></div><div class="m"></div></div>
+<span class="btn sbtn danger sm2 ">Revoke</span></div><div class="row"><div class="tile"><span class="ico" title="Ico.userCheck">userCheck</span></div><div class="tx"><div class="t">Surface Go </div><div class="m">Last seen 3 h ago</div></div>
+<span class="btn sbtn danger sm2 ">Revoke</span></div><div class="row"><div class="tile"><span class="ico" title="Ico.userCheck">userCheck</span></div><div class="tx"><div class="t">Old tablet </div><div class="m">Never seen</div></div>
+<span class="btn sbtn danger sm2 ">Revoke</span></div></div></div><div class="foot"><span class="btn tbtn  "><span class="ico" title="Ico.settings">settings</span>Settings</span></div></div></div></div><div class="shot s2"><p class="note">Opened by <b>Add a PC</b>. Link field is focused. Relay is prefilled from the last PC and takes <code>relay.example</code> or <code>https://relay.example</code>. Pair stays disabled until a link or ID + code is in.</p><div class="win"><div class="tb"><span>BubblePlay</span><span><i>&#8211;</i><i>&#9633;</i><i>&#10005;</i></span></div>
+<div class="cl"><div class="panes"><div class="left"><div class="inner"><div class="eyebrow"><span class="ico" title="Ico.monitorPlay">monitorPlay</span> Connect to another PC</div>
+<div class="hd"><div class="h1">Your PCs</div><span class="btn sbtn lg "><span class="ico" title="Ico.plus">plus</span>Add a PC</span></div><div class="row"><div class="tile"><span class="ico" title="Ico.monitor">monitor</span></div><div class="tx"><div class="t">Studio <span class="pill online">Online</span></div>
+<div class="id mono">77VH-7M56-8GJK-Y12J</div><div class="m">Game, today 09:12</div></div>
+<span class="btn pbtn  "><span class="ico" title="Ico.monitorPlay">monitorPlay</span>Connect</span><span class="btn tbtn sm2" title="IconBtn Ico.more"><span class="ico" title="Ico.more">more</span></span></div><div class="row"><div class="tile"><span class="ico" title="Ico.laptop">laptop</span></div><div class="tx"><div class="t">Laptop <span class="pill off">Offline</span></div>
+<div class="id mono">3FWD-8NCH-QX2J-V6LA</div><div class="m">Last seen 2 Oct</div></div>
+<span class="btn sbtn  ">Connect</span><span class="btn tbtn sm2" title="IconBtn Ico.more"><span class="ico" title="Ico.more">more</span></span></div><div class="row"><div class="tile"><span class="ico" title="Ico.monitor">monitor</span></div><div class="tx"><div class="t">Office tower <span class="pill attn">Relay unreachable</span></div>
+<div class="id mono">M2ZT-5PRE-9KGY-C4HW</div><div class="m">Never connected</div></div>
+<span class="btn sbtn  ">Connect</span><span class="btn tbtn sm2" title="IconBtn Ico.more"><span class="ico" title="Ico.more">more</span></span></div></div></div><div class="right"><div class="eyebrow"><span class="ico" title="Ico.server">server</span> This PC</div>
+<div class="hd" style="margin-bottom:12px"><div class="l"><div class="h1">Atelier</div><span class="pill online">Relay online</span></div></div>
+<div class="kv"><span class="k">PC ID</span><span class="copy mono">B7QK-2M9X-H4PD-R8TN <span class="ico" title="Ico.copy">copy</span></span></div>
+<div class="kv"><span class="k">Relay</span><span class="copy mono">relay.example <span class="ico" title="Ico.copy">copy</span></span></div>
+<div style="margin:16px 0 0"><span class="btn pbtn xl expand "><span class="ico" title="Ico.qrCode">qrCode</span>Let a device connect</span></div>
+<div class="hline"></div>
+<div class="h3" style="margin-bottom:12px">Allowed devices</div><div class="row"><div class="tile"><span class="ico" title="Ico.userCheck">userCheck</span></div><div class="tx"><div class="t">Pixel 8 <span class="pill online">Connected</span></div><div class="m"></div></div>
+<span class="btn sbtn danger sm2 ">Revoke</span></div><div class="row"><div class="tile"><span class="ico" title="Ico.userCheck">userCheck</span></div><div class="tx"><div class="t">Surface Go </div><div class="m">Last seen 3 h ago</div></div>
+<span class="btn sbtn danger sm2 ">Revoke</span></div><div class="row"><div class="tile"><span class="ico" title="Ico.userCheck">userCheck</span></div><div class="tx"><div class="t">Old tablet </div><div class="m">Never seen</div></div>
+<span class="btn sbtn danger sm2 ">Revoke</span></div></div></div><div class="foot"><span class="btn tbtn  "><span class="ico" title="Ico.settings">settings</span>Settings</span></div><div class="scrim"><div class="modal" style="width:480px">
+<div class="h3" style="font-size:24px;margin-bottom:18px">Add a PC</div>
+<div class="lbl">Pairing link</div><div class="field hi"><span class="v mono ph">Paste the pairing link</span><span class="btn tbtn sm2 "><span class="ico" title="Ico.clipboardPaste">clipboardPaste</span>Paste</span></div>
+<div class="or">or by hand</div>
+<div class="cols" style="gap:12px"><div style="flex:1.5"><div class="lbl">PC ID</div><div class="field"><span class="v mono ph">XXXX-XXXX-XXXX-XXXX</span></div></div>
+<div style="flex:1"><div class="lbl">One-time code</div><div class="field"><span class="v mono ph">XXXXX-XXXXX</span></div></div></div>
+<div style="margin-top:14px"><div class="lbl">Relay</div><div class="field"><span class="v mono">relay.example</span></div></div>
+<div class="cols" style="gap:8px;margin-top:22px"><div style="flex:1"><span class="btn pbtn lg expand dis">Pair</span></div><span class="btn sbtn lg ">Cancel</span></div></div></div></div></div></div><div class="shot s3"><p class="note">After a paste the link is read into ID, code and relay and the pill says so. One press on Pair.</p><div class="win"><div class="tb"><span>BubblePlay</span><span><i>&#8211;</i><i>&#9633;</i><i>&#10005;</i></span></div>
+<div class="cl"><div class="panes"><div class="left"><div class="inner"><div class="eyebrow"><span class="ico" title="Ico.monitorPlay">monitorPlay</span> Connect to another PC</div>
+<div class="hd"><div class="h1">Your PCs</div><span class="btn sbtn lg "><span class="ico" title="Ico.plus">plus</span>Add a PC</span></div><div class="row"><div class="tile"><span class="ico" title="Ico.monitor">monitor</span></div><div class="tx"><div class="t">Studio <span class="pill online">Online</span></div>
+<div class="id mono">77VH-7M56-8GJK-Y12J</div><div class="m">Game, today 09:12</div></div>
+<span class="btn pbtn  "><span class="ico" title="Ico.monitorPlay">monitorPlay</span>Connect</span><span class="btn tbtn sm2" title="IconBtn Ico.more"><span class="ico" title="Ico.more">more</span></span></div><div class="row"><div class="tile"><span class="ico" title="Ico.laptop">laptop</span></div><div class="tx"><div class="t">Laptop <span class="pill off">Offline</span></div>
+<div class="id mono">3FWD-8NCH-QX2J-V6LA</div><div class="m">Last seen 2 Oct</div></div>
+<span class="btn sbtn  ">Connect</span><span class="btn tbtn sm2" title="IconBtn Ico.more"><span class="ico" title="Ico.more">more</span></span></div><div class="row"><div class="tile"><span class="ico" title="Ico.monitor">monitor</span></div><div class="tx"><div class="t">Office tower <span class="pill attn">Relay unreachable</span></div>
+<div class="id mono">M2ZT-5PRE-9KGY-C4HW</div><div class="m">Never connected</div></div>
+<span class="btn sbtn  ">Connect</span><span class="btn tbtn sm2" title="IconBtn Ico.more"><span class="ico" title="Ico.more">more</span></span></div></div></div><div class="right"><div class="eyebrow"><span class="ico" title="Ico.server">server</span> This PC</div>
+<div class="hd" style="margin-bottom:12px"><div class="l"><div class="h1">Atelier</div><span class="pill online">Relay online</span></div></div>
+<div class="kv"><span class="k">PC ID</span><span class="copy mono">B7QK-2M9X-H4PD-R8TN <span class="ico" title="Ico.copy">copy</span></span></div>
+<div class="kv"><span class="k">Relay</span><span class="copy mono">relay.example <span class="ico" title="Ico.copy">copy</span></span></div>
+<div style="margin:16px 0 0"><span class="btn pbtn xl expand "><span class="ico" title="Ico.qrCode">qrCode</span>Let a device connect</span></div>
+<div class="hline"></div>
+<div class="h3" style="margin-bottom:12px">Allowed devices</div><div class="row"><div class="tile"><span class="ico" title="Ico.userCheck">userCheck</span></div><div class="tx"><div class="t">Pixel 8 <span class="pill online">Connected</span></div><div class="m"></div></div>
+<span class="btn sbtn danger sm2 ">Revoke</span></div><div class="row"><div class="tile"><span class="ico" title="Ico.userCheck">userCheck</span></div><div class="tx"><div class="t">Surface Go </div><div class="m">Last seen 3 h ago</div></div>
+<span class="btn sbtn danger sm2 ">Revoke</span></div><div class="row"><div class="tile"><span class="ico" title="Ico.userCheck">userCheck</span></div><div class="tx"><div class="t">Old tablet </div><div class="m">Never seen</div></div>
+<span class="btn sbtn danger sm2 ">Revoke</span></div></div></div><div class="foot"><span class="btn tbtn  "><span class="ico" title="Ico.settings">settings</span>Settings</span></div><div class="scrim"><div class="modal" style="width:480px">
+<div class="h3" style="font-size:24px;margin-bottom:18px">Add a PC</div>
+<div class="lbl">Pairing link</div><div class="field"><span class="v mono">https://relay.example/pair#id=B7QK-2M9X-H4PD-R8TN&amp;code=70Q1K-9MXR1</span><span class="pill online">Link read</span></div>
+<div class="or">or by hand</div>
+<div class="cols" style="gap:12px"><div style="flex:1.5"><div class="lbl">PC ID</div><div class="field"><span class="v mono">B7QK-2M9X-H4PD-R8TN</span></div></div>
+<div style="flex:1"><div class="lbl">One-time code</div><div class="field"><span class="v mono">70Q1K-9MXR1</span></div></div></div>
+<div style="margin-top:14px"><div class="lbl">Relay</div><div class="field"><span class="v mono">relay.example</span></div></div>
+<div class="cols" style="gap:8px;margin-top:22px"><div style="flex:1"><span class="btn pbtn lg expand ">Pair</span></div><span class="btn sbtn lg ">Cancel</span></div></div></div></div></div></div><div class="shot s4"><p class="note">Opened by <b>Let a device connect</b>; the code exists only here. <b>Copy link</b> is the accent action: one link with PC ID, code and relay. QR is the same link.</p><div class="win"><div class="tb"><span>BubblePlay</span><span><i>&#8211;</i><i>&#9633;</i><i>&#10005;</i></span></div>
+<div class="cl"><div class="panes"><div class="left"><div class="inner"><div class="eyebrow"><span class="ico" title="Ico.monitorPlay">monitorPlay</span> Connect to another PC</div>
+<div class="hd"><div class="h1">Your PCs</div><span class="btn sbtn lg "><span class="ico" title="Ico.plus">plus</span>Add a PC</span></div><div class="row"><div class="tile"><span class="ico" title="Ico.monitor">monitor</span></div><div class="tx"><div class="t">Studio <span class="pill online">Online</span></div>
+<div class="id mono">77VH-7M56-8GJK-Y12J</div><div class="m">Game, today 09:12</div></div>
+<span class="btn pbtn  "><span class="ico" title="Ico.monitorPlay">monitorPlay</span>Connect</span><span class="btn tbtn sm2" title="IconBtn Ico.more"><span class="ico" title="Ico.more">more</span></span></div><div class="row"><div class="tile"><span class="ico" title="Ico.laptop">laptop</span></div><div class="tx"><div class="t">Laptop <span class="pill off">Offline</span></div>
+<div class="id mono">3FWD-8NCH-QX2J-V6LA</div><div class="m">Last seen 2 Oct</div></div>
+<span class="btn sbtn  ">Connect</span><span class="btn tbtn sm2" title="IconBtn Ico.more"><span class="ico" title="Ico.more">more</span></span></div><div class="row"><div class="tile"><span class="ico" title="Ico.monitor">monitor</span></div><div class="tx"><div class="t">Office tower <span class="pill attn">Relay unreachable</span></div>
+<div class="id mono">M2ZT-5PRE-9KGY-C4HW</div><div class="m">Never connected</div></div>
+<span class="btn sbtn  ">Connect</span><span class="btn tbtn sm2" title="IconBtn Ico.more"><span class="ico" title="Ico.more">more</span></span></div></div></div><div class="right"><div class="eyebrow"><span class="ico" title="Ico.server">server</span> This PC</div>
+<div class="hd" style="margin-bottom:12px"><div class="l"><div class="h1">Atelier</div><span class="pill online">Relay online</span></div></div>
+<div class="kv"><span class="k">PC ID</span><span class="copy mono">B7QK-2M9X-H4PD-R8TN <span class="ico" title="Ico.copy">copy</span></span></div>
+<div class="kv"><span class="k">Relay</span><span class="copy mono">relay.example <span class="ico" title="Ico.copy">copy</span></span></div>
+<div style="margin:16px 0 0"><span class="btn pbtn xl expand "><span class="ico" title="Ico.qrCode">qrCode</span>Let a device connect</span></div>
+<div class="hline"></div>
+<div class="h3" style="margin-bottom:12px">Allowed devices</div><div class="row"><div class="tile"><span class="ico" title="Ico.userCheck">userCheck</span></div><div class="tx"><div class="t">Pixel 8 <span class="pill online">Connected</span></div><div class="m"></div></div>
+<span class="btn sbtn danger sm2 ">Revoke</span></div><div class="row"><div class="tile"><span class="ico" title="Ico.userCheck">userCheck</span></div><div class="tx"><div class="t">Surface Go </div><div class="m">Last seen 3 h ago</div></div>
+<span class="btn sbtn danger sm2 ">Revoke</span></div><div class="row"><div class="tile"><span class="ico" title="Ico.userCheck">userCheck</span></div><div class="tx"><div class="t">Old tablet </div><div class="m">Never seen</div></div>
+<span class="btn sbtn danger sm2 ">Revoke</span></div></div></div><div class="foot"><span class="btn tbtn  "><span class="ico" title="Ico.settings">settings</span>Settings</span></div><div class="scrim"><div class="modal" style="width:720px">
+<div class="h3" style="font-size:24px;margin-bottom:18px">Let a device connect</div>
+<div class="cols"><div style="flex:1;display:flex;flex-direction:column;gap:14px">
+<div class="kv" style="padding:0"><span class="k">PC ID</span><span class="copy mono" style="font-size:14px">B7QK-2M9X-H4PD-R8TN <span class="ico" title="Ico.copy">copy</span></span></div>
+<div class="kv" style="padding:0"><span class="k">Relay</span><span class="mono" style="font-size:14px">relay.example</span></div>
+<div class="codecard"><div class="lbl">One-time code</div><div class="copy" style="justify-content:space-between;width:100%"><span class="code">70Q1K-9MXR1</span><span class="ico" title="Ico.copy">copy</span></div></div>
+<div style="display:flex;align-items:center;gap:8px;color:var(--muted);font-weight:700"><span class="ico" title="Ico.clock">clock</span> Expires in 4:32</div>
+<div class="cols" style="gap:8px;margin-top:auto"><span class="btn pbtn lg "><span class="ico" title="Ico.link">link</span>Copy link</span><span class="btn sbtn lg ">Cancel pairing</span></div></div>
+<div class="qrbox"><div class="qr"><span>QR of the link</span></div></div></div></div></div></div></div></div><div class="shot s5"><p class="note">After <b>Copy link</b>: a toast confirms. The code and PC ID stay readable for typing by hand.</p><div class="win"><div class="tb"><span>BubblePlay</span><span><i>&#8211;</i><i>&#9633;</i><i>&#10005;</i></span></div>
+<div class="cl"><div class="panes"><div class="left"><div class="inner"><div class="eyebrow"><span class="ico" title="Ico.monitorPlay">monitorPlay</span> Connect to another PC</div>
+<div class="hd"><div class="h1">Your PCs</div><span class="btn sbtn lg "><span class="ico" title="Ico.plus">plus</span>Add a PC</span></div><div class="row"><div class="tile"><span class="ico" title="Ico.monitor">monitor</span></div><div class="tx"><div class="t">Studio <span class="pill online">Online</span></div>
+<div class="id mono">77VH-7M56-8GJK-Y12J</div><div class="m">Game, today 09:12</div></div>
+<span class="btn pbtn  "><span class="ico" title="Ico.monitorPlay">monitorPlay</span>Connect</span><span class="btn tbtn sm2" title="IconBtn Ico.more"><span class="ico" title="Ico.more">more</span></span></div><div class="row"><div class="tile"><span class="ico" title="Ico.laptop">laptop</span></div><div class="tx"><div class="t">Laptop <span class="pill off">Offline</span></div>
+<div class="id mono">3FWD-8NCH-QX2J-V6LA</div><div class="m">Last seen 2 Oct</div></div>
+<span class="btn sbtn  ">Connect</span><span class="btn tbtn sm2" title="IconBtn Ico.more"><span class="ico" title="Ico.more">more</span></span></div><div class="row"><div class="tile"><span class="ico" title="Ico.monitor">monitor</span></div><div class="tx"><div class="t">Office tower <span class="pill attn">Relay unreachable</span></div>
+<div class="id mono">M2ZT-5PRE-9KGY-C4HW</div><div class="m">Never connected</div></div>
+<span class="btn sbtn  ">Connect</span><span class="btn tbtn sm2" title="IconBtn Ico.more"><span class="ico" title="Ico.more">more</span></span></div></div></div><div class="right"><div class="eyebrow"><span class="ico" title="Ico.server">server</span> This PC</div>
+<div class="hd" style="margin-bottom:12px"><div class="l"><div class="h1">Atelier</div><span class="pill online">Relay online</span></div></div>
+<div class="kv"><span class="k">PC ID</span><span class="copy mono">B7QK-2M9X-H4PD-R8TN <span class="ico" title="Ico.copy">copy</span></span></div>
+<div class="kv"><span class="k">Relay</span><span class="copy mono">relay.example <span class="ico" title="Ico.copy">copy</span></span></div>
+<div style="margin:16px 0 0"><span class="btn pbtn xl expand "><span class="ico" title="Ico.qrCode">qrCode</span>Let a device connect</span></div>
+<div class="hline"></div>
+<div class="h3" style="margin-bottom:12px">Allowed devices</div><div class="row"><div class="tile"><span class="ico" title="Ico.userCheck">userCheck</span></div><div class="tx"><div class="t">Pixel 8 <span class="pill online">Connected</span></div><div class="m"></div></div>
+<span class="btn sbtn danger sm2 ">Revoke</span></div><div class="row"><div class="tile"><span class="ico" title="Ico.userCheck">userCheck</span></div><div class="tx"><div class="t">Surface Go </div><div class="m">Last seen 3 h ago</div></div>
+<span class="btn sbtn danger sm2 ">Revoke</span></div><div class="row"><div class="tile"><span class="ico" title="Ico.userCheck">userCheck</span></div><div class="tx"><div class="t">Old tablet </div><div class="m">Never seen</div></div>
+<span class="btn sbtn danger sm2 ">Revoke</span></div></div></div><div class="foot"><span class="btn tbtn  "><span class="ico" title="Ico.settings">settings</span>Settings</span></div><div class="scrim"><div class="modal" style="width:720px">
+<div class="h3" style="font-size:24px;margin-bottom:18px">Let a device connect</div>
+<div class="cols"><div style="flex:1;display:flex;flex-direction:column;gap:14px">
+<div class="kv" style="padding:0"><span class="k">PC ID</span><span class="copy mono" style="font-size:14px">B7QK-2M9X-H4PD-R8TN <span class="ico" title="Ico.copy">copy</span></span></div>
+<div class="kv" style="padding:0"><span class="k">Relay</span><span class="mono" style="font-size:14px">relay.example</span></div>
+<div class="codecard"><div class="lbl">One-time code</div><div class="copy" style="justify-content:space-between;width:100%"><span class="code">70Q1K-9MXR1</span><span class="ico" title="Ico.copy">copy</span></div></div>
+<div style="display:flex;align-items:center;gap:8px;color:var(--muted);font-weight:700"><span class="ico" title="Ico.clock">clock</span> Expires in 4:32</div>
+<div class="cols" style="gap:8px;margin-top:auto"><span class="btn pbtn lg "><span class="ico" title="Ico.link">link</span>Copy link</span><span class="btn sbtn lg ">Cancel pairing</span></div></div>
+<div class="qrbox"><div class="qr"><span>QR of the link</span></div></div></div><div class="toast"><span class="ico" title="Ico.check">check</span> Link copied</div></div></div></div></div></div><div class="shot s6"><p class="note">First run. Left pane has the single accent action <b>Add a PC</b> (the header button is dropped); the host pane is unchanged and has its own.</p><div class="win"><div class="tb"><span>BubblePlay</span><span><i>&#8211;</i><i>&#9633;</i><i>&#10005;</i></span></div>
+<div class="cl"><div class="panes"><div class="left"><div class="inner"><div class="eyebrow"><span class="ico" title="Ico.monitorPlay">monitorPlay</span> Connect to another PC</div>
+<div class="hd"><div class="h1">Your PCs</div></div><div class="empty"><div class="tile"><span class="ico" title="Ico.monitor">monitor</span></div><div class="t">No PCs yet</div>
+<span class="btn pbtn lg "><span class="ico" title="Ico.plus">plus</span>Add a PC</span></div></div></div><div class="right"><div class="eyebrow"><span class="ico" title="Ico.server">server</span> This PC</div>
+<div class="hd" style="margin-bottom:12px"><div class="l"><div class="h1">Atelier</div><span class="pill online">Relay online</span></div></div>
+<div class="kv"><span class="k">PC ID</span><span class="copy mono">B7QK-2M9X-H4PD-R8TN <span class="ico" title="Ico.copy">copy</span></span></div>
+<div class="kv"><span class="k">Relay</span><span class="copy mono">relay.example <span class="ico" title="Ico.copy">copy</span></span></div>
+<div style="margin:16px 0 0"><span class="btn pbtn xl expand "><span class="ico" title="Ico.qrCode">qrCode</span>Let a device connect</span></div>
+<div class="hline"></div>
+<div class="h3" style="margin-bottom:12px">Allowed devices</div><div class="sm" style="padding:8px 0">No devices yet</div></div></div><div class="foot"><span class="btn tbtn  "><span class="ico" title="Ico.settings">settings</span>Settings</span></div></div></div></div></div>
+<h2>Legend: kit widget per part</h2><table><tr><td>Window</td><td><code>WidgetsApp</code> + <code>AppTheme</code> (dark); two panes in a <code>Row</code> split by <code>VLine</code>; footer <code>HLine</code> + <code>TextBtn</code></td></tr><tr><td>Pane eyebrows (Connect to another PC / This PC)</td><td><code>SectionLabel</code> with <code>Ico.monitorPlay</code> / <code>Ico.server</code></td></tr><tr><td>Titles (Your PCs, Atelier, Allowed devices)</td><td><code>SectionHeader</code> (display face; <code>large: false</code> for Allowed devices)</td></tr><tr><td>PC row</td><td><code>DeviceRow</code> (<code>Ico.monitor</code>, <code>Ico.laptop</code>, <code>StatusPill</code>, <code>id</code>, <code>meta</code>); Connect <code>PrimaryButton</code> / <code>SecondaryButton</code>; <code>IconBtn(Ico.more)</code> opens <code>showPopover</code> + <code>MenuList</code> (Rename, Forget)</td></tr><tr><td>Add a PC / Let a device connect</td><td><code>SecondaryButton(icon: Ico.plus)</code> / <code>PrimaryButton(icon: Ico.qrCode, expand: true)</code>; both open <code>showModalPanel</code> (480 / 720 wide)</td></tr><tr><td>Host name, relay state</td><td><code>tsDisplay(h1)</code> + <code>StatusPill(online)</code></td></tr><tr><td>PC ID, Relay (host pane and modal)</td><td><code>KeyValueRow</code> with <code>CopyableText</code></td></tr><tr><td>Allowed devices</td><td><code>DeviceRow(Ico.userCheck)</code> + <code>StatusPill</code> + <code>SecondaryButton(danger)</code> Revoke (confirm via <code>showConfirm</code> as today)</td></tr><tr><td>Pairing link field</td><td><code>SettingsField(mono: true)</code> + <code>TextBtn('Paste', icon: Ico.clipboardPaste)</code>; <code>StatusPill</code> for Link read</td></tr><tr><td>PC ID, One-time code fields</td><td><code>CodeField</code> groups <code>[4,4,4,4]</code> and <code>[5,5]</code> (as today)</td></tr><tr><td>Relay field</td><td><code>SettingsField(mono: true)</code>, prefilled</td></tr><tr><td>Pair / Cancel</td><td><code>PrimaryButton</code> (disabled via no enabled Action) / <code>SecondaryButton</code></td></tr><tr><td>One-time code, copy</td><td><code>OneTimeCode(groups: [5,5], label)</code>, no caption</td></tr><tr><td>QR</td><td><code>QrFrame(size: Sizes.qr)</code> with the <code>qr</code> painter; striped box is a placeholder</td></tr><tr><td>Countdown</td><td><code>Icon20(Ico.clock)</code> + <code>Text</code></td></tr><tr><td>Copy link / Cancel pairing</td><td><code>PrimaryButton(icon: Ico.link)</code> / <code>SecondaryButton</code></td></tr><tr><td>Link copied</td><td><code>showToast</code> + <code>ToastCard(icon: Ico.check)</code></td></tr><tr><td>No PCs yet</td><td><code>EmptyState(icon: Ico.monitor, action: PrimaryButton)</code></td></tr><tr><td>Glyph slots</td><td>Dashed chips show the <code>Ico</code> name (Lucide behind <code>Ico</code>); nothing is drawn by hand. Not in the kit and so not mocked: tabs, a combined paste-link field (composed from <code>SettingsField</code> + <code>TextBtn</code>).</td></tr></table>
+</main></body></html>

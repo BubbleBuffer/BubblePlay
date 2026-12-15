@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:bubbleplay_app/src/app.dart';
 import 'package:bubbleplay_app/src/app_controller.dart';
+import 'package:bubbleplay_app/src/last_used_store.dart';
 import 'package:bubbleplay_app/src/backend/fake_channel.dart';
 import 'package:bubbleplay_app/src/devices/devices_controller.dart';
 import 'package:bubbleplay_app/src/feedback/feedback_controller.dart';
@@ -63,12 +64,13 @@ Future<TestApp> pumpApp(
   DevicesController? devices,
   String? section,
   FeedbackServices? feedback,
+  LastUsedStore? lastUsed,
 }) async {
   tester.view.physicalSize = size ?? Size(screen.width, screen.height);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final channel = FakeChannel(state);
-  final controller = AppController(channel, waitTick: null);
+  final controller = AppController(channel, waitTick: null, lastUsed: lastUsed);
   addTearDown(controller.dispose);
   await controller.refresh();
   final keyFiles = FakeKeyFiles();

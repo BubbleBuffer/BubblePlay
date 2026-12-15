@@ -36,11 +36,9 @@ void main() {
       addTearDown(theme.dispose);
       await pumpApp(tester, contractState('home'), theme: theme);
       await _openSettings(tester);
-      // The footer of the PC list behind the panel says "This device" too.
-      expect(find.text('This device'), findsWidgets);
+      expect(find.text('This device'), findsOneWidget);
       expect(find.text('Device ID'), findsOneWidget);
-      // The PC list's footer shows the same ID behind the panel.
-      expect(find.text(_deviceId), findsWidgets);
+      expect(find.text(_deviceId), findsOneWidget);
       expect(find.text('Key file'), findsOneWidget);
       expect(find.text(_keyPath()), findsOneWidget);
       expect(find.text('Appearance'), findsOneWidget);
