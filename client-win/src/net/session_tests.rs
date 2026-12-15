@@ -746,61 +746,6 @@ fn decoded_feedback_sets_decoded_seq_and_presents_once_and_stale_feedback_is_ign
 }
 
 #[test]
-fn decode_error_resets_the_decoder_and_requests_a_sanitized_keyframe() {
-    let steps = vec![key(1), Step::Pause(Duration::from_millis(300))];
-    let h = start(vec![scenario(EPOCH_A, steps)], timing(), 8);
-    let _ = until_frame(&h.events);
-    h.feedback
-        .send(DecoderFeedback::DecodeError {
-            local_epoch: 1,
-            reason: "bad codec!".to_owned(),
-        })
-        .unwrap();
-    assert_eq!(next_event(&h.events), reset(1, "bad-codec-"));
-    wait_for(|| h.stats.snapshot().keyframe_requests >= 1);
-    let seen = collect_until(&h.relay.log, |item| match item {
-        Logged::Text { path, text } if path == "/media-ws" => serde_json::from_str::<Value>(text)
-            .is_ok_and(|message| {
-                message["type"] == "keyframe" && message["reason"] == "bad-codec-"
-            }),
-        _ => false,
-    });
-    assert_eq!(keyframe_reasons(&seen), vec!["bad-codec-".to_owned()]);
-    h.finish().expect("clean stop");
-}
-
-#[test]
-fn keyframe_requests_are_throttled_and_repeat_while_the_gate_waits() {
-    let steps = vec![
-        key(1),
-        delta(3),
-        Step::Pause(Duration::from_millis(100)),
-        delta(5),
-        Step::Pause(Duration::from_millis(100)),
-        delta(7),
-        Step::Pause(Duration::from_millis(400)),
-    ];
-    let h = start(vec![scenario(EPOCH_A, steps)], timing(), 16);
-    let _ = until_frame(&h.events);
-    wait_for(|| h.stats.snapshot().keyframe_requests >= 1);
-    thread::sleep(Duration::from_millis(100));
-    assert_eq!(
-        h.stats.snapshot().keyframe_requests,
-        1,
-        "a second request inside 250 ms is throttled"
-    );
-    // The repeat timer can fire before the last scripted delta is received.
-    // Await both observed outcomes instead of assuming a keyframe proves all
-    // three gate drops have already happened.
-    wait_for(|| {
-        let snapshot = h.stats.snapshot();
-        snapshot.keyframe_requests >= 2 && snapshot.gate_drops >= 3
-    });
-    assert!(h.stats.snapshot().gate_drops >= 3);
-    h.finish().expect("clean stop");
-}
-
-#[test]
 fn dead_media_socket_reconnects_with_a_new_ws_epoch() {
     let first = Scenario {
         media_silent: true,
@@ -1652,3 +1597,6 @@ fn a_recycled_session_does_not_retry_a_refusal() {
     assert!(matches!(h.join(), Err(NetError::DeviceKeys(_))));
     assert_eq!(h.stats.snapshot().attempts, 2, "not retried");
 }
+
+#[path = "session_tests/recovery.rs"]
+mod recovery;
