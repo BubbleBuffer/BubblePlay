@@ -22,14 +22,11 @@ use std::{
     time::Instant,
 };
 use windows::core::{Interface, BOOL};
-use windows::Win32::{
-    Foundation::RECT,
-    Graphics::{
-        Direct3D11::*,
-        Dxgi::Common::{
-            DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709,
-            DXGI_RATIONAL,
-        },
+use windows::Win32::Graphics::{
+    Direct3D11::*,
+    Dxgi::Common::{
+        DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709,
+        DXGI_RATIONAL,
     },
 };
 
