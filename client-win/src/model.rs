@@ -37,6 +37,8 @@
 
 use serde::{Deserialize, Serialize};
 
+#[path = "model/files.rs"]
+mod files;
 #[path = "model/monitor.rs"]
 mod monitor;
 #[path = "model/session_parts.rs"]
@@ -46,6 +48,7 @@ mod settings;
 #[path = "model/shortcut.rs"]
 mod shortcut;
 
+pub use files::{FileAction, FileDirection, FileOffer, FileRow, FileState, FilesState};
 pub use monitor::Monitor;
 pub use session_parts::{Link, Session, SessionNotice, Stats};
 pub use settings::{Quality, ScrollSpeed, ViewerSettings};
@@ -484,5 +487,7 @@ pub enum Action {
     SetAudio(bool),
     /// Put the PC's latest clipboard on this computer's clipboard.
     CopyRemoteClipboard,
+    /// The Files panel: send, download, cancel, dismiss.
+    Files(FileAction),
     Disconnect,
 }

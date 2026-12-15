@@ -1190,7 +1190,7 @@ impl Session {
                     }
                     return Ok(());
                 }
-                Some("host-capabilities" | "clipboard" | "clipboard-image") => {
+                Some("host-capabilities" | "clipboard" | "clipboard-image" | "file-offer" | "file-batch-ack") => {
                     host_message(&self.config.controls, &value);
                     return Ok(());
                 }

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{Monitor, Quality, StreamMode};
+use super::{FilesState, Monitor, Quality, StreamMode};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Link {
@@ -70,6 +70,9 @@ pub struct Session {
     /// "Copy remote clipboard" button).
     #[serde(default)]
     pub clipboard_pending: bool,
+    /// File transfer with the PC: the offer, the transfers and whether they can start.
+    #[serde(default)]
+    pub files: FilesState,
     /// Input capture (driven by the input module later).
     pub captured: bool,
     pub link: Link,

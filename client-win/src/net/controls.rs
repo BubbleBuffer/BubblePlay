@@ -195,7 +195,7 @@ impl SessionControls {
     /// mode, mode revision and epoch. It runs on the thread that made the change,
     /// with no lock held, so it may call `snapshot` or any other method here.
     pub fn set_notifier(&self, notifier: Notifier) {
-        self.live.clipboard().set_wake(notifier.clone());
+        self.live.set_wake(notifier.clone());
         self.state().hook = Some(Hook(notifier));
     }
 

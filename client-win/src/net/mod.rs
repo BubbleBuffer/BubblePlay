@@ -11,6 +11,7 @@ mod ctl_hook;
 mod endpoint;
 mod error;
 mod events;
+mod files;
 mod gate;
 mod guard;
 mod input;
@@ -38,6 +39,7 @@ mod session_tests;
 mod timing_contract_tests;
 
 pub use clipboard::RemoteClipboard;
+pub use files::FileHub;
 pub use config::{Codec, NetConfig, TransportChoice, ViewerAuth, AUTO_ICE_CHECKING_TIMEOUT};
 /// Only the session tests build a monitor error by name.
 #[cfg(test)]

@@ -372,6 +372,35 @@ fn states() -> BTreeMap<&'static str, AppState> {
         audio: true,
         audio_controls_available: true,
         clipboard_pending: false,
+        files: FilesState {
+            capable: false,
+            available: false,
+            status: None,
+            offer: Some(FileOffer {
+                count: 2,
+                bytes: 3_145_728,
+            }),
+            rows: vec![
+                FileRow {
+                    id: 1,
+                    direction: FileDirection::Up,
+                    name: "report.pdf".into(),
+                    size: 2_097_152,
+                    bytes: 1_048_576,
+                    state: FileState::Active,
+                    error: None,
+                },
+                FileRow {
+                    id: 2,
+                    direction: FileDirection::Down,
+                    name: "notes.txt".into(),
+                    size: 1_024,
+                    bytes: 0,
+                    state: FileState::Failed,
+                    error: Some("hash-mismatch".into()),
+                },
+            ],
+        },
         captured: true,
         link: Link::Reconnecting {
             attempt: 2,
@@ -520,7 +549,16 @@ fn actions() -> BTreeMap<&'static str, Action> {
     put("set_audio", Action::SetAudio(true));
     put("send_shortcut", Action::SendShortcut(Shortcut::TaskManager));
     put("copy_remote_clipboard", Action::CopyRemoteClipboard);
-    put("copy_remote_clipboard", Action::CopyRemoteClipboard);
+    put(
+        "files_send",
+        Action::Files(FileAction::Send {
+            paths: vec!["C:\\Users\\me\\report.pdf".into()],
+        }),
+    );
+    put("files_download", Action::Files(FileAction::Download));
+    put("files_dismiss_offer", Action::Files(FileAction::DismissOffer));
+    put("files_cancel", Action::Files(FileAction::Cancel { id: 1 }));
+    put("files_dismiss", Action::Files(FileAction::Dismiss { id: 2 }));
     put("disconnect", Action::Disconnect);
     map
 }

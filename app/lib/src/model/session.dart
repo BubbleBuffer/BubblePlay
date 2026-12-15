@@ -1,4 +1,5 @@
 import 'common.dart';
+import 'files.dart';
 import 'json_util.dart';
 
 /// The live session with a remote PC, when connected (or reconnecting).
@@ -19,6 +20,7 @@ class Session {
     required this.audio,
     this.audioControlsAvailable = false,
     this.clipboardPending = false,
+    this.files = const FilesState(),
     required this.captured,
     required this.link,
     this.notice,
@@ -47,6 +49,7 @@ class Session {
       audioControlsAvailable:
           jsonBoolOr(map['audio_controls_available'], false),
       clipboardPending: jsonBoolOr(map['clipboard_pending'], false),
+      files: FilesState.fromJson(map['files']),
       captured: jsonBool(jsonField(map, 'captured')),
       link: Link.fromJson(jsonField(map, 'link')),
       notice: notice == null ? null : SessionNotice.fromJson(notice),
@@ -87,6 +90,9 @@ class Session {
   /// clipboard" button).
   final bool clipboardPending;
 
+  /// File transfer with the PC: the offer, the transfers and whether they can start.
+  final FilesState files;
+
   /// Input capture is running.
   final bool captured;
   final Link link;
@@ -109,6 +115,7 @@ class Session {
         'audio': audio,
         'audio_controls_available': audioControlsAvailable,
         'clipboard_pending': clipboardPending,
+        'files': files.toJson(),
         'captured': captured,
         'link': link.toJson(),
         'notice': notice?.toJson(),

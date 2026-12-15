@@ -1,4 +1,5 @@
 import 'package:bb_ui/bb_ui.dart';
+import 'package:bubbleplay_app/src/model/model.dart' show describeFileError, formatBytes;
 import 'package:bubbleplay_app/src/session/stream_channel.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -141,6 +142,63 @@ void main() {
       await tester.tap(find.byType(Toggle).at(1));
       await tester.pump();
       expect(app.actions.single, {'SetAutoCopy': false});
+    });
+  });
+
+  group('files', () {
+    Object? filesState({bool available = true, String? status}) => contractState('session', (snapshot) {
+          final files = (snapshot['session']! as Map<String, Object?>)['files']! as Map<String, Object?>;
+          files['capable'] = true;
+          files['available'] = available;
+          files['status'] = status;
+          if (!available) {
+            files['offer'] = null;
+            files['rows'] = <Object?>[];
+          }
+        });
+
+    testWidgets('the button is only there when the PC can take files', (tester) async {
+      await openStrip(tester, contractState('session'));
+      expect(inStrip('Files'), findsNothing);
+    });
+
+    testWidgets('the panel shows the offer and the transfers and sends what is pressed', (tester) async {
+      final app = await openStrip(tester, filesState());
+      app.keyFiles.toSend = ['C:\\Users\\me\\a.txt'];
+      await tester.tap(inStrip('Files'));
+      await tester.pumpAndSettle();
+      expect(find.text('2 files from PC · 3.0 MB'), findsOneWidget);
+      expect(find.text('1.0 MB of 2.0 MB · sending to PC'), findsOneWidget);
+      expect(find.text('The file arrived damaged; nothing was kept.'), findsOneWidget);
+      await tester.tap(find.text('Download'));
+      await tester.tap(find.text('Cancel'));
+      await tester.tap(find.text('Dismiss'));
+      await tester.tap(find.byType(IconBtn).at(1));
+      await tester.tap(find.text('Choose files…'));
+      await tester.pump();
+      expect(app.actions, [
+        {'Files': 'Download'},
+        {'Files': {'Cancel': {'id': 1}}},
+        {'Files': {'Dismiss': {'id': 2}}},
+        {'Files': 'DismissOffer'},
+        {'Files': {'Send': {'paths': ['C:\\Users\\me\\a.txt']}}},
+      ]);
+    });
+
+    testWidgets('while files are not available the panel says why and offers nothing', (tester) async {
+      await openStrip(tester, filesState(available: false, status: 'Files are paused on the Windows secure desktop.'));
+      await tester.tap(inStrip('Files'));
+      await tester.pumpAndSettle();
+      expect(find.text('Files are paused on the Windows secure desktop.'), findsOneWidget);
+      expect(find.text('Choose files…'), findsNothing);
+    });
+
+    test('error codes and sizes read as in the web viewer', () {
+      expect(describeFileError('too-large'), 'Larger than 2 GB, the limit per file.');
+      expect(describeFileError('no-peer'), 'The PC is not ready for files. Try again in a moment.');
+      expect(describeFileError('odd'), 'Stopped (odd).');
+      expect(describeFileError(null), 'Stopped.');
+      expect([0, 1023, 1536, 3145728, 150 * 1048576].map(formatBytes), ['0 B', '1023 B', '1.5 KB', '3.0 MB', '150 MB']);
     });
   });
 

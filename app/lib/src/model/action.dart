@@ -1,4 +1,5 @@
 import 'common.dart';
+import 'files.dart';
 import 'host.dart';
 import 'json_util.dart';
 import 'session.dart';

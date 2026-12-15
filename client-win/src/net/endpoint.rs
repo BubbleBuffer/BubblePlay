@@ -38,10 +38,16 @@ pub(super) fn monitor_message(controls: &SessionControls, wire: &str, value: &Va
     }
 }
 
-/// `host-capabilities` (only Follow active window is read here) and the PC's clipboard chunks.
+/// `host-capabilities` (Follow active window and file transfer), the PC's clipboard chunks and
+/// the file transfer messages.
 pub(super) fn host_message(controls: &SessionControls, value: &Value) {
     match value["type"].as_str() {
-        Some("host-capabilities") => controls.live().host_capabilities(&value["followWindow"]),
+        Some("host-capabilities") => {
+            controls.live().host_capabilities(&value["followWindow"]);
+            controls.live().files().set_capable(&value["fileTransfer"]);
+        }
+        Some("file-offer") => controls.live().files().on_offer(value),
+        Some("file-batch-ack") => controls.live().files().on_batch_ack(value),
         _ => controls.live().clipboard().receive(value),
     }
 }

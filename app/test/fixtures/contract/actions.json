@@ -15,6 +15,35 @@
   "create_key": "CreateKey",
   "disconnect": "Disconnect",
   "export_key": "ExportKey",
+  "files_cancel": {
+    "Files": {
+      "Cancel": {
+        "id": 1
+      }
+    }
+  },
+  "files_dismiss": {
+    "Files": {
+      "Dismiss": {
+        "id": 2
+      }
+    }
+  },
+  "files_dismiss_offer": {
+    "Files": "DismissOffer"
+  },
+  "files_download": {
+    "Files": "Download"
+  },
+  "files_send": {
+    "Files": {
+      "Send": {
+        "paths": [
+          "C:\\Users\\me\\report.pdf"
+        ]
+      }
+    }
+  },
   "forget": {
     "Forget": {
       "pc_id": "77VH-7M56-8GJK-Y12J"
