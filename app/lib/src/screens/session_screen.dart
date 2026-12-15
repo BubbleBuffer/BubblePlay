@@ -313,7 +313,7 @@ class _SessionScreenState extends State<SessionScreen> {
           ),
         if (AppScope.of(context).isWindows)
           EdgeStripButton(
-            icon: Ico.monitorPlay,
+            icon: _fullscreen ? Ico.minimize2 : Ico.maximize,
             label: _fullscreen ? 'Exit fullscreen' : 'Fullscreen',
             selected: _fullscreen,
             intent: const ToggleFullscreenIntent(),
