@@ -43,7 +43,7 @@ function Get-ExpectedHostPoint($Client, [double]$Fx, [double]$Fy) {
   $scale = [Math]::Min($Client.W / $b.Width, $Client.H / $b.Height)
   $pw = [Math]::Round($b.Width * $scale); $ph = [Math]::Round($b.Height * $scale)
   $px = [Math]::Floor(($Client.W - $pw) / 2); $py = [Math]::Floor(($Client.H - $ph) / 2)
-  [pscustomobject]@{ ScreenW = $b.Width; ScreenH = $b.Height; X = [Math]::Min(1, [Math]::Max(0, ($Client.W * $Fx - $px) / $pw)); Y = [Math]::Min(1, [Math]::Max(0, ($Client.H * $Fy - $py) / $ph)) }
+  [pscustomobject]@{ ScreenW = $b.Width; ScreenH = $b.Height; X = [Math]::Min(1.0, [Math]::Max(0.0, ($Client.W * $Fx - $px) / $pw)); Y = [Math]::Min(1.0, [Math]::Max(0.0, ($Client.H * $Fy - $py) / $ph)) }
 }
 
 function Connect-Session {
@@ -76,9 +76,12 @@ function Invoke-Suite-session {
     try { Wait-BbId 'this-pc.let-connect' 40 }
     catch {
       $pipes = @([IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_ -like '*bubbleplay*' })
+      $procs = @(Get-Process -Name bubbleplay_app -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) started $($_.StartTime.ToString('HH:mm:ss'))" })
+      $second = try { $p2 = Open-DevicesPipe; $p2.Pump(1500); $r = "a second client connects, host says: $((@($p2.Events) | ForEach-Object { $_.type }) -join ',')"; $p2.Close(); $r } catch { "a second client cannot connect: $_" }
+      Write-Info "reopen diagnostics: apps [$($procs -join '; ')]; $second"
       New-Item -ItemType Directory -Force (Join-Path $Out 'state') | Out-Null
-      Set-Content (Join-Path $Out 'state\pipes-after-reopen.txt') (@("host process alive: $(Test-Tracked 'host')") + $pipes)
-      throw "after reopening, the app does not find the host (host process alive: $(Test-Tracked 'host'); pipes: $($pipes -join ', ')): $_"
+      Set-Content (Join-Path $Out 'state\pipes-after-reopen.txt') (@("host process alive: $(Test-Tracked 'host')", "apps: $($procs -join '; ')", $second) + $pipes)
+      throw "after reopening, the app does not find the host (host process alive: $(Test-Tracked 'host'); pipes: $($pipes -join ', '); apps: $($procs -join '; '); $second): $_"
     }
     Assert-True (Test-Tracked 'host') 'the host is still running'
   }
