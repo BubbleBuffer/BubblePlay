@@ -30,6 +30,8 @@ mod update_fetch;
 mod update_keys;
 #[path = "update_menu.rs"]
 mod update_menu;
+#[path = "update_mode.rs"]
+mod update_mode;
 #[path = "update_pipe.rs"]
 mod update_pipe;
 #[cfg(feature = "update-test")]
@@ -100,6 +102,9 @@ impl Status {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PublicState<'a> {
+    /// Admin mode is on now, and a request for it is under way (the app's switch).
+    admin_mode: bool,
+    admin_pending: bool,
     status: &'a str,
     current: String,
     available: Option<&'a str>,
@@ -113,9 +118,11 @@ pub(super) enum Outcome {
     Ready(String),
 }
 
-fn spawn_installer(path: &Path) -> std::io::Result<Child> {
+/// `admin_mode`: the installer switches to the protected layout (see `update_mode`).
+fn spawn_installer(path: &Path, admin_mode: bool) -> std::io::Result<Child> {
     Command::new(path)
         .args(INSTALLER_ARGS)
+        .args(admin_mode.then_some("/ADMINMODE"))
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
 }
@@ -133,7 +140,10 @@ pub struct Updater {
     /// released and the update is offered again; the next launch verifies the file again.
     held: Option<(Child, File)>,
     /// Starts the installer; replaced in tests.
-    spawn: fn(&Path) -> std::io::Result<Child>,
+    spawn: fn(&Path, bool) -> std::io::Result<Child>,
+    /// An Admin mode request from a per-user install is running (check, download or installer); see `update_mode`.
+    pending_admin: bool,
+    admin_request: Option<bool>,
     published: String,
     keys: Vec<TrustedKey>,
     commands: Option<Receiver<PipeCommand>>,
@@ -166,6 +176,8 @@ impl Updater {
             worker: None,
             held: None,
             spawn: spawn_installer,
+            pending_admin: false,
+            admin_request: None,
             published: String::new(),
             keys,
             commands: None,
@@ -204,6 +216,7 @@ impl Updater {
                 PipeCommand::Apply => self.apply(session_active),
                 PipeCommand::Check => self.next_check = Some(Instant::now()),
                 PipeCommand::AutoCheck(on) => self.set_auto_check(on),
+                PipeCommand::AdminMode(on) => self.admin_command(on, session_active),
             }
         }
         // Nothing is on offer, so no download belongs here. A restart after an update finds the old installer still
@@ -273,8 +286,10 @@ impl Updater {
         self.worker = Some(rx);
         let dir = self.dir.clone();
         let keys = self.keys.clone();
+        let same_ok = self.pending_admin;
         std::thread::spawn(move || {
-            tx.send(check_and_download(&dir, &running, &keys)).ok();
+            tx.send(check_and_download(&dir, &running, &keys, same_ok))
+                .ok();
         });
     }
 
@@ -308,12 +323,13 @@ impl Updater {
                 self.status = Status::Error(message);
             }
         }
+        self.after_admin_check();
     }
 
     /// After a restart: an update downloaded earlier is offered again without another download.
     fn restore_ready(&mut self) {
         if let Some(running) = running_version() {
-            if let Ok((manifest, _, _)) = load_ready(&self.dir, &running, &self.keys) {
+            if let Ok((manifest, _, _)) = load_ready(&self.dir, &running, &self.keys, false) {
                 self.status = Status::Ready(manifest.version.as_str().to_owned());
             }
         }
@@ -343,9 +359,9 @@ impl Updater {
     /// Verify the signed manifest again, verify the installer on a held handle, then start it.
     fn launch_installer(&mut self) -> Result<(), String> {
         let running = running_version().ok_or("this build has no version")?;
-        let (_, path, file) = load_ready(&self.dir, &running, &self.keys)?;
-        let child =
-            (self.spawn)(&path).map_err(|e| format!("the update installer did not start: {e}"))?;
+        let (_, path, file) = load_ready(&self.dir, &running, &self.keys, self.pending_admin)?;
+        let child = (self.spawn)(&path, self.pending_admin)
+            .map_err(|e| format!("the update installer did not start: {e}"))?;
         self.held = Some((child, file));
         Ok(())
     }
@@ -358,16 +374,25 @@ impl Updater {
         };
         if ended {
             self.held = None;
+            self.admin_installer_ended();
         }
     }
 
     fn publish(&mut self) {
+        // While Admin mode is being set up the downloaded installer is not an update on offer.
+        let offered = !self.pending_admin;
         let state = PublicState {
-            status: self.status.name(),
+            admin_mode: bubbleplay_host::admin_mode::effective_for_console(),
+            admin_pending: self.pending_admin,
+            status: if offered {
+                self.status.name()
+            } else {
+                "checking"
+            },
             current: running_version()
                 .map(|v| v.as_str().to_owned())
                 .unwrap_or_default(),
-            available: self.status.available(),
+            available: self.status.available().filter(|_| offered),
             auto_check: self.config.auto_check,
             last_check_ms: self.last_check_ms,
             error: match &self.status {
@@ -391,109 +416,5 @@ impl Updater {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use bp_update::testing::{signed_manifest, trusted_key};
-
-    const INSTALLER: &[u8] = b"synthetic installer, never run";
-
-    fn folder(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("bp-update-{name}-{}", std::process::id()));
-        fs::remove_dir_all(&dir).ok();
-        dir
-    }
-
-    /// A tray whose data folder holds a downloaded, correctly signed update newer than this build.
-    fn with_download(name: &str) -> (Updater, PathBuf) {
-        let data = folder(name);
-        let update = data.join("update");
-        fs::create_dir_all(&update).expect("test folder");
-        fs::write(
-            update.join("manifest.json"),
-            signed_manifest("t", 7, "9.0.0", INSTALLER),
-        )
-        .expect("manifest");
-        fs::write(update.join("BubblePlay-Setup-9.0.0.exe"), INSTALLER).expect("installer");
-        (
-            Updater::with_keys(&data, true, vec![trusted_key("t", 7)]),
-            data,
-        )
-    }
-
-    #[test]
-    fn a_build_without_keys_never_checks_downloads_or_installs() {
-        let data = folder("nokeys");
-        let mut updater = Updater::with_keys(&data, true, Vec::new());
-        assert!(!updater.menu().enabled);
-        assert_eq!(updater.status, Status::Unavailable);
-        updater.tick(false);
-        updater.command(CMD_UPDATE_CHECK, false);
-        updater.command(CMD_UPDATE_APPLY, false);
-        assert_eq!(updater.status, Status::Unavailable);
-        assert!(updater.worker.is_none() && updater.next_check.is_none());
-        assert!(!data.exists(), "nothing is written without keys");
-    }
-
-    #[test]
-    fn a_ready_update_waits_for_the_click_and_for_the_session_to_end() {
-        let (mut updater, data) = with_download("click");
-        assert_eq!(updater.status, Status::Ready("9.0.0".to_owned()));
-        for _ in 0..3 {
-            updater.tick(false);
-        }
-        assert_eq!(updater.status, Status::Ready("9.0.0".to_owned()));
-        assert!(updater.held.is_none(), "no install starts without a click");
-        updater.command(CMD_UPDATE_APPLY, true);
-        assert_eq!(updater.status, Status::Blocked("9.0.0".to_owned()));
-        assert!(updater.held.is_none(), "no install starts during a session");
-        updater.tick(false);
-        assert_eq!(updater.status, Status::Ready("9.0.0".to_owned()));
-        assert!(
-            updater.held.is_none(),
-            "the end of a session is not a click"
-        );
-        fs::remove_dir_all(data).ok();
-    }
-
-    /// A stand-in installer that keeps running until the test ends it.
-    fn long_running(_: &Path) -> std::io::Result<Child> {
-        Command::new("cmd.exe")
-            .args(["/C", "ping -n 60 127.0.0.1 >nul"])
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
-    }
-
-    #[test]
-    fn a_declined_or_failed_installer_does_not_block_the_next_click() {
-        let (mut updater, data) = with_download("relaunch");
-        updater.spawn = long_running;
-        updater.command(CMD_UPDATE_APPLY, false);
-        assert!(updater.held.is_some(), "the click starts the installer");
-        let first = updater.held.as_ref().map(|(child, _)| child.id());
-        updater.command(CMD_UPDATE_APPLY, false);
-        assert_eq!(
-            updater.held.as_ref().map(|(child, _)| child.id()),
-            first,
-            "a second click while it runs starts nothing"
-        );
-        // The prompt was declined or setup refused: the installer process ends, this tray lives on.
-        if let Some((child, _)) = updater.held.as_mut() {
-            child.kill().expect("end the stand-in installer");
-            child.wait().expect("reap it");
-        }
-        updater.tick(false);
-        assert!(updater.held.is_none(), "the file is released once it ends");
-        assert_eq!(updater.status, Status::Ready("9.0.0".to_owned()));
-        updater.command(CMD_UPDATE_APPLY, false);
-        let second = updater.held.as_ref().map(|(child, _)| child.id());
-        assert!(
-            second.is_some() && second != first,
-            "the update can be started again"
-        );
-        if let Some((child, _)) = updater.held.as_mut() {
-            child.kill().ok();
-            child.wait().ok();
-        }
-        fs::remove_dir_all(data).ok();
-    }
-}
+#[path = "self_update_tests.rs"]
+mod tests;

@@ -34,6 +34,16 @@ pub fn check_newer(running: &Version, manifest: &Manifest) -> Result<(), Refusal
     }
 }
 
+/// Admin mode from a per-user install re-installs the running version in the protected layout: the same version is
+/// fine, an older one never is.
+pub fn check_not_older(running: &Version, manifest: &Manifest) -> Result<(), Refusal> {
+    if manifest.version >= *running {
+        Ok(())
+    } else {
+        check_newer(running, manifest)
+    }
+}
+
 /// The address of the installer a verified manifest names.
 pub fn installer_url(manifest: &Manifest) -> String {
     format!(
