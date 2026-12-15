@@ -7,7 +7,7 @@ $script:BbExe = $null
 $script:BbInfo = $null
 $script:Apps = @{}
 
-function Start-E2EApp([string]$KitDir, [string]$RunDir, [string]$LogDir, [string]$Name = 'app', [switch]$NoHost, [ValidateSet('min', 'noactivate')][string]$Mode = 'min') {
+function Start-E2EApp([string]$KitDir, [string]$RunDir, [string]$LogDir, [string]$Name = 'app', [switch]$NoHost, [ValidateSet('min', 'noactivate')][string]$Mode = 'noactivate') {
   $tools = Join-Path $KitDir 'e2e-app\tools'
   $script:BbExe = Join-Path $tools 'bb.exe'
   $info = Join-Path $RunDir "$Name-bb-agent.json"
