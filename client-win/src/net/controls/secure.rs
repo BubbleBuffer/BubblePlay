@@ -26,12 +26,15 @@ pub(super) struct SecureState {
     error: Option<String>,
     /// Deny is waiting to be written on the socket.
     queued: bool,
+    /// No picture has been shown yet: the web viewer shows its starting-stream card instead of
+    /// this one until the first frame is presented.
+    starting: bool,
 }
 
 impl SecureState {
     /// What the session screen shows; `None` when no secure desktop is on screen.
     pub(super) fn view(&self) -> Option<SecureDesktop> {
-        if !self.on {
+        if !self.on || self.starting {
             return None;
         }
         let waiting = self.pending.filter(|at| at.elapsed() < DENY_ANSWER).is_some();
@@ -71,13 +74,23 @@ impl SecureState {
             let has = |name: &str| capabilities.is_some_and(|all| all.iter().any(|c| c == name));
             (self.view, self.deny, self.input) = (has("view"), has("deny"), has("input"));
         } else {
-            *self = Self::default();
+            *self = Self { starting: self.starting, ..Self::default() };
         }
         before != self.view()
     }
 }
 
 impl SessionControls {
+    /// The stream has no picture yet (`true`) or has shown one (`false`). The secure card waits
+    /// for the picture.
+    pub(crate) fn stream_starting(&self, starting: bool) {
+        self.update(|state| {
+            let changed = state.secure.starting != starting;
+            state.secure.starting = starting;
+            ((), changed && state.secure.on)
+        });
+    }
+
     /// The host's `desktop-state`: which desktop is on screen, and for a secure one its kind and
     /// what this viewer may do there. A `desktop` other than `default`, `secure` or `none` keeps
     /// the last one.
@@ -190,5 +203,19 @@ mod tests {
         // An unknown desktop leaves it.
         controls.secure_desktop_state(Some("elsewhere"), None, None);
         assert!(controls.snapshot().secure.is_some());
+    }
+
+    #[test]
+    fn the_secure_card_waits_for_the_first_picture_as_on_the_web() {
+        let controls = SessionControls::new();
+        controls.stream_starting(true);
+        controls.secure_desktop_state(Some("secure"), Some("uac"), Some(caps(&["view"]).as_slice()));
+        assert_eq!(controls.snapshot().secure, None);
+        assert_eq!(controls.snapshot().notice, None);
+        controls.stream_starting(false);
+        assert_eq!(secure_of(&controls).kind, SecureKind::Uac);
+        // A reset of the gate mid-stream hides it again until the next picture.
+        controls.stream_starting(true);
+        assert_eq!(controls.snapshot().secure, None);
     }
 }
