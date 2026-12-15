@@ -47,3 +47,9 @@ function Send-CtrlV([int]$AppPid) {
   $ok = Wait-Until { [E2eInput]::Focus([uint32]$AppPid) } 15 'the app window comes to the front'
   [E2eInput]::Chord([uint16[]](0x11, 0x56))
 }
+
+# A real Escape press in the app window (the same key a person presses to close a dialog).
+function Send-Escape([int]$AppPid) {
+  $null = Wait-Until { [E2eInput]::Focus([uint32]$AppPid) } 15 'the app window comes to the front'
+  [E2eInput]::Chord([uint16[]](0x1B))
+}

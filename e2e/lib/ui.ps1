@@ -5,7 +5,7 @@ function Tap-Label([string]$Label) { $null = Invoke-Bb @('tap', $Label) }
 
 # True when some node's label contains $Text (case-sensitive, a part of the label is enough).
 function Test-BbContains([string]$Text) {
-  [bool](Get-BbNodes | Where-Object { $_.Label -and $_.Label.Contains($Text) } | Select-Object -First 1)
+  [bool](Get-BbNodes | Where-Object { ($_.Label -and $_.Label.Contains($Text)) -or ($_.Rest -and $_.Rest.Contains($Text)) } | Select-Object -First 1)
 }
 function Wait-BbContains([string]$Text, [int]$TimeoutSec = 20) {
   $null = Wait-Until { Test-BbContains $Text } $TimeoutSec "the app shows '$Text'"

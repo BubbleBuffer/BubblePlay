@@ -132,6 +132,18 @@ function Invoke-Suite-pairing {
     Assert-True (Test-ShowsId $w.pcId) 'the new PC is listed by its ID'
   }
 
+  Invoke-Test 'a real Escape press closes the pairing dialog on the PC and the Add a PC form' {
+    Reset-State
+    $null = Open-PairingWindow
+    Use-App 'host-ui'
+    Send-Escape $script:Apps['host-ui'].Pid
+    Wait-BbId 'this-pc.let-connect'
+    Use-App 'viewer'
+    Run-J 'open-add-pc'
+    Send-Escape $script:Apps['viewer'].Pid
+    Wait-BbId 'home.add-pc'
+  }
+
   Invoke-Test 'Deny shows as denied' {
     Reset-State
     $w = Open-PairingWindow
