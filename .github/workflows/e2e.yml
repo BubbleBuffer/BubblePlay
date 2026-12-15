@@ -146,15 +146,13 @@ jobs:
           Invoke-WebRequest -Uri "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_$($env:FLUTTER_VERSION)-stable.zip" -OutFile $zip
           Expand-Archive -LiteralPath $zip -DestinationPath $env:RUNNER_TEMP -Force
           Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:RUNNER_TEMP 'flutter\bin')
-      - name: Build the app (profile, with the software decoder)
+      - name: Build the app (profile)
         shell: pwsh
         working-directory: app
         run: |
           $ErrorActionPreference = 'Stop'
           flutter config --no-analytics
           flutter pub get
-          # Cargokit reads this file for the Rust core; it is not committed, so no shipped build has it.
-          Set-Content -Path rust/cargokit.yaml -Value "cargo:`n  profile:`n    extra_flags: [`"--features`", `"soft-decode`"]"
           flutter build windows --profile
           if ($LASTEXITCODE -ne 0) { throw "flutter build windows failed with $LASTEXITCODE" }
       - name: Compile the agent command line
