@@ -49,8 +49,9 @@ param(
     [switch]$ViewerOnly,
     # Apps & Features uninstall program (the installer passes the path of its own uninstaller); default is uninstall-tray.ps1.
     [string]$UninstallCommand,
-    # The installer reads the failure text from this file; it never holds a secret.
-    [string]$StatusFile
+    # The installer reads the failure text from this file (never a secret) and passes the SHA-256 of its package manifest.
+    [string]$StatusFile,
+    [string]$ExpectedManifestSha256
 )
 
 Set-StrictMode -Version Latest
@@ -101,7 +102,7 @@ $TransportServiceName = 'BubblePlayTransport'
 $ServiceProcessNames = @('bubbleplay_broker', 'bubbleplay_transport', 'bubbleplay_agent',
     'bubbleplay_input_proxy', 'bubbleplay_lab_helper', 'bubbleplay_lab_activity_guard', 'bubbleplay-host')
 $UserBinaries = @('bubbleplay-host.exe', 'bubbleplay_tray.exe') + $PrivilegedBinaries
-$UserScripts = @('setup-tray.ps1', 'setup-package.ps1', 'setup-user.ps1', 'setup-relay.ps1', 'update-tray.ps1', 'uninstall-tray.ps1')
+$UserScripts = @('setup-tray.ps1', 'setup-package.ps1', 'setup-user.ps1', 'setup-stage.ps1', 'setup-relay.ps1', 'update-tray.ps1', 'uninstall-tray.ps1')
 $TaskPath = '\BubblePlay\'
 $AgentTaskName = 'AdminAgent'
 $HelperTaskName = 'SecureDesktop'
@@ -136,7 +137,7 @@ $TrayExe = Join-Path $InstallDir 'bubbleplay_tray.exe'
 $PowerShellExe = Join-Path $SystemDirectory 'WindowsPowerShell\v1.0\powershell.exe'
 $IsWhatIf = [bool]$WhatIfPreference
 # The unelevated half (user config, HKCU, tray stop/start, receipt) lives beside this script; the elevated phase never loads it.
-if (-not $MachinePhase -and -not $IsElevated) { . (Join-Path $PSScriptRoot 'setup-user.ps1') }
+if (-not $MachinePhase -and -not $IsElevated) { . (Join-Path $PSScriptRoot 'setup-user.ps1'); . (Join-Path $PSScriptRoot 'setup-stage.ps1') }
 
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $IsElevated = (-not ((-not $MachinePhase) -and (Test-CiElevatedParent))) -and ([Security.Principal.WindowsPrincipal]$identity).IsInRole(
@@ -852,28 +853,27 @@ function Invoke-ElevatedMachinePhase([Collections.Generic.List[string]]$Work, [h
         Add-Step 'elevate' 'planned' $summary
         return
     }
-    # Agent repair must not elevate a source/downloaded script. Full setup uses
-    # the explicitly selected package as its initial trusted bootstrap only.
-    # The elevated child never runs from the folder the user picked: it runs a private copy that only the user,
-    # SYSTEM and the administrators can write (the copy is checked and removed again below).
-    $stage = $null
-    $script = Join-Path $MachineDir 'setup-tray.ps1'
-    if ($AgentOnly) { Assert-ProtectedFiles }
-    else { $stage = New-StagedPackage $Sources $PSScriptRoot; $script = Join-Path $stage 'setup-tray.ps1' }
-    $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script`"", '-MachinePhase')
-    if ($AgentOnly) { $arguments += '-AgentOnly' }
-    else {
-        $arguments += @('-SourceDir', "`"$stage`"")
-        if ($AppOnly) { $arguments += '-AppOnly' }
-    }
-    if ($SkipAgent) { $arguments += '-SkipAgent' }
-    if ($KeepServices) { $arguments += '-KeepServices' }
+    # Agent repair runs the protected script; all else goes through a hashed copy checked and run elevated (setup-stage.ps1).
+    $stage = $null; $reason = $null
+    $arguments = @(if ($AppOnly) { '-AppOnly' }; if ($SkipAgent) { '-SkipAgent' }; if ($KeepServices) { '-KeepServices' })
     Add-Step 'elevate' 'running' $summary
-    try { $child = Start-Process -FilePath $PowerShellExe -ArgumentList $arguments -Verb RunAs -Wait -PassThru -WindowStyle Hidden }
-    catch { throw "The administrator prompt was declined or failed: $($_.Exception.Message)" }
-    finally { if ($stage) { $reason = Get-SetupFailureNote $stage; Remove-SafeTree $stage } }
-    if ($child.ExitCode -ne 0) {
-        $message = Format-ElevatedFailure $child.ExitCode (Get-InstallIncompleteText) $reason
+    try {
+        if ($AgentOnly) {
+            Assert-ProtectedFiles
+            $agent = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $MachineDir 'setup-tray.ps1')`"", '-MachinePhase', '-AgentOnly') + $arguments
+            try { $exitCode = (Start-Process -FilePath $PowerShellExe -ArgumentList $agent -Verb RunAs -Wait -PassThru -WindowStyle Hidden).ExitCode }
+            catch { throw "The administrator prompt was declined or failed: $($_.Exception.Message)" }
+        }
+        else {
+            $stage = New-StagedPackage $Sources $PSScriptRoot $ExpectedManifestSha256
+            Invoke-CiStageTamper $stage.Dir
+            $result = Start-ElevatedStagedSetup $stage.Dir $stage.ManifestSha256 ($arguments -join ' ')
+            $exitCode = $result.ExitCode; $reason = $result.Reason
+        }
+    }
+    finally { if ($stage) { Remove-SafeTree $stage.Dir } }
+    if ($exitCode -ne 0) {
+        $message = Format-ElevatedFailure $exitCode (Get-InstallIncompleteText) $reason
         throw "$message Files are replaced one by one; on a failure the old ones are put back and any that cannot be restored are reported in the marker. Run setup again. There is no rollback of later registration steps: to go back, run setup from the older release package."
     }
     Add-Step 'elevate' 'done' 'Protected machine install completed.'
@@ -897,10 +897,10 @@ try {
             Invoke-MachineSteps $false
         }
         else {
-            # Initial package trust boundary. Read/validate/copy source exactly
-            # here; everything executed after the copy lives in Program Files.
+            # Package trust boundary: the verified admin-only copy is read here; what runs afterwards lives in Program Files.
             $sources = Get-PackageSources
             if ($AppOnly -and -not (Test-Path -LiteralPath (Join-Path $MachineDir 'setup-tray.ps1') -PathType Leaf)) { throw 'Run full setup before -AppOnly.' }
+            if (Test-SessionActive) { throw 'A BubblePlay session is active. Nothing was changed; end the session and install again.' }
             Stop-AgentProcesses
             if (-not $AppOnly) { Remove-BubblePlayServices }
             Install-MachineFiles $sources

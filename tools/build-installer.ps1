@@ -21,8 +21,23 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 if (-not $Version) { $Version = (Get-Content -LiteralPath (Join-Path $repo 'VERSION') -Raw).Trim() }
-if ($Version -notmatch '^(?<core>(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*))(-[0-9A-Za-z.-]+)?$') { throw "Version is not a semantic version: $Version" }
-$numeric = "$($Matches.core).0"
+# Exactly the grammar bp-update (crates/bp-update/src/version.rs) accepts: no build metadata, no leading zeros, numbers
+# of at most nine digits, at most 64 characters. A version the updater refuses must not become an installer name.
+function Test-ReleaseVersion([string]$Text) {
+    if ($Text.Length -eq 0 -or $Text.Length -gt 64) { return $false }
+    $core, $pre = $Text -split '-', 2
+    $number = '^(0|[1-9][0-9]{0,8})$'
+    $parts = $core -split '\.'
+    if ($parts.Count -ne 3 -or @($parts | Where-Object { $_ -notmatch $number }).Count) { return $false }
+    if ($null -eq $pre) { return $true }
+    foreach ($part in ($pre -split '\.')) {
+        if ($part -notmatch '^[0-9A-Za-z-]+$') { return $false }
+        if ($part -match '^[0-9]+$' -and $part -notmatch $number) { return $false }
+    }
+    return $true
+}
+if (-not (Test-ReleaseVersion $Version)) { throw "Version is not one the updater accepts: $Version" }
+$numeric = "$(($Version -split '-', 2)[0]).0"
 $zip = (Resolve-Path -LiteralPath $PackageZip).Path
 $expectedName = "BubblePlay-$Version-windows-x64.zip"
 if ((Split-Path -Leaf $zip) -ne $expectedName) { throw "Payload must be $expectedName (got $(Split-Path -Leaf $zip))." }
@@ -31,9 +46,19 @@ if (-not $InnoCompiler) {
         Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 }
 if (-not $InnoCompiler -or -not (Test-Path -LiteralPath $InnoCompiler)) { throw 'Inno Setup 6 (ISCC.exe) was not found.' }
+# The installer carries the SHA-256 of the package's release-manifest.json; setup refuses a package that differs.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$archive = [IO.Compression.ZipFile]::OpenRead($zip)
+try {
+    $entry = $archive.GetEntry('release-manifest.json')
+    if (-not $entry) { throw 'The package has no release-manifest.json.' }
+    $stream = $entry.Open()
+    try { $manifestSha = ([BitConverter]::ToString([Security.Cryptography.SHA256]::HashData($stream)) -replace '-', '').ToLowerInvariant() } finally { $stream.Dispose() }
+}
+finally { $archive.Dispose() }
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 $out = (Resolve-Path -LiteralPath $OutputDir).Path
-& $InnoCompiler "/DAppVersion=$Version" "/DNumericVersion=$numeric" "/DPayloadZip=$zip" `
+& $InnoCompiler "/DAppVersion=$Version" "/DNumericVersion=$numeric" "/DPayloadZip=$zip" "/DManifestSha256=$manifestSha" `
     "/DRelayCheck=$(Join-Path $repo 'host\scripts\setup-relay.ps1')" "/DOutputDir=$out" /Qp (Join-Path $repo 'tools\installer\BubblePlay.iss')
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE." }
 $installer = Join-Path $out "BubblePlay-Setup-$Version.exe"

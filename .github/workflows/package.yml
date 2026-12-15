@@ -24,6 +24,8 @@ jobs:
     env:
       # Same Flutter version as app.yml.
       FLUTTER_VERSION: "3.47.5"
+      # SHA-256 of flutter_windows_3.47.5-stable.zip, from Flutter's release list.
+      FLUTTER_WINDOWS_SHA256: "0ccd71931f49c2fbe394b1eeb6d79af3d624058a043ea0d03d34160581624fb8"
       NVIDIA_VIDEO_CODEC_SDK_PATH: ${{ github.workspace }}/host/sdk-stub/
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -79,6 +81,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $zip = Join-Path $env:RUNNER_TEMP 'flutter.zip'
           Invoke-WebRequest -Uri "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_$($env:FLUTTER_VERSION)-stable.zip" -OutFile $zip
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant() -ne $env:FLUTTER_WINDOWS_SHA256) { throw 'The Flutter download does not match its pinned SHA-256.' }
           Expand-Archive -LiteralPath $zip -DestinationPath $env:RUNNER_TEMP -Force
           Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:RUNNER_TEMP 'flutter\bin')
       - name: Build the Windows app
@@ -193,9 +196,17 @@ jobs:
           path: package-ci
       - name: Build the installers
         shell: pwsh
+        env:
+          INNO_VERSION: "6.7.1"
+          INNO_ISCC_SHA256: "pending"
         run: |
           $ErrorActionPreference = 'Stop'
-          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --no-progress -y }
+          # The compiler of the runner image, pinned by version and SHA-256 (no download at build time).
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path -LiteralPath $iscc)) { throw 'Inno Setup 6 is not on this runner image.' }
+          $found = (Get-Item -LiteralPath $iscc).VersionInfo.FileVersion
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $iscc).Hash.ToLowerInvariant()
+          if (-not $found.StartsWith($env:INNO_VERSION) -or $hash -ne $env:INNO_ISCC_SHA256) { throw "Inno Setup is $found with ISCC.exe SHA-256 $hash; expected $env:INNO_VERSION and $env:INNO_ISCC_SHA256." }
           $version = (Get-Content VERSION -Raw).Trim()
           ./tools/build-installer.ps1 -PackageZip "package-out/BubblePlay-$version-windows-x64.zip" -OutputDir installer-out
           foreach ($v in '0.1.0-ci.1', '0.1.0-ci.2') {
