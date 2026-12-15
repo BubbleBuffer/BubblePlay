@@ -9,6 +9,7 @@
 mod batch;
 mod dest;
 mod download;
+mod drop_batch;
 mod drag;
 mod engine;
 mod hash;
