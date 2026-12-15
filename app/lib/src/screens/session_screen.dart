@@ -336,6 +336,12 @@ class _SessionScreenState extends State<SessionScreen> {
               ),
           ],
         ),
+        if (AppScope.of(context).isWindows && _session.link is Reconnecting)
+          const EdgeStripButton(
+            icon: Ico.refresh,
+            label: 'Retry',
+            intent: ActIntent(Retry()),
+          ),
         if (_session.audioControlsAvailable)
           EdgeStripButton(
             icon: Ico.volume,

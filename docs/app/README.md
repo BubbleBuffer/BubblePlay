@@ -10,7 +10,7 @@ One Flutter app in `app/` for Windows and Android, built on [bb-ui](https://gith
 - Settings (key facts, export, theme) and the empty and error states.
 - Connect opens a session (placeholder in M1, real streaming since M2, see Streaming).
 
-Not in this version, and not offered in the UI: streaming, retrying a connect, vouching, remote pairing, key replacement.
+Not in this version, and not offered in the UI: streaming, vouching, remote pairing, key replacement.
 
 ## Architecture
 
@@ -80,7 +80,7 @@ The session screen mirrors the web viewer's strip (`worker/public/index.html`, `
 | Web control | Native app |
 |---|---|
 | Connection status | Working: the tab says Connected, Reconnecting... or Secure desktop (`connection_status.dart`) |
-| Retry | Absent: the core has no failed state and no retry hook; it reconnects by itself with backoff (`net/session.rs`) |
+| Retry | Working on Windows. While the session reconnects, the strip's Retry ends the wait before the next attempt (`net/live.rs` `request_retry`, taken in `pause`). A session that ended with an error shows "Session unavailable" with Try again (a new connect, `backend.rs`) except when the PC's key changed or no decoder exists. The web viewer's "Retry stream" (first-frame retry) has no native counterpart: the native loop already re-requests the first frame and reconnects on its own |
 | Secure desktop badge and notice | Working: `desktop-state.desktop` reaches the notice (`net/endpoint.rs`); the kind (UAC, lock) and `secureCapabilities` are not read, so the notice has one text and there is no Deny prompt |
 | Admin required / unavailable | Working: `input-status.reason` reaches the notice; not yet seen against a real host |
 | Monitors | Working; a refresh rate is shown only when the host sends one (it does not today); with one monitor the control is inert, as on the web |

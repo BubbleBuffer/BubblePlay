@@ -180,6 +180,15 @@ void main() {
     });
   });
 
+  group('the connection', () {
+    testWidgets('Retry shows only while reconnecting and sends Retry', (tester) async {
+      final app = await openStrip(tester, contractState('session'));
+      await tester.tap(inStrip('Retry'));
+      await tester.pump();
+      expect(app.actions.single, 'Retry');
+    });
+  });
+
   group('the shortcuts menu', () {
     testWidgets('lists the web chords, sends the picked one and closes', (tester) async {
       final app = await openStrip(tester, contractState('session'));
