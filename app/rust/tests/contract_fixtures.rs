@@ -407,12 +407,7 @@ fn states() -> BTreeMap<&'static str, AppState> {
                     purpose: FilePurpose::Save,
                 },
             ],
-            drag: Some(DragVeil {
-                mode: DragMode::Drop,
-                count: 2,
-                x: 120.5,
-                y: 64.5,
-            }),
+            drag: None,
             drop_progress: Some(DropProgress {
                 phase: DropPhase::Sending,
                 terminal: false,
@@ -469,6 +464,24 @@ fn states() -> BTreeMap<&'static str, AppState> {
         ..Session::default()
     });
     put("session_placeholder", live);
+    let mut dragging = base();
+    dragging.session = Some(Session {
+        pc_id: "77VH-7M56-8GJK-Y12J".into(),
+        pc_name: "Studio".into(),
+        files: FilesState {
+            capable: true,
+            available: true,
+            drag: Some(DragVeil {
+                mode: DragMode::Drop,
+                count: 2,
+                x: 120.5,
+                y: 64.5,
+            }),
+            ..FilesState::default()
+        },
+        ..Session::default()
+    });
+    put("session_dragging", dragging);
     map
 }
 
