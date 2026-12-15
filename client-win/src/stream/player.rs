@@ -39,14 +39,16 @@ use super::{
     control::{self, SessionHandles},
     decode::{self, DecodeCallbacks, FrameMeta},
     live_input::{self, LiveInput, LiveInputControl},
+    session_view::media_session,
     stats::SessionStats,
     target::SharedPair,
 };
 use crate::{
     audio::{AudioPlayer, OutputMode},
     media::{Codec, DecodedFrame, MediaRuntime, MediaStats, NoHardwareVideoDecoder, VideoRenderer},
-    model::{Action, AppState, Link, Quality, Session, Stats, StreamMode},
-    net::{self, DecoderFeedback, InputLink, NetConfig, NetState, ViewerAuth},
+    model::{Action, AppState, Session, StreamMode},
+    net::{self, DecoderFeedback, InputLink, NetConfig, ViewerAuth},
+    input::CaptureSnapshot,
     surface::{InputCapture, Rect},
 };
 
@@ -397,6 +399,17 @@ impl StreamSession {
         self.capture.on_frame(hwnd, self.video_rect);
     }
 
+    /// Where the session chrome sits over the video, physical pixels of the client area: the
+    /// capture leaves those points to the app. Call on the platform thread.
+    pub fn set_chrome(&mut self, chrome: &[Rect]) {
+        self.capture.set_chrome(chrome);
+    }
+
+    /// The capture's state now, for the log; None while no capture is installed.
+    pub fn capture_snapshot(&self) -> Option<CaptureSnapshot> {
+        self.handles.input.status().map(|status| status.snapshot())
+    }
+
     pub fn input_control(&self) -> &LiveInputControl {
         &self.handles.input
     }
@@ -415,35 +428,6 @@ impl Drop for StreamSession {
         for handle in self.threads.drain(..) {
             let _ = handle.join();
         }
-    }
-}
-
-fn media_session(stats: &SessionStats, input: &InputLink) -> Session {
-    let sample = stats.snapshot();
-    let net = stats.transport.snapshot();
-    let rtt = input.snapshot().rtt_p50_ms.unwrap_or(0.0);
-    Session {
-        quality: Quality::Sharp,
-        link: if net.state == NetState::Streaming {
-            Link::Live
-        } else {
-            Link::Reconnecting {
-                attempt: net.attempts as u32,
-                secs: 0,
-            }
-        },
-        rtt_ms: rtt.round() as u32,
-        stats: Stats {
-            resolution: format!("{} × {}", sample.width, sample.height),
-            fps: sample.presented_fps as f32,
-            rtt_ms: rtt.round() as u32,
-            decode_ms: sample.recv_to_decode_p50_ms.unwrap_or(0.0) as f32,
-            dropped: sample.totals.dropped as u32,
-            transport: stats.transport.transport_name().into(),
-            codec: sample.codec.map_or("", Codec::name).into(),
-            ..Default::default()
-        },
-        ..Default::default()
     }
 }
 

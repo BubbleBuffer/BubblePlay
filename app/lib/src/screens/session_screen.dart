@@ -9,6 +9,7 @@ import '../app.dart';
 import '../app_intents.dart';
 import '../app_tokens.dart';
 import '../model/model.dart';
+import '../session/chrome_regions.dart';
 import 'monitor_preview_overlay.dart';
 import 'stream_video.dart';
 
@@ -186,7 +187,10 @@ class _SessionScreenState extends State<SessionScreen> {
           (intent, context) => setState(() => _stats = !_stats),
         ),
       },
-      child: Focus(
+      child: ChromeScope(
+        stream: AppScope.of(context).stream,
+        enabled: AppScope.of(context).isWindows,
+        child: Focus(
         focusNode: _keys,
         autofocus: true,
         onKeyEvent: _onKey,
@@ -219,12 +223,14 @@ class _SessionScreenState extends State<SessionScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Center(
-                        child: EdgeTab(
-                          label: _session.pcName,
-                          value: _modeText(_session.mode),
-                          mark: context.colors.accent,
-                          opened: _open,
-                          intent: const _ToggleStripIntent(),
+                        child: ChromeRegion(
+                          child: EdgeTab(
+                            label: _session.pcName,
+                            value: _modeText(_session.mode),
+                            mark: context.colors.accent,
+                            opened: _open,
+                            intent: const _ToggleStripIntent(),
+                          ),
                         ),
                       ),
                       if (_open) ...[
@@ -244,7 +250,7 @@ class _SessionScreenState extends State<SessionScreen> {
                               constraints: const BoxConstraints(
                                 maxWidth: AppSizes.sessionNotice,
                               ),
-                              child: notice,
+                              child: ChromeRegion(child: notice),
                             ),
                           ),
                         ),
@@ -257,12 +263,14 @@ class _SessionScreenState extends State<SessionScreen> {
                             0,
                           ),
                           child: Center(
-                            child: MetricsPanel(
-                              title: 'Stream',
-                              width: compact ? double.infinity : Widths.panel,
-                              metrics: _metrics(),
-                              trend: _session.stats.frameMs,
-                              trendCaption: 'Frame time',
+                            child: ChromeRegion(
+                              child: MetricsPanel(
+                                title: 'Stream',
+                                width: compact ? double.infinity : Widths.panel,
+                                metrics: _metrics(),
+                                trend: _session.stats.frameMs,
+                                trendCaption: 'Frame time',
+                              ),
                             ),
                           ),
                         ),
@@ -272,6 +280,7 @@ class _SessionScreenState extends State<SessionScreen> {
               ),
             ],
           ),
+        ),
         ),
       ),
     );
@@ -330,18 +339,22 @@ class _SessionScreenState extends State<SessionScreen> {
       ],
     );
     if (context.sizeClass.isCompact) {
-      return SizedBox(
-        width: double.infinity,
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: strip,
+      return ChromeRegion(
+        child: SizedBox(
+          width: double.infinity,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: strip,
+          ),
         ),
       );
     }
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      alignment: Alignment.topCenter,
-      child: strip,
+    return ChromeRegion(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.topCenter,
+        child: strip,
+      ),
     );
   }
 

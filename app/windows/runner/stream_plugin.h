@@ -16,7 +16,7 @@
 // shared D3D11 texture. This plugin hands that texture to the engine as a GPU surface texture
 // (DXGI shared handle) and tells the engine when a new picture is ready. It also gives the
 // core the window's messages, so the keyboard, mouse and Raw Input are captured natively, and
-// the rectangle the video occupies. No pixel passes through Dart.
+// the rectangle the video occupies and the rectangles of the session chrome. No pixel passes through Dart.
 class StreamPlugin {
  public:
   StreamPlugin(flutter::FlutterEngine* engine, HWND window);
@@ -29,6 +29,10 @@ class StreamPlugin {
   // handled; |result| is then the window procedure's result.
   bool OnMessage(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam,
                  LRESULT* result);
+
+  // Forwards the Flutter view's mouse, keyboard and cursor messages to the
+  // capture. The view is a child window: Windows never sends them to |window_|.
+  void AttachChild(HWND child);
 
  private:
   struct Core;  // The functions resolved from bubbleplay_app_core.dll.

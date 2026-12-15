@@ -9,6 +9,7 @@ import '../support/harness.dart';
 class RecordingStream implements StreamChannel {
   int? texture;
   final rects = <List<double>>[];
+  final chrome = <List<Rect>>[];
   final pointers = <StreamPointer>[];
   final keys = <List<Object>>[];
 
@@ -18,6 +19,9 @@ class RecordingStream implements StreamChannel {
   @override
   Future<void> setVideoRect(double x, double y, double width, double height, double ratio) async =>
       rects.add([x, y, width, height, ratio]);
+
+  @override
+  Future<void> setChromeRects(List<Rect> rects) async => chrome.add(rects);
 
   @override
   Future<void> pointer(StreamPointer event) async => pointers.add(event);

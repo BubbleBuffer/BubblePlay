@@ -7,6 +7,7 @@ pub mod decode;
 pub mod live_input;
 pub mod order;
 pub mod player;
+mod session_view;
 pub mod stats;
 pub mod target;
 
