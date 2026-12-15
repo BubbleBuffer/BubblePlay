@@ -47,7 +47,7 @@ mod settings;
 mod shortcut;
 
 pub use monitor::Monitor;
-pub use session_parts::{Link, SessionNotice, Stats};
+pub use session_parts::{Link, Session, SessionNotice, Stats};
 pub use settings::{Quality, ScrollSpeed, ViewerSettings};
 pub use shortcut::Shortcut;
 
@@ -400,43 +400,6 @@ pub struct RotatePc {
     pub detail: String,
 }
 
-// -------------------------------------------------------------- session
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct Session {
-    pub pc_id: String,
-    pub pc_name: String,
-    pub mode: StreamMode,
-    pub rtt_ms: u32,
-    pub monitors: Vec<Monitor>,
-    pub monitor: usize,
-    /// A monitor pick is waiting for the host to switch.
-    #[serde(default)]
-    pub monitor_pending: bool,
-    /// The last monitor pick the host refused or failed, as shown to the user.
-    #[serde(default)]
-    pub monitor_error: Option<String>,
-    pub quality: Quality,
-    /// Whether the quality picker can change anything here (a live socket).
-    #[serde(default)]
-    pub quality_controls_available: bool,
-    /// The host offers Follow active window.
-    #[serde(default)]
-    pub follow_window_available: bool,
-    /// Follow active window is on, as the host last said.
-    #[serde(default)]
-    pub follow_window: bool,
-    pub audio: bool,
-    /// Whether the audio toggle can change anything here.
-    #[serde(default)]
-    pub audio_controls_available: bool,
-    /// Input capture (driven by the input module later).
-    pub captured: bool,
-    pub link: Link,
-    pub notice: Option<SessionNotice>,
-    pub stats: Stats,
-}
-
 // -------------------------------------------------------------- actions
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -519,5 +482,7 @@ pub enum Action {
     /// A chord from the Shortcuts menu, sent to the PC as key presses.
     SendShortcut(Shortcut),
     SetAudio(bool),
+    /// Put the PC's latest clipboard on this computer's clipboard.
+    CopyRemoteClipboard,
     Disconnect,
 }

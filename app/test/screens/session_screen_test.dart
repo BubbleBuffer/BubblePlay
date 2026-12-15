@@ -118,6 +118,29 @@ void main() {
     });
   });
 
+  group('the remote clipboard', () {
+    testWidgets('the button is not there until the PC has sent a clipboard', (tester) async {
+      await openStrip(tester, contractState('session_placeholder'));
+      expect(inStrip('Copy remote clipboard'), findsNothing);
+    });
+
+    testWidgets('a pending clipboard shows the button and tapping it asks for the copy', (tester) async {
+      final app = await openStrip(tester, contractState('session'));
+      await tester.tap(inStrip('Copy remote clipboard'));
+      await tester.pump();
+      expect(app.actions.single, 'CopyRemoteClipboard');
+    });
+
+    testWidgets('Settings has Copy from the PC automatically and flipping it sends SetAutoCopy', (tester) async {
+      final app = await openStrip(tester, contractState('session'));
+      await tester.tap(inStrip('Settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(Toggle).at(1));
+      await tester.pump();
+      expect(app.actions.single, {'SetAutoCopy': false});
+    });
+  });
+
   group('controls that are not available', () {
     testWidgets('sound is not offered when there is nothing to mute', (tester) async {
       await openStrip(tester, contractState('session_placeholder'));

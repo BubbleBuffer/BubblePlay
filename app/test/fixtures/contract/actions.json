@@ -11,6 +11,7 @@
       "pc_id": "77VH-7M56-8GJK-Y12J"
     }
   },
+  "copy_remote_clipboard": "CopyRemoteClipboard",
   "create_key": "CreateKey",
   "disconnect": "Disconnect",
   "export_key": "ExportKey",

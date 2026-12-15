@@ -336,6 +336,12 @@ class _SessionScreenState extends State<SessionScreen> {
               ),
           ],
         ),
+        if (_session.clipboardPending)
+          const EdgeStripButton(
+            icon: Ico.copy,
+            label: 'Copy remote clipboard',
+            intent: ActIntent(CopyRemoteClipboard()),
+          ),
         if (AppScope.of(context).isWindows && _session.link is Reconnecting)
           const EdgeStripButton(
             icon: Ico.refresh,

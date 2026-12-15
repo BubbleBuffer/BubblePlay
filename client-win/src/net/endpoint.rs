@@ -5,6 +5,7 @@
 use serde_json::Value;
 
 use super::controls::SessionControls;
+use super::input::InputLink;
 use super::protocol::{parse_monitor_error, parse_monitor_list};
 use crate::model::SessionNotice;
 
@@ -37,10 +38,26 @@ pub(super) fn monitor_message(controls: &SessionControls, wire: &str, value: &Va
     }
 }
 
+/// `host-capabilities` (only Follow active window is read here) and the PC's clipboard chunks.
+pub(super) fn host_message(controls: &SessionControls, value: &Value) {
+    match value["type"].as_str() {
+        Some("host-capabilities") => controls.live().host_capabilities(&value["followWindow"]),
+        _ => controls.live().clipboard().receive(value),
+    }
+}
 
-/// `host-capabilities`: what the host offers. Only Follow active window is read here.
-pub(super) fn host_capabilities(controls: &SessionControls, value: &Value) {
-    controls.live().host_capabilities(&value["followWindow"]);
+/// `input-capabilities`: what the host takes from native input, and whether it syncs the clipboard.
+pub(super) fn input_capabilities(
+    controls: &SessionControls,
+    input: Option<&InputLink>,
+    value: &Value,
+) {
+    let version_1 = value["protocol"] == 1;
+    let clipboard = version_1 && value["clipboard"] == true;
+    controls.live().clipboard().set_capable(clipboard);
+    if let Some(input) = input {
+        input.capabilities(version_1 && value["scancode"] == true);
+    }
 }
 
 /// `desktop-state`: the host says which desktop is on screen. A value other than `default`,

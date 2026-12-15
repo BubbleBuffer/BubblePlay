@@ -4,6 +4,7 @@
 //! The entry point is [`run`], called on an owned worker thread. The API is
 //! documented in `F:/build/win-client-step1/net-api.md`.
 
+mod clipboard;
 mod config;
 mod controls;
 mod ctl_hook;
@@ -36,6 +37,7 @@ mod session_tests;
 #[cfg(test)]
 mod timing_contract_tests;
 
+pub use clipboard::RemoteClipboard;
 pub use config::{Codec, NetConfig, TransportChoice, ViewerAuth, AUTO_ICE_CHECKING_TIMEOUT};
 /// Only the session tests build a monitor error by name.
 #[cfg(test)]

@@ -195,6 +195,7 @@ impl SessionControls {
     /// mode, mode revision and epoch. It runs on the thread that made the change,
     /// with no lock held, so it may call `snapshot` or any other method here.
     pub fn set_notifier(&self, notifier: Notifier) {
+        self.live.clipboard().set_wake(notifier.clone());
         self.state().hook = Some(Hook(notifier));
     }
 
@@ -223,6 +224,7 @@ impl SessionControls {
 
     /// The host's `desktop-state` says whether a secure desktop is on screen.
     pub fn set_secure_desktop(&self, secure: bool) {
+        self.live.clipboard().set_secure(secure);
         self.update(|state| {
             let changed = state.secure_desktop != secure;
             state.secure_desktop = secure;

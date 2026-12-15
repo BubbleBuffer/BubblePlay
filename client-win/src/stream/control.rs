@@ -73,6 +73,7 @@ pub fn overlay_controls(state: &mut AppState, handles: &SessionHandles) {
         session.quality_controls_available = controls.connected;
         session.follow_window_available = live.follow_available();
         session.follow_window = live.follow_shown();
+        session.clipboard_pending = handles.controls.live().clipboard().pending();
         session.audio_controls_available = handles.audio.is_some();
         if let Some(audio) = &handles.audio {
             session.audio = !audio.stats().muted;
@@ -134,6 +135,14 @@ pub fn act(handles: &SessionHandles, stop: &AtomicBool, action: Action) -> bool 
         }
         Action::SetKeyboardLock(on) => {
             handles.controls.live().prefs().set_keyboard_lock(on);
+            true
+        }
+        Action::SetAutoCopy(on) => {
+            handles.controls.live().clipboard().set_auto_copy(on);
+            true
+        }
+        Action::CopyRemoteClipboard => {
+            handles.controls.live().clipboard().copy_now();
             true
         }
         Action::Retry => {

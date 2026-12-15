@@ -17,6 +17,8 @@ Action settingAction(JsonVariant variant) {
       return SetFollowWindow(jsonBool(variant.value));
     case 'SendShortcut':
       return SendShortcut(Shortcut.fromJson(variant.value));
+    case 'CopyRemoteClipboard':
+      return const CopyRemoteClipboard();
   }
   throw FormatException('Unknown Action variant: ${variant.name}');
 }
@@ -89,4 +91,12 @@ class SendShortcut extends Action {
 
   @override
   Object? toJson() => <String, Object?>{'SendShortcut': shortcut.toJson()};
+}
+
+/// Put the PC's latest clipboard on this computer's clipboard.
+class CopyRemoteClipboard extends Action {
+  const CopyRemoteClipboard();
+
+  @override
+  Object? toJson() => 'CopyRemoteClipboard';
 }

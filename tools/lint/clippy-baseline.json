@@ -64,7 +64,7 @@
   },
   "client-win/src/net/session.rs": {
     "clippy::too_many_lines": 3,
-    "clippy::unwrap_used": 17,
+    "clippy::unwrap_used": 16,
     "clippy::expect_used": 5,
     "clippy::let_underscore_must_use": 3
   },

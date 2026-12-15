@@ -43,6 +43,7 @@ pub(crate) struct LiveOutbound {
 pub struct LiveControls {
     inner: Arc<Mutex<State>>,
     prefs: InputPrefs,
+    clipboard: super::clipboard::RemoteClipboard,
 }
 
 impl LiveControls {
@@ -59,6 +60,12 @@ impl LiveControls {
         state.follow = settings.follow_window;
         self.prefs.set_scroll(settings.scroll_speed.factor());
         self.prefs.set_keyboard_lock(settings.keyboard_lock);
+        self.clipboard.set_auto_copy(settings.clipboard_auto_copy);
+    }
+
+    /// The PC's clipboard, waiting for this computer's.
+    pub fn clipboard(&self) -> &super::clipboard::RemoteClipboard {
+        &self.clipboard
     }
 
     /// What the input capture reads while it runs.
@@ -148,6 +155,8 @@ impl LiveControls {
         state.follow_queued = false;
         state.quality_queued = false;
         state.shortcuts.clear();
+        drop(state);
+        self.clipboard.epoch_restart();
     }
 
     pub(crate) fn take(&self) -> LiveOutbound {

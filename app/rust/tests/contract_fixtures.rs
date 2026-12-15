@@ -371,6 +371,7 @@ fn states() -> BTreeMap<&'static str, AppState> {
         follow_window: true,
         audio: true,
         audio_controls_available: true,
+        clipboard_pending: true,
         captured: true,
         link: Link::Reconnecting {
             attempt: 2,
@@ -518,6 +519,8 @@ fn actions() -> BTreeMap<&'static str, Action> {
     put("set_follow_window", Action::SetFollowWindow(true));
     put("set_audio", Action::SetAudio(true));
     put("send_shortcut", Action::SendShortcut(Shortcut::TaskManager));
+    put("copy_remote_clipboard", Action::CopyRemoteClipboard);
+    put("copy_remote_clipboard", Action::CopyRemoteClipboard);
     put("disconnect", Action::Disconnect);
     map
 }

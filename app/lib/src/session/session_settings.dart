@@ -101,6 +101,14 @@ class _SessionSettings extends StatelessWidget {
           ),
         ),
         SettingsRow(
+          label: 'Copy from the PC automatically',
+          trailing: Toggle(
+            value: settings.clipboardAutoCopy,
+            semanticLabel: 'Copy from the PC automatically',
+            intent: (on) => ActIntent(SetAutoCopy(on)),
+          ),
+        ),
+        SettingsRow(
           label: 'Scroll speed',
           trailing: SelectButton<ScrollSpeed>(
             title: 'Scroll speed',
