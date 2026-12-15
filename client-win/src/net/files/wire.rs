@@ -420,9 +420,13 @@ mod tests {
             mtime_ms: 5,
             sha256: [0; 32],
         };
-        let batch = |dest| serde_json::from_str::<Value>(&batch_message("id", dest, &[file.clone()])).unwrap();
+        let batch = |dest| {
+            let text = batch_message("id", dest, std::slice::from_ref(&file));
+            serde_json::from_str::<Value>(&text).unwrap()
+        };
         let spot = json!({"x": 100, "y": 200, "generation": 3, "viewportRevision": 0});
-        assert_eq!((batch(Dest::Drop(point))["purpose"].clone(), batch(Dest::Drop(point))["drop"].clone()), (json!("drop"), spot.clone()));
+        let dropped = batch(Dest::Drop(point));
+        assert_eq!((&dropped["purpose"], &dropped["drop"]), (&json!("drop"), &spot));
         for dest in [Dest::Save, Dest::Paste] {
             assert!(batch(dest).get("drop").is_none());
             assert_eq!(batch(dest)["purpose"], dest.purpose());
