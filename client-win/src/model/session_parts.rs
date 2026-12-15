@@ -2,7 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{FilesState, Monitor, Quality, StreamMode};
+use super::files::FilesState;
+use super::{Monitor, Quality, StreamMode};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Link {

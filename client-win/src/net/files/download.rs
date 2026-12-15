@@ -9,7 +9,7 @@ use std::io::{self, ErrorKind, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use crate::model::FileState;
+use crate::model::files::FileState;
 
 use super::engine::Engine;
 use super::hash::Sha256;

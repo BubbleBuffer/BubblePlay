@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::Value;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
-use crate::model::{FileAction, FileDirection, FileOffer, FilesState};
+use crate::model::files::{FileAction, FileDirection, FileOffer, FilesState};
 
 use super::config::RelayEndpoint;
 use state::{Shared, Wake};

@@ -8,7 +8,7 @@ use std::io::Read;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-use crate::model::FileState;
+use crate::model::files::FileState;
 
 use super::batch::{Announce, Batch};
 use super::engine::Engine;

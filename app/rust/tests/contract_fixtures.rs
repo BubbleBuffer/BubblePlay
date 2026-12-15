@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use bubbleplay_client::model::files::{FileDirection, FileOffer, FileRow, FileState, FilesState};
 use bubbleplay_client::model::*;
 use serde_json::{json, Value};
 

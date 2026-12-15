@@ -16,7 +16,7 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{self, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
-use crate::model::FileState;
+use crate::model::files::FileState;
 
 use super::batch::Batch;
 use super::download::{ActiveDown, DownJob};

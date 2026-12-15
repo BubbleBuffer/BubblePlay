@@ -4,7 +4,7 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use crate::model::{FileDirection, FileRow, FileState};
+use crate::model::files::{FileDirection, FileRow, FileState};
 
 use super::wire;
 
