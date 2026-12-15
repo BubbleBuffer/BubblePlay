@@ -81,8 +81,7 @@ fn images_must_be_small_valid_pngs() {
     for bad in [
         png(0, 3),
         png(5000, 5000),
-        base64::engine::general_purpose::STANDARD
-            .encode(b"not a png at all, not a png at all."),
+        base64::engine::general_purpose::STANDARD.encode(b"not a png at all, not a png at all."),
         "A=A=".to_owned(),
         "AAAA!".to_owned(),
     ] {
