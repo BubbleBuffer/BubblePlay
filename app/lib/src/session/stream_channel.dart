@@ -1,5 +1,3 @@
-import 'dart:ui' show Rect;
-
 import 'package:flutter/services.dart';
 
 /// One pointer event over the video area, in logical pixels relative to the area's top-left.

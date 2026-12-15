@@ -61,8 +61,7 @@ class _ChromeScopeState extends State<ChromeScope> {
   void _report() {
     final ratio = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1;
     final rects = <Rect>[
-      for (final region in _regions)
-        if (region.rect(ratio) case final rect?) rect,
+      for (final region in _regions) ?region.rect(ratio),
     ];
     if (_sameRects(rects, _reported)) return;
     _reported = rects;

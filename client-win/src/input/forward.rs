@@ -131,6 +131,15 @@ mod tests {
         fn on_frame(&mut self, _: HWND, _: Option<crate::surface::Rect>) {}
     }
 
+    unsafe extern "system" fn test_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+    }
+
     struct Windows {
         top: HWND,
         child: HWND,
@@ -141,7 +150,7 @@ mod tests {
                 let module = GetModuleHandleW(None).unwrap();
                 let class = WNDCLASSW {
                     hInstance: module.into(),
-                    lpfnWndProc: Some(DefWindowProcW),
+                    lpfnWndProc: Some(test_proc),
                     lpszClassName: w!("BubblePlay.ForwardTest"),
                     ..Default::default()
                 };

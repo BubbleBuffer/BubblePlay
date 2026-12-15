@@ -2,7 +2,6 @@ import 'package:bb_ui/bb_ui.dart';
 import 'package:flutter/widgets.dart' hide Action, Flow;
 
 import '../devices/devices_controller.dart';
-import '../devices/devices_model.dart';
 import 'this_pc_intents.dart';
 
 /// The paired devices of This PC, each with its last-seen time and a Revoke control.
