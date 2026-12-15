@@ -26,9 +26,9 @@ use std::sync::{atomic::AtomicBool, Arc, Mutex, MutexGuard};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 
 use crate::{
-    input::{prefs::InputPrefs, Mode, SessionInput},
+    input::{paste::PasteTake, prefs::InputPrefs, Mode, SessionInput},
     model::StreamMode,
-    net::{InputLink, ModeOutcome, SessionControls},
+    net::{InputLink, LiveControls, ModeOutcome, SessionControls},
     surface::{InputCapture, Rect},
 };
 
@@ -95,8 +95,7 @@ impl LiveInputControl {
     }
 
     /// The mode most recently asked for. It is the installed mode once the
-    /// next frame has run after the write. Tests read it; the UI does not need it.
-    #[cfg(test)]
+    /// next frame has run after the write.
     pub fn desired_mode(&self) -> Mode {
         lock(&self.target).mode
     }
@@ -237,6 +236,18 @@ impl InputCapture for LiveInput {
     }
 }
 
+/// The factory of a stream session: [`session_input_factory`] with Ctrl+V sending the local
+/// clipboard's files or image to the PC.
+pub fn live_session_input_factory(
+    link: InputLink,
+    stop: Arc<AtomicBool>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+    live: &LiveControls,
+) -> CaptureFactory {
+    let paste = super::file_drop::paste_taker(live.files().clone(), live.clipboard().clone());
+    with_paste(link, stop, wake, live.prefs(), Some(paste))
+}
+
 /// The live factory: a real [`SessionInput`] per mode, on the session's input
 /// mailbox and stop flag, as the windowed session built it before.
 pub fn session_input_factory(
@@ -245,12 +256,25 @@ pub fn session_input_factory(
     wake: Arc<dyn Fn() + Send + Sync>,
     prefs: InputPrefs,
 ) -> CaptureFactory {
+    with_paste(link, stop, wake, prefs, None)
+}
+
+fn with_paste(
+    link: InputLink,
+    stop: Arc<AtomicBool>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+    prefs: InputPrefs,
+    paste: Option<PasteTake>,
+) -> CaptureFactory {
     Box::new(move |mode: Mode| {
         // SessionInput's private allocator starts at zero. Release-all does
         // not reset the host watermark, so preserve the per-epoch wire space.
         link.restart_producer();
-        let input = SessionInput::new(mode, link.capture_view(), stop.clone(), wake.clone())
+        let mut input = SessionInput::new(mode, link.capture_view(), stop.clone(), wake.clone())
             .with_prefs(prefs.clone());
+        if let Some(paste) = &paste {
+            input = input.with_paste(paste.clone());
+        }
         let status = input.status();
         (Box::new(input) as Box<dyn InputCapture>, Some(status))
     })

@@ -8,7 +8,7 @@
   "client-win/src/audio/tests.rs": 680,
   "client-win/src/input/keyboard.rs": 803,
   "client-win/src/input/live_tests.rs": 725,
-  "client-win/src/input/mod.rs": 689,
+  "client-win/src/input/mod.rs": 685,
   "client-win/src/input/protocol.rs": 1179,
   "client-win/src/media/mf.rs": 1008,
   "client-win/src/media/video.rs": 557,

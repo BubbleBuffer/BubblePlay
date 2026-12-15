@@ -225,6 +225,59 @@ void main() {
       expect(describeFileError('drop-stale-view'), 'The PC view changed. Drop the files again at the new spot.');
     });
 
+    testWidgets('a large drop shows the web viewer card with Cancel, then Dismiss', (tester) async {
+      Object? drop(String phase, bool terminal, {int bytes = 1048576}) => contractState('session', (snapshot) {
+            final session = snapshot['session']! as Map<String, Object?>;
+            session['secure'] = null;
+            session['notice'] = null;
+            (session['files']! as Map<String, Object?>)
+              ..['drag'] = null
+              ..['drop_progress'] = {
+                'phase': phase,
+                'terminal': terminal,
+                'count': 2,
+                'bytes': bytes,
+                'total': 12582912,
+                'error': null,
+              };
+          });
+      final running = await pumpApp(tester, drop('Sending', false));
+      expect(find.text('Sending files to PC\u2026 8%'), findsOneWidget);
+      expect(find.text('2 files \u00b7 1.0 MB of 12.0 MB'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      final done = await pumpApp(tester, drop('Done', true, bytes: 12582912));
+      expect(find.text('Dropped on PC'), findsOneWidget);
+      expect(find.text('2 files \u00b7 12.0 MB'), findsOneWidget);
+      await tester.tap(find.text('Dismiss'));
+      await tester.pump();
+      expect(running.actions, [
+        {'Files': 'CancelDrop'},
+      ]);
+      expect(done.actions, [
+        {'Files': 'DismissDrop'},
+      ]);
+    });
+
+    testWidgets('files dragged over the window show the veil in the web viewer words, and hide the card', (tester) async {
+      Object? drag(String mode, int count) => contractState('session_dragging', (snapshot) {
+            final files = (snapshot['session']! as Map<String, Object?>)['files']! as Map<String, Object?>;
+            files['drag'] = {'mode': mode, 'count': count, 'x': 200.0, 'y': 100.0};
+            // A large drop is on its way too; its card waits until the veil is gone.
+            files['drop_progress'] = {'phase': 'Sending', 'terminal': false, 'count': 2, 'bytes': 1, 'total': 12582912, 'error': null};
+          });
+      await pumpApp(tester, drag('Save', 3));
+      expect(find.text('Drop to send to the PC'), findsOneWidget);
+      expect(find.text(r'Saved in Downloads\BubblePlay.'), findsOneWidget);
+      expect(find.text('Cancel'), findsNothing);
+      await pumpApp(tester, drag('Drop', 1));
+      expect(find.text('Drop on PC here'), findsOneWidget);
+      expect(find.text('1 file \u00b7 Release to send to this spot.'), findsOneWidget);
+      await pumpApp(tester, drag('Blocked', 1));
+      expect(find.text("Can't drop here yet"), findsOneWidget);
+      expect(find.text('Wait for the PC stream to be ready, then drop again.'), findsOneWidget);
+    });
+
     testWidgets('at phone width and large text every strip control is reachable by touch and keyboard', (tester) async {
       tester.platformDispatcher.textScaleFactorTestValue = 2.0;
       addTearDown(tester.platformDispatcher.clearAllTestValues);
@@ -399,6 +452,9 @@ void main() {
         };
         session['notice'] = null;
         session['secure'] = null;
+        (session['files']! as Map<String, Object?>)
+          ..['drag'] = null
+          ..['drop_progress'] = null;
       });
       await pumpApp(tester, state);
       // The tab says it; there is no banner as well.
@@ -470,6 +526,9 @@ void main() {
         session['link'] = 'Live';
         session['notice'] = null;
         session['secure'] = null;
+        (session['files']! as Map<String, Object?>)
+          ..['drag'] = null
+          ..['drop_progress'] = null;
       });
       await pumpApp(tester, state);
       expect(find.byType(NoticeBanner), findsNothing);

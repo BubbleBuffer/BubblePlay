@@ -1,11 +1,14 @@
 //! What the session thread, the UI and the transfer engine share: the PC's offer, the rows
 //! the Files panel shows, and the sealed control messages waiting to go out.
 
+use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use crate::model::files::{FileDirection, FilePurpose, FileRow, FileState};
+use crate::model::files::{DragVeil, FileDirection, FilePurpose, FileRow, FileState};
 
+use super::preview::Preview;
 use super::wire;
 
 /// A finished download or upload row leaves the list this long after it finished.
@@ -25,6 +28,8 @@ pub(crate) struct State {
     pub(super) capable: bool,
     /// `host-capabilities.fileDrop`: the host can drop files on a spot of its screen.
     pub(super) drop_capable: bool,
+    /// `host-capabilities.fileDropPreview`: the host shows where a drag hovers.
+    pub(super) preview_capable: bool,
     /// The Windows secure desktop is on screen.
     pub(super) secure: bool,
     /// Remote input is ready (the web viewer's `inputReady`).
@@ -35,7 +40,16 @@ pub(crate) struct State {
     rows: Vec<Entry>,
     next_id: u64,
     /// Sealed control messages the session thread sends on the `/ws` socket.
-    outbound: Vec<String>,
+    pub(super) outbound: Vec<String>,
+    /// Files being dragged over the window, for the drop veil.
+    pub(super) drag: Option<DragVeil>,
+    /// The rows of the last large drop, for its progress card.
+    pub(super) drop_rows: Vec<u64>,
+    /// The drag the host was told about.
+    pub(super) preview: Option<Preview>,
+    pub(super) next_preview: u32,
+    /// Files made for an upload (a pasted image): each goes when its row finishes.
+    temp: HashMap<u64, PathBuf>,
     /// The `/ws` epoch the engine was last bound to.
     pub(super) bound: Option<String>,
     wake: Option<Wake>,
@@ -104,16 +118,28 @@ impl Shared {
         id
     }
 
+    /// The row sends a file made for it; the file is deleted when the row finishes.
+    pub(crate) fn mark_temp(&self, id: u64, path: PathBuf) {
+        self.lock().temp.insert(id, path);
+    }
+
     /// Change one row; a row that finished starts its sweep timer. Wakes the shell.
     pub(crate) fn update(&self, id: u64, change: impl FnOnce(&mut FileRow)) {
+        let mut gone = None;
         {
-            let mut state = self.lock();
+            let mut guard = self.lock();
+            let state = &mut *guard;
             if let Some(entry) = state.rows.iter_mut().find(|entry| entry.row.id == id) {
                 change(&mut entry.row);
                 if entry.row.state.finished() {
                     entry.finished.get_or_insert_with(Instant::now);
+                    gone = state.temp.remove(&id);
                 }
             }
+        }
+        if let Some(path) = gone {
+            let _removed = std::fs::remove_file(&path)
+                .and_then(|()| path.parent().map_or(Ok(()), std::fs::remove_dir));
         }
         self.wake();
     }
