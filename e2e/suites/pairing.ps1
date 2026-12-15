@@ -72,7 +72,7 @@ function Forget-OnViewer {
   Wait-BbId 'home.pc.forget'
   Tap-Id 'home.pc.forget'
   Tap-Id 'confirm-ok'
-  Wait-BbText 'No PCs yet'
+  Wait-BbContains 'No PCs yet'
 }
 # A scenario starts from a clean state: no dialogs, nothing paired on the host, a fresh app on the viewer side.
 function Reset-State {

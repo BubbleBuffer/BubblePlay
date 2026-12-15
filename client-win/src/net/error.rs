@@ -85,7 +85,7 @@ pub const KEY_LOCKED: &str = "the viewer key is not unlocked";
 const NO_DECODER: &str = "no hardware video decoder";
 
 /// What a failed connect means to the person. The session reports its end as text; this is the
-/// one place that reads it, from the texts this crate itself produces (pinned by the test
+/// one place that reads it, from the texts this crate itself produces (the player puts "network: " or "stream: " in front) (pinned by the test
 /// below), so a reworded screen text never changes the outcome.
 pub fn classify_connect_error(text: &str) -> ConnError {
     let lower = text.to_lowercase();
@@ -98,12 +98,12 @@ pub fn classify_connect_error(text: &str) -> ConnError {
         }
     } else if lower.contains("first frame") {
         ConnError::NoFirstFrame { secs: 10 }
-    } else if lower == super::phase2::NO_DEVICE_KEYS.to_lowercase() {
+    } else if lower.contains(&super::phase2::NO_DEVICE_KEYS.to_lowercase()) {
         ConnError::PcOffline
-    } else if lower == KEY_LOCKED {
+    } else if lower.contains(KEY_LOCKED) {
         ConnError::KeyLocked
-    } else if lower.starts_with("socket error")
-        || lower.starts_with("handshake failed")
+    } else if lower.contains("socket error")
+        || lower.contains("handshake failed")
         || lower.ends_with("socket silent past the dead interval")
     {
         ConnError::RelayUnreachable
@@ -133,6 +133,8 @@ mod tests {
             reason: "no adapter",
         };
         let cases: Vec<(String, ConnError)> = vec![
+            ("network: This PC is not reachable".to_owned(), ConnError::PcOffline),
+            ("stream: handshake failed: HTTP 503".to_owned(), ConnError::RelayUnreachable),
             (NetError::DeviceKeys(super::super::phase2::NO_DEVICE_KEYS.into()).to_string(), ConnError::PcOffline),
             (NetError::Socket("reset".into()).to_string(), ConnError::RelayUnreachable),
             (NetError::Handshake("timed out".into()).to_string(), ConnError::RelayUnreachable),
