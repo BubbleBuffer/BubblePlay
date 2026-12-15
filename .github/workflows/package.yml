@@ -161,10 +161,34 @@ jobs:
               -OutputDir "$PWD/package-ci" | Out-Null
           }
           Get-ChildItem package-ci | Format-Table Name, Length
-      - name: Check the release ZIP holds no update test code
-        # The update-test feature (a test key and a loopback source) is built only below, for the update end-to-end job.
+      - name: Package the elevation test variant (negative control, CI only, never released)
+        # The same package, except that the per-user setup script asks for administrator rights once at its start. The
+        # per-user scenarios must fail on exactly that. The package script computes the hashes of this variant itself.
         shell: pwsh
-        run: ./tools/check-release-binaries.ps1 -Path (Get-ChildItem package-out -Filter *.zip | Select-Object -First 1).FullName
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $scripts = Join-Path $env:RUNNER_TEMP 'scripts-elevation-variant'
+          Copy-Item -Recurse -LiteralPath host/scripts -Destination $scripts
+          $file = Join-Path $scripts 'setup-peruser.ps1'
+          $text = [IO.File]::ReadAllText($file)
+          $anchor = [regex]::new('function Invoke-UserModeSetup \{\r?\n')
+          if (-not $anchor.IsMatch($text)) { throw 'Invoke-UserModeSetup was not found in setup-peruser.ps1.' }
+          $request = '    # BUBBLEPLAY_ELEVATION_TEST_VARIANT: CI negative control, asks for administrator rights.' + [Environment]::NewLine +
+              '    try { Start-Process -FilePath (Join-Path $env:SystemRoot ''System32\cmd.exe'') -ArgumentList ''/c'', ''exit 0'' -Verb RunAs -Wait -WindowStyle Hidden }' + [Environment]::NewLine +
+              '    catch { throw "The administrator prompt was declined or failed: $($_.Exception.Message)" }' + [Environment]::NewLine
+          [IO.File]::WriteAllText($file, $anchor.Replace($text, { param($m) $m.Value + $request }, 1), [Text.UTF8Encoding]::new($true))
+          ./tools/package-release.ps1 -Version 0.1.0-ci.1 -SourceRevision $env:GITHUB_SHA -SourceState clean `
+            -AppDir "$PWD/app/build/windows/x64/runner/Release" -ScriptDir $scripts `
+            -QuickstartPath docs/windows-quickstart.md -DependencyNoticesPath docs/THIRD-PARTY-NOTICES.md `
+            -OutputDir "$PWD/package-elevation-variant" | Out-Null
+          ./tools/check-release-binaries.ps1 -ExpectMarker -Path "$PWD/package-elevation-variant/BubblePlay-0.1.0-ci.1-windows-x64.zip"
+      - name: Check the release ZIP and the CI packages hold no test code
+        # The update-test feature (a test key and a loopback source) is built only below, for the update end-to-end job; the
+        # elevation variant above is kept apart. Neither marker may be in the release ZIP or in the plain CI packages.
+        shell: pwsh
+        run: |
+          ./tools/check-release-binaries.ps1 -Path (Get-ChildItem package-out -Filter *.zip | Select-Object -First 1).FullName
+          foreach ($zip in Get-ChildItem package-ci -Filter *.zip) { ./tools/check-release-binaries.ps1 -Path $zip.FullName }
       - name: Check packaged executables do not need the VC++ runtime
         # A clean Windows has no VCRUNTIME140.dll / MSVCP140.dll: the host would exit 0xC0000135.
         shell: pwsh
@@ -237,6 +261,12 @@ jobs:
           retention-days: 7
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
+          name: bubbleplay-elevation-variant
+          path: package-elevation-variant/*.zip
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
           name: bubbleplay-update-test-packages
           path: package-update-test/*.zip
           if-no-files-found: error
@@ -262,6 +292,10 @@ jobs:
         with:
           name: bubbleplay-update-test-packages
           path: package-update-test
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: bubbleplay-elevation-variant
+          path: package-elevation-variant
       - name: Build the installers
         shell: pwsh
         env:
@@ -288,6 +322,7 @@ jobs:
           foreach ($v in '0.1.0-ci.1', '0.1.0-ci.2') {
             ./tools/build-installer.ps1 -Version $v -PackageZip "package-update-test/BubblePlay-$v-windows-x64.zip" -OutputDir installer-update-test
           }
+          ./tools/build-installer.ps1 -Version 0.1.0-ci.1 -PackageZip package-elevation-variant/BubblePlay-0.1.0-ci.1-windows-x64.zip -OutputDir installer-elevation-variant
           Get-ChildItem installer-out, installer-ci, installer-update-test | Format-Table Name, Length
       - name: Picture of the real setup page (the Admin mode choice)
         continue-on-error: true
@@ -312,7 +347,8 @@ jobs:
         run: |
           ./tools/installer/test-peruser-ci.ps1 `
             -InstallerV1 "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.1.exe" -InstallerV2 "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.2.exe" `
-            -VersionV1 '0.1.0-ci.1' -VersionV2 '0.1.0-ci.2'
+            -VersionV1 '0.1.0-ci.1' -VersionV2 '0.1.0-ci.2' `
+            -InstallerElevationVariant "$PWD/installer-elevation-variant/BubblePlay-Setup-0.1.0-ci.1.exe"
       - name: Install pinned Rust toolchain
         shell: pwsh
         run: |
