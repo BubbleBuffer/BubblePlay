@@ -27,7 +27,7 @@ use crate::input::geometry::{inside, on_chrome, video_content};
 use crate::input::paste::PasteTake;
 use crate::input::{protocol, Mode};
 use crate::model::files::{DragMode, DragVeil};
-use crate::net::{DropPoint, FileHub, RemoteClipboard};
+use crate::net::{DropPoint, FileHub, RemoteClipboard, ViewHold};
 
 /// What is dragged over the window: how many items (folders too) and a MIME hint for each.
 pub struct Drag {
@@ -336,8 +336,13 @@ impl StreamSession {
             return false;
         }
         match self.drop_spot(x, y) {
-            DropSpot::Save => files.drop_files(paths, None),
-            DropSpot::Drop(at) => files.drop_files(paths, Some(at)),
+            DropSpot::Save => files.drop_files(paths, None, ViewHold::new(|| {})),
+            DropSpot::Drop(at) => {
+                // The view stays still until the PC has answered the drop, or it ends.
+                let feed = self.input_link.cursor_feed().clone();
+                feed.hold_drop(true);
+                files.drop_files(paths, Some(at), ViewHold::new(move || feed.hold_drop(false)));
+            }
             DropSpot::NotReady => {
                 files.reject_drop(paths, "drop-not-ready");
                 return false;

@@ -4,6 +4,9 @@
 //! name arrives from the other side of the link and is only a suggestion: it can carry a path,
 //! reserved characters, a device name or a right-to-left override that disguises an extension.
 
+use std::path::Path;
+use std::time::UNIX_EPOCH;
+
 /// Make `name` safe as a single Windows file name: no path separators or control and reserved
 /// characters, no reserved device names, no trailing dots or spaces, at most 200 UTF-16 units.
 /// Never returns an empty name.
@@ -86,6 +89,33 @@ pub(crate) fn collision_name(name: &str, n: u32) -> String {
         Some(dot) if dot > 0 => format!("{} ({n}){}", &name[..dot], &name[dot..]),
         _ => format!("{name} ({n})"),
     }
+}
+
+/// The name sent to the PC: the file's own name, no control characters, within the wire limit.
+pub(super) fn upload_name(path: &Path) -> String {
+    let raw = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned());
+    let mut name: String = raw
+        .unwrap_or_default()
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .collect();
+    while name.len() > 1024 {
+        name.pop();
+    }
+    if name.trim().is_empty() {
+        "file".to_owned()
+    } else {
+        name
+    }
+}
+
+pub(super) fn modified_ms(meta: &std::fs::Metadata) -> u64 {
+    meta.modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |since| since.as_millis() as u64)
 }
 
 #[cfg(test)]

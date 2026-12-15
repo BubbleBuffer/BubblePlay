@@ -8,7 +8,7 @@ import { chooseDownloadTarget, describeFileError } from "./file-client.js";
 const FINISHED_ROW_MS = 8_000;
 export const LARGE_DROP_BYTES = 10 * 1024 * 1024;
 
-export function installFileTransferUi({ client, root, veil, resolveDrop = () => ({ purpose: "save" }), onDragPreview = () => {}, onDragPreviewEnd = () => {}, onError = () => {} }) {
+export function installFileTransferUi({ client, root, veil, resolveDrop = () => ({ purpose: "save" }), onDragPreview = () => {}, onDragPreviewEnd = () => {}, onDropSent = () => {}, onError = () => {} }) {
   let enabled = false;
   let dragDepth = 0;
   let dragCancelled = false;
@@ -181,11 +181,11 @@ export function installFileTransferUi({ client, root, veil, resolveDrop = () => 
 
   // Drop anywhere on the page (the input surface covers the stream).
   const hasFiles = event => Array.from(event.dataTransfer?.types || []).includes("Files");
-  function hideDropHint() {
+  function hideDropHint(dropping = false) {
     dragDepth = 0;
     veil.hidden = true;
     marker.hidden = true;
-    onDragPreviewEnd();
+    onDragPreviewEnd(dropping);
     renderDropProgress();
   }
   function showDropHint(event) {
@@ -247,8 +247,14 @@ export function installFileTransferUi({ client, root, veil, resolveDrop = () => 
   window.addEventListener("drop", event => {
     if (!hasFiles(event)) return;
     event.preventDefault();
-    hideDropHint();
-    if (!enabled || dragCancelled) return;
+    hideDropHint(true);
+    // The camera stays still until the PC has answered the drop: it checks the view the point was
+    // taken in when the first offer arrives, and the offer follows the drop after the files are read.
+    onDropSent(takeDrop(event));
+  });
+  function takeDrop(event) {
+    let answered = Promise.resolve();
+    if (!enabled || dragCancelled) return answered;
     // v1 sends files only: skip dropped folders.
     const files = [];
     for (const item of Array.from(event.dataTransfer.items || [])) {
@@ -262,6 +268,7 @@ export function installFileTransferUi({ client, root, veil, resolveDrop = () => 
       if (target.error) client.rejectUpload(files, "drop", target.error);
       else {
         const ids = client.upload(files, target.purpose, target.drop);
+        if (target.purpose === "drop") answered = client.answered(ids);
         if (target.purpose === "drop" && files.reduce((sum, file) => sum + file.size, 0) >= LARGE_DROP_BYTES && ids?.length) {
           clearDropProgress();
           pendingDrop = { ids: [...ids], drop: { ...target.drop }, point: { x: event.clientX, y: event.clientY },
@@ -271,7 +278,8 @@ export function installFileTransferUi({ client, root, veil, resolveDrop = () => 
         }
       }
     }
-  });
+    return answered;
+  }
   window.addEventListener("blur", hideDropHint);
   window.addEventListener("dragend", hideDropHint);
   window.addEventListener("resize", () => { hideDropHint(); clearDropProgress(); });

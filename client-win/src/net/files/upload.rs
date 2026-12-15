@@ -6,7 +6,6 @@
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
-use std::time::UNIX_EPOCH;
 
 use crate::model::files::FileState;
 
@@ -61,32 +60,7 @@ enum Step {
     Abort(&'static str),
 }
 
-/// The name sent to the PC: the file's own name, no control characters, within the wire limit.
-pub(super) fn upload_name(path: &Path) -> String {
-    let raw = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned());
-    let mut name: String = raw
-        .unwrap_or_default()
-        .chars()
-        .filter(|ch| !ch.is_control())
-        .collect();
-    while name.len() > 1024 {
-        name.pop();
-    }
-    if name.trim().is_empty() {
-        "file".to_owned()
-    } else {
-        name
-    }
-}
-
-pub(super) fn modified_ms(meta: &std::fs::Metadata) -> u64 {
-    meta.modified()
-        .ok()
-        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-        .map_or(0, |since| since.as_millis() as u64)
-}
+pub(super) use super::names::{modified_ms, upload_name};
 
 fn hash_file(path: &Path, size: u64) -> Result<[u8; 32], &'static str> {
     let mut file = File::open(path).map_err(|_| "unreadable")?;
@@ -161,6 +135,11 @@ impl Engine {
     }
 
     pub(super) async fn on_prepared(&mut self, prepared: Prepared) {
+        let hold = if matches!(prepared.dest, Dest::Drop(_)) {
+            self.shared.lock().view_hold.take()
+        } else {
+            None
+        };
         for (row, code) in &prepared.failed {
             self.shared.fail(*row, code);
         }
@@ -200,6 +179,7 @@ impl Engine {
                 retry_at: None,
                 retried: false,
                 cancel_sent: false,
+                hold,
             },
         );
         self.ups.extend(jobs);
@@ -284,6 +264,10 @@ impl Engine {
 
     /// An ACCEPT: data starts once every offer of the batch has been accepted.
     pub(super) async fn offer_accepted(&mut self) {
+        let batch = self.up.as_ref().map(|active| active.job.batch.clone());
+        if let Some(batch) = batch.and_then(|id| self.batches.get_mut(&id)) {
+            batch.hold = None;
+        }
         self.accepts_due = self.accepts_due.saturating_sub(1);
         if self.accepts_due == 0 {
             self.upload_accepted().await;

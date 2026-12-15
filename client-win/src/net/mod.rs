@@ -42,7 +42,7 @@ mod session_tests;
 mod timing_contract_tests;
 
 pub use clipboard::RemoteClipboard;
-pub use files::{DropPoint, FileHub};
+pub use files::{DropPoint, FileHub, ViewHold};
 pub use config::{Codec, NetConfig, TransportChoice, ViewerAuth, AUTO_ICE_CHECKING_TIMEOUT};
 /// Only the session tests build a monitor error by name.
 #[cfg(test)]

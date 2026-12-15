@@ -10,6 +10,7 @@ const SHOWN: u64 = 1 << 32;
 /// What keeps the view still: a mouse button is down, or files are dragged over the picture.
 const BUTTON: u8 = 1;
 const DRAG: u8 = 2;
+const DROP: u8 = 4;
 
 type Hook = Arc<dyn Fn() + Send + Sync>;
 
@@ -42,6 +43,12 @@ impl CursorFeed {
     /// stillness as a held button.
     pub fn hold_drag(&self, on: bool) {
         self.set_held(DRAG, on);
+    }
+
+    /// Files were dropped and are on their way to the PC, which checks the view they were dropped
+    /// in when the first offer arrives: the view stays still until then.
+    pub fn hold_drop(&self, on: bool) {
+        self.set_held(DROP, on);
     }
 
     fn set_held(&self, bit: u8, on: bool) {
@@ -157,7 +164,10 @@ mod tests {
         feed.hold(false);
         feed.publish(200, 100, true);
         assert_eq!(wakes.load(Ordering::SeqCst), 0, "drag holds");
+        feed.hold_drop(true);
         feed.hold_drag(false);
+        assert_eq!(wakes.load(Ordering::SeqCst), 0, "a drop on its way holds");
+        feed.hold_drop(false);
         assert_eq!(wakes.load(Ordering::SeqCst), 1, "one wake");
         assert_eq!(feed.take(), Some((200.0 / 65535.0, 100.0 / 65535.0)));
     }
