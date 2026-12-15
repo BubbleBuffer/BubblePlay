@@ -202,6 +202,12 @@ if ($machineWork -and $PSCmdlet.ShouldProcess($MachineDir, 'Elevate protected un
     if ($child.ExitCode -ne 0) { throw "Machine uninstall failed with exit code $($child.ExitCode). User configuration was retained." }
 }
 $props = Get-ItemProperty -Path $RunKey -ErrorAction SilentlyContinue
+$autostartWasOn = [bool]($props -and $props.PSObject.Properties[$RunValue])
+# Kept data remembers whether autostart was on, so a later install restores exactly that state (setup clears the record).
+if (-not $RemoveData -and (Test-Path -LiteralPath $DataDir -PathType Container) -and $PSCmdlet.ShouldProcess((Join-Path $DataDir 'autostart-restore.json'), 'Record whether autostart was on')) {
+    Assert-NoReparse $DataDir
+    [IO.File]::WriteAllText((Join-Path $DataDir 'autostart-restore.json'), (@{ autostart = $autostartWasOn } | ConvertTo-Json -Compress), [Text.UTF8Encoding]::new($false))
+}
 if ($props -and $props.PSObject.Properties[$RunValue] -and $PSCmdlet.ShouldProcess("$RunKey\$RunValue", 'Remove user autostart')) { Remove-ItemProperty -Path $RunKey -Name $RunValue }
 foreach ($item in @((Join-Path ([Environment]::GetFolderPath('Programs')) 'BubblePlay.lnk'), (Join-Path ([Environment]::GetFolderPath('SendTo')) 'BubblePlay.lnk'))) {
     if ((Test-Path -LiteralPath $item) -and $PSCmdlet.ShouldProcess($item, 'Remove user shortcut')) { Remove-Item -LiteralPath $item -Force }

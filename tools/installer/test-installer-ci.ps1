@@ -99,7 +99,7 @@ function Assert-Installed([string]$Version, [string]$UninstallMode, [bool]$Expec
         ($_.FileSystemRights -band ([Security.AccessControl.FileSystemRights]::WriteData -bor [Security.AccessControl.FileSystemRights]::AppendData -bor [Security.AccessControl.FileSystemRights]::Delete -bor [Security.AccessControl.FileSystemRights]::ChangePermissions))
     })
     Assert ($writers.Count -eq 0) ("Program Files\BubblePlay is writable by ordinary users: $((@($writers | ForEach-Object { "$($_.IdentityReference) $($_.FileSystemRights) inherit=$($_.IsInherited) flags=$($_.InheritanceFlags)" })) -join '; ')")
-    # Setup never turns autostart on for a user whose Run entry is gone (an uninstall removed it): same rule as script installs.
+    # Setup never turns autostart on for a user who turned it off.
     if ($ExpectAutostart) { Assert ($null -ne (Get-ItemProperty -Path $runKey -Name BubblePlayTray -ErrorAction SilentlyContinue)) 'HKCU Run autostart is missing.' }
     $entry = Get-ItemProperty -Path $uninstallKey -ErrorAction SilentlyContinue
     Assert ($null -ne $entry) 'The Apps & Features entry is missing.'
@@ -175,8 +175,19 @@ try {
 
     Step 'S4b reinstall over kept data, then uninstall with /REMOVEDATA'
     Assert ((Invoke-Installer $InstallerV1 @() '') -eq 0) 'Reinstall over kept configuration failed.'
-    Assert-Installed $VersionV1 'installer' $false
+    Assert-Installed $VersionV1 'installer'
     Assert ((Get-FileHash (Join-Path $data 'host.json')).Hash -eq $configHash) 'Reinstall changed the kept configuration.'
+    Assert (-not (Test-Path -LiteralPath (Join-Path $data 'autostart-restore.json'))) 'The autostart record was not cleared by the reinstall.'
+    # Autostart was on before the uninstall, so it is on again (Assert-Installed checked HKCU Run). Now the other case:
+    # autostart off before the uninstall must stay off after the next install.
+    Remove-ItemProperty -Path $runKey -Name BubblePlayTray
+    Assert ((Start-Process -FilePath (Join-Path $setupDir 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru).ExitCode -eq 0) 'Second uninstall failed.'
+    Assert-Removed
+    Assert (Test-Path -LiteralPath (Join-Path $data 'autostart-restore.json')) 'The uninstaller did not record the autostart state in the kept data.'
+    Assert ((Invoke-Installer $InstallerV1 @() '') -eq 0) 'Second reinstall over kept data failed.'
+    Assert-Installed $VersionV1 'installer' $false
+    Assert ($null -eq (Get-ItemProperty -Path $runKey -Name BubblePlayTray -ErrorAction SilentlyContinue)) 'Autostart came back although it was off before the uninstall.'
+    Assert (-not (Test-Path -LiteralPath (Join-Path $data 'autostart-restore.json'))) 'The autostart record was not cleared by the second reinstall.'
     Assert ((Start-Process -FilePath (Join-Path $setupDir 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/REMOVEDATA' -Wait -PassThru).ExitCode -eq 0) 'Uninstall with data removal failed.'
     Assert-Removed
     Assert (-not (Test-Path -LiteralPath $data)) 'The user data folder was not removed.'

@@ -253,12 +253,31 @@ function Test-UserInstallExists {
     return $null -ne (Get-RunValue)
 }
 
+# Written by uninstall-tray.ps1 into kept user data: whether autostart was on when the uninstaller removed it.
+# $null when there is no usable record.
+function Read-AutostartRecord {
+    $path = Join-Path $DataDir 'autostart-restore.json'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+    try { $record = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json } catch { return $null }
+    if ($null -eq $record -or -not ($record.PSObject.Properties.Name -contains 'autostart') -or $record.autostart -isnot [bool]) { return $null }
+    return [bool]$record.autostart
+}
+
 function Set-UserAutostart([bool]$ExistingInstall) {
     # Updating the command of an enabled legacy install must not enable a user
     # who disabled autostart. Keep tray.json independent of the HKCU Run state.
     $command = "`"$TrayExe`""
     $current = Get-RunValue
-    if ($ExistingInstall -and [string]::IsNullOrWhiteSpace($current)) {
+    # An uninstall that kept the user's data left a record of the autostart state it removed: restore exactly that.
+    # Without a record an update never enables autostart for someone who turned it off.
+    $restoreOn = $false; $keepOff = $false
+    $recorded = Read-AutostartRecord
+    if ($null -ne $recorded -and $PSCmdlet.ShouldProcess((Join-Path $DataDir 'autostart-restore.json'), 'Apply and clear the autostart state recorded by the uninstaller')) {
+        Remove-Item -LiteralPath (Join-Path $DataDir 'autostart-restore.json') -Force
+        if ($recorded) { $restoreOn = $true } else { $keepOff = $true }
+    }
+    if ($keepOff) { Add-Step 'autostart' 'unchanged' 'Autostart was off when BubblePlay was uninstalled; it stays off.' }
+    elseif ($ExistingInstall -and -not $restoreOn -and [string]::IsNullOrWhiteSpace($current)) {
         Add-Step 'autostart' 'unchanged' 'Existing install has autostart disabled; HKCU Run is unchanged.'
     }
     elseif ($current -eq $command) { Add-Step 'autostart' 'unchanged' "HKCU Run\$RunValue already set." }

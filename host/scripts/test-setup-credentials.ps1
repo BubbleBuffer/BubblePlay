@@ -194,7 +194,7 @@ Write-Output 'Installer boundary tests passed (synthetic DPAPI entropy, nested-j
 
 # Exercise receipt writing and autostart registration with only synthetic data
 # and an in-memory registry. Never invoke the install/elevation entry point.
-foreach ($name in @('Write-Receipt', 'Get-RunValue', 'Test-UserInstallExists', 'Set-UserAutostart')) {
+foreach ($name in @('Write-Receipt', 'Get-RunValue', 'Test-UserInstallExists', 'Read-AutostartRecord', 'Set-UserAutostart')) {
     $node = $asts | ForEach-Object { $_.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true) } | Select-Object -First 1
     if (-not $node) { throw "Missing tested function $name." }
     Invoke-Expression $node.Extent.Text
@@ -288,6 +288,27 @@ try {
             if (Test-Path -LiteralPath $TraySettingsPath) { throw 'Update created defaults over missing user settings.' }
         }
         elseif ([IO.File]::ReadAllText($TraySettingsPath) -cne $case.Settings) { throw "Update overwrote startAtLogin: $($case.Name)" }
+    }
+
+    # Kept data from our own uninstaller: the recorded autostart state comes back exactly, then the record is gone.
+    # Unusable records change nothing.
+    $recordPath = Join-Path $DataDir 'autostart-restore.json'
+    foreach ($case in @(
+        @{ Name = 'was on'; Record = '{"autostart":true}'; WantRun = $true; WantCleared = $true },
+        @{ Name = 'was off'; Record = '{"autostart":false}'; WantRun = $false; WantCleared = $true },
+        @{ Name = 'garbage'; Record = 'not json'; WantRun = $false; WantCleared = $false },
+        @{ Name = 'wrong type'; Record = '{"autostart":"yes"}'; WantRun = $false; WantCleared = $false }
+    )) {
+        $fixtureRunProperties = [pscustomobject]@{}
+        [IO.File]::WriteAllText($TraySettingsPath, '{"startAtLogin":true}')
+        [IO.File]::WriteAllText($recordPath, $case.Record)
+        $registryWrites.Clear()
+        Invoke-Autostart (Test-UserInstallExists) -Confirm:$false
+        $isOn = $null -ne (Get-RunValue)
+        if ($isOn -ne $case.WantRun) { throw "Autostart record '$($case.Name)': Run is $isOn, expected $($case.WantRun)." }
+        if ((Test-Path -LiteralPath $recordPath) -eq $case.WantCleared) { throw "Autostart record '$($case.Name)': record clearing is wrong." }
+        if ([IO.File]::ReadAllText($TraySettingsPath) -cne '{"startAtLogin":true}') { throw "Autostart record '$($case.Name)' rewrote the tray settings." }
+        Remove-Item -LiteralPath $recordPath -Force -ErrorAction SilentlyContinue
     }
 }
 finally {
