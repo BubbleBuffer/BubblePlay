@@ -9,11 +9,12 @@ $asts = foreach ($file in 'setup-tray.ps1', 'setup-user.ps1', 'setup-package.ps1
     if ($errors.Count) { throw "$file has syntax errors." }
     $parsed
 }
-foreach ($name in @('ConvertFrom-Secure', 'Assert-HostCredentials', 'Update-HostConfig', 'Get-RemovableServiceNames', 'Remove-BubblePlayServices')) {
+foreach ($name in @('ConvertFrom-Secure', 'Assert-HostCredentials', 'Update-HostConfig', 'Read-SetupTokenEnvironment', 'Get-RemovableServiceNames', 'Remove-BubblePlayServices')) {
     $node = $asts | ForEach-Object { $_.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true) } | Select-Object -First 1
     if (-not $node) { throw "Missing tested function $name." }
     Invoke-Expression $node.Extent.Text
 }
+. (Join-Path $PSScriptRoot 'setup-relay.ps1')
 function Assert-Rejected([scriptblock]$Action, [string]$Message) {
     $caught = $null
     try { & $Action | Out-Null } catch { $caught = $_.Exception.Message }
@@ -36,7 +37,7 @@ function Invoke-ConfigPreview {
 $steps = [Collections.Generic.List[string]]::new()
 $stepDetails = [Collections.Generic.List[string]]::new()
 $fixtureExisting = $null; $fixtureService = $null
-$Token = $null; $WorkerUrl = $null; $Monitor = $null
+$Token = $null; $WorkerUrl = $null; $Monitor = $null; $ViewerOnly = $false
 $HostConfigPath = 'synthetic-host.json'; $IsWhatIf = $true
 $goodToken = 'T' * 32
 foreach ($bad in @($null, '', (' ' * 32), ('T' * 31))) {
@@ -82,6 +83,61 @@ if ((@(Get-RemovableServiceNames) -join ',') -ne 'BubblePlayTransport') { throw 
 Invoke-ServicesPreview -WhatIf
 if ($stepDetails[0] -ne 'services planned Stop and delete: BubblePlayTransport (ProgramData is kept).') { throw "Transport removal must be planned and recorded: $($stepDetails[0])" }
 if ($stepDetails[1] -notlike 'services-kept skipped *') { throw 'The kept services must be recorded.' }
+# What a person may type as the relay address, and the one form that is stored.
+$relayAccepted = [ordered]@{
+    'relay.example'                       = 'wss://relay.example/host-ws'
+    '  Relay.Example  '                   = 'wss://relay.example/host-ws'
+    'https://relay.example'               = 'wss://relay.example/host-ws'
+    'https://relay.example/'              = 'wss://relay.example/host-ws'
+    'wss://relay.example'                 = 'wss://relay.example/host-ws'
+    'wss://relay.example/host-ws'         = 'wss://relay.example/host-ws'
+    'relay.example:8443'                  = 'wss://relay.example:8443/host-ws'
+    'https://relay.example:8443/host-ws'  = 'wss://relay.example:8443/host-ws'
+    'ws://localhost:8080'                 = 'ws://localhost:8080/host-ws'
+    'http://127.0.0.1:8080/host-ws'       = 'ws://127.0.0.1:8080/host-ws'
+    'ws://[::1]:8080'                     = 'ws://[::1]:8080/host-ws'
+}
+foreach ($entry in $relayAccepted.GetEnumerator()) {
+    $got = ConvertTo-RelayWorkerUrl $entry.Key
+    if ($got -cne $entry.Value) { throw "Relay address '$($entry.Key)' became '$got', expected '$($entry.Value)'." }
+}
+$relayRejected = [ordered]@{
+    ''                                   = 'Enter the relay address'
+    '   '                                = 'Enter the relay address'
+    'relay example'                      = 'spaces'
+    'ftp://relay.example'                = 'https:// or wss://'
+    'ws://relay.example'                 = 'another computer'
+    'http://192.168.1.5:8080'            = 'another computer'
+    'https://user:pass@relay.example'    = 'user name'
+    'https://relay.example/other'        = 'no path'
+    'https://relay.example/host-ws?x=1'  = 'query'
+    'https://relay.example/#frag'        = 'fragment'
+    'https://'                           = 'valid address'
+}
+foreach ($entry in $relayRejected.GetEnumerator()) {
+    Assert-Rejected { ConvertTo-RelayWorkerUrl $entry.Key } $entry.Value
+}
+# The relay address can be typed in any accepted form on the command line too.
+$WorkerUrl = 'relay.example'; $Token = Secure $goodToken; $fixtureExisting = $null
+$stepDetails.Clear()
+if ((Invoke-ConfigPreview -WhatIf) -ne 'done' -or $stepDetails[-1] -notlike '*worker wss://relay.example/host-ws*') { throw 'A bare relay host must be normalised before it is stored.' }
+# -ViewerOnly: no relay is needed and none is written; combined with credentials it is refused.
+$WorkerUrl = $null; $Token = $null; $ViewerOnly = $true; $fixtureService = $null
+if ((Invoke-ConfigPreview -WhatIf) -ne 'done' -or $steps[-1] -ne 'skipped') { throw '-ViewerOnly must skip the relay configuration.' }
+$fixtureExisting = [pscustomobject]@{ Worker = 'wss://relay.example/host-ws'; Token = $goodToken; Monitor = $null; Extra = $false }
+if ((Invoke-ConfigPreview -WhatIf) -ne 'done' -or $steps[-1] -ne 'unchanged') { throw '-ViewerOnly over a configured install must keep the configuration.' }
+$fixtureExisting = $null
+$Token = Secure $goodToken
+Assert-Rejected { Invoke-ConfigPreview -WhatIf } 'cannot be combined'
+$ViewerOnly = $false; $Token = $null
+# The token handed over by the installer comes from the environment, once, and is removed from the process.
+$env:BUBBLEPLAY_SETUP_TOKEN = 'E' * 32; $WorkerUrl = 'relay.example'
+if ((Invoke-ConfigPreview -WhatIf) -ne 'done' -or $steps[-1] -ne 'planned') { throw 'A token from the installer environment must plan a fresh config.' }
+if (-not [string]::IsNullOrEmpty([Environment]::GetEnvironmentVariable('BUBBLEPLAY_SETUP_TOKEN', 'Process'))) { throw 'The installer token must be removed from the environment once read.' }
+if (($stepDetails -join "`n") -like "*$('E' * 32)*") { throw 'The token must never appear in a step detail.' }
+$env:BUBBLEPLAY_SETUP_TOKEN = 'short'
+Assert-Rejected { Invoke-ConfigPreview -WhatIf } 'registration token'
+$WorkerUrl = $null
 Write-Output 'setup credential tests passed (boundaries, fresh/saved/migrated config, removed-field rewrite, explicit empty/token-only updates, Transport removal; no writes).'
 
 # Import the real protection and tree-deletion functions without executing setup.
