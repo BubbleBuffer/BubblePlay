@@ -198,15 +198,19 @@ jobs:
         shell: pwsh
         env:
           INNO_VERSION: "6.7.1"
-          INNO_ISCC_SHA256: "pending"
+          # SHA-256 of innosetup-6.7.1.exe as the publisher's own GitHub release (jrsoftware/issrc, tag is-6_7_1) lists it for that asset.
+          INNO_SETUP_SHA256: "4d11e8050b6185e0d49bd9e8cc661a7a59f44959a621d31d11033124c4e8a7b0"
         run: |
           $ErrorActionPreference = 'Stop'
-          # The compiler of the runner image, pinned by version and SHA-256 (no download at build time).
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path -LiteralPath $iscc)) { throw 'Inno Setup 6 is not on this runner image.' }
+          # The compiler is the publisher's installer for the pinned version, checked against the published hash before it runs.
+          $setup = Join-Path $env:RUNNER_TEMP "innosetup-$env:INNO_VERSION.exe"
+          Invoke-WebRequest -Uri "https://github.com/jrsoftware/issrc/releases/download/is-$($env:INNO_VERSION.Replace('.', '_'))/innosetup-$env:INNO_VERSION.exe" -OutFile $setup
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $setup).Hash.ToLowerInvariant()
+          if ($hash -ne $env:INNO_SETUP_SHA256) { throw "innosetup-$env:INNO_VERSION.exe has SHA-256 $hash; expected $env:INNO_SETUP_SHA256." }
+          Start-Process -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-' -Wait
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
           $found = (Get-Item -LiteralPath $iscc).VersionInfo.FileVersion
-          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $iscc).Hash.ToLowerInvariant()
-          if (-not $found.StartsWith($env:INNO_VERSION) -or $hash -ne $env:INNO_ISCC_SHA256) { throw "Inno Setup is $found with ISCC.exe SHA-256 $hash; expected $env:INNO_VERSION and $env:INNO_ISCC_SHA256." }
+          if (-not $found.StartsWith($env:INNO_VERSION)) { throw "ISCC.exe is $found; expected $env:INNO_VERSION." }
           $version = (Get-Content VERSION -Raw).Trim()
           ./tools/build-installer.ps1 -PackageZip "package-out/BubblePlay-$version-windows-x64.zip" -OutputDir installer-out
           foreach ($v in '0.1.0-ci.1', '0.1.0-ci.2') {

@@ -16,10 +16,10 @@ typedef UpdateSender = bool Function(String line);
 class FileUpdateChannel implements UpdateChannel {
   FileUpdateChannel({
     required File stateFile,
-    required UpdateSender send,
+    required UpdateSender sendLine,
     Duration poll = const Duration(seconds: 5),
   }) : _file = stateFile,
-       _send = send {
+       _send = sendLine {
     unawaited(_read());
     _timer = Timer.periodic(poll, (_) => unawaited(_read()));
   }
@@ -33,7 +33,7 @@ class FileUpdateChannel implements UpdateChannel {
     final pipe = r'\\.\pipe\bubbleplay-update-v1-' + user.toLowerCase();
     return FileUpdateChannel(
       stateFile: File('$local\\BubblePlay\\update\\state.json'),
-      send: (line) => sendToUpdatePipe(pipe, line),
+      sendLine: (line) => sendToUpdatePipe(pipe, line),
     );
   }
 
