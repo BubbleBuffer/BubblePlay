@@ -333,7 +333,6 @@ pub enum ConnError {
     PcKeyChanged,
 }
 
-pub use session_parts::{CursorAt, Link, Session, SessionNotice, SharpCrop, Stats};
 // -------------------------------------------------------------- actions
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
