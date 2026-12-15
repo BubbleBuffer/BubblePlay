@@ -3143,8 +3143,7 @@ const fileUi = installFileTransferUi({
   veil: document.getElementById("file-drop-veil"),
   resolveDrop: resolveNativeFileDrop,
   onDragPreview: (event, target) => { fileDragOver = true; fileDragPreview.update(event, target); },
-  onDragPreviewEnd: dropping => { const was = fileDragOver; fileDragOver = false; fileDragPreview.cancel(); if (dropping) fileDropHeld = true; else if (was) { centerCameraOnCursor(); renderViewport(); } },
-  onDropSent: answered => { answered.then(() => { fileDropHeld = false; centerCameraOnCursor(); renderViewport(); }); },
+  onDragPreviewEnd: dropping => { const was = fileDragOver; fileDragOver = false; fileDragPreview.cancel(); if (dropping) fileDropHeld = true; else if (was) { centerCameraOnCursor(); renderViewport(); } }, onDropSent: answered => { answered.then(() => { fileDropHeld = false; centerCameraOnCursor(); renderViewport(); }); },
   onError: error => viewerLog("warn", "file-download-target", { message: String(error?.message || error) }),
 });
 function fileSocketUrl() {

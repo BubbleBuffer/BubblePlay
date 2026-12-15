@@ -107,20 +107,6 @@ export class FileTransferClient extends EventTarget {
     return ids;
   }
 
-  /** Resolves once the PC has answered the drop with `ids` (an ACCEPT) or it has ended. */
-  answered(ids) {
-    return new Promise(resolve => {
-      const check = () => {
-        const rows = this.rows.filter(row => ids.includes(row.id));
-        if (rows.length && !rows.some(row => row.accepted || TERMINAL.has(row.state))) return;
-        clearInterval(timer);
-        resolve();
-      };
-      const timer = setInterval(check, 25);
-      check();
-    });
-  }
-
   rejectUpload(files, purpose, error) {
     return Array.from(files || []).map(file => {
       const row = this.addRow("upload", file?.name || "file", file?.size ?? 0, purpose);

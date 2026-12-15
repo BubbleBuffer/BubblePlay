@@ -101,7 +101,7 @@ test("file UI reads files only at drop and captures the event point for native d
   let marker;
   const veil = { hidden: true, dataset: {}, append(value) { marker = value; }, querySelector(selector) { if (!veilParts.has(selector)) veilParts.set(selector, element()); return veilParts.get(selector); } };
   const sent = [], ordering = []; let reads = 0;
-  const client = { offer: null, transfers: [], addEventListener() {}, upload(...args) { ordering.push("upload"); sent.push(args); }, answered() { ordering.push("answered"); return Promise.resolve(); }, rejectUpload(...args) { ordering.push("reject"); sent.push(args); } };
+  const client = { offer: null, transfers: [], addEventListener() {}, upload(...args) { ordering.push("upload"); sent.push(args); }, rows: [], rejectUpload(...args) { ordering.push("reject"); sent.push(args); } };
   const file = new File(["a"], "a.txt");
   const transfer = { types: ["Files"], items: [{ kind: "file", getAsFile() { reads++; return file; } }] };
   const event = { clientX: 123, clientY: 456, dataTransfer: transfer, preventDefault() {} };
@@ -138,7 +138,7 @@ test("file UI reads files only at drop and captures the event point for native d
     handlers.get("drop")(event);
     assert.equal(reads, 1);
     assert.deepEqual(sent, [[[file], "drop", { x: 321, y: 456 }]]);
-    assert.deepEqual(ordering.slice(-4), ["preview-end", "upload", "answered", "held"], "host hover ends before real upload starts, and the camera is held until the PC answers");
+    assert.deepEqual(ordering.slice(-3), ["preview-end", "upload", "held"], "host hover ends before real upload starts, and the camera is held until the PC answers");
     assert.equal(veil.hidden, true);
     choice = "save"; handlers.get("dragenter")(event);
     assert.equal(veil.dataset.mode, "save"); assert.equal(marker.hidden, true);
@@ -208,7 +208,7 @@ test("large native drop badge tracks returned IDs, preserves cancellation across
   const veil = { ...element(), querySelector: root.querySelector };
   const cancelled = [];
   const client = { offer: null, transfers: [], addEventListener(type, handler) { changed = handler; },
-    answered() { return Promise.resolve(); },
+    rows: [],
     upload(files, purpose) { const ids = files.map(file => { const id = nextId++; this.transfers.push({ id, purpose, direction: "upload", name: file.name, size: file.size, bytes: 0, state: "queued" }); return id; }); changed(); return ids; },
     cancel(id) { cancelled.push(id); }, dismiss() {} };
   const drop = sizes => { const event = { clientX: 123, clientY: 456, preventDefault() {}, dataTransfer: { types: ["Files"], items: sizes.map((size, index) => ({ kind: "file", getAsFile() { reads++; return { name: `${index}.bin`, size }; } })) } }; handlers.get("dragenter")(event); assert.equal(reads, 0); handlers.get("drop")(event); reads = 0; };

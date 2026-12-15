@@ -8,6 +8,7 @@ import { chooseDownloadTarget, describeFileError } from "./file-client.js";
 const FINISHED_ROW_MS = 8_000;
 export const LARGE_DROP_BYTES = 10 * 1024 * 1024;
 
+import { dropAnswered } from "./file-answered.js";
 export function installFileTransferUi({ client, root, veil, resolveDrop = () => ({ purpose: "save" }), onDragPreview = () => {}, onDragPreviewEnd = () => {}, onDropSent = () => {}, onError = () => {} }) {
   let enabled = false;
   let dragDepth = 0;
@@ -268,7 +269,7 @@ export function installFileTransferUi({ client, root, veil, resolveDrop = () => 
       if (target.error) client.rejectUpload(files, "drop", target.error);
       else {
         const ids = client.upload(files, target.purpose, target.drop);
-        if (target.purpose === "drop") answered = client.answered(ids);
+        if (target.purpose === "drop") answered = dropAnswered(client, ids);
         if (target.purpose === "drop" && files.reduce((sum, file) => sum + file.size, 0) >= LARGE_DROP_BYTES && ids?.length) {
           clearDropProgress();
           pendingDrop = { ids: [...ids], drop: { ...target.drop }, point: { x: event.clientX, y: event.clientY },
