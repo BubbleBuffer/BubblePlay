@@ -31,6 +31,13 @@ final Finder blackArea = find.byWidgetPredicate(
   (widget) => widget is ColoredBox && widget.color == const Color(0xFF000000),
 );
 
+/// The fixture shows the secure-screen card, which takes the place of every other notice.
+void _noSecureNotice(Map<String, Object?> state) {
+  (state['session'] as Map)
+    ..['secure'] = null
+    ..['notice'] = null;
+}
+
 void main() {
   group('the placeholder session', () {
     testWidgets('fills the screen with black and says there is no video', (tester) async {
@@ -73,7 +80,7 @@ void main() {
 
   group('game mode', () {
     testWidgets('tells where the pointer went and how to get it back, then goes away', (tester) async {
-      await pumpApp(tester, contractState('session'));
+      await pumpApp(tester, contractState('session', _noSecureNotice));
       expect(find.textContaining('Ctrl+Alt+Shift+Z releases it'), findsOneWidget);
       await tester.pump(gameHintTime + const Duration(seconds: 1));
       expect(find.textContaining('Ctrl+Alt+Shift+Z'), findsNothing);
@@ -83,7 +90,10 @@ void main() {
     testWidgets('tells how to capture the pointer again once it is released', (tester) async {
       await pumpApp(
         tester,
-        contractState('session', (state) => (state['session'] as Map)['captured'] = false),
+        contractState('session', (state) {
+          _noSecureNotice(state);
+          (state['session'] as Map)['captured'] = false;
+        }),
       );
       expect(find.textContaining('Ctrl+Alt+Shift+Z captures it again'), findsOneWidget);
       await tester.pump(gameHintTime + const Duration(seconds: 1));
@@ -92,7 +102,10 @@ void main() {
     testWidgets('says nothing in Work mode', (tester) async {
       await pumpApp(
         tester,
-        contractState('session', (state) => (state['session'] as Map)['mode'] = 'Work'),
+        contractState('session', (state) {
+          _noSecureNotice(state);
+          (state['session'] as Map)['mode'] = 'Work';
+        }),
       );
       expect(find.textContaining('Ctrl+Alt+Shift'), findsNothing);
     });
