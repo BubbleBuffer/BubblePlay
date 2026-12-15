@@ -85,8 +85,8 @@ const LABELS: [&str; 50] = [
     "Approval: timed out",
     "Connect: new PC",
     "Connect: relay unreachable",
-    "Connect: PC busy",
-    "Connect: connection lost",
+    "Connect: PC not reachable",
+    "Connect: could not connect",
     "Connect: no video decoder",
     "Connect: PC key changed",
     "Approval: withdrawn",
@@ -590,7 +590,7 @@ fn scene_parts(index: usize) -> (AppState, View, SessionUi, Option<HomeEdit>) {
         }
         43 => {
             s.flow = Some(studio_failed(
-                vec![step("Connect", "relay refused the session (HTTP 403)", StepStatus::Failed)],
+                vec![step("Connect", "refused (HTTP 403)", StepStatus::Failed)],
                 ConnError::Other {
                     message: "relay refused the session (HTTP 403)".into(),
                 },

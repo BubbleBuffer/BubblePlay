@@ -114,6 +114,12 @@ pub fn classify_connect_error(text: &str) -> ConnError {
     }
 }
 
+impl From<super::phase2::Phase2Error> for NetError {
+    fn from(error: super::phase2::Phase2Error) -> Self {
+        NetError::DeviceKeys(error.to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,11 +146,5 @@ mod tests {
         for (text, want) in cases {
             assert_eq!(classify_connect_error(&text), want, "{text}");
         }
-    }
-}
-
-impl From<super::phase2::Phase2Error> for NetError {
-    fn from(error: super::phase2::Phase2Error) -> Self {
-        NetError::DeviceKeys(error.to_string())
     }
 }

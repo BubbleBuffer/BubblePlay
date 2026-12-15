@@ -94,7 +94,7 @@ function Find-BbNode([string]$Label, [string]$Ident) {
   @(Get-BbNodes | Where-Object { (-not $Label -or $_.Label -eq $Label) -and (-not $Ident -or $_.Ident -eq $Ident) })
 }
 
-function Test-BbText([string]$Label) { (Find-BbNode $Label).Count -gt 0 }
+function Test-BbText([string]$Label) { @(Find-BbNode $Label).Count -gt 0 }
 
 function Wait-BbText([string]$Label, [int]$TimeoutSec = 15) {
   $null = Wait-Until { Test-BbText $Label } $TimeoutSec "the app shows '$Label'"
