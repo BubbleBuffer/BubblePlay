@@ -1,4 +1,5 @@
 import 'package:bb_ui/bb_ui.dart';
+import 'package:bubbleplay_app/src/model/model.dart';
 import 'package:bubbleplay_app/src/session/stream_channel.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';

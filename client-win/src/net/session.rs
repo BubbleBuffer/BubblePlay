@@ -24,7 +24,7 @@ use tokio_tungstenite::tungstenite::{self, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use super::config::{Codec, NetConfig, RelayEndpoint, ViewerAuth};
-use super::controls::{stream_mode_wire, SessionControls};
+use super::controls::stream_mode_wire;
 use super::endpoint::{desktop_kind, input_status, monitor_message};
 use super::error::NetError;
 use super::events::{DecoderFeedback, NetEvent, ResetEvent, VideoFrame};
@@ -2411,7 +2411,7 @@ mod log_priority_tests {
 #[cfg(test)]
 mod monitor_message_tests {
     use super::*;
-    use crate::net::controls::PickOutcome;
+    use crate::net::controls::{PickOutcome, SessionControls};
 
     const EPOCH: &str = "0123456789abcdef0123456789abcdef";
     const OTHER: &str = "fedcba9876543210fedcba9876543210";
