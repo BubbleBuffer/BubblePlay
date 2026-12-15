@@ -113,9 +113,11 @@ and always supervises `bubbleplay-host.exe --mode serve --worker <url>` as that
 user (local DXGI capture + SendInput). The relay token reaches the host only as
 `BUBBLEPLAY_TOKEN` environment variable.
 
-- Install: `%LOCALAPPDATA%\Programs\BubblePlay` (host, tray, staged admin
-  agent, `setup-tray.ps1`, `uninstall-tray.ps1`), HKCU Run autostart, a
-  Start-menu shortcut and a per-user "Apps" entry (HKCU `...\Uninstall\BubblePlay`).
+- Install: `%ProgramFiles%\BubblePlay` (host, tray, admin agent, secure helper,
+  `setup-tray.ps1`, `uninstall-tray.ps1`), HKCU Run autostart and a Start-menu
+  shortcut. The one-file installer and the update check are described in
+  [Installer and updates](installer-and-updates.md); the elevation step runs
+  only files that were hashed before the prompt (`host/scripts/setup-stage.ps1`).
 - Config: `%LOCALAPPDATA%\BubblePlay\host.json` (`worker`, `tokenDpapiHex`,
   optional `monitor`; secrets CurrentUser DPAPI) and
   `tray.json` (`startAtLogin`). The Admin-mode switch is not in it; it is the HKLM policy
@@ -331,3 +333,32 @@ session (`drop-target.ps1`) so the native drop has a real target, and compare th
 files by hash. `gate` runs the stub in manual mode (`/ctl/mode?manual=1`, see
 `ntfy-approve-stub.mjs`) to check that an approval admits only the browser that holds the
 wait cookie; it needs `BP_LAB_DOCKER_SSH`. Revert the snapshot afterwards.
+
+## Live test of the Flutter app (test kit)
+
+The workflow `live-test-kit.yml` (manual dispatch on a branch) builds an operable kit: the
+Flutter app with the `soft-decode` feature, a profile build that starts `bb_agent` (the agent
+bridge; `main.dart` starts it only when `!kReleaseMode`), and the ids the tests click (`ValueKey`
+on the main controls). The package workflow fails if the soft-decode marker is in the release
+binary, so the kit never ships.
+
+Test VMs have no GPU decoder, so the kit's app starts with `BUBBLEPLAY_SOFT_DECODE=1` (software
+H.264 through Media Foundation, `client-win/src/media/soft.rs`). `BUBBLEPLAY_SOFT_DAMAGE=N` makes
+the soft decoder refuse every Nth access unit, to force decoder recoveries. Without the switch the
+app on such a VM says "No hardware decoder for H.264" and logs the failed check, the codec and the
+adapter. Run the client and the host on test VMs against a test relay with test-only keys, never the
+live relay; keep the key files out of the repository.
+
+What a session on the kit exercises, and what to know when reading the results:
+
+- Input goes through the native capture (`client-win/src/input/`), not Flutter: Flutter sees no
+  mouse button. A zoomed view follows the PC cursor (`video_zoom.dart`), so the cursor feed holds
+  its wakes while a button is down (`CursorFeed::hold`), and a click ends where it began.
+- A mode change builds a new input per mode: `session-end`, then `new-epoch` on the host is by
+  design, with no reconnect.
+- A foreground window that needs Admin mode shows the card "This window needs Admin mode" and
+  holds input until the window closes.
+- Ctrl+V with files or an image on the viewer's clipboard sends them to the PC; the PC saves them
+  and pastes, so the PC sees its own paste key (no scan code) and not the viewer's V.
+- The host keeps one `host.lock` in its data folder while it serves. A second `--mode serve`
+  waits up to 10 s for a release, then exits with code 75 (the tray's restart backoff handles it).
