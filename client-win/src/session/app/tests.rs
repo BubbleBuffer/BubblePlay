@@ -184,10 +184,6 @@ fn picking_the_selected_or_an_unknown_monitor_sends_nothing() {
     backend.act(Action::SetMonitor(9));
     assert_eq!(controls.snapshot().pending, None);
     assert!(!session_view(&backend).monitor_pending);
-    assert_eq!(
-        backend.snapshot().pcs[0].default_monitor.as_deref(),
-        Some("mon-1")
-    );
 }
 
 #[test]
@@ -252,11 +248,7 @@ fn a_saved_default_is_read_by_the_constructor_and_applied_on_the_first_list() {
         default_monitor: Some("mon-2".into()),
         ..studio()
     };
-    let backend = backend_for(controls.clone(), input, &saved);
-    assert_eq!(
-        backend.snapshot().pcs[0].default_monitor.as_deref(),
-        Some("mon-2")
-    );
+    let _backend = backend_for(controls.clone(), input, &saved);
 
     feed(&controls, list());
     assert_eq!(
@@ -264,26 +256,6 @@ fn a_saved_default_is_read_by_the_constructor_and_applied_on_the_first_list() {
         Some("mon-2"),
         "the first valid list applies the saved default"
     );
-}
-
-#[test]
-fn a_user_pick_becomes_the_saved_default_in_memory() {
-    let controls = connected();
-    let (_, input) = live(Mode::Work, &controls);
-    let mut backend = backend(controls.clone(), input);
-    feed(&controls, list());
-
-    backend.act(Action::SetMonitor(1));
-    let mut accepted = list();
-    accepted[0].selected = false;
-    accepted[1].selected = true;
-    feed(&controls, accepted);
-
-    assert_eq!(
-        backend.snapshot().pcs[0].default_monitor.as_deref(),
-        Some("mon-2")
-    );
-    assert_eq!(session_view(&backend).monitor, 1);
 }
 
 #[test]
@@ -308,7 +280,6 @@ fn the_overlay_keeps_other_pcs_and_the_viewed_pcs_own_fields() {
                 kind: PcKind::Laptop,
                 online: false,
                 last_mode: Some(StreamMode::Work),
-                default_monitor: Some("stale".into()),
                 last_seen: Some("Today 09:12".into()),
                 allowed: "View and input".into(),
                 ..Default::default()
@@ -341,10 +312,6 @@ fn the_overlay_keeps_other_pcs_and_the_viewed_pcs_own_fields() {
         studio.last_mode,
         Some(StreamMode::Game),
         "the viewed PC takes the mode"
-    );
-    assert_eq!(
-        studio.default_monitor, None,
-        "the viewed PC takes the default"
     );
 }
 
