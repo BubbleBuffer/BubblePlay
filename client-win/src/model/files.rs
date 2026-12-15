@@ -31,6 +31,16 @@ impl FileState {
     }
 }
 
+/// Why a file goes to the PC: picked (saved in its Downloads), pasted with Ctrl+V (saved and pasted
+/// there) or dropped on a spot of the PC's screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FilePurpose {
+    #[default]
+    Save,
+    Paste,
+    Drop,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FileRow {
     pub id: u64,
@@ -42,6 +52,8 @@ pub struct FileRow {
     pub state: FileState,
     /// The protocol's error code of a failed row.
     pub error: Option<String>,
+    #[serde(default)]
+    pub purpose: FilePurpose,
 }
 
 /// The files the PC offers: "{count} files from PC · {size}".

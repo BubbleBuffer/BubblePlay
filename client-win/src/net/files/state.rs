@@ -4,7 +4,7 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use crate::model::files::{FileDirection, FileRow, FileState};
+use crate::model::files::{FileDirection, FilePurpose, FileRow, FileState};
 
 use super::wire;
 
@@ -23,6 +23,10 @@ struct Entry {
 pub(crate) struct State {
     /// `host-capabilities.fileTransfer` is at least the protocol.
     pub(super) capable: bool,
+    /// `host-capabilities.fileDrop`: the host can drop files on a spot of its screen.
+    pub(super) drop_capable: bool,
+    /// The Windows secure desktop is on screen.
+    pub(super) secure: bool,
     /// Remote input is ready (the web viewer's `inputReady`).
     pub(super) ready: bool,
     pub(super) offer: Option<wire::Offer>,
@@ -73,7 +77,13 @@ impl Shared {
         std::mem::take(&mut self.lock().outbound)
     }
 
-    pub(crate) fn add_row(&self, direction: FileDirection, name: String, size: u64) -> u64 {
+    pub(crate) fn add_row(
+        &self,
+        direction: FileDirection,
+        name: String,
+        size: u64,
+        purpose: FilePurpose,
+    ) -> u64 {
         let mut state = self.lock();
         state.next_id += 1;
         let id = state.next_id;
@@ -85,6 +95,7 @@ impl Shared {
             bytes: 0,
             state: FileState::Queued,
             error: None,
+            purpose,
         };
         state.rows.push(Entry {
             row,

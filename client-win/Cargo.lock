@@ -558,6 +558,7 @@ dependencies = [
  "tokio-tungstenite 0.28.0",
  "url",
  "windows",
+ "windows-core",
  "zeroize",
 ]
 
