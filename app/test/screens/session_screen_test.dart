@@ -1,9 +1,11 @@
 import 'package:bb_ui/bb_ui.dart';
+import 'package:bubbleplay_app/src/session/stream_channel.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/harness.dart';
+import 'stream_video_test.dart' show RecordingStream;
 
 /// A finder for text inside the open strip (the tab shows some of the same words).
 Finder inStrip(String text) =>
@@ -15,8 +17,9 @@ Future<TestApp> openStrip(
   Object? state, {
   Screen screen = Screen.desktop,
   bool windows = true,
+  StreamChannel? stream,
 }) async {
-  final app = await pumpApp(tester, state, screen: screen, windows: windows);
+  final app = await pumpApp(tester, state, screen: screen, windows: windows, stream: stream);
   await tester.tap(find.byType(EdgeTab));
   await tester.pumpAndSettle();
   return app;
@@ -86,6 +89,21 @@ void main() {
       await tester.tap(inStrip('Leave'));
       await tester.pump();
       expect(app.actions.single, 'Disconnect');
+    });
+
+    testWidgets('Fullscreen fills the screen and Exit fullscreen gives it back', (tester) async {
+      final stream = RecordingStream();
+      await openStrip(tester, contractState('session'), stream: stream);
+      await tester.tap(inStrip('Fullscreen'));
+      await tester.pumpAndSettle();
+      await tester.tap(inStrip('Exit fullscreen'));
+      await tester.pumpAndSettle();
+      expect(stream.fullscreen, [true, false]);
+    });
+
+    testWidgets('a phone has no fullscreen button', (tester) async {
+      await openStrip(tester, contractState('session'), screen: Screen.phone, windows: false);
+      expect(inStrip('Fullscreen'), findsNothing);
     });
 
     testWidgets('Escape opens and closes the strip', (tester) async {

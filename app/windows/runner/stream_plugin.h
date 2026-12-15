@@ -34,6 +34,9 @@ class StreamPlugin {
   // capture. The view is a child window: Windows never sends them to |window_|.
   void AttachChild(HWND child);
 
+  // Fills the monitor the window is on without borders, or restores the window.
+  void SetFullscreen(bool on);
+
  private:
   struct Core;  // The functions resolved from bubbleplay_app_core.dll.
 
@@ -44,6 +47,9 @@ class StreamPlugin {
   static void OnFrame();
 
   HWND window_;
+  bool fullscreen_ = false;
+  LONG_PTR saved_style_ = 0;
+  WINDOWPLACEMENT saved_placement_{sizeof(WINDOWPLACEMENT)};
   flutter::TextureRegistrar* textures_ = nullptr;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
   std::unique_ptr<Core> core_;

@@ -26,6 +26,11 @@ class ToggleAudioIntent extends Intent {
   const ToggleAudioIntent();
 }
 
+/// Fills the screen with the session, or gives the window back (Windows).
+class ToggleFullscreenIntent extends Intent {
+  const ToggleFullscreenIntent();
+}
+
 /// Opens the session's settings.
 class OpenSessionSettingsIntent extends Intent {
   const OpenSessionSettingsIntent();

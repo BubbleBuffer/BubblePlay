@@ -193,12 +193,38 @@ void StreamPlugin::HandleCall(
       core_->set_chrome(rects.data(), rects.size() / 4);
     }
     result->Success();
+  } else if (method == "fullscreen") {
+    if (const auto* on = std::get_if<bool>(call.arguments())) SetFullscreen(*on);
+    result->Success();
   } else if (method == "pointer" || method == "key") {
     // Windows captures the keyboard and mouse on the window itself.
     result->Success();
   } else {
     result->NotImplemented();
   }
+}
+
+void StreamPlugin::SetFullscreen(bool on) {
+  if (on == fullscreen_ || !window_) return;
+  if (on) {
+    MONITORINFO monitor{sizeof(MONITORINFO)};
+    if (!GetWindowPlacement(window_, &saved_placement_) ||
+        !GetMonitorInfo(MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST), &monitor)) {
+      return;
+    }
+    saved_style_ = GetWindowLongPtr(window_, GWL_STYLE);
+    SetWindowLongPtr(window_, GWL_STYLE, saved_style_ & ~WS_OVERLAPPEDWINDOW);
+    SetWindowPos(window_, HWND_TOP, monitor.rcMonitor.left, monitor.rcMonitor.top,
+                 monitor.rcMonitor.right - monitor.rcMonitor.left,
+                 monitor.rcMonitor.bottom - monitor.rcMonitor.top,
+                 SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+  } else {
+    SetWindowLongPtr(window_, GWL_STYLE, saved_style_);
+    SetWindowPlacement(window_, &saved_placement_);
+    SetWindowPos(window_, nullptr, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+  }
+  fullscreen_ = on;
 }
 
 void StreamPlugin::AttachChild(HWND child) {

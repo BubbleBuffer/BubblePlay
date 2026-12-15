@@ -13,6 +13,7 @@ import '../session/chrome_regions.dart';
 import '../session/connection_status.dart';
 import '../session/session_intents.dart';
 import '../session/session_settings.dart';
+import '../session/stream_channel.dart';
 import 'monitor_preview_overlay.dart';
 import 'stream_video.dart';
 
@@ -37,6 +38,10 @@ class _SessionScreenState extends State<SessionScreen> {
   /// The strip is open (the tab is its handle, so the tab stays above it).
   bool _open = false;
 
+  /// The window fills the screen (Windows); [_stream] is the channel that gave it back to leave.
+  bool _fullscreen = false;
+  StreamChannel? _stream;
+
   /// The stream metrics are shown (Settings, Diagnostics).
   final ValueNotifier<bool> _diagnostics = ValueNotifier(false);
 
@@ -52,6 +57,8 @@ class _SessionScreenState extends State<SessionScreen> {
 
   @override
   void dispose() {
+    // Leaving the session gives the window back.
+    if (_fullscreen) unawaited(_stream?.setFullscreen(false).catchError((_) {}));
     _keys.dispose();
     _diagnostics.dispose();
     super.dispose();
@@ -60,6 +67,13 @@ class _SessionScreenState extends State<SessionScreen> {
   void _act(Action action) => AppScope.of(context).controller.act(action);
 
   void _toggleStrip() => setState(() => _open = !_open);
+
+  void _toggleFullscreen() {
+    final next = !_fullscreen;
+    final stream = _stream = AppScope.of(context).stream;
+    setState(() => _fullscreen = next);
+    unawaited(stream.setFullscreen(next).catchError((_) {}));
+  }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyDownEvent &&
@@ -144,6 +158,9 @@ class _SessionScreenState extends State<SessionScreen> {
         ToggleAudioIntent: IntentAction<ToggleAudioIntent>(
           (intent, context) => _act(SetAudio(!_session.audio)),
           enabled: (intent) => _session.audioControlsAvailable,
+        ),
+        ToggleFullscreenIntent: IntentAction<ToggleFullscreenIntent>(
+          (intent, context) => _toggleFullscreen(),
         ),
         OpenSessionSettingsIntent: IntentAction<OpenSessionSettingsIntent>(
           (intent, context) =>
@@ -292,6 +309,13 @@ class _SessionScreenState extends State<SessionScreen> {
             label: _session.audio ? 'Mute' : 'Unmute',
             selected: !_session.audio,
             intent: const ToggleAudioIntent(),
+          ),
+        if (AppScope.of(context).isWindows)
+          EdgeStripButton(
+            icon: Ico.monitorPlay,
+            label: _fullscreen ? 'Exit fullscreen' : 'Fullscreen',
+            selected: _fullscreen,
+            intent: const ToggleFullscreenIntent(),
           ),
         const EdgeStripButton(
           icon: Ico.settings,

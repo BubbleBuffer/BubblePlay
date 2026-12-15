@@ -10,6 +10,7 @@ class RecordingStream implements StreamChannel {
   int? texture;
   final rects = <List<double>>[];
   final chrome = <List<Rect>>[];
+  final fullscreen = <bool>[];
   final pointers = <StreamPointer>[];
   final keys = <List<Object>>[];
 
@@ -22,6 +23,9 @@ class RecordingStream implements StreamChannel {
 
   @override
   Future<void> setChromeRects(List<Rect> rects) async => chrome.add(rects);
+
+  @override
+  Future<void> setFullscreen(bool on) async => fullscreen.add(on);
 
   @override
   Future<void> pointer(StreamPointer event) async => pointers.add(event);
