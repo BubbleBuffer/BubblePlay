@@ -295,6 +295,12 @@ jobs:
           ./tools/installer/test-installer-ci.ps1 `
             -InstallerV1 "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.1.exe" -InstallerV2 "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.2.exe" `
             -PackageV1 "$PWD/package-ci/BubblePlay-0.1.0-ci.1-windows-x64.zip" -VersionV1 '0.1.0-ci.1' -VersionV2 '0.1.0-ci.2'
+      - name: Per-user scenarios (a standard user installs, updates and uninstalls without elevation; Admin mode on and off)
+        shell: pwsh
+        run: |
+          ./tools/installer/test-peruser-ci.ps1 `
+            -InstallerV1 "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.1.exe" -InstallerV2 "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.2.exe" `
+            -VersionV1 '0.1.0-ci.1' -VersionV2 '0.1.0-ci.2'
       - name: Install pinned Rust toolchain
         shell: pwsh
         run: |

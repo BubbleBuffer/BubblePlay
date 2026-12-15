@@ -205,11 +205,10 @@ function Invoke-Schtasks([string[]]$Arguments) {
     return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Output = ($output | Out-String).Trim() }
 }
 
-function Test-Task([string]$Name) {
-    [bool](Get-ScheduledTask -TaskPath $TaskPath -TaskName $Name -ErrorAction SilentlyContinue)
-}
+function Test-Task([string]$Name) { [bool](Get-ScheduledTask -TaskPath $TaskPath -TaskName $Name -ErrorAction SilentlyContinue) }
 
 function Assert-InteractiveUserMatches {
+    if ($UserMode -and -not (Test-Path -LiteralPath $MachineDir)) { return }  # per-user: nothing elevated, nothing to mismatch
     $owners = @(Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" -ErrorAction SilentlyContinue |
             ForEach-Object { $r = Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid -WhatIf:$false -ErrorAction SilentlyContinue; if ($r -and $r.PSObject.Properties['Sid']) { $r.Sid } } |
             Where-Object { $_ } | Sort-Object -Unique)
