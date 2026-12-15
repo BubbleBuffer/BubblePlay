@@ -19,7 +19,7 @@ use std::process::{Child, Command};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use bp_update::{TrustedKey, Version};
+use bp_update::TrustedKey;
 use serde::{Deserialize, Serialize};
 
 #[path = "update_build.rs"]
