@@ -1,0 +1,15 @@
+goal: Allow the device on this PC
+steps:
+  - expect:
+      find:
+        key: this-pc.allow
+  - tap:
+      key: this-pc.allow
+  - expect:
+      find:
+        text: Done
+  - tap:
+      text: Done
+  - expect:
+      find:
+        key: this-pc.let-connect

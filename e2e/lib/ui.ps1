@@ -1,0 +1,41 @@
+# Small helpers on top of bb for the suites: taps by id or label, waits on what the screen shows, the comparison number.
+
+function Tap-Id([string]$Id) { $null = Invoke-Bb @('tap', "#$Id") }
+function Tap-Label([string]$Label) { $null = Invoke-Bb @('tap', $Label) }
+
+# True when some node's label contains $Text (case-sensitive, a part of the label is enough).
+function Test-BbContains([string]$Text) {
+  [bool](Get-BbNodes | Where-Object { $_.Label -and $_.Label.Contains($Text) } | Select-Object -First 1)
+}
+function Wait-BbContains([string]$Text, [int]$TimeoutSec = 20) {
+  $null = Wait-Until { Test-BbContains $Text } $TimeoutSec "the app shows '$Text'"
+}
+function Test-BbId([string]$Id) { [bool](Find-BbNode -Ident $Id | Select-Object -First 1) }
+function Wait-BbId([string]$Id, [int]$TimeoutSec = 20) {
+  $null = Wait-Until { Test-BbId $Id } $TimeoutSec "the app shows the control '$Id'"
+}
+function Wait-BbGone([string]$Label, [int]$TimeoutSec = 20) {
+  $null = Wait-Until { -not (Test-BbText $Label) } $TimeoutSec "'$Label' leaves the screen"
+}
+
+# The six-digit comparison number the app shows: a node whose label is the number, with or without a caption
+# ("123 456", "Number 123 456", "Comparison number 123456").
+function Get-ShownNumber {
+  foreach ($n in Get-BbNodes) {
+    if ($n.Label -and $n.Label -match '^(?:(?:Comparison )?[Nn]umber[:,]?\s*)?(\d{3})\s?(\d{3})$') { return "$($Matches[1])$($Matches[2])" }
+  }
+  $null
+}
+function Wait-ShownNumber([int]$TimeoutSec = 30) {
+  Wait-Until { Get-ShownNumber } $TimeoutSec 'the app shows a comparison number'
+}
+
+# Digits only, for comparing the number the host reports ("123 456") with what the app shows.
+function Get-Digits([string]$Text) { $Text -replace '\D', '' }
+
+# Taps the first node whose label matches the pattern (labels with a changing part, such as "Actions for <name>").
+function Tap-LabelLike([string]$Pattern) {
+  $n = Get-BbNodes | Where-Object { $_.Label -like $Pattern } | Select-Object -First 1
+  if (-not $n) { throw "no control labelled like '$Pattern'" }
+  $null = Invoke-Bb @('tap', "$($n.Id)")
+}

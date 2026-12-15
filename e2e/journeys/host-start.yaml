@@ -1,0 +1,7 @@
+goal: Open a pairing window on this PC
+steps:
+  - tap:
+      key: this-pc.let-connect
+  - expect:
+      find:
+        key: this-pc.copy-link

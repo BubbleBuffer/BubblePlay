@@ -1,0 +1,7 @@
+goal: Press Pair and read the error
+steps:
+  - tap:
+      key: pair.submit
+  - expect:
+      find:
+        text: "{{ERROR_TITLE}}"

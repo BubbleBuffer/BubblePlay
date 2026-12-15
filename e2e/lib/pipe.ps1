@@ -8,7 +8,7 @@ class DevicesPipe {
 
   DevicesPipe() {
     $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-    $this.Pipe = [System.IO.Pipes.NamedPipeClientStream]::new('.', "bubbleplay-devices-v1-$sid", [System.IO.Pipes.PipeDirection]::In)
+    $this.Pipe = [System.IO.Pipes.NamedPipeClientStream]::new('.', "bubbleplay-devices-v1-$sid", [System.IO.Pipes.PipeDirection]::InOut, [System.IO.Pipes.PipeOptions]::Asynchronous)
     $this.Pipe.Connect(10000)
     $this.Reader = [System.IO.StreamReader]::new($this.Pipe, [System.Text.UTF8Encoding]::new($false))
     $this.Events = [System.Collections.Generic.List[object]]::new()
@@ -46,6 +46,13 @@ class DevicesPipe {
   [object] Last([string]$type) {
     for ($i = $this.Events.Count - 1; $i -ge 0; $i--) { if ($this.Events[$i].type -eq $type) { return $this.Events[$i] } }
     return $null
+  }
+
+  # A command for the host, as the app sends it (docs/app/devices-pipe.md): allow, deny, revoke, startPairing, ...
+  [void] Send([hashtable]$Command) {
+    $line = ($Command | ConvertTo-Json -Compress) + "`n"
+    $bytes = [System.Text.UTF8Encoding]::new($false).GetBytes($line)
+    $this.Pipe.Write($bytes, 0, $bytes.Length); $this.Pipe.Flush()
   }
 
   [void] Close() { try { $this.Pipe.Dispose() } catch { } }

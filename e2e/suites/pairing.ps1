@@ -1,0 +1,192 @@
+# Deliverable 1: pairing and the main screen, no video. Two instances of the real app run on the machine:
+#   host-ui  sees the host's Devices pipe, so it shows the "This PC" side (Let a device connect, Allow, Deny, Revoke);
+#   viewer   cannot see the pipe (test hook), so it is the app on another PC: Add a PC, the number, the PC list.
+# The Devices pipe observer ($Pipe) says what the host itself reports, as ground truth next to what the screens show.
+
+$J = Join-Path $PSScriptRoot '..\journeys'
+function Run-J([string]$Name, [hashtable]$Vars = @{}) { Invoke-Journey (Join-Path $J "$Name.yaml") $Vars }
+
+# Host side: opens a pairing window through the screen and returns what the host reports (code, link, PC ID).
+function Open-PairingWindow {
+  Use-App 'host-ui'
+  $mark = $Pipe.Mark()
+  Run-J 'host-start'
+  $w = $Pipe.WaitFor('pairWaiting', $mark, 20000)
+  Assert-True $w 'the host reports an open pairing window'
+  Add-Secret $w.codeDisplay; Add-Secret $w.qrUri
+  $w
+}
+
+function Get-RelayOrigin { $Relay.Origin }
+
+# Viewer side: opens Add a PC and types the PC ID, code and relay.
+function Enter-PairingByHand($Window, [string]$Code = $null, [string]$RelayText = $null) {
+  Use-App 'viewer'
+  Run-J 'open-add-pc'
+  Run-J 'type-pairing' @{ PCID = $Window.pcId; CODE = $(if ($Code) { $Code } else { $Window.codeDisplay }); RELAY = $(if ($RelayText) { $RelayText } else { $Relay.Origin }) }
+}
+
+# From "Pair" to "Allow" on the host: both sides show the same number, then the host allows.
+function Complete-PairingAllow($Mark) {
+  Use-App 'viewer'
+  Run-J 'pair'
+  $shown = Wait-ShownNumber
+  $req = $Pipe.WaitFor('pairRequest', $Mark, 30000)
+  Assert-True $req 'the host receives the pairing request'
+  Assert-Equal $shown (Get-Digits $req.sasDisplay) 'the number on the viewer'
+  Use-App 'host-ui'
+  Wait-BbContains 'Comparison number'
+  Assert-Equal (Wait-ShownNumber) (Get-Digits $req.sasDisplay) 'the comparison number on the PC'
+  Run-J 'host-allow'
+  Assert-True ($Pipe.WaitFor('pairDone', $Mark, 30000)) 'the host reports the pairing done'
+  Use-App 'viewer'
+  Run-J 'viewer-done'
+}
+
+# Host Revoke through the screen, then the viewer forgets the PC: leaves both sides unpaired for the next scenario.
+function Revoke-OnHost {
+  Use-App 'host-ui'
+  $list = $Pipe.Last('list')
+  Assert-True ($list -and @($list.devices).Count -ge 1) 'the host lists a paired device'
+  $dev = @($list.devices)[0]
+  $mark = $Pipe.Mark()
+  Tap-Id "this-pc.revoke.$($dev.id)"
+  Wait-BbContains 'Revoke '
+  Tap-Id 'confirm-ok'
+  $null = Wait-Until { $Pipe.Pump(300); $l = $Pipe.Last('list'); $l -and @($l.devices).Count -eq 0 } 20 'the host list is empty after Revoke'
+}
+function Forget-OnViewer {
+  Use-App 'viewer'
+  Tap-LabelLike 'Actions for *'
+  Wait-BbId 'home.pc.forget'
+  Tap-Id 'home.pc.forget'
+  Tap-Id 'confirm-ok'
+  Wait-BbText 'No PCs yet'
+}
+function Unpair-All {
+  if (@($Pipe.Last('list').devices).Count -ge 1) { Revoke-OnHost }
+  Use-App 'viewer'
+  if (Test-BbId 'home.add-pc') { if (Get-BbNodes | Where-Object { $_.Label -like 'Actions for *' }) { Forget-OnViewer } }
+}
+
+function Invoke-Suite-pairing {
+  Invoke-Test 'first run creates a key on both apps' {
+    $null = Start-E2EApp $Kit $RunDir $LogDir 'host-ui'
+    $null = Start-E2EApp $Kit $RunDir $LogDir 'viewer' -NoHost
+    foreach ($a in 'host-ui', 'viewer') { Use-App $a; Run-J 'first-run' }
+    Use-App 'host-ui'
+    Wait-BbId 'this-pc.let-connect'
+  }
+
+  Invoke-Test 'pair with the quick-connect link, Allow, and the PC is listed' {
+    $w = Open-PairingWindow
+    Assert-True $w.qrUri.StartsWith('bubbleplay://pair?') 'the link is a bubbleplay://pair link'
+    Use-App 'host-ui'
+    Tap-Id 'this-pc.copy-link'
+    $null = Wait-Until { (Get-Clipboard -Raw).Trim() -eq $w.qrUri } 10 'Copy link puts the quick-connect link on the clipboard'
+    $mark = $Pipe.Mark()
+    Use-App 'viewer'
+    Run-J 'open-add-pc'
+    Run-J 'paste-link' @{ PCID = $w.pcId }
+    Complete-PairingAllow $mark
+    Use-App 'viewer'
+    Assert-True (Test-BbContains $w.pcId) 'the new PC is listed by its ID'
+    Assert-True (Test-RelayPresence $Relay $w.pcId) 'the relay reports the PC online'
+    Assert-True (@($Pipe.Last('list').devices).Count -eq 1) 'the host lists the paired device'
+  }
+
+  Invoke-Test 'the PC stays paired after the app restarts' {
+    Stop-E2EApp 'viewer'
+    $null = Start-E2EApp $Kit $RunDir $LogDir 'viewer' -NoHost
+    Wait-BbId 'home.add-pc'
+    Assert-True ((Get-BbNodes | Where-Object { $_.Label -like 'Actions for *' }).Count -eq 1) 'the PC is still in the list'
+  }
+
+  Invoke-Test 'Revoke on the PC takes effect, Forget removes the PC' {
+    Revoke-OnHost
+    Use-App 'viewer'
+    # The viewer learns it at the next connection attempt: the host refuses a device it no longer trusts.
+    Tap-LabelLike 'Connect*'
+    Wait-BbContains 'Not accepted' 45
+    Forget-OnViewer
+  }
+
+  Invoke-Test 'pair by typing PC ID, code and relay' {
+    $w = Open-PairingWindow
+    $mark = $Pipe.Mark()
+    Enter-PairingByHand $w
+    Complete-PairingAllow $mark
+    Use-App 'viewer'
+    Assert-True (Test-BbContains $w.pcId) 'the new PC is listed by its ID'
+  }
+
+  Invoke-Test 'Rename changes the name in the list' {
+    Use-App 'viewer'
+    Tap-LabelLike 'Actions for *'
+    Wait-BbId 'home.pc.rename'
+    Tap-Id 'home.pc.rename'
+    Wait-BbText 'Rename PC'
+    $null = Invoke-Bb @('type', 'Office PC', '--replace')
+    Tap-Label 'Rename'
+    Wait-BbText 'Office PC'
+    Wait-BbContains 'Actions for Office PC'
+  }
+
+  Invoke-Test 'Deny shows as denied' {
+    Unpair-All
+    $w = Open-PairingWindow
+    $mark = $Pipe.Mark()
+    Enter-PairingByHand $w
+    Use-App 'viewer'; Run-J 'pair'
+    $null = Wait-ShownNumber
+    Use-App 'host-ui'; Wait-BbContains 'Comparison number'; Run-J 'host-deny'
+    Assert-True ($Pipe.WaitFor('pairDenied', $mark, 30000)) 'the host reports the pairing denied'
+    Use-App 'viewer'
+    Wait-BbText 'Pairing denied'
+    Tap-Label 'Close'
+    Assert-True (-not (Get-BbNodes | Where-Object { $_.Label -like 'Actions for *' })) 'a denied PC is not listed'
+  }
+
+  Invoke-Test 'a wrong code shows its error and a later correct try works' {
+    $w = Open-PairingWindow
+    $mark = $Pipe.Mark()
+    $wrong = ($w.codeDisplay.Substring(0, $w.codeDisplay.Length - 1)) + $(if ($w.codeDisplay.EndsWith('2')) { '3' } else { '2' })
+    Enter-PairingByHand $w -Code $wrong
+    Run-J 'submit-expect-error' @{ ERROR_TITLE = 'Pairing did not start' }
+    Wait-BbContains 'The relay did not accept the code'
+    Run-J 'type-code' @{ CODE = $w.codeDisplay }
+    Complete-PairingAllow $mark
+    Use-App 'viewer'
+    Assert-True (Test-BbContains $w.pcId) 'the PC is listed after the correct code'
+  }
+
+  Invoke-Test 'an expired code shows its error and a new code works' {
+    Unpair-All
+    $before = $Pipe.Mark()
+    $w = Open-PairingWindow
+    Use-App 'host-ui'
+    Assert-True ($Pipe.WaitFor('pairExpired', $before, 90000)) 'the host reports the code expired'
+    Wait-BbContains 'Code expired'
+    Tap-Id 'this-pc.close-pairing'
+    Enter-PairingByHand $w
+    Run-J 'submit-expect-error' @{ ERROR_TITLE = 'Pairing did not start' }
+    Use-App 'viewer'; Tap-Id 'pair.cancel'
+    $w2 = Open-PairingWindow
+    Assert-True ($w2.codeDisplay -ne $w.codeDisplay) 'a new window has a new code'
+    $mark = $Pipe.Mark()
+    Enter-PairingByHand $w2
+    Complete-PairingAllow $mark
+  }
+
+  Invoke-Test 'an unreachable relay shows its error and the right relay works' {
+    Unpair-All
+    $w = Open-PairingWindow
+    $mark = $Pipe.Mark()
+    $dead = "http://127.0.0.1:$(Get-FreePort)"
+    Enter-PairingByHand $w -RelayText $dead
+    Run-J 'submit-expect-error' @{ ERROR_TITLE = 'Pairing did not start' }
+    Wait-BbContains 'The relay could not be reached'
+    Run-J 'type-relay' @{ RELAY = $Relay.Origin }
+    Complete-PairingAllow $mark
+  }
+}

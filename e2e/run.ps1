@@ -1,6 +1,6 @@
 <#
 End-to-end tests on one Windows machine: our own relay on 127.0.0.1, the real host and the real Flutter app.
-  ./e2e/run.ps1 -Kit <dir> [-Suite recon|pairing|session|all] [-Out <dir>]
+  ./e2e/run.ps1 -Kit <dir> [-Suite pairing|session|all] [-Out <dir>]
 <dir> holds e2e-relay, e2e-host and e2e-app, as the E2E workflow builds them (docs: e2e/README.md).
 Only for a GitHub runner or a test machine (E2E_TEST_MACHINE=1); it refuses to run next to an installed BubblePlay.
 #>
@@ -17,6 +17,7 @@ $here = $PSScriptRoot
 . "$here/lib/host.ps1"
 . "$here/lib/pipe.ps1"
 . "$here/lib/app.ps1"
+. "$here/lib/ui.ps1"
 . "$here/lib/tests.ps1"
 
 $Kit = (Resolve-Path $Kit).Path
@@ -29,13 +30,14 @@ New-Item -ItemType Directory -Force $RunDir | Out-Null
 
 Write-Step 'Preflight'
 Assert-TestMachine
-$suites = if ($Suite -eq 'all') { @('pairing', 'session') } else { @($Suite) }
+$suites = if ($Suite -eq 'all') { @('pairing', 'session' | Where-Object { Test-Path (Join-Path $here "suites/$_.ps1") }) } else { @($Suite) }
 
 try {
   Write-Step 'Relay'
   $Relay = Start-E2ERelay $Kit $RunDir $LogDir
   Write-Step 'Host'
-  $HostInfo = Start-E2EHost $Kit $RunDir $LogDir $Relay
+  # A short pairing window (test hook of the host) lets the expired-code test finish in a minute.
+  $HostInfo = Start-E2EHost $Kit $RunDir $LogDir $Relay -PairWindowSeconds 60
   Write-Step 'Host is serving and the relay knows it'
   $Pipe = Open-DevicesPipe
   $hello = $null
@@ -43,8 +45,6 @@ try {
   Write-Info "host hello: pcName=$($hello.pcName) pcId=$($hello.pcId) relayOnline=$($hello.relayOnline)"
   $null = Wait-Until { $Pipe.Pump(300); $r = $Pipe.Last('relay'); ($r -and $r.online) -or ($Pipe.Last('hello').relayOnline) } 60 'the host is online at the relay'
   $null = Wait-Until { Test-RelayPresence $Relay $HostInfo.PcId } 30 'the relay reports the PC online'
-  Write-Step 'App'
-  $null = Start-E2EApp $Kit $RunDir $LogDir
   foreach ($s in $suites) {
     . "$here/suites/$s.ps1"
     & "Invoke-Suite-$s"

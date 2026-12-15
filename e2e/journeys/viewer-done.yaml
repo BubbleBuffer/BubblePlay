@@ -1,0 +1,10 @@
+goal: Finish pairing on the viewer
+steps:
+  - expect:
+      find:
+        text: Paired
+  - tap:
+      text: Done
+  - expect:
+      find:
+        key: home.add-pc
