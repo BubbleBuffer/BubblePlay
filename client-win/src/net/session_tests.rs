@@ -1,8 +1,7 @@
 //! Session-level tests: the real `run_with_timing` talks to the fake relay on
 //! 127.0.0.1 and the tests read what comes out of the event channel and the relay log.
 
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
@@ -14,6 +13,7 @@ use super::config::{Codec, NetConfig, ViewerAuth};
 use super::error::NetError;
 use super::events::{DecoderFeedback, NetEvent, ResetEvent, VideoFrame};
 use super::fake_relay::{FakeRelay, Logged, Scenario, Step, FAKE_TICKET};
+mod approval;
 mod first_connect;
 use super::phase2::{test_pc, Opened};
 use super::protocol::{encode_frame, FrameHeader, V4_HEADER_BYTES};

@@ -38,12 +38,29 @@ class DeviceList extends StatelessWidget {
                 if (!device.connected)
                   lastSeenText(device.lastSeen, devices.now),
               ],
-              trailing: SecondaryButton(
-                key: ValueKey('this-pc.revoke.${device.id}'),
-                label: 'Revoke',
-                danger: true,
-                size: ControlSize.md,
-                intent: RevokeDeviceIntent(device.id),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Ask first',
+                    style: ts(context.type.ui, c.textSecondary, weight: Weight.regular),
+                  ),
+                  const Gap(Space.sm),
+                  Toggle(
+                    key: ValueKey('this-pc.ask-first.${device.id}'),
+                    value: device.askFirst,
+                    semanticLabel: 'Ask first for ${device.name}',
+                    intent: (ask) => SetDeviceAskFirstIntent(device.id, ask),
+                  ),
+                  const Gap(Space.lg),
+                  SecondaryButton(
+                    key: ValueKey('this-pc.revoke.${device.id}'),
+                    label: 'Revoke',
+                    danger: true,
+                    size: ControlSize.md,
+                    intent: RevokeDeviceIntent(device.id),
+                  ),
+                ],
               ),
             ),
       ],

@@ -13,6 +13,12 @@ pub fn cursor_feed(session: &StreamSession) -> &Arc<CursorFeed> {
     session.input_link.cursor_feed()
 }
 
+/// Seconds the PC has been asking its owner whether this session may start (ask-first access),
+/// or `None` when it is not asking: the session is connecting, streaming or over.
+pub fn approval_wait_secs(session: &StreamSession) -> Option<u32> {
+    session.stats.transport.approval_wait_secs()
+}
+
 pub(super) fn media_session(stats: &SessionStats, input: &InputLink) -> Session {
     let sample = stats.snapshot();
     let net = stats.transport.snapshot();

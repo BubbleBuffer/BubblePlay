@@ -128,9 +128,10 @@ impl LineBuffer {
 }
 
 /// Command types the server understands, and whether each carries a string `id`.
-const COMMANDS: [(&str, bool); 6] = [
+const COMMANDS: [(&str, bool); 7] = [
     ("open", false),
     ("revoke", true),
+    ("setAccess", true),
     ("startPairing", false),
     ("cancelPairing", false),
     ("allow", true),
@@ -156,6 +157,11 @@ pub fn validate_command(line: &str) -> Result<(), String> {
     };
     if needs_id && !matches!(map.get("id"), Some(Value::String(id)) if !id.is_empty()) {
         return Err("command needs a string id".to_owned());
+    }
+    if kind == "setAccess"
+        && !matches!(map.get("access"), Some(Value::String(a)) if a == "open" || a == "ask")
+    {
+        return Err("command needs access open or ask".to_owned());
     }
     Ok(())
 }
@@ -827,6 +833,8 @@ mod tests {
             r#"{"type":"startPairing"}"#,
             r#"{"type":"cancelPairing"}"#,
             r#"{"type":"revoke","id":"abc"}"#,
+            r#"{"type":"setAccess","id":"abc","access":"ask"}"#,
+            r#"{"type":"setAccess","id":"abc","access":"open"}"#,
             r#"{"type":"allow","id":"abc"}"#,
             r#"{"type":"deny","id":"abc"}"#,
         ] {
@@ -845,6 +853,10 @@ mod tests {
             r#"{"type":5}"#,
             r#"{"id":"a"}"#,
             r#"{"type":"revoke"}"#,
+            r#"{"type":"setAccess","id":"abc"}"#,
+            r#"{"type":"setAccess","access":"ask"}"#,
+            r#"{"type":"setAccess","id":"abc","access":"maybe"}"#,
+            r#"{"type":"setAccess","id":"abc","access":true}"#,
             r#"{"type":"allow","id":7}"#,
             r#"{"type":"deny","id":""}"#,
             "{\"type\":\"open\"}\n{\"type\":\"open\"}",

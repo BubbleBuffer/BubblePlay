@@ -14,12 +14,12 @@ import de.bubblebuffer.bubbleplay.net.PairingClient
 import de.bubblebuffer.bubbleplay.net.PairingFailure
 import de.bubblebuffer.bubbleplay.net.PairingListener
 import de.bubblebuffer.bubbleplay.net.PairingStage
+import de.bubblebuffer.bubbleplay.net.ApprovalState
 import de.bubblebuffer.bubbleplay.net.Session
 import org.json.JSONArray
 import de.bubblebuffer.bubbleplay.pcs.PcEntry
 import de.bubblebuffer.bubbleplay.pcs.PcStore
 import org.json.JSONObject
-import java.net.URI
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -90,6 +90,8 @@ internal class AppBackend(
     private var deviceId = ""
     private var flow: JSONObject? = null
     private var session: JSONObject? = null
+    private var held: JSONObject? = null // the session while the PC's owner is asked (the Approval flow shows instead)
+    private var approvalStarted = 0L
     private var stored: KeyFile? = null // a protected stored key waiting for its passphrase
     private var importPending: KeyFile? = null // an imported protected file waiting for its passphrase
     private var importName = ""
@@ -118,13 +120,9 @@ internal class AppBackend(
             StateJson.pc(pc.id, displayName(pc), pc.relay, lastSeenText(pc.lastSeen), StateJson.pcProblem(pc.problem))
         }
         val shown = flow?.let { current ->
-            current.optJSONObject("PairConfirm")?.takeIf { pairStarted > 0 }?.let { confirm ->
-                // The wait is counted at read time, as on Windows.
-                val secs = ((clock() - pairStarted) / 1000).toInt().coerceAtLeast(0)
-                JSONObject(current.toString()).also {
-                    it.getJSONObject("PairConfirm").put("waiting_secs", secs)
-                }
-            } ?: current
+            val started = if (current.has("Approval")) approvalStarted else pairStarted
+            // The wait is counted at read time, as on Windows.
+            if (started > 0) StateJson.counted(current, ((clock() - started) / 1000).toInt().coerceAtLeast(0)) else current
         }
         return StateJson.state(deviceId, keyPathText, entries, shown, session).toString()
     }
@@ -349,7 +347,11 @@ internal class AppBackend(
                 importPending = null
                 flow = StateJson.choose
             }
-            current.has("PairConfirm") || current.has("Approval") -> {
+            current.has("Approval") -> { // the user cancels the wait (the PC hears "bye") or closes the answer
+                endSession()
+                flow = null
+            }
+            current.has("PairConfirm") -> {
                 pairGeneration++
                 cancelPairing?.invoke()
                 cancelPairing = null
@@ -379,6 +381,8 @@ internal class AppBackend(
 
     /** Closes the stream and drops the session; events of the closed session are ignored from now on. */
     private fun endSession() {
+        held = null
+        approvalStarted = 0
         streamGeneration++
         stream.close()
         session = null
@@ -417,7 +421,7 @@ internal class AppBackend(
     private inner class StreamListener(private val generation: Int, private val pcId: String) : StreamEvents {
         private fun current(block: (JSONObject) -> Unit) = synchronized(this@AppBackend) {
             if (generation != streamGeneration) return@synchronized
-            val s = session ?: return@synchronized
+            val s = session ?: held ?: return@synchronized
             block(s)
             notify()
         }
@@ -467,6 +471,29 @@ internal class AppBackend(
             }
         }
 
+        /** The PC asks its owner: the Approval flow shows (the session screen is held back) until it answers. */
+        override fun onApproval(state: ApprovalState) = synchronized(this@AppBackend) {
+            if (generation != streamGeneration) return@synchronized
+            val secs = if (approvalStarted > 0) ((clock() - approvalStarted) / 1000).toInt() else 0
+            when (state) {
+                is ApprovalState.Waiting -> {
+                    if (held == null) held = session
+                    session = null
+                    if (approvalStarted == 0L) approvalStarted = clock()
+                    flow = StateJson.approval(pcId, 0, "Waiting")
+                }
+                is ApprovalState.Allowed -> {
+                    session = session ?: held
+                    held = null
+                    approvalStarted = 0
+                    if (flow?.has("Approval") == true) flow = null
+                }
+                is ApprovalState.Denied -> { endSession(); flow = StateJson.approval(pcId, secs, StateJson.deniedByPc()) }
+                is ApprovalState.TimedOut -> { endSession(); flow = StateJson.approval(pcId, secs, "TimedOut") }
+            }
+            notify()
+        }
+
         override fun onBackgroundExpired() {
             synchronized(this@AppBackend) {
                 if (generation != streamGeneration) return
@@ -503,7 +530,7 @@ internal class AppBackend(
         var pairCode = code
         var relayText = relay
         if (!link.isNullOrBlank()) {
-            val parsed = parseLink(link) ?: return fail("This is not a BubblePlay pairing link.")
+            val parsed = PairLinks.parseLink(link) ?: return fail("This is not a BubblePlay pairing link.")
             if (parsed.pcId.isEmpty() || parsed.code.isEmpty()) {
                 return fail("The pairing link has no PC ID or no code.")
             }
@@ -521,7 +548,7 @@ internal class AppBackend(
             ?: return fail("A pairing code has 10 characters from 0-9 and A-Z (XXXXX-XXXXX).")
         if (relayText.isBlank()) return fail("Enter the relay address shown on the PC.")
         val withScheme = if (relayText.contains("://")) relayText.trim() else "https://${relayText.trim()}"
-        val origin = relayOrigin(withScheme)
+        val origin = PairLinks.relayOrigin(withScheme)
             ?: return fail("The relay address is not valid. Use an https address, like https://relay.example.")
         if (pcs.get(id) != null) return fail("This PC is already in Your PCs.")
 
@@ -574,50 +601,13 @@ internal class AppBackend(
 
     private enum class Outcome { WAITING, APPROVED, DENIED, TIMED_OUT, CANCELLED }
 
-    private fun pairConfirm(pcId: String, outcome: Outcome): JSONObject {
-        val value: Any = when (outcome) {
-            Outcome.WAITING -> "Waiting"
-            Outcome.APPROVED -> StateJson.approvedByPc()
-            Outcome.DENIED -> StateJson.deniedByPc()
-            Outcome.TIMED_OUT -> "TimedOut"
-            Outcome.CANCELLED -> "Cancelled"
-        }
-        return StateJson.pairConfirm(pcId, pcId, pairNumber, 0, false, value)
-    }
-
-    private fun parseLink(text: String): ParsedLink? {
-        PairLink.parse(text.trim())?.let { return ParsedLink(it.relay, it.pcId, it.code) }
-        // The browser's form: https://<relay>/pair#pc=<id>&code=<code>
-        val uri = try {
-            URI(text.trim())
-        } catch (e: Exception) {
-            return null
-        }
-        if (uri.scheme?.lowercase() !in setOf("https", "http") || uri.rawPath != "/pair") return null
-        val params = (uri.rawFragment ?: "").split('&').mapNotNull {
-            val parts = it.split('=', limit = 2)
-            if (parts.size == 2) parts[0] to java.net.URLDecoder.decode(parts[1], "UTF-8") else null
-        }.toMap()
-        val origin = relayOrigin("${uri.scheme}://${uri.rawAuthority}") ?: return null
-        return ParsedLink(origin, params["pc"].orEmpty(), params["code"].orEmpty())
-    }
-
-    private class ParsedLink(val relay: String, val pcId: String, val code: String)
-
-    /** The origin of a typed relay address (http only for a loopback host), or null. */
-    private fun relayOrigin(text: String): String? {
-        val uri = try {
-            URI(text.trim())
-        } catch (e: Exception) {
-            return null
-        }
-        val scheme = uri.scheme?.lowercase() ?: return null
-        val host = uri.host?.lowercase() ?: return null
-        if (uri.rawUserInfo != null) return null
-        if (scheme == "http" && host != "localhost" && host != "127.0.0.1" && host != "[::1]") return null
-        if (scheme != "http" && scheme != "https") return null
-        return "$scheme://$host" + if (uri.port == -1) "" else ":${uri.port}"
-    }
+    private fun pairConfirm(pcId: String, outcome: Outcome): JSONObject = StateJson.pairConfirm(pcId, pcId, pairNumber, 0, false, when (outcome) {
+        Outcome.WAITING -> "Waiting"
+        Outcome.APPROVED -> StateJson.approvedByPc()
+        Outcome.DENIED -> StateJson.deniedByPc()
+        Outcome.TIMED_OUT -> "TimedOut"
+        Outcome.CANCELLED -> "Cancelled"
+    })
 
     // ------------------------------------------------------------------ display text
 

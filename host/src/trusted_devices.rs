@@ -20,8 +20,12 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 
+mod access;
+mod names;
 mod store_file;
 mod time;
+pub use access::Access;
+pub use names::sanitize_name;
 use store_file::write_atomic;
 use time::{parse_rfc3339, rfc3339, unix_seconds};
 
@@ -55,6 +59,13 @@ pub struct TrustedDevice {
     pub paired: String,
     /// RFC 3339 UTC in whole seconds: the last session that touched the device.
     pub last_seen: String,
+    /// Written only for `ask`, so a list without ask devices stays readable by older hosts.
+    #[serde(
+        default,
+        skip_serializing_if = "Access::is_open",
+        deserialize_with = "access::from_file"
+    )]
+    pub access: Access,
 }
 
 #[derive(Deserialize)]
@@ -217,6 +228,7 @@ impl TrustedDevices {
             name: sanitize_name(name),
             paired: stamp.clone(),
             last_seen: stamp,
+            access: Access::Open,
         };
         let mut next = self.devices.clone();
         next.push(device.clone());
@@ -271,6 +283,20 @@ impl TrustedDevices {
         Ok(true)
     }
 
+    /// Sets how the device connects and saves the list; `Ok(false)` when it is unknown.
+    pub fn set_access(&mut self, id: &str, access: Access) -> Result<bool> {
+        let Some(index) = self.position(id) else {
+            return Ok(false);
+        };
+        if self.devices[index].access == access {
+            return Ok(true);
+        }
+        let mut next = self.devices.clone();
+        next[index].access = access;
+        self.commit(next)?;
+        Ok(true)
+    }
+
     fn position(&self, id: &str) -> Option<usize> {
         self.devices.iter().position(|device| device.id == id)
     }
@@ -288,52 +314,6 @@ impl TrustedDevices {
         self.devices = devices;
         Ok(())
     }
-}
-
-/// Makes a device name safe to store and show: control characters (Cc) and format characters
-/// (Cf: bidi overrides and isolates, zero-width characters, ...) are removed, the rest is trimmed
-/// and cut to [`NAME_MAX_CHARS`] characters. An empty result becomes [`UNNAMED_DEVICE`].
-pub fn sanitize_name(raw: &str) -> String {
-    let stripped: String = raw
-        .chars()
-        .filter(|&ch| !ch.is_control() && !is_format_char(ch))
-        .collect();
-    let truncated: String = stripped.trim().chars().take(NAME_MAX_CHARS).collect();
-    if truncated.is_empty() {
-        UNNAMED_DEVICE.to_owned()
-    } else {
-        truncated
-    }
-}
-
-/// Unicode general category Cf (format characters), Unicode 16.0. The table is small and
-/// stable, so it is kept here instead of pulling in a Unicode data crate.
-fn is_format_char(ch: char) -> bool {
-    const CF: &[(u32, u32)] = &[
-        (0x00AD, 0x00AD),
-        (0x0600, 0x0605),
-        (0x061C, 0x061C),
-        (0x06DD, 0x06DD),
-        (0x070F, 0x070F),
-        (0x0890, 0x0891),
-        (0x08E2, 0x08E2),
-        (0x180E, 0x180E),
-        (0x200B, 0x200F),
-        (0x202A, 0x202E),
-        (0x2060, 0x2064),
-        (0x2066, 0x206F),
-        (0xFEFF, 0xFEFF),
-        (0xFFF9, 0xFFFB),
-        (0x110BD, 0x110BD),
-        (0x110CD, 0x110CD),
-        (0x13430, 0x1343F),
-        (0x1BCA0, 0x1BCA3),
-        (0x1D173, 0x1D17A),
-        (0xE0001, 0xE0001),
-        (0xE0020, 0xE007F),
-    ];
-    let code = u32::from(ch);
-    CF.iter().any(|&(low, high)| (low..=high).contains(&code))
 }
 
 /// The canonical ID of a public key given as unpadded base64url. The key must be 32 bytes and
@@ -594,6 +574,22 @@ mod tests {
     }
 
     #[test]
+    fn access_survives_a_restart_and_only_ask_is_written() {
+        let dir = TestDir::new("access");
+        let mut list = load(dir.file()).expect("load");
+        let id = id_of(&key(1));
+        list.add(&id, &key(1), "Phone", at(1_700_000_000)).unwrap();
+        assert!(list.set_access(&id, Access::Ask).unwrap());
+        assert!(!list.set_access(&id_of(&key(2)), Access::Ask).unwrap());
+        let reloaded = load(dir.file()).unwrap();
+        assert_eq!(reloaded.get(&id).unwrap().access, Access::Ask);
+        // An open device writes no `access` key, so a host from before the setting can read it.
+        list.set_access(&id, Access::Open).unwrap();
+        let plain = dpapi_unprotect_bytes(&fs::read(dir.file()).unwrap()).unwrap();
+        assert!(!String::from_utf8(plain).unwrap().contains("access"));
+    }
+
+    #[test]
     fn touch_is_throttled_to_once_per_five_minutes() {
         let dir = TestDir::new("touch");
         let t0 = 1_700_000_000u64;
@@ -753,6 +749,7 @@ mod tests {
                     name: "Device".to_owned(),
                     paired: "2023-11-14T22:13:20Z".to_owned(),
                     last_seen: "2023-11-14T22:13:20Z".to_owned(),
+                    access: Access::Open,
                 }
             })
             .collect()

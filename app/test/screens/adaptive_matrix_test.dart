@@ -69,6 +69,7 @@ void main() {
       'pair_approved_pc',
       'pair_timed_out',
       'approval',
+      'approval_denied',
       'session_placeholder',
     ])
       name: Scene(contractState(name)),

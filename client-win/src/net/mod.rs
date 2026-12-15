@@ -4,6 +4,7 @@
 //! The entry point is [`run`], called on an owned worker thread. The API is
 //! documented in `F:/build/win-client-step1/net-api.md`.
 
+mod approval;
 mod clipboard;
 mod config;
 mod controls;
@@ -49,7 +50,7 @@ pub use controls::MonitorError;
 pub use controls::{ModeOutcome, MonitorEntry, PickOutcome, SessionControls};
 pub use cursor_feed::CursorFeed;
 pub use ctl_hook::{CtlLogEvent, CtlLogHook, CAP_CLIENT_LOGS};
-pub use error::{classify_connect_error, NetError, KEY_LOCKED};
+pub use error::{approval_outcome, classify_connect_error, NetError, KEY_LOCKED};
 pub use events::{DecoderFeedback, NetEvent, VideoFrame};
 pub use guard::run_guarded;
 pub use input::{InputLink, InputSnapshot};
