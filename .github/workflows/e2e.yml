@@ -1,0 +1,223 @@
+name: E2E
+
+# End-to-end tests on one Windows machine: our own relay on 127.0.0.1, the real host and the real Flutter app
+# (a profile build with bb_agent and the software decoder, see live-test-kit.yml), driven the way a user does.
+# Not a release: the test bridge and the software decoder are compiled out of release builds (package.yml checks it).
+# Docs: e2e/README.md.
+on:
+  pull_request:
+    paths:
+      - "app/**"
+      - "client-win/**"
+      - "host/**"
+      - "relay-rs/**"
+      - "crates/**"
+      - "e2e/**"
+      - ".github/workflows/e2e.yml"
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Which suite to run (pairing, session or all)
+        default: all
+      kit_run_id:
+        description: Reuse the built relay, host and app of an earlier run of this workflow instead of building (faster for script changes)
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+env:
+  FLUTTER_VERSION: "3.47.5"
+  RUST_TOOLCHAIN: "1.97.1"
+
+jobs:
+  relay:
+    name: Build the relay
+    if: inputs.kit_run_id == ''
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install $env:RUST_TOOLCHAIN --profile minimal --no-self-update
+          rustup default $env:RUST_TOOLCHAIN
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: relay-rs -> target
+          cache-bin: "false"
+      - name: Build
+        working-directory: relay-rs
+        run: cargo build --locked --release -p bp-relay-server
+      - name: Stage
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force kit-relay | Out-Null
+          Copy-Item relay-rs/target/release/bp-relay.exe kit-relay/
+          Copy-Item worker/public kit-relay/assets -Recurse
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: e2e-relay
+          path: kit-relay
+          if-no-files-found: error
+          retention-days: 7
+
+  host:
+    name: Build the host
+    if: inputs.kit_run_id == ''
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      NVIDIA_VIDEO_CODEC_SDK_PATH: ${{ github.workspace }}/host/sdk-stub/
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install $env:RUST_TOOLCHAIN --profile minimal --no-self-update
+          rustup default $env:RUST_TOOLCHAIN
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: host -> target
+          cache-bin: "false"
+      - name: NVENC import libraries
+        shell: pwsh
+        run: ./host/scripts/ci-nvenc-stub.ps1
+      - name: Build
+        shell: pwsh
+        run: |
+          cargo build --locked --release --manifest-path host/Cargo.toml --bin bubbleplay-host
+          if ($LASTEXITCODE -ne 0) { throw 'host build failed' }
+      - name: Stage
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force kit-host | Out-Null
+          Copy-Item host/target/release/bubbleplay-host.exe kit-host/
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: e2e-host
+          path: kit-host
+          if-no-files-found: error
+          retention-days: 7
+
+  app:
+    name: Build the app
+    if: inputs.kit_run_id == ''
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install $env:RUST_TOOLCHAIN --profile minimal --no-self-update
+          rustup default $env:RUST_TOOLCHAIN
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: app/rust -> target
+          cache-bin: "false"
+      - name: Flutter SDK
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'flutter.zip'
+          Invoke-WebRequest -Uri "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_$($env:FLUTTER_VERSION)-stable.zip" -OutFile $zip
+          Expand-Archive -LiteralPath $zip -DestinationPath $env:RUNNER_TEMP -Force
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:RUNNER_TEMP 'flutter\bin')
+      - name: Build the app (profile, with the software decoder)
+        shell: pwsh
+        working-directory: app
+        run: |
+          $ErrorActionPreference = 'Stop'
+          flutter config --no-analytics
+          flutter pub get
+          # Cargokit reads this file for the Rust core; it is not committed, so no shipped build has it.
+          Set-Content -Path rust/cargokit.yaml -Value "cargo:`n  profile:`n    extra_flags: [`"--features`", `"soft-decode`"]"
+          flutter build windows --profile
+          if ($LASTEXITCODE -ne 0) { throw "flutter build windows failed with $LASTEXITCODE" }
+      - name: Compile the agent command line
+        shell: pwsh
+        working-directory: app
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $config = Get-Content .dart_tool/package_config.json -Raw | ConvertFrom-Json
+          $pkg = $config.packages | Where-Object name -eq 'bb_agent'
+          $root = [Uri]::new([Uri]::new((Resolve-Path .dart_tool/package_config.json).Path), $pkg.rootUri).LocalPath
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/kit-tools" | Out-Null
+          dart compile exe (Join-Path $root 'bin/bb.dart') -o "$env:RUNNER_TEMP/kit-tools/bb.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'dart compile exe failed' }
+          Copy-Item (Join-Path $root 'tool/launch_windows.ps1') "$env:RUNNER_TEMP/kit-tools/"
+      - name: Stage
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force kit-app/app, kit-app/tools | Out-Null
+          Copy-Item app/build/windows/x64/runner/Profile/* kit-app/app -Recurse -Force
+          Copy-Item "$env:RUNNER_TEMP/kit-tools/*" kit-app/tools/
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: e2e-app
+          path: kit-app
+          if-no-files-found: error
+          retention-days: 7
+
+  run:
+    name: Run the end-to-end tests
+    needs: [relay, host, app]
+    # The build jobs are skipped when an earlier run's build is reused.
+    if: ${{ !cancelled() && (needs.relay.result == 'success' || needs.relay.result == 'skipped') && (needs.host.result == 'success' || needs.host.result == 'skipped') && (needs.app.result == 'success' || needs.app.result == 'skipped') }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22
+      - name: Download the build of this run
+        if: inputs.kit_run_id == ''
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          pattern: e2e-*
+          path: kit
+      - name: Download the build of an earlier run
+        if: inputs.kit_run_id != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.kit_run_id }}
+        run: |
+          foreach ($n in 'e2e-relay', 'e2e-host', 'e2e-app') {
+            gh run download $env:RUN_ID --repo $env:GITHUB_REPOSITORY --name $n --dir "kit/$n"
+            if ($LASTEXITCODE -ne 0) { throw "download of $n failed" }
+          }
+      - name: Run
+        shell: pwsh
+        run: |
+          $suite = '${{ inputs.suite }}'
+          if (-not $suite) { $suite = 'all' }
+          ./e2e/run.ps1 -Kit "$PWD/kit" -Suite $suite -Out "$PWD/e2e-out"
+      - name: Redact and upload logs and screenshots
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./e2e/lib/redact.ps1 -Dir "$PWD/e2e-out"
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        if: ${{ !cancelled() }}
+        with:
+          name: e2e-out
+          path: e2e-out
+          if-no-files-found: warn
+          retention-days: 7

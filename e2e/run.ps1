@@ -1,0 +1,70 @@
+<#
+End-to-end tests on one Windows machine: our own relay on 127.0.0.1, the real host and the real Flutter app.
+  ./e2e/run.ps1 -Kit <dir> [-Suite recon|pairing|session|all] [-Out <dir>]
+<dir> holds e2e-relay, e2e-host and e2e-app, as the E2E workflow builds them (docs: e2e/README.md).
+Only for a GitHub runner or a test machine (E2E_TEST_MACHINE=1); it refuses to run next to an installed BubblePlay.
+#>
+param(
+  [Parameter(Mandatory)][string]$Kit,
+  [string]$Suite = 'all',
+  [string]$Out = (Join-Path $PWD 'e2e-out')
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$here = $PSScriptRoot
+. "$here/lib/common.ps1"
+. "$here/lib/relay.ps1"
+. "$here/lib/host.ps1"
+. "$here/lib/pipe.ps1"
+. "$here/lib/app.ps1"
+. "$here/lib/tests.ps1"
+
+$Kit = (Resolve-Path $Kit).Path
+New-Item -ItemType Directory -Force $Out | Out-Null
+$Out = (Resolve-Path $Out).Path
+$LogDir = Join-Path $Out 'logs'
+$base = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
+$RunDir = Join-Path $base ("bp-e2e-" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+New-Item -ItemType Directory -Force $RunDir | Out-Null
+
+Write-Step 'Preflight'
+Assert-TestMachine
+$suites = if ($Suite -eq 'all') { @('pairing', 'session') } else { @($Suite) }
+
+try {
+  Write-Step 'Relay'
+  $Relay = Start-E2ERelay $Kit $RunDir $LogDir
+  Write-Step 'Host'
+  $HostInfo = Start-E2EHost $Kit $RunDir $LogDir $Relay
+  Write-Step 'Host is serving and the relay knows it'
+  $Pipe = Open-DevicesPipe
+  $hello = $null
+  $null = Wait-Until { $Pipe.Pump(300); $script:hello = $Pipe.Last('hello'); $script:hello } 60 'the host says hello on its Devices pipe'
+  Write-Info "host hello: pcName=$($hello.pcName) pcId=$($hello.pcId) relayOnline=$($hello.relayOnline)"
+  $null = Wait-Until { $Pipe.Pump(300); $r = $Pipe.Last('relay'); ($r -and $r.online) -or ($Pipe.Last('hello').relayOnline) } 60 'the host is online at the relay'
+  $null = Wait-Until { Test-RelayPresence $Relay $HostInfo.PcId } 30 'the relay reports the PC online'
+  Write-Step 'App'
+  $null = Start-E2EApp $Kit $RunDir $LogDir
+  foreach ($s in $suites) {
+    . "$here/suites/$s.ps1"
+    & "Invoke-Suite-$s"
+  }
+}
+catch {
+  Write-Host "FATAL: $_"
+  Write-Host $_.ScriptStackTrace
+  $script:Failures += "setup: $_"
+}
+finally {
+  try { if ($script:BbInfo -and (Test-Path $script:BbInfo)) { Save-AppState 'final' $Out } } catch { }
+  try { Save-Screen (Join-Path $Out 'state\final-screen.png') } catch { }
+  Stop-AllTracked
+  Get-ChildItem $RunDir -Recurse -Filter *.jsonl -ErrorAction SilentlyContinue | ForEach-Object {
+    $rel = $_.FullName.Substring($RunDir.Length).TrimStart('\') -replace '[\\:]', '_'
+    Copy-Item $_.FullName (Join-Path $LogDir $rel) -ErrorAction SilentlyContinue
+  }
+  Write-Results $Out
+  [IO.File]::WriteAllLines((Join-Path $Out 'secrets.txt'), $script:Secrets)
+}
+if ($script:Failures.Count -gt 0) { Write-Host "E2E FAILED: $($script:Failures.Count) failure(s)"; exit 1 }
+Write-Host 'E2E passed'

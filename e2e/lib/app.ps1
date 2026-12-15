@@ -1,0 +1,63 @@
+# The real Flutter app (profile build with bb_agent), started the way bb-ui's launcher does and driven with bb.
+$script:BbExe = $null
+$script:BbInfo = $null
+
+function Start-E2EApp([string]$KitDir, [string]$RunDir, [string]$LogDir, [string]$Name = 'app', [ValidateSet('min', 'noactivate')][string]$Mode = 'min') {
+  $tools = Join-Path $KitDir 'e2e-app\tools'
+  $script:BbExe = Join-Path $tools 'bb.exe'
+  $script:BbInfo = Join-Path $RunDir "$Name-bb-agent.json"
+  $data = Join-Path $RunDir "$Name-data"
+  New-Item -ItemType Directory -Force $data | Out-Null
+  $exe = Join-Path $KitDir 'e2e-app\app\bubbleplay_app.exe'
+  if (-not (Test-Path $exe)) { $exe = (Get-ChildItem (Join-Path $KitDir 'e2e-app\app') -Filter *.exe | Where-Object Name -notlike 'vc*' | Select-Object -First 1).FullName }
+  $saved = @{}
+  foreach ($kv in @{ LOCALAPPDATA = $data; BUBBLEPLAY_SOFT_DECODE = '1' }.GetEnumerator()) {
+    $saved[$kv.Key] = [Environment]::GetEnvironmentVariable($kv.Key, 'Process')
+    [Environment]::SetEnvironmentVariable($kv.Key, $kv.Value, 'Process')
+  }
+  try { $procId = & (Join-Path $tools 'launch_windows.ps1') -Exe $exe -Info $script:BbInfo -Mode $Mode }
+  finally { foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k], 'Process') } }
+  $procId = [int](@($procId)[-1])
+  Track-Pid $Name $procId
+  Write-Info "started $Name (pid $procId)"
+  $null = Wait-Until { (Test-Path $script:BbInfo) -and ((Get-Content $script:BbInfo -Raw) -match 'token') } 60 'the app writes its bb_agent info file'
+  $null = Wait-Until { (Invoke-Bb @('wait', '--idle', '--timeout', '5000') -AllowFail).Code -eq 0 } 60 'the app is idle'
+  [pscustomobject]@{ Pid = $procId; Data = $data }
+}
+
+# Runs one bb command. Returns @{ Code; Text }; throws on a non-zero exit unless -AllowFail.
+function Invoke-Bb([string[]]$BbArgs, [switch]$AllowFail) {
+  $out = & $script:BbExe --info $script:BbInfo @BbArgs 2>&1 | ForEach-Object { "$_" }
+  $code = $LASTEXITCODE
+  $text = ($out -join "`n")
+  if ($code -ne 0 -and -not $AllowFail) { throw "bb $($BbArgs -join ' ') failed ($code): $text" }
+  [pscustomobject]@{ Code = $code; Text = $text }
+}
+
+# Runs a journey file after replacing {{NAME}} with the values given. Screenshots and the report go to the out folder.
+function Invoke-Journey([string]$File, [hashtable]$Vars = @{}, [string]$OutDir, [int]$ExpectTimeoutMs = 8000) {
+  $name = [IO.Path]::GetFileNameWithoutExtension($File)
+  $text = [IO.File]::ReadAllText($File)
+  foreach ($k in $Vars.Keys) { $text = $text.Replace("{{$k}}", [string]$Vars[$k]) }
+  $run = Join-Path $OutDir 'journeys-run'
+  New-Item -ItemType Directory -Force $run | Out-Null
+  $runFile = Join-Path $run "$name.yaml"
+  [IO.File]::WriteAllText($runFile, $text, [Text.UTF8Encoding]::new($false))
+  Write-Info "journey $name"
+  $r = Invoke-Bb @('journey', $runFile, '--expect-timeout', "$ExpectTimeoutMs", '--report', (Join-Path $OutDir "journeys\$name.report.json"), '--screenshots', (Join-Path $OutDir "journeys\$name")) -AllowFail
+  Write-Host $r.Text
+  if ($r.Code -ne 0) {
+    Save-AppState "$name-failed" $OutDir
+    throw "journey $name failed (exit $($r.Code))"
+  }
+}
+
+function Save-AppState([string]$Label, [string]$OutDir) {
+  $dir = Join-Path $OutDir 'state'
+  New-Item -ItemType Directory -Force $dir | Out-Null
+  foreach ($c in @(@('tree', "$Label.tree.txt"), @('errors', "$Label.errors.txt"))) {
+    $r = Invoke-Bb @($c[0]) -AllowFail
+    [IO.File]::WriteAllText((Join-Path $dir $c[1]), $r.Text)
+  }
+  $null = Invoke-Bb @('shot', (Join-Path $dir "$Label.png")) -AllowFail
+}
