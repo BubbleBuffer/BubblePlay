@@ -61,4 +61,4 @@ Unchanged: a revoked device is removed and its live session ends.
 
 - The setting is the `access` field of `%LOCALAPPDATA%\BubblePlay\trusted-devices.json` (DPAPI-protected, written only by the host).
 - Uninstalling with "keep data" (the default; a silent uninstall also keeps it) leaves `%LOCALAPPDATA%\BubblePlay` alone, so the file and the settings stay; only `/REMOVEDATA` deletes it ([installer and updates](../installer-and-updates.md)).
-- A host from before this change refuses a list that contains `access` (the entries reject unknown fields). It reports "not a valid trusted device list; the file was left unchanged" and does not start, and the file is not replaced or emptied. Updating again restores it. Setting a device back to unattended removes the field again.
+- A host from before this change refuses a list that contains `access` (the entries reject unknown fields). It reports "not a valid trusted device list; the file was left unchanged" and the device-key host does not open the list (it takes no viewers); the file is not replaced or emptied. Updating again restores it. The field disappears once no device is set to ask.
