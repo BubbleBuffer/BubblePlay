@@ -151,6 +151,7 @@ class AppController extends ChangeNotifier {
       host: s.host,
       flow: s.flow,
       session: s.session,
+      settings: s.settings,
       pcs: [
         for (final pc in s.pcs)
           model.RemotePc(

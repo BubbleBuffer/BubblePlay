@@ -73,6 +73,18 @@ jobs:
         with:
           name: bubbleplay-windows-installer
           path: release
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: bubbleplay-windows-package
+          path: package
+      - name: Refuse an update test build
+        # The installer's payload is bound to this ZIP's release-manifest.json, so what the ZIP holds is what the installer installs.
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Get-ChildItem package -Filter *.zip | Select-Object -First 1
+          if (-not $zip) { throw 'The package ZIP is missing.' }
+          ./tools/check-release-binaries.ps1 -Path $zip.FullName
       - name: Install pinned Rust toolchain
         shell: pwsh
         run: |
@@ -85,31 +97,21 @@ jobs:
           cargo build --locked --release --manifest-path crates/bp-update/Cargo.toml --features tool --bin bp-update-tool
           if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
           if (-not (Test-Path crates/bp-update/target/release/bp-update-tool.exe)) { throw 'bp-update-tool.exe was not built' }
-      - name: Sign the update manifest
-        # The only step that sees the private key, and it runs just the finished binary.
+      - name: Sign the update manifest and verify it
+        # The only step that sees the private key. tools/sign-update-manifest.ps1 signs, drops the key from its
+        # environment, then verifies the manifest against the public key and the installer; package.yml runs the
+        # same script with a key made in that job.
         shell: pwsh
         env:
           BP_UPDATE_SIGNING_KEY: ${{ secrets.BP_UPDATE_SIGNING_KEY }}
-          BP_UPDATE_KEY_ID: ${{ vars.BP_UPDATE_KEY_ID }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $version = (Get-Content VERSION -Raw).Trim()
-          $installer = "release/BubblePlay-Setup-$version.exe"
-          if (-not (Test-Path $installer)) { throw "$installer is missing" }
-          # Authenticode hook: BUBBLEPLAY_AUTHENTICODE_COMMAND is handled inside tools/build-installer.ps1, before this point.
-          $published = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
-          & crates/bp-update/target/release/bp-update-tool.exe sign --installer $installer --key-id $env:BP_UPDATE_KEY_ID --version $version --published $published --out release/update-manifest.json
-          if ($LASTEXITCODE -ne 0) { throw 'signing failed' }
-      - name: Verify the signed manifest against the installer
-        shell: pwsh
-        env:
           BP_UPDATE_KEY_ID: ${{ vars.BP_UPDATE_KEY_ID }}
           BP_UPDATE_PUBLIC_KEY: ${{ vars.BP_UPDATE_PUBLIC_KEY }}
         run: |
           $ErrorActionPreference = 'Stop'
           $version = (Get-Content VERSION -Raw).Trim()
-          & crates/bp-update/target/release/bp-update-tool.exe verify --manifest release/update-manifest.json --key-id $env:BP_UPDATE_KEY_ID --public-key $env:BP_UPDATE_PUBLIC_KEY --installer "release/BubblePlay-Setup-$version.exe"
-          if ($LASTEXITCODE -ne 0) { throw 'verification failed' }
+          # Authenticode hook: BUBBLEPLAY_AUTHENTICODE_COMMAND is handled inside tools/build-installer.ps1, before this point.
+          ./tools/sign-update-manifest.ps1 -Tool crates/bp-update/target/release/bp-update-tool.exe -Installer "release/BubblePlay-Setup-$version.exe" `
+            -Version $version -KeyId $env:BP_UPDATE_KEY_ID -PublicKey $env:BP_UPDATE_PUBLIC_KEY -Out release/update-manifest.json
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
           name: bubbleplay-update-manifest

@@ -613,9 +613,8 @@ fn main() -> Result<()> {
         }
     };
     drop(device_key_handoff);
-    if args.mode == "serve" {
-        bubbleplay_host::input::recover_headless_cursor_support();
-    }
+    // One serving host per data folder: a second one would kick the first off the relay.
+    let _instance_lock = (args.mode == "serve").then(bubbleplay_host::instance_lock::enter_serve);
     info!(
         build = env!("CARGO_PKG_VERSION"),
         "BubblePlay host starting"

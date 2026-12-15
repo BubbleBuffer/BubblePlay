@@ -398,7 +398,7 @@
   },
   "host/src/main.rs": {
     "clippy::too_many_lines": 3,
-    "clippy::cognitive_complexity": 5,
+    "clippy::cognitive_complexity": 4,
     "clippy::unwrap_used": 16,
     "clippy::expect_used": 14,
     "clippy::let_underscore_must_use": 1

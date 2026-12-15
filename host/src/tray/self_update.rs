@@ -19,9 +19,11 @@ use std::process::{Child, Command};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use bp_update::{TrustedKey, Version};
+use bp_update::TrustedKey;
 use serde::{Deserialize, Serialize};
 
+#[path = "update_build.rs"]
+mod update_build;
 #[path = "update_fetch.rs"]
 mod update_fetch;
 #[path = "update_keys.rs"]
@@ -30,9 +32,12 @@ mod update_keys;
 mod update_menu;
 #[path = "update_pipe.rs"]
 mod update_pipe;
+#[cfg(feature = "update-test")]
+#[path = "update_test.rs"]
+mod update_test;
 
+use update_build::{keys_for, running_version, INSTALLER_ARGS};
 use update_fetch::{check_and_download, load_ready};
-use update_keys::trusted_keys;
 pub use update_menu::{decorate, UpdateMenu};
 use update_pipe::PipeCommand;
 
@@ -46,11 +51,6 @@ const FIRST_CHECK_DELAY: Duration = Duration::from_secs(90);
 const CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 const RETRY_INTERVAL: Duration = Duration::from_secs(60 * 60);
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-/// The version this build is, from the repository's VERSION file (build.rs).
-fn running_version() -> Option<Version> {
-    Version::parse(option_env!("BUBBLEPLAY_VERSION")?).ok()
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -115,7 +115,7 @@ pub(super) enum Outcome {
 
 fn spawn_installer(path: &Path) -> std::io::Result<Child> {
     Command::new(path)
-        .args(["/SILENT", "/NORESTART"])
+        .args(INSTALLER_ARGS)
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
 }
@@ -143,7 +143,7 @@ pub struct Updater {
 impl Updater {
     /// `enabled` is false in test mode and when this build has no version or no trusted key.
     pub fn new(data: &Path, enabled: bool) -> Self {
-        let mut updater = Self::with_keys(data, enabled, trusted_keys());
+        let mut updater = Self::with_keys(data, enabled, keys_for(data));
         if updater.enabled {
             updater.commands = update_pipe::start();
         }
@@ -205,6 +205,15 @@ impl Updater {
                 PipeCommand::Check => self.next_check = Some(Instant::now()),
                 PipeCommand::AutoCheck(on) => self.set_auto_check(on),
             }
+        }
+        // Nothing is on offer, so no download belongs here. A restart after an update finds the old installer still
+        // held by the setup that started it; it goes once that has ended.
+        if self.status == Status::Idle
+            && self.worker.is_none()
+            && self.held.is_none()
+            && update_fetch::has_downloads(&self.dir)
+        {
+            update_fetch::discard(&self.dir);
         }
         if let Status::Blocked(version) = &self.status {
             if !session_active {

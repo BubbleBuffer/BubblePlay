@@ -44,6 +44,18 @@ Not covered: the Authenticode signature (there is no code-signing certificate; s
 
 The rules live in `crates/bp-update` (no I/O, table-driven tests in `tests/refusals.rs`); the tray side is `host/src/tray/self_update.rs`, `update_fetch.rs` and `update_menu.rs`. The viewer-session guard is a named mutex the app holds while it views a PC (`app/rust/src/session_guard.rs`).
 
+### Tested end to end
+
+`package.yml` runs a whole update on a disposable runner (`tools/installer/test-update-ci.ps1`): it installs version A, lets the installed tray find version B on a loopback server, download and verify it, takes the click, runs the installer and checks that B runs afterwards. It also checks that a manifest signed by an unknown key, or with a wrong signature, is refused with nothing downloaded and nothing started by a click; that a setup that fails after the click (an active host session) leaves A working and the click works again; that further clicks while the installer runs start nothing; and, after the update, that the configuration, device key and pairings are as they were, autostart is as before, Apps & Features shows B and `state.json` shows no leftover update.
+
+How it differs from a release build, and why that is safe:
+
+- The runner builds the tray with the cargo feature `update-test` (`host/src/tray/update_test.rs`). That build also trusts one test key and fetches from one `http://127.0.0.1:<port>` address, both named in `test-source.json` in the update folder; it takes the installed version from `release-manifest.json` (the test packages share binaries, so the baked-in version cannot tell them apart); it accepts commands on the update pipe from any process of the same user instead of only the installed app; and it starts the installer with `/SUPPRESSMSGBOXES`. The test key is made in the job and is never the release key; the release key is never used or touched by a test.
+- The click goes through the update pipe, the same pipe the app uses. The check that the client is the installed app is the only part replaced (it has its own unit test).
+- A release build holds none of it. `tools/check-release-binaries.ps1` looks for the build's marker string in the programs of a package. `package.yml` runs it on the release ZIP (must find nothing) and on the test packages (must find it, so the check is known to work); `release.yml` runs it on the release ZIP again before anything is signed and refuses the release on a hit. The release installer carries exactly the files of that ZIP: its payload is bound to the ZIP's `release-manifest.json`.
+- `release.yml`'s sign and verify steps are one script, `tools/sign-update-manifest.ps1`, which `package.yml` runs with the test key, so that part of the release path is tested without a tag.
+- **Not covered by CI:** the UAC prompt. The runner account is already an administrator, so the elevated phase starts without a prompt. On a real PC the prompt must appear and, when declined, leave the old version as it was (`held` is released and the offer stays). That is the owner's check on the first release.
+
 ## Releasing
 
 The version lives in one place, the `VERSION` file at the repository root; the package, the host, the app and the installer all read it. Releases are never flagged as pre-releases, so `releases/latest` always points at the newest build, alphas included, and alphas update each other.

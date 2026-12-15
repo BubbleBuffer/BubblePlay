@@ -1,8 +1,10 @@
 name: Checks
 
+# One run per commit: pull requests run on the pull_request event, master on push, and a branch without a pull
+# request is started by hand (workflow_dispatch). The APK workflows only follow master push runs.
 on:
   push:
-    branches: [master, "lane/**"]
+    branches: [master]
   pull_request:
     branches: [master, "lane/**"]
   workflow_dispatch:
@@ -129,22 +131,32 @@ jobs:
       - name: bp-device-key tests, clippy and fmt
         working-directory: crates/bp-device-key
         run: |
-          cargo test --all-features
-          cargo clippy --all-targets --all-features -- -D warnings
-          cargo fmt --all -- --check
+          status=0
+          cargo test --all-features || status=1
+          cargo clippy --all-targets --all-features -- -D warnings || status=1
+          cargo fmt --all -- --check || status=1
+          exit $status
       - name: bp-update tests, clippy and fmt
+        if: ${{ !cancelled() }}
         working-directory: crates/bp-update
         run: |
-          cargo test --locked --all-features
-          cargo clippy --locked --all-targets --all-features -- -D warnings
-          cargo fmt --all -- --check
+          status=0
+          cargo test --locked --all-features || status=1
+          cargo clippy --locked --all-targets --all-features -- -D warnings || status=1
+          cargo fmt --all -- --check || status=1
+          exit $status
       - name: relay-rs tests, clippy and fmt
+        if: ${{ !cancelled() }}
         working-directory: relay-rs
         run: |
-          cargo test --locked --workspace --no-fail-fast
-          cargo clippy --locked --workspace --all-targets -- -D warnings
-          cargo fmt --all -- --check
+          # Each command runs even if an earlier one failed, so one run shows every miss.
+          status=0
+          cargo test --locked --workspace --no-fail-fast || status=1
+          cargo clippy --locked --workspace --all-targets -- -D warnings || status=1
+          cargo fmt --all -- --check || status=1
+          exit $status
       - name: Clippy ratchet (relay-rs, bp-device-key)
+        if: ${{ !cancelled() }}
         run: |
           # Both gates run even if the first fails, so one run shows every miss.
           status=0
@@ -166,10 +178,13 @@ jobs:
           fi
           worker-build --version
       - name: bp-relay-worker clippy (wasm32) and fmt
+        if: ${{ !cancelled() }}
         working-directory: relay-rs/worker
         run: |
-          cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings
-          cargo fmt --check
+          status=0
+          cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings || status=1
+          cargo fmt --check || status=1
+          exit $status
       - name: Clippy ratchet (relay worker)
         if: ${{ !cancelled() }}
         run: node tools/lint/gates.mjs clippy relay-worker
@@ -277,8 +292,10 @@ jobs:
           if (-not $client) { throw 'hung_foreground_input executable not found' }
           ./host/scripts/ci-install-secure-helper.ps1 -Exe host/target/debug/bubbleplay_secure_helper.exe -ClientExe $client
       - name: Host tests and cargo check
+        if: ${{ !cancelled() }}
         run: node tools/check.mjs host
       - name: Hung foreground input through the secure helper
+        if: ${{ !cancelled() }}
         # Drives this runner's interactive desktop, from the protected copy of the test.
         shell: pwsh
         env:
@@ -287,6 +304,7 @@ jobs:
           & $env:HUNG_FOREGROUND_TEST_EXE --nocapture
           if ($LASTEXITCODE -ne 0) { throw 'hung_foreground_input failed' }
       - name: Admin agent e2e (basic-user token)
+        if: ${{ !cancelled() }}
         # Creates a local user: runs on the hosted runner only.
         # The hosted runner account is an elevated administrator and the dev agent refuses to run
         # elevated, so `Host tests` skips these tests. Run them again as a standard user;
@@ -332,10 +350,15 @@ jobs:
           if ($LASTEXITCODE -eq 0) { net user bpe2e /delete }
           exit 0
       - name: Clippy (warnings are errors)
+        if: ${{ !cancelled() }}
         run: cargo clippy --locked --offline --manifest-path host/Cargo.toml --all-targets -- -D warnings
+      - name: Clippy with the update test feature (warnings are errors)
+        run: cargo clippy --locked --offline --manifest-path host/Cargo.toml --features update-test --bin bubbleplay_tray -- -D warnings
       - name: Rustfmt
+        if: ${{ !cancelled() }}
         run: cargo fmt --manifest-path host/Cargo.toml --all -- --check
       - name: Clippy ratchet
+        if: ${{ !cancelled() }}
         run: node tools/lint/gates.mjs clippy host -- --offline
 
   client-win:
@@ -373,22 +396,29 @@ jobs:
           path: client-win/tests/snapshots
           retention-days: 3
       - name: Client tests (unit, session contracts and UI layout snapshots)
-        if: "!inputs.update_client_snapshots"
+        if: ${{ !cancelled() && !inputs.update_client_snapshots }}
         run: cargo test --locked --offline --manifest-path client-win/Cargo.toml
       - name: Software decoder (test-machine feature)
-        if: "!inputs.update_client_snapshots"
+        if: ${{ !cancelled() && !inputs.update_client_snapshots }}
+        shell: bash
         run: |
-          cargo test --locked --offline --manifest-path client-win/Cargo.toml --lib --features soft-decode soft::
-          cargo clippy --locked --offline --manifest-path client-win/Cargo.toml --lib --features soft-decode -- -D warnings
+          status=0
+          cargo test --locked --offline --manifest-path client-win/Cargo.toml --lib --features soft-decode soft:: || status=1
+          cargo clippy --locked --offline --manifest-path client-win/Cargo.toml --lib --features soft-decode -- -D warnings || status=1
+          exit $status
       # The app core builds bubbleplay-client without the egui feature set; the egui build gets a
       # rustls provider from quinn and would hide a missing one.
       - name: App core pairing over TLS (the app's feature set)
+        if: ${{ !cancelled() }}
         run: cargo test --locked --manifest-path app/rust/Cargo.toml --test pairing_tls
       - name: Clippy (warnings are errors)
+        if: ${{ !cancelled() }}
         run: cargo clippy --locked --offline --manifest-path client-win/Cargo.toml --all-targets -- -D warnings
       - name: Clippy ratchet
+        if: ${{ !cancelled() }}
         run: node tools/lint/gates.mjs clippy client-win -- --offline
       - name: Rustfmt
+        if: ${{ !cancelled() }}
         # The frozen mock UI (src/ui, src/mock.rs, src/model.rs, tests/ui_layout.rs) predates
         # this check and is skipped: main.rs marks those modules #[rustfmt::skip] and the
         # check starts at main.rs rather than covering every target.

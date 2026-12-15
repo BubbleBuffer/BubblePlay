@@ -4,9 +4,10 @@ name: App
 # Kotlin host-API tests. Goldens are rendered here on a GitHub-hosted Linux runner, never on a developer PC.
 # The Windows side (flutter build windows, the Rust core's FFI tests) runs on the developer's PC.
 
+# One run per commit: pull requests on pull_request, master on push, a branch without a pull request by hand.
 on:
   push:
-    branches: [master, "lane/**"]
+    branches: [master]
     paths:
       - "app/**"
       - "android/app/src/main/java/de/bubblebuffer/bubbleplay/keys/**"

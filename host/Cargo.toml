@@ -86,6 +86,11 @@ bp-update = { path = "../crates/bp-update", features = ["testing"] }
 bp-relay-server = { path = "../relay-rs/server" }
 tokio = { version = "1", features = ["net", "rt-multi-thread"] }
 
+# Only the update end-to-end job on a throwaway runner builds this: the tray then trusts a test key and a loopback
+# source. A release build never has it (package.yml and release.yml check the binaries for its marker).
+[features]
+update-test = []
+
 [[bin]]
 name = "bubbleplay-logs"
 path = "src/bin/bubbleplay_logs.rs"
