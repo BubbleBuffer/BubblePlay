@@ -1,4 +1,5 @@
 //! Shared host runtime. Binaries use these modules instead of recompiling them.
+pub mod access_prompt;
 pub mod activity;
 pub mod admin_agent;
 pub mod admin_mode;
