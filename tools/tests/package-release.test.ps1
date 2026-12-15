@@ -111,7 +111,7 @@ try {
     Expect-Failure { & $Builder @parameters -PublicRelease } 'requires.*LicensePath'
     $parameters.LicensePath = Join-Path $docs 'license'
     $public = & $Builder @parameters -PublicRelease
-    Assert ($public.entries -eq 15) 'Explicit supplied license is included for public release intent.'
+    Assert ($public.entries -eq 16) 'Explicit supplied license is included for public release intent.'
     $count++
 
     $parameters.OutputDir = Join-Path $fixture 'hash-mismatch'
