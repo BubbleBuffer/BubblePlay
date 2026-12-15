@@ -220,41 +220,4 @@ void main() {
     await tester.pump();
     expect(stream.follows, [true, false]);
   });
-
-  testWidgets('a pressed pointer keeps the zoomed view still; the follow catches up on release',
-      (tester) async {
-    final stream = RecordingStream()..texture = 3;
-    await pumpApp(
-      tester,
-      contractState('session', (state) {
-        final session = (state['session'] as Map).cast<String, Object?>();
-        (session['stats'] as Map)['resolution'] = '1600x900';
-        session['crop'] = null;
-        session['mode'] = 'Work';
-      }),
-      stream: stream,
-    );
-    await tester.pump(const Duration(milliseconds: 600));
-    final mouse = TestPointer(1, PointerDeviceKind.mouse);
-    await tester.sendEventToBinding(mouse.hover(const Offset(500, 360)));
-    for (var i = 0; i < 10; i++) {
-      await tester.sendEventToBinding(mouse.scroll(const Offset(0, -100)));
-    }
-    await tester.pump();
-    await tester.pump();
-    final before = stream.rects.last[0];
-
-    await tester.sendEventToBinding(mouse.down(const Offset(500, 360)));
-    stream.cursors.add(const Offset(0.9, 0.5));
-    await tester.idle();
-    await tester.pump();
-    await tester.pump();
-    expect(stream.rects.last[0], closeTo(before, 0.5), reason: 'pressed: the view stays put');
-
-    await tester.sendEventToBinding(mouse.up());
-    await tester.idle();
-    await tester.pump();
-    await tester.pump();
-    expect(stream.rects.last[0], closeTo(-1000, 1), reason: 'released: the view follows again');
-  });
 }

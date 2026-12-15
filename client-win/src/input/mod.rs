@@ -116,6 +116,7 @@ impl SessionInput {
     fn clear_pending(&mut self) {
         self.held.clear();
         self.buttons = 0;
+        self.link.cursor_feed().hold(false);
         self.motion = [0; 4];
         self.absolute = None;
     }
@@ -606,11 +607,7 @@ impl InputCapture for SessionInput {
                     msg,
                     WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN
                 );
-                if down {
-                    self.buttons |= bit;
-                } else {
-                    self.buttons &= !bit;
-                }
+                self.buttons = if down { self.buttons | bit } else { self.buttons & !bit };
                 if self.state.mode == Mode::Work {
                     self.absolute = None;
                     self.motion[0] = 0;
@@ -621,6 +618,7 @@ impl InputCapture for SessionInput {
                 } else {
                     self.send(protocol::buttons(self.buttons).to_vec());
                 }
+                self.link.cursor_feed().hold(self.buttons != 0);
                 if self.buttons == 0 {
                     unsafe {
                         let _ = ReleaseCapture();

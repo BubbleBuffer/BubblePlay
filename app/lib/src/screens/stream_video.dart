@@ -81,10 +81,6 @@ class _StreamVideoState extends State<StreamVideo> {
   Offset? _at;
   bool _moveQueued = false;
 
-  /// Pointers that are pressed. The view stands still meanwhile: a press that ends where the pointer
-  /// now maps (not where it began) would turn a click into a drag.
-  final Set<int> _pressed = {};
-
   @override
   void initState() {
     super.initState();
@@ -139,7 +135,7 @@ class _StreamVideoState extends State<StreamVideo> {
   /// A cursor sample: keeps the newest and moves the view once, at the start of the next frame.
   void _cursorAt(Offset at) {
     _at = at;
-    if (_moveQueued || !_following || _pressed.isNotEmpty) return;
+    if (_moveQueued || !_following) return;
     _moveQueued = true;
     WidgetsBinding.instance.scheduleFrameCallback((_) {
       _moveQueued = false;
@@ -147,17 +143,12 @@ class _StreamVideoState extends State<StreamVideo> {
     });
   }
 
-  void _release(PointerEvent event) {
-    if (!_pressed.remove(event.pointer) || _pressed.isNotEmpty || _at == null) return;
-    _cursorAt(_at!);
-  }
-
   void _follow() {
     final at = _at;
     final zoom = widget.zoom;
     final area = mounted ? context.size : null;
     final picture = _box.currentContext?.size;
-    if (!_following || _pressed.isNotEmpty || at == null || zoom == null || area == null || picture == null) return;
+    if (!_following || at == null || zoom == null || area == null || picture == null) return;
     zoom.centerOn(at, area, picture);
   }
 
@@ -329,9 +320,6 @@ class _StreamVideoState extends State<StreamVideo> {
     if (zoom == null) return picture;
     return Listener(
       behavior: HitTestBehavior.translucent,
-      onPointerDown: (e) => _pressed.add(e.pointer),
-      onPointerUp: _release,
-      onPointerCancel: _release,
       onPointerSignal: _wheel,
       child: ClipRect(
         child: ListenableBuilder(
