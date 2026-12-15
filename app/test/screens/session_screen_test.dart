@@ -225,6 +225,55 @@ void main() {
       expect(describeFileError('drop-stale-view'), 'The PC view changed. Drop the files again at the new spot.');
     });
 
+    testWidgets('a large drop shows the web viewer card with Cancel, then Dismiss', (tester) async {
+      Object? drop(String phase, bool terminal, {int bytes = 1048576}) => contractState('session', (snapshot) {
+            final files = (snapshot['session']! as Map<String, Object?>)['files']! as Map<String, Object?>;
+            files['drag'] = null;
+            files['drop_progress'] = {
+              'phase': phase,
+              'terminal': terminal,
+              'count': 2,
+              'bytes': bytes,
+              'total': 12582912,
+              'error': null,
+            };
+          });
+      final app = await pumpApp(tester, drop('Sending', false));
+      expect(find.text('Sending files to PC\u2026 8%'), findsOneWidget);
+      expect(find.text('2 files \u00b7 1.0 MB of 12 MB'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      app.channel.push(drop('Done', true, bytes: 12582912));
+      await tester.pump();
+      expect(find.text('Dropped on PC'), findsOneWidget);
+      expect(find.text('2 files \u00b7 12 MB'), findsOneWidget);
+      await tester.tap(find.text('Dismiss'));
+      await tester.pump();
+      expect(app.actions, [
+        {'Files': 'CancelDrop'},
+        {'Files': 'DismissDrop'},
+      ]);
+    });
+
+    testWidgets('files dragged over the window show the veil in the web viewer words, over the card', (tester) async {
+      Object? drag(String mode, int count) => contractState('session', (snapshot) {
+            final files = (snapshot['session']! as Map<String, Object?>)['files']! as Map<String, Object?>;
+            files['drag'] = {'mode': mode, 'count': count, 'x': 200.0, 'y': 100.0};
+          });
+      final app = await pumpApp(tester, drag('Save', 3));
+      expect(find.text('Drop to send to the PC'), findsOneWidget);
+      expect(find.text(r'Saved in Downloads\BubblePlay.'), findsOneWidget);
+      // The card of the drop in the fixture waits until the veil is gone.
+      expect(find.text('Cancel'), findsNothing);
+      app.channel.push(drag('Drop', 1));
+      await tester.pump();
+      expect(find.text('Drop on PC here'), findsOneWidget);
+      expect(find.text('1 file \u00b7 Release to send to this spot.'), findsOneWidget);
+      app.channel.push(drag('Blocked', 1));
+      await tester.pump();
+      expect(find.text("Can't drop here yet"), findsOneWidget);
+      expect(find.text('Wait for the PC stream to be ready, then drop again.'), findsOneWidget);
+    });
+
     testWidgets('at phone width and large text every strip control is reachable by touch and keyboard', (tester) async {
       tester.platformDispatcher.textScaleFactorTestValue = 2.0;
       addTearDown(tester.platformDispatcher.clearAllTestValues);

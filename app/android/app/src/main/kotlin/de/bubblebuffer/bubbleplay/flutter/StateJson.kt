@@ -114,6 +114,8 @@ internal object StateJson {
             "status" to null,
             "offer" to null,
             "rows" to JSONArray(),
+            "drag" to null,
+            "drop_progress" to null,
         ),
         "captured" to false,
         "link" to "Live",

@@ -9,7 +9,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use bubbleplay_client::model::files::{
-    FileDirection, FileOffer, FilePurpose, FileRow, FileState, FilesState,
+    DragMode, DragVeil, DropPhase, DropProgress, FileDirection, FileOffer, FilePurpose, FileRow,
+    FileState, FilesState,
 };
 use bubbleplay_client::model::session_parts::{CursorAt, SharpCrop};
 use bubbleplay_client::model::*;
@@ -406,6 +407,20 @@ fn states() -> BTreeMap<&'static str, AppState> {
                     purpose: FilePurpose::Save,
                 },
             ],
+            drag: Some(DragVeil {
+                mode: DragMode::Drop,
+                count: 2,
+                x: 120.5,
+                y: 64.5,
+            }),
+            drop_progress: Some(DropProgress {
+                phase: DropPhase::Sending,
+                terminal: false,
+                count: 2,
+                bytes: 1_048_576,
+                total: 12_582_912,
+                error: None,
+            }),
         },
         captured: true,
         link: Link::Reconnecting {
@@ -596,6 +611,8 @@ fn actions() -> BTreeMap<&'static str, Action> {
     put("files_dismiss_offer", Action::Files(FileAction::DismissOffer));
     put("files_cancel", Action::Files(FileAction::Cancel { id: 1 }));
     put("files_dismiss", Action::Files(FileAction::Dismiss { id: 2 }));
+    put("files_cancel_drop", Action::Files(FileAction::CancelDrop));
+    put("files_dismiss_drop", Action::Files(FileAction::DismissDrop));
     put("disconnect", Action::Disconnect);
     map
 }

@@ -3,8 +3,9 @@
 //! drop point is mapped over the picture exactly like the pointer, so the PC drops the files where
 //! the person let go.
 
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use windows::core::{implement, Ref, Result};
 use windows::Win32::Foundation::{HANDLE, HWND, POINT, POINTL};
@@ -18,30 +19,38 @@ use windows::Win32::System::Ole::{
     RevokeDragDrop, CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_NONE,
 };
 use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
-use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT,
-};
 use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
-use windows::Win32::UI::WindowsAndMessaging::WM_KEYDOWN;
-use windows::Win32::Foundation::{LPARAM, WPARAM};
 
+use super::paste_image::{clipboard_has_image, clipboard_image, ClipboardImage};
 use super::player::StreamSession;
 use crate::input::geometry::{inside, on_chrome, video_content};
-use crate::input::protocol;
-use crate::net::DropPoint;
+use crate::input::paste::PasteTake;
+use crate::input::{protocol, Mode};
+use crate::model::files::{DragMode, DragVeil};
+use crate::net::{DropPoint, FileHub, RemoteClipboard};
 
-/// Whether files dropped at a client point (physical pixels) would be taken.
-pub type Ready = Box<dyn Fn(f64, f64) -> bool>;
-/// Files dropped at a client point.
-pub type Dropped = Box<dyn Fn(Vec<PathBuf>, f64, f64)>;
+/// What is dragged over the window: how many items (folders too) and a MIME hint for each.
+pub struct Drag {
+    pub count: u32,
+    pub types: Vec<String>,
+}
+
+/// What the window does with files dragged over it. Platform thread only.
+pub struct DropHooks {
+    /// Files are over a client point (physical pixels): whether they would be taken there.
+    pub over: Box<dyn Fn(&Drag, f64, f64) -> bool>,
+    /// The drag left the window, or ended in a drop.
+    pub leave: Box<dyn Fn()>,
+    /// Files were let go at a client point: whether they were taken.
+    pub dropped: Box<dyn Fn(Vec<PathBuf>, f64, f64) -> bool>,
+}
 
 #[implement(IDropTarget)]
 struct Target {
     hwnd: HWND,
-    ready: Ready,
-    dropped: Dropped,
-    /// What is being dragged over the window carries files.
-    files: Cell<bool>,
+    hooks: DropHooks,
+    /// What is being dragged over the window, when it is files.
+    drag: RefCell<Option<Drag>>,
 }
 
 impl Target {
@@ -54,12 +63,11 @@ impl Target {
         (f64::from(point.x), f64::from(point.y))
     }
 
-    fn effect(&self, pt: &POINTL, files: bool) -> DROPEFFECT {
+    fn effect(&self, pt: &POINTL) -> DROPEFFECT {
         let (x, y) = self.client(pt);
-        if files && (self.ready)(x, y) {
-            DROPEFFECT_COPY
-        } else {
-            DROPEFFECT_NONE
+        match self.drag.borrow().as_ref() {
+            Some(drag) if (self.hooks.over)(drag, x, y) => DROPEFFECT_COPY,
+            _ => DROPEFFECT_NONE,
         }
     }
 }
@@ -72,11 +80,11 @@ impl IDropTarget_Impl for Target_Impl {
         pt: &POINTL,
         effect: *mut DROPEFFECT,
     ) -> Result<()> {
-        let files = pdataobj.as_ref().is_some_and(has_files);
-        self.files.set(files);
+        let paths = pdataobj.as_ref().map(dropped_paths).unwrap_or_default();
+        *self.drag.borrow_mut() = (!paths.is_empty()).then(|| drag_of(&paths));
         if !effect.is_null() {
             // SAFETY: OLE passes a valid effect pointer.
-            unsafe { *effect = self.effect(pt, files) };
+            unsafe { *effect = self.effect(pt) };
         }
         Ok(())
     }
@@ -89,12 +97,14 @@ impl IDropTarget_Impl for Target_Impl {
     ) -> Result<()> {
         if !effect.is_null() {
             // SAFETY: OLE passes a valid effect pointer.
-            unsafe { *effect = self.effect(pt, self.files.get()) };
+            unsafe { *effect = self.effect(pt) };
         }
         Ok(())
     }
 
     fn DragLeave(&self) -> Result<()> {
+        *self.drag.borrow_mut() = None;
+        (self.hooks.leave)();
         Ok(())
     }
 
@@ -107,10 +117,9 @@ impl IDropTarget_Impl for Target_Impl {
     ) -> Result<()> {
         let paths = pdataobj.as_ref().map(dropped_paths).unwrap_or_default();
         let (x, y) = self.client(pt);
-        let taken = !paths.is_empty() && (self.ready)(x, y);
-        if taken {
-            (self.dropped)(paths, x, y);
-        }
+        *self.drag.borrow_mut() = None;
+        (self.hooks.leave)();
+        let taken = !paths.is_empty() && (self.hooks.dropped)(paths, x, y);
         if !effect.is_null() {
             // SAFETY: OLE passes a valid effect pointer.
             unsafe { *effect = if taken { DROPEFFECT_COPY } else { DROPEFFECT_NONE } };
@@ -127,12 +136,6 @@ fn format() -> FORMATETC {
         lindex: -1,
         tymed: TYMED_HGLOBAL.0 as u32,
     }
-}
-
-fn has_files(data: &IDataObject) -> bool {
-    let format = format();
-    // SAFETY: `format` outlives the call.
-    unsafe { data.QueryGetData(&format) }.is_ok()
 }
 
 /// The paths of a file list (CF_HDROP).
@@ -194,8 +197,8 @@ pub struct FileDropTarget(HWND);
 
 impl FileDropTarget {
     /// Makes `hwnd` take dropped files. Platform thread only.
-    pub fn register(hwnd: HWND, ready: Ready, dropped: Dropped) -> Result<Self> {
-        let target: IDropTarget = Target { hwnd, ready, dropped, files: Cell::new(false) }.into();
+    pub fn register(hwnd: HWND, hooks: DropHooks) -> Result<Self> {
+        let target: IDropTarget = Target { hwnd, hooks, drag: RefCell::new(None) }.into();
         // SAFETY: the thread is the window's own; OLE keeps its own reference to the target.
         unsafe {
             OleInitialize(None)?;
@@ -212,58 +215,147 @@ impl Drop for FileDropTarget {
     }
 }
 
-impl StreamSession {
-    /// Whether the PC takes files now: the capability, no secure desktop, input ready.
-    pub fn files_ready(&self) -> bool {
-        self.handles.controls.live().files().ready()
+/// A MIME hint for a dragged file, as a browser would give it; folders and the unknown get none.
+fn mime_of(path: &std::path::Path) -> &'static str {
+    let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    match extension.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "txt" => "text/plain",
+        "html" | "htm" => "text/html",
+        "csv" => "text/csv",
+        "json" => "application/json",
+        "pdf" => "application/pdf",
+        "zip" => "application/zip",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "mp4" => "video/mp4",
+        _ => "",
     }
+}
 
+/// What a drag of these paths shows: every item is counted, folders included.
+fn drag_of(paths: &[PathBuf]) -> Drag {
+    let types = paths
+        .iter()
+        .map(|path| if path.is_dir() { "" } else { mime_of(path) }.to_owned())
+        .collect();
+    Drag { count: paths.len() as u32, types }
+}
+
+/// Where files let go at a client point end up.
+pub enum DropSpot {
+    /// The PC's Downloads: outside the picture, in Game mode, or when the host takes no drops.
+    Save,
+    Drop(DropPoint),
+    /// Over the picture while it is changing (no frame yet, a new monitor, a view settling).
+    NotReady,
+}
+
+impl StreamSession {
     /// The spot on the PC's screen of a client point (physical pixels), the way the pointer maps
     /// it: over the picture, never over the app's own chrome, bound to the picture shown and the
-    /// zoom view it was made with. None when the point is not on the PC's screen or the view is
-    /// changing.
-    pub fn drop_point(&self, x: f64, y: f64) -> Option<DropPoint> {
-        let viewport = self.video_rect?;
-        if !inside(viewport, x, y) || on_chrome(self.capture.chrome(), x, y) {
-            return None;
+    /// zoom view it was made with.
+    pub fn drop_spot(&self, x: f64, y: f64) -> DropSpot {
+        let Some(viewport) = self.video_rect else { return DropSpot::Save };
+        if !inside(viewport, x, y)
+            || on_chrome(self.capture.chrome(), x, y)
+            || self.handles.input.desired_mode() == Mode::Game
+        {
+            return DropSpot::Save;
         }
         let size = self.input_link.snapshot();
-        let picture = video_content(viewport, size.width, size.height)?;
-        let (px, py) = protocol::absolute_point(picture, x, y)?;
+        let Some((px, py)) = video_content(viewport, size.width, size.height)
+            .and_then(|picture| protocol::absolute_point(picture, x, y))
+        else {
+            return DropSpot::NotReady;
+        };
         let generation = self.presented_generation();
-        let viewport_revision = self.handles.controls.drop_view(generation)?;
-        (generation > 0).then_some(DropPoint { x: px, y: py, generation, viewport_revision })
+        match self.handles.controls.drop_view(generation) {
+            Some(viewport_revision) if generation > 0 => {
+                DropSpot::Drop(DropPoint { x: px, y: py, generation, viewport_revision })
+            }
+            _ => DropSpot::NotReady,
+        }
+    }
+
+    /// Files are dragged over a client point: shows the veil the web viewer shows and tells the
+    /// host where, and whether a drop would be taken. Without file transfer nothing shows.
+    pub fn drag_over(&self, drag: &Drag, x: f64, y: f64) -> bool {
+        let files = self.handles.controls.live().files();
+        if !files.ready() {
+            files.set_drag(None);
+            files.hover(None);
+            return false;
+        }
+        let (mode, spot) = match self.drop_spot(x, y) {
+            DropSpot::Drop(at) if files.drop_capable() => (DragMode::Drop, Some(at)),
+            DropSpot::NotReady => (DragMode::Blocked, None),
+            _ => (DragMode::Save, None),
+        };
+        files.hover(spot.map(|at| (at, drag.types.as_slice())));
+        let veil = DragVeil { mode, count: drag.count, x: x as f32, y: y as f32 };
+        files.set_drag(Some(veil));
+        mode != DragMode::Blocked
+    }
+
+    /// The drag left or ended: the veil goes and the host is told to stop showing the spot.
+    pub fn drag_end(&self) {
+        let files = self.handles.controls.live().files();
+        files.set_drag(None);
+        files.hover(None);
     }
 
     /// Files let go at a client point: dropped there when the host takes drops, otherwise saved
-    /// in its Downloads.
-    pub fn drop_files(&self, paths: Vec<PathBuf>, x: f64, y: f64) {
+    /// in its Downloads. Folders are left out. Returns whether they were taken.
+    pub fn drop_files(&self, paths: Vec<PathBuf>, x: f64, y: f64) -> bool {
         let files = self.handles.controls.live().files();
-        files.drop_files(paths, self.drop_point(x, y));
-    }
-
-    /// A plain Ctrl+V (the first press, not a repeat) while the remote PC has the keyboard and
-    /// the local clipboard holds files: sends them to the PC (it saves and pastes them) and tells
-    /// the caller to keep the key from the PC. Any other key press, and Ctrl+V with no files on
-    /// the clipboard, is not taken and goes to the PC as always.
-    pub fn take_paste(&self, msg: u32, wparam: WPARAM, lparam: LPARAM) -> bool {
-        let first_press = msg == WM_KEYDOWN && wparam.0 == 0x56 && lparam.0 & (1 << 30) == 0;
-        // SAFETY: only reads the keyboard state of the calling thread.
-        let plain = |key: VIRTUAL_KEY| unsafe { GetKeyState(i32::from(key.0)) } < 0;
-        let chord = plain(VK_CONTROL) && !plain(VK_MENU) && !plain(VK_SHIFT);
-        if !(first_press && chord && self.captured() && self.files_ready() && clipboard_has_files()) {
+        if !files.ready() {
             return false;
         }
-        let paths = clipboard_files();
-        let taken = !paths.is_empty();
-        if taken {
-            self.paste_files(paths);
+        match self.drop_spot(x, y) {
+            DropSpot::Save => files.drop_files(paths, None),
+            DropSpot::Drop(at) => files.drop_files(paths, Some(at)),
+            DropSpot::NotReady => {
+                files.reject_drop(paths, "drop-not-ready");
+                return false;
+            }
         }
-        taken
+        true
     }
+}
 
-    /// Files taken from the local clipboard by Ctrl+V: the PC saves and pastes them.
-    pub fn paste_files(&self, paths: Vec<PathBuf>) {
-        self.handles.controls.live().files().paste_files(paths);
-    }
+/// Ctrl+V: files on the local clipboard go to the PC (it saves and pastes them), else an image
+/// does (named like the web viewer names one). An image the PC itself sent stays out: the PC
+/// pastes its own clipboard. Called at the key press, so it only looks and starts the work.
+pub fn paste_taker(files: FileHub, clipboard: RemoteClipboard) -> PasteTake {
+    Arc::new(move || {
+        if !files.ready() {
+            return false;
+        }
+        if clipboard_has_files() {
+            let paths = clipboard_files();
+            let taken = !paths.is_empty();
+            if taken {
+                files.paste_files(paths);
+            }
+            return taken;
+        }
+        if !clipboard_has_image() {
+            return false;
+        }
+        let Some(image) = clipboard_image() else { return false };
+        if matches!(&image, ClipboardImage::Png(png) if clipboard.is_pcs_image(png)) {
+            return false;
+        }
+        let files = files.clone();
+        std::thread::spawn(move || {
+            if let Some(png) = image.into_png() {
+                files.paste_image(&png);
+            }
+        });
+        true
+    })
 }

@@ -1,3 +1,4 @@
+import 'files_drop.dart';
 import 'json_util.dart';
 
 /// Which way a file goes.
@@ -155,12 +156,16 @@ class FilesState {
     this.status,
     this.offer,
     this.rows = const <FileRow>[],
+    this.drag,
+    this.dropProgress,
   });
 
   factory FilesState.fromJson(Object? json) {
     if (json == null) return const FilesState();
     final map = jsonMap(json);
     final offer = map['offer'];
+    final drag = map['drag'];
+    final progress = map['drop_progress'];
     return FilesState(
       capable: jsonBoolOr(map['capable'], false),
       available: jsonBoolOr(map['available'], false),
@@ -169,6 +174,8 @@ class FilesState {
       rows: map['rows'] == null
           ? const <FileRow>[]
           : jsonListOf(map['rows'], FileRow.fromJson),
+      drag: drag == null ? null : DragVeil.fromJson(drag),
+      dropProgress: progress == null ? null : DropProgress.fromJson(progress),
     );
   }
 
@@ -183,6 +190,12 @@ class FilesState {
   final FileOffer? offer;
   final List<FileRow> rows;
 
+  /// Files are being dragged over the window.
+  final DragVeil? drag;
+
+  /// A large drop is on its way or just ended.
+  final DropProgress? dropProgress;
+
   /// A transfer is running or the PC offers files: the button asks for attention.
   bool get attention => offer != null || rows.any((row) => !row.state.finished);
 
@@ -192,6 +205,8 @@ class FilesState {
         'status': status,
         'offer': offer?.toJson(),
         'rows': [for (final row in rows) row.toJson()],
+        'drag': drag?.toJson(),
+        'drop_progress': dropProgress?.toJson(),
       };
 }
 
@@ -214,6 +229,10 @@ sealed class FileAction {
         return CancelFile(jsonInt(jsonField(jsonMap(variant.value), 'id')));
       case 'Dismiss':
         return DismissFile(jsonInt(jsonField(jsonMap(variant.value), 'id')));
+      case 'CancelDrop':
+        return const CancelDrop();
+      case 'DismissDrop':
+        return const DismissDrop();
     }
     throw FormatException('Unknown FileAction variant: ${variant.name}');
   }
@@ -271,6 +290,22 @@ class DismissFile extends FileAction {
   Object? toJson() => <String, Object?>{
         'Dismiss': <String, Object?>{'id': id},
       };
+}
+
+/// Stop the large drop that is running.
+class CancelDrop extends FileAction {
+  const CancelDrop();
+
+  @override
+  Object? toJson() => 'CancelDrop';
+}
+
+/// Hide the card of the large drop that ended.
+class DismissDrop extends FileAction {
+  const DismissDrop();
+
+  @override
+  Object? toJson() => 'DismissDrop';
 }
 
 /// The panel's wording of a transfer's error code: the web viewer's `describeFileError`.
