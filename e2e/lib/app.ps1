@@ -37,7 +37,7 @@ function Invoke-Bb([string[]]$BbArgs, [switch]$AllowFail) {
 # Runs a journey file after replacing {{NAME}} with the values given. Screenshots and the report go to the out folder.
 function Invoke-Journey([string]$File, [hashtable]$Vars = @{}, [string]$OutDir, [int]$ExpectTimeoutMs = 8000) {
   $name = [IO.Path]::GetFileNameWithoutExtension($File)
-  $text = [IO.File]::ReadAllText($File)
+  $text = [IO.File]::ReadAllText($File).Replace("`r`n", "`n")
   foreach ($k in $Vars.Keys) { $text = $text.Replace("{{$k}}", [string]$Vars[$k]) }
   $run = Join-Path $OutDir 'journeys-run'
   New-Item -ItemType Directory -Force $run | Out-Null

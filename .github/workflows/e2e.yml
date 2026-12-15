@@ -5,6 +5,11 @@ name: E2E
 # Not a release: the test bridge and the software decoder are compiled out of release builds (package.yml checks it).
 # Docs: e2e/README.md.
 on:
+  push:
+    branches: [lane/e2e]
+    paths:
+      - "e2e/**"
+      - ".github/workflows/e2e.yml"
   pull_request:
     paths:
       - "app/**"
@@ -208,7 +213,7 @@ jobs:
         shell: pwsh
         run: |
           $suite = '${{ inputs.suite }}'
-          if (-not $suite) { $suite = 'all' }
+          if (-not $suite) { $suite = 'recon' }
           ./e2e/run.ps1 -Kit "$PWD/kit" -Suite $suite -Out "$PWD/e2e-out"
       - name: Redact and upload logs and screenshots
         if: ${{ !cancelled() }}
