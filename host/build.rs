@@ -6,6 +6,11 @@
 //!
 //! once on this machine (needs Visual Studio's `lib.exe` and the NVIDIA display driver).
 fn main() {
+    // The release version (VERSION at the repository root) the tray's updater compares releases with.
+    println!("cargo:rerun-if-changed=../VERSION");
+    if let Ok(version) = std::fs::read_to_string("../VERSION") {
+        println!("cargo:rustc-env=BUBBLEPLAY_VERSION={}", version.trim());
+    }
     println!("cargo:rerun-if-env-changed=NVIDIA_VIDEO_CODEC_SDK_PATH");
     println!("cargo:rerun-if-changed=../branding/out/bubbleplay.ico");
     println!("cargo:rerun-if-changed=../branding/out/bubbleplay-tray.ico");

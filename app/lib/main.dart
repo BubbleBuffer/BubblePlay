@@ -22,6 +22,7 @@ import 'src/platform/key_files.dart';
 import 'src/session/monitor_previews.dart';
 import 'src/session/monitor_previews_windows.dart';
 import 'src/session/stream_channel.dart';
+import 'src/update/file_update_channel.dart';
 import 'src/last_used_store.dart';
 import 'src/presence/presence_lifecycle.dart';
 import 'src/presence/presence_service.dart';
@@ -78,6 +79,7 @@ Future<void> _start(List<String> args) async {
         previews: isWindows ? const RustMonitorPreviews() : const NoMonitorPreviews(),
         theme: ValueNotifier<Brightness?>(null),
         devices: devicesChannel == null ? null : DevicesController(devicesChannel),
+        updates: FileUpdateChannel.tryCreate(),
         initialSection: section,
         feedback: FeedbackServices(
           outbox: outbox,

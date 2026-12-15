@@ -157,6 +157,27 @@ try {
     Assert ((Get-FileHash (Join-Path $data 'host.json')).Hash -eq $configHash) 'A failed upgrade changed the relay configuration.'
     Done
 
+    Step 'S2b a staged file changed between the copy and the administrator prompt is refused'
+    # The hook only exists on this runner (Test-CiElevatedParent): it changes one staged file after the copy was
+    # hashed. A staged script and a staged program are each tried; with the check gone the upgrade would go through.
+    foreach ($tampered in 'setup-user.ps1', 'bubbleplay-host.exe') {
+        $env:BUBBLEPLAY_SETUP_CI_TAMPER = $tampered
+        try { $code = Invoke-Installer $InstallerV2 @() '' } finally { Remove-Item Env:\BUBBLEPLAY_SETUP_CI_TAMPER -ErrorAction SilentlyContinue }
+        Assert ($code -ne 0) "An upgrade whose staged $tampered changed after the copy must fail."
+        Assert (Test-SameTree $before (Get-TreeHashes $bp)) "A changed staged $tampered still changed the installed files."
+        Assert-Installed $VersionV1 'installer'
+        Assert (-not (Test-Path -LiteralPath (Join-Path $bp 'install-incomplete.json'))) 'A refused staged package left the incomplete marker.'
+    }
+    Done
+
+    Step 'S2c an active session stops the upgrade after the prompt, before anything is stopped or changed'
+    $session = New-Object Threading.Mutex($false, 'Local\BubblePlay.App.ViewerSession')
+    try { $code = Invoke-Installer $InstallerV2 @() '' } finally { $session.Dispose() }
+    Assert ($code -ne 0) 'An upgrade during an active session must stop.'
+    Assert (Test-SameTree $before (Get-TreeHashes $bp)) 'An upgrade during a session changed the installed files.'
+    Assert-Installed $VersionV1 'installer'
+    Done
+
     Step 'S3 upgrade keeps configuration, keys and pairings'
     Assert ((Invoke-Installer $InstallerV2 @() '') -eq 0) 'Upgrade failed.'
     Assert-Installed $VersionV2 'installer'

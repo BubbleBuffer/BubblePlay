@@ -15,7 +15,7 @@ dependencies:
   bb_ui:
     git:
       url: https://github.com/BubbleBuffer/bb-ui.git
-      ref: v0.15.3
+      ref: v0.16.1
       path: packages/bb_ui
   # Live-test bridge: started only in debug and profile builds (lib/main.dart), never in release.
   bb_agent:
@@ -34,7 +34,7 @@ dev_dependencies:
   bb_ui_testing:
     git:
       url: https://github.com/BubbleBuffer/bb-ui.git
-      ref: v0.15.3
+      ref: v0.16.1
       path: packages/bb_ui_testing
   pigeon: ^29.0.13
 

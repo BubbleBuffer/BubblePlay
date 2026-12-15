@@ -168,6 +168,9 @@ struct State {
     auto_copy: bool,
     receiver: Reassembly,
     pending: Option<Content>,
+    /// The PNG last written to this computer's clipboard, for Ctrl+V to tell the PC's own image
+    /// from one copied here.
+    latest_png: Option<Vec<u8>>,
     /// Counts what was received, so a write that finishes late cannot clear a newer copy.
     version: u64,
     wake: Option<Wake>,
@@ -181,6 +184,7 @@ impl Default for State {
             auto_copy: true,
             receiver: Reassembly::default(),
             pending: None,
+            latest_png: None,
             version: 0,
             wake: None,
         }
@@ -229,6 +233,13 @@ impl RemoteClipboard {
         if on {
             self.write_if_in_front();
         }
+    }
+
+    /// `png` is the image the PC sent last, already on this clipboard and not replaced by a newer
+    /// copy waiting: Ctrl+V should paste the PC's own clipboard instead of sending it back.
+    pub fn is_pcs_image(&self, png: &[u8]) -> bool {
+        let state = self.state();
+        state.pending.is_none() && state.latest_png.as_deref() == Some(png)
     }
 
     /// Whether a clipboard from the PC waits for the button.
@@ -317,7 +328,10 @@ impl RemoteClipboard {
         self.update(|state| {
             let done = state.version == version && state.pending.is_some();
             if done {
-                state.pending = None;
+                state.latest_png = match state.pending.take() {
+                    Some(Content::Png(data)) => Some(data),
+                    _ => None,
+                };
             }
             (done, done)
         })
@@ -326,6 +340,7 @@ impl RemoteClipboard {
 
 fn clear(state: &mut State) {
     state.pending = None;
+    state.latest_png = None;
     state.version += 1;
     state.receiver.reset();
 }

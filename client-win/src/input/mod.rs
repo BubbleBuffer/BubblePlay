@@ -7,28 +7,20 @@ mod hotkeys;
 mod keyboard_lock;
 pub mod prefs;
 pub mod keyboard;
+pub mod paste;
 #[cfg(test)]
 mod live_tests;
 pub mod protocol;
 mod state;
 
-use crate::{
-    net::InputLink,
-    surface::{InputCapture, Rect},
-};
+use crate::{net::InputLink, surface::{InputCapture, Rect}};
 use chords::{Chords, Escape};
 use hook::{KeyEvent, KeyboardHook};
 use state::CaptureState;
 use geometry::{client_point, cursor_on_chrome, inside, on_chrome, video_content};
 use prefs::{InputPrefs, WheelScale};
 pub use state::{CaptureSnapshot, CaptureStatus, Mode};
-use std::{
-    collections::BTreeSet,
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc,
-    },
-};
+use std::{collections::BTreeSet, sync::{atomic::{AtomicBool, Ordering}, Arc}};
 use windows::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::Gdi::{ClientToScreen, ScreenToClient},
@@ -66,6 +58,7 @@ pub struct SessionInput {
     hotkey_window: Option<usize>,
     prefs: InputPrefs,
     wheel: WheelScale,
+    paste: paste::PasteGate,
 }
 
 impl SessionInput {
@@ -102,6 +95,7 @@ impl SessionInput {
             hotkey_window: None,
             prefs: InputPrefs::default(),
             wheel: WheelScale::default(),
+            paste: Default::default(),
         }
     }
     /// Reads the viewer settings from `prefs` while it runs.
@@ -122,6 +116,7 @@ impl SessionInput {
     fn clear_pending(&mut self) {
         self.held.clear();
         self.buttons = 0;
+        self.link.cursor_feed().hold(false);
         self.motion = [0; 4];
         self.absolute = None;
     }
@@ -271,7 +266,9 @@ impl SessionInput {
         }
         if self.state.captured() {
             for key in decision.forward {
-                self.forward_key(key);
+                if !self.paste.takes(key) {
+                    self.forward_key(key);
+                }
             }
         }
         decision.consumed || self.state.captured()
@@ -610,11 +607,7 @@ impl InputCapture for SessionInput {
                     msg,
                     WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN
                 );
-                if down {
-                    self.buttons |= bit;
-                } else {
-                    self.buttons &= !bit;
-                }
+                self.buttons = if down { self.buttons | bit } else { self.buttons & !bit };
                 if self.state.mode == Mode::Work {
                     self.absolute = None;
                     self.motion[0] = 0;
@@ -625,6 +618,7 @@ impl InputCapture for SessionInput {
                 } else {
                     self.send(protocol::buttons(self.buttons).to_vec());
                 }
+                self.link.cursor_feed().hold(self.buttons != 0);
                 if self.buttons == 0 {
                     unsafe {
                         let _ = ReleaseCapture();
