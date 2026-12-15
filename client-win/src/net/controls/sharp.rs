@@ -402,7 +402,7 @@ impl SessionControls {
     pub(crate) fn sharp_reset(&self) {
         self.update(|state| {
             state.sharp.reset();
-            ((), true)
+            ((), false)
         });
     }
 
