@@ -1,0 +1,25 @@
+name: E2E runner probe
+
+# Temporary: what a windows-latest runner allows (desktop, input, capture, Media Foundation).
+on:
+  push:
+    branches: [lane/e2e]
+    paths:
+      - ".github/workflows/e2e-probe.yml"
+      - "e2e/probe/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Probe
+        shell: pwsh
+        run: ./e2e/probe/probe.ps1
