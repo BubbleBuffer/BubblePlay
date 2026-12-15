@@ -33,11 +33,18 @@ class _ChromeScopeState extends State<ChromeScope> {
   final _regions = <_ChromeRegionState>{};
   List<Rect> _reported = const [];
   bool _disposed = false;
+  ModalRoute<dynamic>? _route;
 
   @override
   void initState() {
     super.initState();
     _afterFrame();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
   }
 
   @override
@@ -60,8 +67,15 @@ class _ChromeScopeState extends State<ChromeScope> {
 
   void _report() {
     final ratio = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1;
+    // A dialog, panel or menu route above the session covers the whole window: every click
+    // belongs to it, and the remote PC must neither get the click nor the keys that follow.
+    final covered = _route != null && !_route!.isCurrent;
+    final size = MediaQuery.maybeSizeOf(context);
     final rects = <Rect>[
-      for (final region in _regions) ?region.rect(ratio),
+      if (covered && size != null)
+        Rect.fromLTWH(0, 0, size.width * ratio, size.height * ratio)
+      else
+        for (final region in _regions) ?region.rect(ratio),
     ];
     if (_sameRects(rects, _reported)) return;
     _reported = rects;

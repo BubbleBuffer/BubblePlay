@@ -45,10 +45,10 @@ use super::{
 };
 use crate::{
     audio::{AudioPlayer, OutputMode},
-    media::{Codec, DecodedFrame, MediaRuntime, MediaStats, NoHardwareVideoDecoder, VideoRenderer},
+    input::CaptureSnapshot,
+    media::{Codec, DecodedFrame, MediaRuntime, MediaStats, VideoRenderer},
     model::{Action, AppState, Session, StreamMode, ViewerSettings},
     net::{self, DecoderFeedback, InputLink, NetConfig, ViewerAuth},
-    input::CaptureSnapshot,
     surface::{InputCapture, Rect},
 };
 
@@ -147,26 +147,6 @@ fn create_device_on(driver: D3D_DRIVER_TYPE) -> Result<ID3D11Device> {
     Ok(device)
 }
 
-fn pick_codec(device: &ID3D11Device, transport: net::TransportChoice) -> Result<Codec> {
-    let available = |codec| -> Result<bool> {
-        match crate::media::hardware_decoder_available(codec, device) {
-            Err(error) if error.is::<NoHardwareVideoDecoder>() => Ok(false),
-            other => other,
-        }
-    };
-    if transport != net::TransportChoice::Wss && available(Codec::Hevc)? {
-        return Ok(Codec::Hevc);
-    }
-    if available(Codec::H264)? {
-        return Ok(Codec::H264);
-    }
-    Err(NoHardwareVideoDecoder {
-        codec: Codec::H264,
-        reason: "the session adapter has no usable D3D11/NV12 decoder",
-    }
-    .into())
-}
-
 impl StreamSession {
     /// Starts the session. `hwnd` is the window whose messages feed [`Self::on_message`].
     /// Call on the platform thread.
@@ -222,6 +202,7 @@ impl StreamSession {
                         &stop,
                         &shared,
                         &media_stats,
+                        &transport,
                         transport_choice,
                         event_rx,
                         feedback_tx,
@@ -236,7 +217,6 @@ impl StreamSession {
                         stop.store(true, Ordering::Release);
                         let _ = ready_tx.send(Err(anyhow::anyhow!("{error:#}")));
                     }
-                    let _ = &transport;
                     result
                 }
             })
@@ -296,8 +276,9 @@ impl StreamSession {
                 let shared = shared.clone();
                 let on_change = on_change.clone();
                 move || {
-                    let result = net::run_guarded(config, event_tx, feedback_rx, stop.clone(), transport)
-                        .map_err(anyhow::Error::new);
+                    let result =
+                        net::run_guarded(config, event_tx, feedback_rx, stop.clone(), transport)
+                            .map_err(anyhow::Error::new);
                     if let Err(error) = &result {
                         lock(&shared.errors).push(format!("network: {error:#}"));
                         stop.store(true, Ordering::Release);
@@ -340,6 +321,11 @@ impl StreamSession {
     /// The last picture that is ready to show.
     pub fn front(&self) -> Option<Front> {
         *lock(&self.shared.front)
+    }
+
+    /// The net log lines written since `seen` (see `TransportStats::new_log_lines`).
+    pub fn new_log_lines(&self, seen: &mut u64) -> Vec<String> {
+        self.stats.transport.new_log_lines(seen)
     }
 
     /// The one-second media window and totals (decode-to-present percentiles, fps, counters).
@@ -434,6 +420,7 @@ fn owner_thread(
     stop: &Arc<AtomicBool>,
     shared: &Arc<Shared>,
     media_stats: &MediaStats,
+    net_stats: &Arc<net::TransportStats>,
     transport: net::TransportChoice,
     events: mpsc::Receiver<net::NetEvent>,
     feedback: mpsc::Sender<DecoderFeedback>,
@@ -445,7 +432,7 @@ fn owner_thread(
 ) -> Result<()> {
     let _runtime = MediaRuntime::new()?;
     let device = create_device()?;
-    let codec = pick_codec(&device, transport)?;
+    let codec = super::codec_pick::pick_codec(&device, transport)?;
     let audio = AudioPlayer::new(OutputMode::Wasapi)?;
     let (wake_tx, wake_rx) = mpsc::channel::<()>();
     let wake = {
@@ -515,7 +502,15 @@ fn owner_thread(
             let error = {
                 let stats = media_stats.clone();
                 let shared = shared.clone();
+                let net_stats = net_stats.clone();
+                let seen = AtomicU64::new(0);
                 move |error: String| {
+                    // The decoder's own words reach the session log; a failing stream logs its
+                    // first few errors and then every hundredth, so it cannot fill the log.
+                    let n = seen.fetch_add(1, Ordering::Relaxed);
+                    if n < 5 || n.is_multiple_of(100) {
+                        net_stats.log_info(format!("decoder error #{}: {error}", n + 1));
+                    }
                     stats.note_decode_error();
                     let mut errors = lock(&shared.errors);
                     if errors.len() < 16 {

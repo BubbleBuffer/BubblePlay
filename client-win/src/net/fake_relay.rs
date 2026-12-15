@@ -514,11 +514,9 @@ async fn serve_signal(mut ws: ServerSocket, scenario: Scenario, origin: &str, lo
         send_ctl(&mut ws, &mut pc, first).await;
         if let Some(code) = scenario.close_in_session {
             // Once the viewer is in its session loop (its first-frame request).
-            loop {
-                match read_signal(&mut ws, &mut pc, &log).await {
-                    None => return,
-                    Some(text) if message_type(&text).as_deref() == Some("first-frame") => break,
-                    Some(_) => {}
+            while let Some(text) = read_signal(&mut ws, &mut pc, &log).await {
+                if message_type(&text).as_deref() == Some("first-frame") {
+                    break;
                 }
             }
             let _ = ws
@@ -527,6 +525,8 @@ async fn serve_signal(mut ws: ServerSocket, scenario: Scenario, origin: &str, lo
                     reason: "".into(),
                 })))
                 .await;
+            // Wait for the viewer's close reply: dropping first can reset the link (it reads 1006).
+            let _ = ws.next().await;
             return;
         }
     }

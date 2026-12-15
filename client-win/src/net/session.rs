@@ -52,6 +52,8 @@ use bp_device_key::DeviceId;
 use str0m::{Event as RtcEvent, IceConnectionState};
 
 mod drain;
+mod inbound;
+use inbound::{classify, relay_error};
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 type Sink = SplitSink<Socket, Message>;
@@ -326,6 +328,9 @@ struct Session {
     local_epoch: u64,
     gate: ReceiveGate,
     gate_generation: Option<u32>,
+    /// The generation input may flow for. Unlike `gate_generation` it survives video recovery
+    /// (decoder errors, lost packets, keyframe requests): only a new desktop or connection closes it.
+    input_gate: Option<u32>,
     decoded_seq: Option<u32>,
     /// A reset the decoder has not received yet. Delivered before any later frame.
     pending_reset: Option<String>,
@@ -362,6 +367,7 @@ impl Session {
             local_epoch: 0,
             gate: ReceiveGate::new(),
             gate_generation: None,
+            input_gate: None,
             decoded_seq: None,
             pending_reset: None,
             pending_keyframe: None,
@@ -584,6 +590,7 @@ impl Session {
         self.pending_reset = Some(reason.to_owned());
         self.pending_keyframe = None;
         self.gate_generation = None;
+        self.input_gate = None;
         self.decoded_seq = None;
         self.stats.set_state(NetState::Signaling);
     }
@@ -1275,7 +1282,7 @@ impl Session {
             && link.epoch.desktop_available
             && link.epoch.desktop_enabled
             && link.epoch.input_generation.is_some()
-            && link.epoch.input_generation == self.gate_generation
+            && link.epoch.input_generation == self.input_gate
             && (link.media.is_some()
                 || (link.rtc.as_ref().is_some_and(Peer::lanes_ready) && link.rtc_bound()));
         // Monitor carry (browser inputTransitionHold): the gate stays closed and held
@@ -1612,6 +1619,7 @@ impl Session {
         match self.gate.accept(&header) {
             GateVerdict::Decode => {
                 self.gate_generation = Some(header.generation);
+                self.input_gate = Some(header.generation);
                 if header.key {
                     self.pending_keyframe = None;
                 }
@@ -1691,8 +1699,9 @@ impl Session {
         let input_busy = self.drain_input(link).await?;
         self.flush_reset()?;
         self.send_pending_keyframe(link).await?;
-        // Lowest priority: only when this turn had no control, input or keyframe work.
-        if logs_may_drain(controls_sent, input_busy, self.pending_keyframe.is_some()) {
+        // Lowest priority: only when this turn had no control or input work. A pending keyframe
+        // request does not hold logs back: the log matters most while the video is failing.
+        if logs_may_drain(controls_sent, input_busy) {
             self.drain_logs(link).await?;
         }
 
@@ -1877,6 +1886,7 @@ impl Session {
         self.gate.reset(reason);
         self.config.controls.stream_starting(true);
         self.gate_generation = None;
+        self.input_gate = None;
         self.decoded_seq = None;
         self.pending_reset = Some(reason.to_owned());
     }
@@ -2126,59 +2136,6 @@ async fn await_ctl(
     }
 }
 
-/// Map one WebSocket item to what the session needs. A closed or broken socket is
-/// transient (the reconnect runs a fresh device-key handshake), except a 1008 close on the
-/// signalling socket: there the relay refuses this viewer (unknown key, not admitted or no
-/// longer admitted to the PC, bad proof), before or after the handshake, which is fatal.
-fn classify(
-    item: Option<Result<Message, tungstenite::Error>>,
-    label: &str,
-    stats: &TransportStats,
-) -> Result<Inbound, NetError> {
-    if label == "signal" {
-        // The close code as a plain number; a socket that ends without a close frame is 1006.
-        match &item {
-            Some(Ok(Message::Close(frame))) => stats.log_info(format!(
-                "signaling down closeCode={}",
-                frame.as_ref().map_or(1005, |f| u16::from(f.code))
-            )),
-            None | Some(Err(_)) => stats.log_info("signaling down closeCode=1006".to_owned()),
-            _ => {}
-        }
-    }
-    if let Some(Ok(Message::Close(Some(frame)))) = &item {
-        if label == "signal" && frame.code == CloseCode::Policy {
-            return Err(NetError::NotAdmitted);
-        }
-    }
-    match item {
-        None => Err(NetError::Socket(format!("{label} socket closed"))),
-        Some(Err(error)) => Err(NetError::Socket(error.to_string())),
-        Some(Ok(Message::Text(text))) => Ok(Inbound::Text(text.as_str().to_owned())),
-        Some(Ok(Message::Binary(data))) => Ok(Inbound::Binary(Vec::from(data))),
-        Some(Ok(Message::Close(_))) => {
-            Err(NetError::Socket(format!("{label} socket closed by relay")))
-        }
-        Some(Ok(_)) => Ok(Inbound::Other),
-    }
-}
-
-/// The message of a relay `{"type":"error"}` (the browser reads `message`).
-fn relay_error(text: &str) -> Option<String> {
-    let value: Value = serde_json::from_str(text).ok()?;
-    let object = value.as_object()?;
-    if object.get("type")?.as_str()? != "error" {
-        return None;
-    }
-    Some(
-        object
-            .get("message")
-            .and_then(Value::as_str)
-            .unwrap_or("relay error")
-            .to_owned(),
-    )
-}
-
 /// How long pairing waits for the PC's proof and the user's decision there: the pairing
 /// window's own lifetime (device-keys.md "Pairing window").
 const PAIR_TIMEOUT: Duration = Duration::from_secs(300);
@@ -2352,10 +2309,10 @@ fn is_monitor_transition(value: &Value) -> bool {
     )
 }
 
-/// Log and feedback messages go last: a loop turn that wrote or still holds control,
-/// input or keyframe work writes none.
-fn logs_may_drain(controls_sent: bool, input_busy: bool, keyframe_pending: bool) -> bool {
-    !(controls_sent || input_busy || keyframe_pending)
+/// Log and feedback messages go last: a loop turn that wrote or still holds control or input
+/// work writes none. Video recovery (a pending keyframe request) never silences the log.
+fn logs_may_drain(controls_sent: bool, input_busy: bool) -> bool {
+    !(controls_sent || input_busy)
 }
 
 #[cfg(test)]
@@ -2363,12 +2320,11 @@ mod log_priority_tests {
     use super::logs_may_drain;
 
     #[test]
-    fn any_control_input_or_keyframe_work_holds_logs_back() {
-        assert!(logs_may_drain(false, false, false));
-        assert!(!logs_may_drain(true, false, false));
-        assert!(!logs_may_drain(false, true, false));
-        assert!(!logs_may_drain(false, false, true));
-        assert!(!logs_may_drain(true, true, true));
+    fn control_and_input_work_hold_logs_back_but_video_recovery_does_not() {
+        assert!(logs_may_drain(false, false));
+        assert!(!logs_may_drain(true, false));
+        assert!(!logs_may_drain(false, true));
+        assert!(!logs_may_drain(true, true));
     }
 }
 

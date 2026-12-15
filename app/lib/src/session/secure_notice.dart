@@ -39,7 +39,11 @@ Widget secureNotice(SecureDesktop secure) {
     message: text.detail,
     actions: [
       if (secure.deny)
-        const OutlineButton(label: 'Deny prompt', intent: DenyPromptIntent()),
+        const OutlineButton(
+          key: ValueKey('session-deny-prompt'),
+          label: 'Deny prompt',
+          intent: DenyPromptIntent(),
+        ),
     ],
   );
 }

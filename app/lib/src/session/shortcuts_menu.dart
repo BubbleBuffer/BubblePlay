@@ -43,6 +43,7 @@ class _ShortcutsMenu extends StatelessWidget {
           const Gap(Space.md),
           for (final shortcut in Shortcut.values)
             MenuItem(
+              key: ValueKey('shortcut-${shortcut.name}'),
               label: shortcut.label,
               trailing: Text(
                 shortcut.chord,

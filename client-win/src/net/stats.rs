@@ -92,6 +92,8 @@ pub struct TransportStats {
     pub(crate) stale_feedback: AtomicU64,
     last_error: Mutex<Option<String>>,
     log: Mutex<Vec<String>>,
+    /// Lines ever written to `log`; `new_log_lines` reads against it.
+    log_total: AtomicU64,
     window: Mutex<Window>,
     pub(crate) webrtc: Mutex<super::webrtc::stats::WebRtcStats>,
 }
@@ -281,6 +283,21 @@ impl TransportStats {
             log.remove(0);
         }
         log.push(line);
+        self.log_total.fetch_add(1, Relaxed);
+    }
+
+    /// The lines written since `seen` (the count this returned last time, 0 at first), newest
+    /// last. Lines that already left the 64-line window are gone. Lets a local log follow the
+    /// net log without depending on anything the network does.
+    pub fn new_log_lines(&self, seen: &mut u64) -> Vec<String> {
+        let log = self.log.lock().unwrap_or_else(|p| p.into_inner());
+        let total = self.log_total.load(Relaxed);
+        if total < *seen {
+            *seen = 0; // a new session's stats
+        }
+        let fresh = (total.saturating_sub(*seen) as usize).min(log.len());
+        *seen = total;
+        log[log.len() - fresh..].to_vec()
     }
 
     /// The net log's info lines so far (newest last, at most 64).
@@ -304,6 +321,18 @@ pub(crate) fn count(counter: &AtomicU64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_local_log_reads_each_net_log_line_once() {
+        let stats = TransportStats::new();
+        let mut seen = 0;
+        stats.log_info("one".into());
+        stats.log_info("two".into());
+        assert_eq!(stats.new_log_lines(&mut seen), ["one", "two"]);
+        assert!(stats.new_log_lines(&mut seen).is_empty());
+        stats.log_info("three".into());
+        assert_eq!(stats.new_log_lines(&mut seen), ["three"]);
+    }
 
     #[test]
     fn new_stats_are_idle_and_zero() {

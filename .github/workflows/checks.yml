@@ -387,6 +387,11 @@ jobs:
       - name: Client tests (unit, session contracts and UI layout snapshots)
         if: "!inputs.update_client_snapshots"
         run: cargo test --locked --offline --manifest-path client-win/Cargo.toml
+      - name: Software decoder (test-machine feature)
+        if: "!inputs.update_client_snapshots"
+        run: |
+          cargo test --locked --offline --manifest-path client-win/Cargo.toml --lib --features soft-decode soft::
+          cargo clippy --locked --offline --manifest-path client-win/Cargo.toml --lib --features soft-decode -- -D warnings
       # The app core builds bubbleplay-client without the egui feature set; the egui build gets a
       # rustls provider from quinn and would hide a missing one.
       - name: App core pairing over TLS (the app's feature set)
