@@ -70,7 +70,7 @@ function New-StagedPackage([hashtable]$Sources, [string]$ScriptsDir, [string]$Ex
     Set-Acl -LiteralPath $stage -AclObject $acl
     $files = @{}
     foreach ($relative in $Sources.Keys) { $files[$relative] = $Sources[$relative] }
-    foreach ($name in 'setup-tray.ps1', 'setup-package.ps1', 'setup-user.ps1', 'setup-stage.ps1', 'setup-relay.ps1') {
+    foreach ($name in 'setup-tray.ps1', 'setup-package.ps1', 'setup-user.ps1', 'setup-peruser.ps1', 'setup-stage.ps1', 'setup-relay.ps1') {
         if (-not $files.ContainsKey($name)) { $files[$name] = Join-Path $ScriptsDir $name }
     }
     $copied = @{}

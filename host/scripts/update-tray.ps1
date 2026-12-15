@@ -1,9 +1,9 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-    Update the protected Program Files BubblePlay installation with one UAC prompt.
+    Update the installed BubblePlay: a per-user install without any prompt, the protected Program Files install with one UAC prompt.
 .DESCRIPTION
-    Run as the desktop user. Setup copies and verifies the selected package,
+    Run as the desktop user. The installed layout is kept (setup-tray.ps1 decides). Setup copies and verifies the selected package,
     including optional Flutter DLLs/assets, before running protected machine
     registration. HKCU, config and receipts belong to the unelevated parent.
     -IncludeAgent is retained for compatibility; full updates refresh both helpers.
@@ -54,7 +54,10 @@ if ($Build) {
 # scripts separate from host/target/release. Both run unelevated initially.
 $setup = Join-Path $SourceDir 'setup-tray.ps1'
 if (-not (Test-Path -LiteralPath $setup -PathType Leaf)) { $setup = Join-Path $PSScriptRoot 'setup-tray.ps1' }
-$parameters = @{ SourceDir = $SourceDir; InstallDir = $machineDir; NoLaunch = [bool]$NoStart; WhatIf = [bool]$WhatIfPreference }
+$parameters = @{ SourceDir = $SourceDir; NoLaunch = [bool]$NoStart; WhatIf = [bool]$WhatIfPreference }
+$userInstall = Join-Path $env:LOCALAPPDATA 'Programs\BubblePlay\bubbleplay_tray.exe'
+if ((Test-Path -LiteralPath $userInstall) -and -not (Test-Path -LiteralPath (Join-Path $machineDir 'bubbleplay_tray.exe'))) { if ($AppOnly) { throw '-AppOnly is for the protected install; run a full update.' }; $parameters.PerUser = $true }
+else { $parameters.InstallDir = $machineDir }
 if ($AppDir) { $parameters.AppDir = [IO.Path]::GetFullPath($AppDir) }
 if ($AppOnly) { $parameters.AppOnly = $true }
 if ($IncludeAgent) { $parameters.IncludeAgent = $true }
