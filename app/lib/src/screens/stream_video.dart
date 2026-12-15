@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:bb_ui/bb_ui.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
 
 import '../session/stream_channel.dart';
+import '../session/video_zoom.dart';
 
 /// The session picture: the platform's native video as a Flutter `Texture`, centred at the
 /// stream's aspect ratio, with the input Android needs forwarded from here.
@@ -20,6 +22,8 @@ class StreamVideo extends StatefulWidget {
     required this.resolution,
     required this.forwardPointer,
     required this.waiting,
+    this.zoom,
+    this.captured = false,
     this.pollInterval = const Duration(milliseconds: 500),
   });
 
@@ -33,6 +37,13 @@ class StreamVideo extends StatefulWidget {
 
   /// What to show until there is a picture.
   final String waiting;
+
+  /// The picture's zoom, driven by Ctrl and the mouse wheel (Windows); null shows it at its size.
+  final VideoZoom? zoom;
+
+  /// The input capture is running. It keeps every wheel turn that is not Ctrl and wheel for itself,
+  /// so a wheel turn that reaches the picture then is the zoom's even though the key is not seen.
+  final bool captured;
 
   final Duration pollInterval;
 
@@ -83,14 +94,23 @@ class _StreamVideoState extends State<StreamVideo> {
     return w > 0 && h > 0 ? w / h : null;
   }
 
+  void _queueReport() {
+    if (_frameQueued) return;
+    _frameQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _reportRect());
+  }
+
   void _reportRect() {
     _frameQueued = false;
     if (!mounted) return;
     final box = _box.currentContext?.findRenderObject();
     if (box is! RenderBox || !box.hasSize) return;
     final ratio = MediaQuery.devicePixelRatioOf(context);
-    final origin = box.localToGlobal(Offset.zero) * ratio;
-    final rect = origin & (box.size * ratio);
+    // The corners, not the size: a zoomed picture is larger than its box.
+    final rect = Rect.fromPoints(
+      box.localToGlobal(Offset.zero) * ratio,
+      box.localToGlobal(box.size.bottomRight(Offset.zero)) * ratio,
+    );
     if (rect == _reported) return;
     _reported = rect;
     _ratio = ratio;
@@ -99,6 +119,20 @@ class _StreamVideoState extends State<StreamVideo> {
           .setVideoRect(rect.left, rect.top, rect.width, rect.height, ratio)
           .catchError((_) {}),
     );
+  }
+
+  /// Ctrl and the wheel zoom, as in the web viewer; the capture hands such a turn over unread.
+  void _wheel(PointerSignalEvent event) {
+    final zoom = widget.zoom;
+    final area = context.size;
+    if (zoom == null || area == null) return;
+    if (event is PointerScrollEvent) {
+      if (!widget.captured && !HardwareKeyboard.instance.isControlPressed) return;
+      if (event.scrollDelta.dy == 0) return;
+      zoom.wheel(event.localPosition, area, zoomIn: event.scrollDelta.dy < 0);
+    } else if (event is PointerScaleEvent) {
+      zoom.setZoom(zoom.zoom * event.scale, event.localPosition, area);
+    }
   }
 
   void _pointer(String kind, PointerEvent event, {Offset scroll = Offset.zero}) {
@@ -126,10 +160,7 @@ class _StreamVideoState extends State<StreamVideo> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_frameQueued) {
-      _frameQueued = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _reportRect());
-    }
+    _queueReport();
     final texture = _texture;
     if (texture == null) {
       return Center(
@@ -158,10 +189,31 @@ class _StreamVideoState extends State<StreamVideo> {
       );
     }
     final aspect = _aspect;
-    return Center(
+    final picture = Center(
       child: aspect == null
           ? SizedBox.expand(key: _box, child: video)
           : AspectRatio(key: _box, aspectRatio: aspect, child: video),
+    );
+    final zoom = widget.zoom;
+    if (zoom == null) return picture;
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerSignal: _wheel,
+      child: ClipRect(
+        child: ListenableBuilder(
+          listenable: zoom,
+          builder: (context, child) {
+            // The rectangle the platform maps the pointer through moves with the picture.
+            _queueReport();
+            return Transform(
+              transform: zoom.matrix,
+              alignment: Alignment.topLeft,
+              child: child,
+            );
+          },
+          child: picture,
+        ),
+      ),
     );
   }
 }

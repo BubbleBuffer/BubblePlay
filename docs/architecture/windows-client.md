@@ -86,6 +86,16 @@ End-to-end against the real Rust relay: `src/session/relay_e2e_tests.rs` starts 
 - `send(json)` queues `logs-batch`, `feedback-begin` or `feedback-chunk` (64 messages, 1 MiB, 128 KiB each; false when full, not connected or another kind). The session writes at most one per loop turn, last in `tick`, and none in a turn that wrote or still holds mode, monitor, input or keyframe work. They are sealed as ctl kinds like other endpoint messages.
 - `buffered_bytes()` is the hook queue (the WebSocket layer exposes no socket queue size); `since_last_input()` is stamped where `send_input_packet` writes (WebRTC lanes and the binary ctl `input` path), `Duration::MAX` before the first.
 
+### Session controls, notices and retry (Flutter session screen)
+
+The session screen (`app/lib/src/screens/session_screen.dart`) answers every control through intents and one `Actions` map; each intent becomes an `Action` JSON value that `app/rust/src/backend.rs` routes to `stream_host::act` (`client-win/src/stream/control.rs`). The Rust side keeps the state in `SessionControls` (`net/controls.rs`): `Session` snapshots carry it back to Dart about four times a second.
+
+- **Strip and settings**: Monitors, pointer mode, Shortcuts, Sound, Settings, Leave, plus Retry while reconnecting and the zoom chip while zoomed. Settings holds Stream (Quality), Input (keyboard lock, scroll speed), Display (default monitor) and Diagnostics (stream metrics, Copy report). Quality, Follow and the pointer mode go out as `media-control` messages on the signaling socket and are resent on every connect (`net/live.rs`, `net/session/drain.rs`).
+- **Retry**: while the link is `Reconnecting` the strip's Retry ends the wait before the next attempt (`request_retry`, taken in `pause`). A session that ended with an error shows "Session unavailable" with Try again, a new connect.
+- **Notices**: `Session.notice` carries the Admin-mode warnings from `input-status`; `Session.secure` carries the secure desktop. `desktop-state` supplies `desktop`, `secureKind` (uac, lock, other) and `secureCapabilities` (view, deny, input); `net/controls/secure.rs` mirrors the web viewer's rules (the kind survives a message that omits it, a new kind clears the Deny state, a non-secure desktop clears everything). Deny prompt sends `secure-action` `deny` on the signaling socket and waits for `secure-action-result`, with an 8 s timeout. The card text is `session/secure_notice.dart`, in the web viewer's words.
+- **Zoom**: Ctrl and the wheel. The input capture returns Ctrl+wheel unhandled, so it reaches the Flutter window; `session/video_zoom.dart` keeps zoom (1 to 4) and offset, `StreamVideo` clips and transforms the video and reports the transformed rectangle to the native side, so the pointer mapping follows the zoomed picture.
+- **Diagnostics**: the bitrate is the video bytes received in the last second (`net/stats.rs`); jitter, loss and the ICE route come from the WebRTC stats. Copy report builds the text in `session/diagnostics.dart`.
+
 ### CI
 
 The `client-win` job in `.github/workflows/checks.yml` runs on windows-latest with the pinned 1.97.1 toolchain:

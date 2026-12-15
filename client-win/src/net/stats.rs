@@ -11,6 +11,8 @@ struct Window {
     gate_drops: VecDeque<Instant>,
     queue_overflows: VecDeque<Instant>,
     keyframes: VecDeque<Instant>,
+    /// When each video frame arrived and how many bytes it carried, for the bitrate.
+    bytes: VecDeque<(Instant, u64)>,
 }
 
 fn prune(queue: &mut VecDeque<Instant>, now: Instant) {
@@ -20,6 +22,16 @@ fn prune(queue: &mut VecDeque<Instant>, now: Instant) {
     {
         queue.pop_front();
     }
+}
+/// The video bitrate of the frames received in the last second, in megabits per second.
+fn received_mbps(bytes: &mut VecDeque<(Instant, u64)>, now: Instant) -> f64 {
+    while bytes
+        .front()
+        .is_some_and(|(at, _)| now.saturating_duration_since(*at) > Duration::from_secs(1))
+    {
+        bytes.pop_front();
+    }
+    bytes.iter().map(|(_, size)| *size).sum::<u64>() as f64 * 8.0 / 1e6
 }
 fn note(queue: &mut VecDeque<Instant>, at: Instant) {
     prune(queue, at);
@@ -88,6 +100,8 @@ pub struct TransportStats {
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct TransportSnapshot {
     pub received_fps: f64,
+    /// Video bytes received in the last second, in megabits per second (before the gate).
+    pub received_mbps: f64,
     pub gate_drops_1s: u32,
     pub queue_overflows_1s: u32,
     pub keyframe_requests_1s: u32,
@@ -139,6 +153,27 @@ impl TransportStats {
             "WSS v4"
         }
     }
+    /// The ICE pair of a WebRTC stream (`host->srflx`); empty over WSS or before one is chosen.
+    pub fn route(&self) -> String {
+        let rtc = self.webrtc.lock().unwrap_or_else(|e| e.into_inner());
+        if rtc.selected_transport.as_deref() != Some("webrtc") {
+            return String::new();
+        }
+        rtc.selected_candidate_pair_type.clone().unwrap_or_default()
+    }
+
+    /// Jitter in ms and loss in percent of the video packets of a WebRTC stream; `None` over WSS
+    /// or before a packet arrived.
+    pub fn rtp_quality(&self) -> Option<(f32, f32)> {
+        let rtc = self.webrtc.lock().unwrap_or_else(|e| e.into_inner());
+        let video = &rtc.video;
+        if rtc.selected_transport.as_deref() != Some("webrtc") || video.packets == 0 {
+            return None;
+        }
+        let expected = video.packets + video.packets_lost;
+        let loss = video.packets_lost as f64 * 100.0 / expected as f64;
+        Some((video.jitter_ms.unwrap_or(0.0) as f32, loss as f32))
+    }
     pub fn webrtc_snapshot(&self) -> serde_json::Value {
         serde_json::to_value(&*self.webrtc.lock().unwrap_or_else(|e| e.into_inner()))
             .expect("WebRTC stats serialize")
@@ -185,6 +220,7 @@ impl TransportStats {
         }
         TransportSnapshot {
             received_fps: window.received.len() as f64,
+            received_mbps: received_mbps(&mut window.bytes, now),
             gate_drops_1s: window.gate_drops.len() as u32,
             queue_overflows_1s: window.queue_overflows.len() as u32,
             keyframe_requests_1s: window.keyframes.len() as u32,
@@ -212,9 +248,14 @@ impl TransportStats {
         self.state.store(state as u8, Relaxed);
     }
 
-    pub(crate) fn record_received(&self, at: Instant) {
+    pub(crate) fn record_received(&self, at: Instant, bytes: usize) {
         count(&self.frames_received);
-        note(&mut self.window.lock().unwrap().received, at);
+        let mut window = self.window.lock().unwrap();
+        note(&mut window.received, at);
+        if window.bytes.len() >= 8192 {
+            window.bytes.pop_front();
+        }
+        window.bytes.push_back((at, bytes as u64));
     }
     pub(crate) fn record_gate_drop(&self) {
         count(&self.gate_drops);
@@ -306,5 +347,18 @@ mod tests {
         stats.record_error("first".into());
         stats.record_error("second".into());
         assert_eq!(stats.last_error().as_deref(), Some("second"));
+    }
+
+    #[test]
+    fn the_bitrate_is_the_video_bytes_received_in_the_last_second() {
+        let stats = TransportStats::new();
+        let now = Instant::now();
+        // A frame older than a second no longer counts.
+        if let Some(old) = now.checked_sub(Duration::from_secs(2)) {
+            stats.record_received(old, 1_000_000);
+        }
+        stats.record_received(now, 125_000);
+        stats.record_received(now, 125_000);
+        assert!((stats.snapshot().received_mbps - 2.0).abs() < 1e-9);
     }
 }

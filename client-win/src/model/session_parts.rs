@@ -32,6 +32,15 @@ pub struct Stats {
     pub dropped: u32,
     pub transport: String,
     pub codec: String,
+    /// How the media travels: the ICE pair of a WebRTC stream (`host->srflx`); empty over WSS.
+    #[serde(default)]
+    pub route: String,
+    /// Jitter of the video packets in ms; 0 when the stream is not WebRTC.
+    #[serde(default)]
+    pub jitter_ms: f32,
+    /// Share of video packets lost since the stream started, in percent; 0 when not WebRTC.
+    #[serde(default)]
+    pub loss_percent: f32,
     /// Recent frame times in ms, oldest first, for the sparkline.
     pub frame_ms: Vec<f32>,
 }

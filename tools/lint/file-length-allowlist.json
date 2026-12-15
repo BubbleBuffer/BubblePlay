@@ -13,7 +13,7 @@
   "client-win/src/media/mf.rs": 1008,
   "client-win/src/media/video.rs": 574,
   "client-win/src/mock.rs": 1057,
-  "client-win/src/model.rs": 523,
+  "client-win/src/model.rs": 511,
   "client-win/src/net/fake_relay.rs": 577,
   "client-win/src/net/input.rs": 943,
   "client-win/src/net/integration_contract_tests.rs": 802,

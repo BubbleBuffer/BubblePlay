@@ -26,7 +26,7 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 use super::config::{Codec, NetConfig, RelayEndpoint, ViewerAuth};
 use super::controls::stream_mode_wire;
 use super::endpoint::{
-    admitted_frame, desktop_kind, host_capabilities, input_status, monitor_message,
+    admitted_frame, desktop_kind, host_message, input_status, monitor_message,
 };
 use super::error::NetError;
 use super::events::{DecoderFeedback, NetEvent, ResetEvent, VideoFrame};
@@ -1006,7 +1006,7 @@ impl Session {
                 return Ok(());
             }
         };
-        self.stats.record_received(received_at);
+        self.stats.record_received(received_at, data.len());
         if let Some(input) = &self.config.input {
             input.dimensions(header.width as u32, header.height as u32);
         }
@@ -1190,8 +1190,8 @@ impl Session {
                     }
                     return Ok(());
                 }
-                Some("host-capabilities") => {
-                    host_capabilities(&self.config.controls, &value);
+                Some(kind @ ("host-capabilities" | "secure-action-result")) => {
+                    host_message(&self.config.controls, kind, &value);
                     return Ok(());
                 }
                 Some("monitor-list" | "monitor-error") => {
@@ -1581,7 +1581,7 @@ impl Session {
         codec: Codec,
         unit: super::webrtc::ingress::Unit,
     ) -> Result<(), Halt> {
-        self.stats.record_received(unit.received_at);
+        self.stats.record_received(unit.received_at, unit.au.annex_b.len());
         if link.epoch.rtc_require_admission
             && !link
                 .epoch

@@ -11,10 +11,14 @@ import '../app_tokens.dart';
 import '../model/model.dart';
 import '../session/chrome_regions.dart';
 import '../session/connection_status.dart';
+import '../session/diagnostics.dart';
+import '../session/notice_intents.dart';
+import '../session/secure_notice.dart';
 import '../session/session_intents.dart';
 import '../session/session_settings.dart';
 import '../session/shortcuts_menu.dart';
 import '../session/stream_channel.dart';
+import '../session/video_zoom.dart';
 import 'monitor_preview_overlay.dart';
 import 'stream_video.dart';
 
@@ -46,6 +50,9 @@ class _SessionScreenState extends State<SessionScreen> {
   /// The stream metrics are shown (Settings, Diagnostics).
   final ValueNotifier<bool> _diagnostics = ValueNotifier(false);
 
+  /// How far the picture is zoomed (Ctrl and the wheel, Windows); the strip's chip resets it.
+  final VideoZoom _zoom = VideoZoom();
+
   Session get _session => widget.session;
 
   /// The selector of the monitor on screen, or null before the host's list.
@@ -57,7 +64,16 @@ class _SessionScreenState extends State<SessionScreen> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    _zoom.addListener(_zoomed);
+  }
+
+  void _zoomed() => setState(() {});
+
+  @override
   void dispose() {
+    _zoom.dispose();
     // Leaving the session gives the window back.
     if (_fullscreen) unawaited(_stream?.setFullscreen(false).catchError((_) {}));
     _keys.dispose();
@@ -187,9 +203,22 @@ class _SessionScreenState extends State<SessionScreen> {
         ToggleFullscreenIntent: IntentAction<ToggleFullscreenIntent>(
           (intent, context) => _toggleFullscreen(),
         ),
+        // The same guard as the web viewer's button: the PC offers it and has not answered yet.
+        DenyPromptIntent: IntentAction<DenyPromptIntent>(
+          (intent, context) => _act(const DenySecurePrompt()),
+          enabled: (intent) =>
+              _session.secure?.deny == true && _session.secure?.denyPending != true,
+        ),
+        ResetZoomIntent: IntentAction<ResetZoomIntent>(
+          (intent, context) => _zoom.reset(),
+        ),
         OpenSessionSettingsIntent: IntentAction<OpenSessionSettingsIntent>(
           (intent, context) =>
-              unawaited(openSessionSettings(context, _diagnostics)),
+              unawaited(openSessionSettings(
+                context,
+                _diagnostics,
+                () => diagnosticsReport(_session, zoom: _zoom.zoom),
+              )),
         ),
         ToggleDiagnosticsIntent: IntentAction<ToggleDiagnosticsIntent>(
           (intent, context) => _diagnostics.value = !_diagnostics.value,
@@ -212,6 +241,8 @@ class _SessionScreenState extends State<SessionScreen> {
                   resolution: _session.stats.resolution,
                   forwardPointer: !AppScope.of(context).isWindows,
                   waiting: 'Waiting for video.',
+                  zoom: AppScope.of(context).isWindows ? _zoom : null,
+                  captured: _session.captured,
                 ),
               ),
               Positioned.fill(
@@ -282,7 +313,7 @@ class _SessionScreenState extends State<SessionScreen> {
                                       width: compact
                                           ? double.infinity
                                           : Widths.panel,
-                                      metrics: _metrics(),
+                                      metrics: sessionMetrics(_session, zoom: _zoom.zoom),
                                       trend: _session.stats.frameMs,
                                       trendCaption: 'Frame time',
                                     ),
@@ -336,6 +367,12 @@ class _SessionScreenState extends State<SessionScreen> {
               ),
           ],
         ),
+        if (_zoom.zoomed)
+          EdgeStripButton(
+            icon: Ico.zoomOut,
+            label: _zoom.chip,
+            intent: const ResetZoomIntent(),
+          ),
         if (AppScope.of(context).isWindows && _session.link is Reconnecting)
           const EdgeStripButton(
             icon: Ico.refresh,
@@ -389,6 +426,9 @@ class _SessionScreenState extends State<SessionScreen> {
   }
 
   List<Widget> _notices(BuildContext context) {
+    // A host that names the secure screen gets the web viewer's card; Android does not read it.
+    final secure = _session.secure;
+    if (secure != null) return [secureNotice(secure)];
     final text = switch (_session.notice) {
       SessionNotice.adminRequired =>
         'This window needs Admin mode \u2014 turn it on at the PC',
@@ -401,26 +441,7 @@ class _SessionScreenState extends State<SessionScreen> {
         NoticeBanner(kind: NoticeKind.attention, message: text),
     ];
   }
-
-  List<Metric> _metrics() {
-    final stats = _session.stats;
-    String text(String value) => value.isEmpty ? '-' : value;
-    return [
-      Metric('Resolution', text(stats.resolution)),
-      Metric('Frame rate', '${_number(stats.fps)} fps'),
-      Metric('Latency', '${stats.rttMs} ms'),
-      Metric('Decode', '${_number(stats.decodeMs)} ms'),
-      Metric('Dropped', '${stats.dropped}'),
-      Metric('Transport', text(stats.transport)),
-      Metric('Codec', text(stats.codec)),
-    ];
-  }
 }
 
 /// "Work" or "Game": what the stream is set up for.
 String _modeText(StreamMode mode) => mode == StreamMode.game ? 'Game' : 'Work';
-
-/// A measurement with at most one decimal, no trailing ".0".
-String _number(double value) => value == value.roundToDouble()
-    ? value.toStringAsFixed(0)
-    : value.toStringAsFixed(1);

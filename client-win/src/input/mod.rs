@@ -638,10 +638,10 @@ impl InputCapture for SessionInput {
                 }))
             }
             WM_MOUSEWHEEL | WM_MOUSEHWHEEL if self.state.eligible() => {
-                // The browser reserves Ctrl+wheel for its local viewport zoom.
-                // Zoom belongs to the UI track; never turn it into remote scroll.
+                // Ctrl+wheel is the viewport zoom (the app's, as in the browser): it goes on to
+                // the window and is never remote scroll.
                 if unsafe { GetAsyncKeyState(0x11) } < 0 {
-                    return Some(LRESULT(0));
+                    return None;
                 }
                 let mut point = POINT {
                     x: (lp.0 & 65535) as i16 as i32,

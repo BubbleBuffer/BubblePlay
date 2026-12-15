@@ -18,7 +18,7 @@ Action settingAction(JsonVariant variant) {
     case 'SendShortcut':
       return SendShortcut(Shortcut.fromJson(variant.value));
   }
-  throw FormatException('Unknown Action variant: ${variant.name}');
+  return sessionAction(variant);
 }
 
 /// Change the quality preset.

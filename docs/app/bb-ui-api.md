@@ -3,7 +3,7 @@
 The app is on bb_ui 0.15.2 (git tag `v0.15.2`, pinned in `app/pubspec.yaml` and for the `bb_lints`
 plugin in `app/analysis_options.yaml`). The root setup, tokens and "Intents and Actions" below are
 current. The component sections from
-`buttons.dart` on were written against 0.7.0: in 0.8 every size there is a token (`ControlSize`,
+`buttons.dart` on were checked against 0.15.2: in 0.8 every size there is a token (`ControlSize`,
 `IconSize`, `Space`, a `context.type` role) instead of a number, `mobile` parameters are gone
 ([migration guide](https://github.com/BubbleBuffer/bb-ui/blob/v0.15.2/docs/migration-0.8.md)),
 and since 0.12 controls take an `intent:` instead of `onTap`, `onChanged`, `onSelect` or
@@ -63,29 +63,29 @@ Widgets never write a number for spacing, size, type, stroke, opacity, colour or
 the settings panel, the video backdrop) live in `app/lib/src/app_tokens.dart`, the one place the
 lint accepts raw values.
 
-- `AppColors`: roles `bgPrimary bgSecondary bgTertiary bgElevated bgHover bgPressed bgSelectedBlock textSelection`; `textPrimary textSecondary textTertiary textDisabled`; `iconPrimary iconSecondary iconTertiary`; `border borderSubtle borderStrong borderTranslucent divider`; `accent accentHover accentText onAccent focus`; `inlineCodeBg inlineCodeText overlay desk`; `okBg infoBg attnBg dangerBg`; shadows `seam seamHover stack`, with getters `shadowMenu`, `shadowSmall`.
+- `AppColors`: roles `bgPrimary bgSecondary bgTertiary bgElevated bgHover bgPressed bgSelectedBlock textSelection`; `textPrimary textSecondary textTertiary textDisabled`; `iconPrimary iconSecondary iconTertiary`; `border borderSubtle borderStrong borderTranslucent divider`; `accent accentHover accentText accentInk focus`; `inlineCodeBg inlineCodeText overlay desk`; `okBg infoBg attnBg dangerBg`; shadows `seam seamHover stack`, with getters `shadowMenu`, `shadowSmall`.
 - `Space`: `hair 2, xxs 4, xs 6, sm 8, md 12, lg 16, xl 24, xxl 32, xxxl 48`. Gaps between siblings: `Gap(Space.x)` or the parent's `spacing:`.
-- `ControlSize` (heights): `xs 24, sm 28, md 32, lg 36, xl 44, xxl 48`. `IconSize`: `xs 14, sm 16, md 18, lg 20, xl 24, xxl 28`.
+- `ControlSize` (heights): `xs 24, sm 28, md 32, dense 34, lg 36, xl 44, standard 46, xxl 48`. `IconSize`: `xs 14, sm 16, md 18, lg 20, xl 24, xxl 28`.
 - `Stroke`, `Alpha`, `Widths` (`popover 220` ... `form 420`, `sheet 480`, `content 720`), `Heights`, `Sizes` (`tile 40`, `qr 200`, ...).
 - `Layout`: `topbarHeight 44`, `gutter 16`, `sheetHeight .85`, ...
 - `Radii`: `sm 4, md 6, lg 10, sheet 12`; `ctl`, `field`, `panel`, `pill`.
-- `Motion`: `fast 150ms, standard 220ms, sheet 250ms, wiggle 200ms`, plus `hoverDelay`, `linger`, `confirm`, `toast`, `warm`, `spin`. `Motion.of(context)` is zero when reduce-motion is on.
-- Type: roles of `context.type` (`pageTitle display h1 h2 h3 title body item ui uiSmall caption micro code codeSmall`). Helpers: `ts(TypeSpec, Color, {Weight? weight, bool mono})`, `tsDisplay(TypeSpec, Color, {Weight weight})`, `tsNumeral(NumeralSize, Color)`.
+- `Motion`: `fast 140ms, standard 220ms, sheet 250ms, wiggle 200ms`, plus `hoverDelay`, `linger`, `confirm`, `toast`, `warm`, `spin`. `Motion.of(context)` is zero when reduce-motion is on.
+- Type: roles of `context.type` (`pageTitle display h1 h2 h3 title body item ui uiSmall caption micro code codeSmall`). Helpers: `ts(TypeSpec, Color, {Weight? weight, bool mono})`, `tsDisplay(TypeSpec, Color, {Weight weight = Weight.display})`, `tsNumeral(NumeralSize, Color)`.
 - Give text-bearing boxes a minimum height (`ConstrainedBox(constraints: BoxConstraints(minHeight: ...))`), not a fixed one: bb_ui's controls grow with the system text size. `app/test/screens/adaptive_matrix_test.dart` renders the main screens at eight widths, both densities and three text sizes and fails on any overflow.
 
 ## buttons.dart
 
-- `IconBtn(Ico icon, {VoidCallback? onTap, double size = 28, double glyph = 20, Color? color, double radius = Radii.md, bool selected = false, double? width, String? semanticLabel, String? tooltip, String? command})`: square icon button, optional tooltip or command shortcut.
-- `PrimaryButton({required String label, required VoidCallback? onTap, double height = 42, Ico? icon, bool expand = false})`: accent button; a null onTap draws it disabled.
-- `SecondaryButton({required String label, VoidCallback? onTap, double height = 42, Ico? icon, bool danger = false})`: thread-bordered secondary action.
-- `StacksCheckbox({required bool checked, double size = 22, ValueChanged<bool>? onChanged, Color? fill, Color? ink})`: the shared task box.
-- `TextBtn(String label, {VoidCallback? onTap, double height = 28, Color? color, Ico? icon})`: text-only button on a hover surface.
+- `IconBtn(Ico icon, {required Intent intent, ControlSize size = ControlSize.sm, IconSize glyph = IconSize.lg, Color? color, double radius = Radii.md, bool selected = false, double? width, String? semanticLabel, String? tooltip, String? command})`: square icon button, optional tooltip or command shortcut.
+- `PrimaryButton({required String label, required Intent intent, ControlSize size = ControlSize.xl, Ico? icon, bool expand = false})`: accent button; with no enabled Action for `intent` it draws disabled.
+- `SecondaryButton({required String label, required Intent intent, ControlSize size = ControlSize.xl, Ico? icon, bool danger = false, bool expand = false})`: thread-bordered secondary action; as wide as its content unless `expand: true`.
+- `StacksCheckbox({required bool checked, double size = Sizes.checkbox, Intent Function(bool checked)? intent, Color? fill, Color? ink})`: the shared task box; with no `intent` it is read-only.
+- `TextBtn(String label, {required Intent intent, ControlSize size = ControlSize.sm, Color? color, Ico? icon})`: text-only button on a hover surface.
 
 ## fields.dart and CodeField
 
-- `PlainField({required TextEditingController controller, required FocusNode focusNode, required TextStyle style, required String placeholder, ValueChanged<String>? onChanged, ValueChanged<String>? onSubmitted, bool autofocus = false, TextInputAction textInputAction = TextInputAction.search, List<TextInputFormatter>? inputFormatters, TextCapitalization textCapitalization = TextCapitalization.none, bool autocorrect = true, TextInputType? keyboardType})`: single-line EditableText field.
+- `PlainField({required TextEditingController controller, required FocusNode focusNode, required TextStyle style, required String placeholder, ValueChanged<String>? onChanged, ValueChanged<String>? onSubmitted, bool autofocus = false, TextInputAction textInputAction = TextInputAction.search, List<TextInputFormatter>? inputFormatters, TextCapitalization textCapitalization = TextCapitalization.none, bool autocorrect = true, TextInputType? keyboardType, String? semanticLabel, Widget? leading})`: single-line EditableText field.
 - `SearchField({required TextEditingController controller, required FocusNode focusNode, required ValueChanged<String> onChanged, String? placeholder, Key? fieldKey})`: search pill with clear button.
-- `FieldFrame({required Widget child, double? height, EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 8)})`: border and focus ring around any field.
+- `FieldFrame({required Widget child, double? height, EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: Space.sm)})`: border and focus ring around any field.
 - `CodeField({required TextEditingController controller, required List<int> groups, String separator = '-', String placeholder = '', String? semanticLabel, ValueChanged<String>? onChanged, ValueChanged<String>? onSubmitted, bool autofocus = false, Key? fieldKey})`: monospace upper-case code entry; separators are inserted as the person types or pastes (e.g. `groups: [4, 4, 4, 4]`).
 - `CodeFormatter(List<int> groups, {String separator = '-'})` extends `TextInputFormatter`; `String codeCharacters(String text, List<int> groups)`; `String formatCode(String text, List<int> groups, {String separator = '-'})`: the same rules without the widget (pairing/code_field.dart).
 - `SettingsField` is in settings_controls (below).
@@ -93,37 +93,37 @@ lint accepts raw values.
 ## feedback.dart
 
 - `enum NoticeKind { info, success, attention, danger }`
-- `NoticeBanner({required String message, String? title, NoticeKind kind = NoticeKind.info, List<Widget> actions = const [], VoidCallback? onDismiss})`: inline message.
+- `NoticeBanner({required String message, String? title, NoticeKind kind = NoticeKind.info, List<Widget> actions = const [], Intent? intent})`: inline message; `intent` is the close button (null draws none).
 - `EmptyState({required Ico icon, required String title, String? message, Widget? action})`: empty list or screen.
-- `ToastCard({required String title, String? message, Widget? content, Ico? icon, double? progress, double width = 420})`: the card alone.
+- `ToastCard({required String title, String? message, Widget? content, Ico? icon, double? progress, double width = Widths.form})`: the card alone.
 - `ToastHandle` (public class; `dismiss()`): returned by
-- `ToastHandle showToast(BuildContext context, {required Widget Function(BuildContext context, double? progress) builder, Duration duration = const Duration(seconds: 4), Alignment alignment = Alignment.topCenter, EdgeInsets margin = const EdgeInsets.only(top: 56), bool showProgress = true})`: root overlay, removes itself.
+- `ToastHandle showToast(BuildContext context, {required Widget Function(BuildContext context, double? progress) builder, Duration duration = Motion.toast, Alignment alignment = Alignment.topCenter, EdgeInsets margin = const EdgeInsets.only(top: Space.xxxl), bool showProgress = true})`: root overlay, removes itself.
 
 ## modal.dart
 
-- `Future<T?> showModalPanel<T>(BuildContext context, WidgetBuilder builder, {double width = 720, double height = 640, bool shrink = false})`: centred panel; Escape or a barrier tap closes it.
-- `Future<bool> showConfirm(BuildContext context, {required String title, String? message, required String confirmLabel, String cancelLabel = 'Cancel', bool danger = false})`: completes true when confirmed.
-- `ConfirmBox({required String title, String? message, required String confirmLabel, required ValueChanged<bool> onDone, String cancelLabel = 'Cancel', bool danger = false})`: the dialog body used by showConfirm.
-- `Future<T?> pushScreen<T>(BuildContext context, WidgetBuilder builder, {String? name})`: mobile full-screen page route.
+- `Future<T?> showModalPanel<T>(BuildContext context, WidgetBuilder builder, {double width = Widths.content, double height = Heights.dialog, bool shrink = false})`: centred panel; Escape or a barrier tap closes it.
+- `Future<bool> showConfirm(BuildContext context, {required String title, String? message, required String confirmLabel, String cancelLabel = 'Cancel', bool danger = false, bool sideBySide = false})`: completes true when confirmed.
+- `ConfirmBox({required String title, String? message, required String confirmLabel, required ValueChanged<bool> onDone, String cancelLabel = 'Cancel', bool danger = false, bool sideBySide = false})`: the dialog body used by showConfirm.
+- `Future<T?> pushScreen<T>(BuildContext context, WidgetBuilder builder, {String? name, bool fromLeft = false, bool bidirectional = false, bool swipeBack = true})`: mobile full-screen page route.
 - `ScreenScaffold({required String title, required Widget body, List<Widget> actions = const []})`: 44 px bar with back, title, actions.
-- `DialogButton({required String label, required VoidCallback? onTap, Color? color, bool filled = false, double? height})`: full-width dialog button.
-- `Spinner({double size = 16, Color? color})`: rotating arc for work in progress.
+- `DialogButton({required String label, required Intent intent, Color? color, bool filled = false, double? height})`: full-width dialog button.
+- `Spinner({IconSize size = IconSize.sm, Color? color})`: rotating arc for work in progress.
 - `InputBox({required Widget child, double? height})`: bordered input box.
-- `PanelRow({required Widget child, VoidCallback? onTap, bool selected = false, EdgeInsetsGeometry? padding})`: tappable panel list row.
+- `PanelRow({required Widget child, Intent? intent, bool selected = false, EdgeInsetsGeometry? padding})`: tappable panel list row; with no `intent` it is plain.
 
 ## sheet.dart
 
 - `Future<T?> showSheet<T>(BuildContext context, WidgetBuilder builder)`: bottom sheet.
 - `SheetSurface({required List<Widget> children})`: rounded top, grab handle, drag down to close.
 - `SheetHeader(String text)`: grey group label.
-- `SheetItem({required String label, required VoidCallback onTap, Ico? icon, Widget? leading, bool selected = false, bool danger = false})`: 48 px row.
+- `SheetItem({required String label, required Intent intent, Ico? icon, Widget? leading, bool selected = false, bool danger = false})`: 48 px row.
 
 ## picker_sheet.dart
 
-- `Future<T?> showPickerSheet<T>(BuildContext context, WidgetBuilder builder, {double desktopWidth = 480, double desktopHeight = 640, bool shrink = true, bool desktopScroll = false, double? mobileHeightFactor})`: phone gets a bottom sheet, desktop a modal panel.
+- `Future<T?> showPickerSheet<T>(BuildContext context, WidgetBuilder builder, {double desktopWidth = Widths.sheet, double desktopHeight = Heights.dialog, bool shrink = true, bool desktopScroll = false, double? sheetHeightFactor})`: phone gets a bottom sheet, desktop a modal panel.
 - `PickerSearch({required TextEditingController controller, required FocusNode focusNode, required ValueChanged<String> onChanged, String? placeholder, Key? fieldKey})`: plain class, not a widget.
 - `PickerGroup({required String label, required List<Widget> children})`: grouped rows under a grey label.
-- `PickerSheet({required Widget list, Widget? header, Widget? above, PickerSearch? search, double? listHeight = 360, EdgeInsetsGeometry listPadding = const EdgeInsets.fromLTRB(8, 0, 8, 12), Key? listKey, Widget? footer})`: the picker layout.
+- `PickerSheet({required Widget list, Widget? header, Widget? above, PickerSearch? search, double? listHeight = Heights.list, EdgeInsetsGeometry listPadding = const EdgeInsets.fromLTRB(Space.sm, 0, Space.sm, Space.md), Key? listKey, Widget? footer})`: the picker layout.
 
 ## menu.dart
 
@@ -131,24 +131,24 @@ lint accepts raw values.
 - `Rect globalRectOf(BuildContext context)`: anchor rect for showPopover (SelectButton uses it too).
 - `MenuSurface({required Widget child, double? radius, EdgeInsetsGeometry? padding, double? width})`: elevated menu surface.
 - `MenuHeader(String text)`: grey label at the top of a section.
-- `MenuItem({required String label, required VoidCallback? onTap, Ico? icon, Widget? leading, Widget? trailing, bool selected = false, bool danger = false, VoidCallback? onHover, bool firstLine = false})`: one menu row.
+- `MenuItem({required String label, required Intent intent, Ico? icon, Widget? leading, Widget? trailing, bool selected = false, bool danger = false, VoidCallback? onHover, bool firstLine = false})`: one menu row.
 - `MenuSeparator()`: hairline.
-- `MenuList({required List<Widget> children, double width = 265, String? header})`: menu on a MenuSurface.
+- `MenuList({required List<Widget> children, double width = Widths.menu, String? header})`: menu on a MenuSurface.
 
 ## lines.dart
 
 - `HLine({Color? color, double indent = 0})`: horizontal rule.
-- `VLine({double height = 20})`: vertical rule.
+- `VLine({double height = Sizes.rule})`: vertical rule.
 
 ## marked_list.dart
 
-- `MarkedRow({required String label, required Color colour, VoidCallback? onTap, bool dot = false, bool small = false, bool oneLine = false, TextStyle? labelStyle, Widget? trailing, Widget? detail, EdgeInsetsGeometry padding = const EdgeInsets.symmetric(vertical: 5)})`: mark, label, trailing, detail.
+- `MarkedRow({required String label, required Color colour, Intent? intent, bool dot = false, bool small = false, bool oneLine = false, TextStyle? labelStyle, Widget? trailing, Widget? detail, EdgeInsetsGeometry padding = const EdgeInsets.symmetric(vertical: Space.xs)})`: mark, label, trailing, detail.
 - `MarkedList({required List<MarkedRow> rows, bool divided = false})`: column of rows, optional hairlines.
 
 ## key_chord.dart and palette Keycap
 
 - `KeyChord(List<String> keys)`: shortcut as keycaps joined by "+".
-- `Keycap(String label, {Color? color, bool raised = false})` (palette/command_palette.dart:362): one key box.
+- `Keycap(String label, {Color? color, bool raised = false})` (palette/command_palette.dart:384): one key box.
 
 ## hover.dart
 
@@ -156,15 +156,15 @@ lint accepts raw values.
 
 ## icons.dart and lucide.dart
 
-- `enum Ico` (65 values, icons.dart:9-74): plus grip chevronLeft chevronRight chevronDown search page compose home inbox more trash arrowUp arrowDown turnInto duplicate link indent outdent keyboardHide undo bullets numbers todo quote code divider text check comment star clock settings sidebar close sendHorizontal hourglass terminal folder chevronUp monitor monitorPlay laptop server copy pencil refresh info circleCheck circleAlert triangleAlert pointer pointerClick activity gauge volume logOut gamepad qrCode globe radio arrowRight lock userCheck keyboard.
-- `Icon20(Ico icon, {double size = 20, required Color color, double stroke = 1.5})`: Lucide icon for an Ico.
+- `enum Ico` (133 values, icons.dart:10-146), among them: plus grip chevronLeft chevronRight chevronDown search page compose home inbox more trash arrowUp arrowDown turnInto duplicate link indent outdent keyboardHide undo bullets numbers todo quote code divider text check comment star clock settings sidebar close sendHorizontal hourglass terminal folder chevronUp monitor monitorPlay laptop server copy pencil refresh info circleCheck circleAlert triangleAlert pointer pointerClick activity gauge volume logOut gamepad qrCode globe radio arrowRight lock userCheck keyboard.
+- `Icon20(Ico icon, {IconSize size = IconSize.lg, required Color color, double stroke = Stroke.regular})`: Lucide icon for an Ico.
 - `LucideIcon(IconData data, {required double size, required Color color, List<Offset>? fill})`: raw Lucide glyph.
-- `void paintIco(Canvas canvas, Ico icon, Rect rect, Color color, {double stroke = 1.5})` and `void paintLucide(Canvas canvas, IconData data, Rect rect, Color color, {List<Offset>? fill})`: for CustomPainters.
+- `void paintIco(Canvas canvas, Ico icon, Rect rect, Color color, {double stroke = Stroke.regular})` and `void paintLucide(Canvas canvas, IconData data, Rect rect, Color color, {List<Offset>? fill})`: for CustomPainters.
 - Public but internal: `typedef LucideGlyph`, `IconData lucideWeight(LucideGlyph g, double size, double stroke)`, `const icoGlyphs`, `lucideStarFill`, `lucidePlayFill`.
 
 ## routes.dart
 
-- `Route<T> pageRoute<T>(WidgetBuilder builder, {required bool mobile, required MotionDurations motion, RouteSettings? settings, bool desktopSheet = false})`: the route pushScreen uses.
+- `Route<T> pageRoute<T>(WidgetBuilder builder, {required bool slide, required MotionDurations motion, RouteSettings? settings, bool desktopSheet = false, bool fromLeft = false, bool bidirectional = false, bool swipeBack = true})`: the route pushScreen uses.
 - `AppScrollBehavior()` (const): no glow overscroll, thin desktop scrollbar.
 
 ## section_header.dart
@@ -176,12 +176,12 @@ lint accepts raw values.
 
 - `SettingsHeading(String text, {double top = 0, bool primary = false})`: section title with hairline.
 - `SettingsRow({required String label, String? description, Widget? trailing, bool stack = false})`: label and description with a trailing control.
-- `Toggle({required bool value, required ValueChanged<bool>? onChanged})`: 30x18 switch.
-- `SelectButton<T>({required T value, required List<T> options, required String Function(T) labelOf, required ValueChanged<T>? onChanged, String? title})`: value plus chevron that opens a popover.
+- `Toggle({required bool value, required Intent Function(bool value) intent, String? semanticLabel})`: 30x18 switch.
+- `SelectButton<T>({required T value, required List<T> options, required String Function(T) labelOf, required Intent Function(T value) intent, String? title})`: value plus chevron that opens a popover.
 - `SettingsField({required TextEditingController controller, String placeholder = '', ValueChanged<String>? onSubmitted, ValueChanged<String>? onChanged, bool mono = false, Key? fieldKey, bool autofocus = false})`: bordered settings text field.
-- `OutlineButton({required String label, required VoidCallback? onTap, bool danger = false, Widget? icon})`: 1 px border button.
-- `CopyableText(String text, {Key? textKey, bool inline = false, double size = 13, Color? color})`: monospace text with copy.
-- `CopyButton(String text, {double size = 24, double glyph = 16})`: copies `text`, then shows a check.
+- `OutlineButton({required String label, required Intent intent, bool danger = false, Widget? icon})`: 1 px border button.
+- `CopyableText(String text, {Key? textKey, bool inline = false, TypeSpec? type, Color? color})`: text with copy, in the code role unless `type` is given.
+- `CopyButton(String text, {ControlSize size = ControlSize.xs, IconSize glyph = IconSize.sm})`: copies `text`, then shows a check.
 
 ## selection.dart
 
@@ -189,12 +189,12 @@ lint accepts raw values.
 
 ## reference_chip.dart
 
-- `ReferenceChip({String? label, List<String> segments = const [], required Color colour, VoidCallback? onTap})`: small colour-dot label for a place in running text.
+- `ReferenceChip({String? label, List<String> segments = const [], required Color colour, Intent? intent})`: small colour-dot label for a place in running text.
 
 ## stack_card.dart
 
 - `FoldableStackCard({required Color edge, required String title, String? label, Key? faceKey, Widget? peek, Widget? body, Widget? Function(bool open)? footer, bool stacked = false, bool initiallyOpen = false, bool? open, ValueChanged<bool>? onOpenChanged, int titleMaxLines = 2})`: folding card; `open` makes it controlled.
-- `FooterAction({required String label, required VoidCallback? onTap, bool main = false})`: quiet footer action.
+- `FooterAction({required String label, required Intent intent, bool main = false})`: quiet footer action.
 
 ## tooltip.dart
 
@@ -203,23 +203,23 @@ lint accepts raw values.
 
 ## devices/
 
-- `enum StatusKind { online, offline, active, attention, danger, neutral }`; `StatusPill(String label, {StatusKind kind = StatusKind.neutral})`: status pill.
-- `DeviceRow({required Ico icon, required String title, Widget? status, String? id, List<String> meta = const [], Widget? trailing, bool selected = false, VoidCallback? onTap})`: device list row.
-- `KeyValueRow(String label, String value, {bool mono = false, double labelWidth = 88})`: label and value pair.
+- `enum StatusKind { online, offline, active, attention, danger, neutral }`; `StatusPill(String label, {StatusKind kind = StatusKind.neutral, Ico? icon})`: status pill.
+- `DeviceRow({required Ico icon, required String title, Widget? status, String? id, List<String> meta = const [], Widget? trailing, bool selected = false, Intent? intent})`: device list row.
+- `KeyValueRow(String label, String value, {bool mono = false, double labelWidth = Sizes.labelColumn})`: label and value pair.
 - `DetailPanel({required String title, String? eyebrow, String? id, List<Widget> rows = const [], List<Widget> actions = const []})`: facts about the selected item.
 
 ## pairing/
 
-- `enum CodeDisplaySize { medium(22), large(44) }` (px).
+- `enum CodeDisplaySize { medium, large }` (NumeralSize `md` and `lg`: 22 and 44 px).
 - `CodeDisplay(String code, {required List<int> groups, String separator = '-', CodeDisplaySize size = CodeDisplaySize.medium, Color? color})`: large monospace code in groups.
 - `OneTimeCode(String code, {required List<int> groups, String separator = '-', String? label, String? caption})`: code to type on another device, with copy.
 - `ComparisonNumber(String digits, {int group = 3, String? label, String? caption})`: number two devices compare.
-- `QrFrame({required Widget child, double size = 200, String? caption})`: light quiet-zone square; statics `QrFrame.paper`, `QrFrame.ink`.
+- `QrFrame({required Widget child, double size = Sizes.qr, String? caption})`: light quiet-zone square; statics `QrFrame.paper`, `QrFrame.ink`.
 - `CodeField`, `CodeFormatter`, `codeCharacters`, `formatCode`: see fields above.
 
 ## palette/
 
-- `PaletteCommand({required String id, required String title, String subtitle = '', String? group, String? shortcutLabel, bool enabled = true, String? disabledReason, Ico? icon, Key? rowKey})`: plain class.
+- `PaletteCommand({required String id, required String title, required Intent intent, String subtitle = '', String? group, String? shortcutLabel, bool enabled = true, String? disabledReason, Ico? icon, Key? rowKey})`: plain class.
 - `Future<PaletteCommand?> showCommandPalette(BuildContext context, {required List<PaletteCommand> commands, String initialQuery = '', String placeholder = 'Search commands…', String emptyNote = 'No matching commands'})`: opens the palette; completes with the command run, or null.
 - `CommandPalette({required List<PaletteCommand> commands, required ValueChanged<PaletteCommand> onRun, required VoidCallback onClose, String initialQuery = '', String placeholder = 'Search commands…', String emptyNote = 'No matching commands', Key? fieldKey, bool autofocus = true})`: the panel itself, for hosts that place it.
 - `FuzzyMatch? fuzzyMatch(String query, String text)`; `FuzzyMatch(int score, List<TextRange> ranges)` (fields `score`, `ranges`).
@@ -229,27 +229,27 @@ lint accepts raw values.
 - `enum SearchTitleTone { normal, muted, standIn }`
 - `SearchResult({required String id, required String title, SearchTitleTone titleTone = SearchTitleTone.normal, int titleMaxLines = 1, List<TextRange> titleHighlights = const [], String secondary = '', Key? secondaryKey, String snippet = '', Key? snippetKey, List<TextRange> snippetHighlights = const [], Ico? icon, Widget? leading, String? typeLabel, Key? rowKey})`: one row, a neutral view model.
 - `SearchResultSection({required String id, required String label, required List<SearchResult> results})`
-- `SearchTypeChip({required String id, required String label, required bool selected, required VoidCallback onTap, bool removable = false})`
+- `SearchTypeChip({required String id, required String label, required bool selected, required Intent intent, bool removable = false})`
 - `List<TextRange> termHighlights(String text, List<String> terms)`: case-insensitive literal ranges.
 - `HighlightedText(String text, {required TextStyle style, List<TextRange> highlights = const [], int maxLines = 1})`
-- `SearchResultRow({required SearchResult result, required VoidCallback onTap, bool showTypeLabel = false})`; `static double extent(bool mobile)` (72 or 64).
+- `SearchResultRow({required SearchResult result, required Intent intent, bool showTypeLabel = false})`; `static double extent(Metrics m)` (`m.tallRow`: 72 or 64).
 - `SearchGroupHeader(SearchResultSection section)`
-- `SearchResultsList({required List<SearchResultSection> sections, required ValueChanged<SearchResult> onPick, required bool mobile, int? active, EdgeInsets padding = EdgeInsets.zero})`
+- `SearchResultsList({required List<SearchResultSection> sections, required ValueChanged<SearchResult> onPick, int? active, bool? showActive, EdgeInsets padding = EdgeInsets.zero})`
 - `SearchTypeChips({required List<SearchTypeChip> chips})`
 - `SearchPanel({required TextEditingController controller, required ValueChanged<String> onQueryChanged, required ValueChanged<SearchResult> onPick, required List<SearchResultSection>? sections, Key? fieldKey, String? placeholder, Widget? filters, String idleNote = '', String emptyNote = 'No results', String? narrowedNote, String? correction, String correctionPrefix = 'Showing results for ', Object? selectionResetKey})`: field, filters slot, grouped results; Up, Down and Enter.
 
 ## session/
 
-- `EdgeTab({required String label, String? value, Color? mark, bool opened = false, VoidCallback? onTap})`: resting tab on the top edge.
+- `EdgeTab({required String label, String? value, Color? mark, bool opened = false, required Intent intent})`: resting tab on the top edge.
 - `EdgeStrip({required List<Widget> groups})`: open strip with seams between groups.
-- `EdgeStripButton({required Ico icon, String? label, String? semanticLabel, bool selected = false, bool signal = false, bool menu = false, VoidCallback? onTap})`: strip control.
-- `Metric(String label, String value)` (const); `Sparkline(List<double> values, {double height = 24, Color? color})`.
-- `MetricsPanel({required String title, required List<Metric> metrics, String? hint, List<double> trend = const [], String? trendCaption, String? trendValue, double width = 270})`: evidence panel with sparkline.
+- `EdgeStripButton({required Ico icon, String? label, String? semanticLabel, bool selected = false, bool signal = false, bool menu = false, required Intent intent})`: strip control.
+- `Metric(String label, String value)` (const); `Sparkline(List<double> values, {double height = Sizes.sparkline, Color? color})`.
+- `MetricsPanel({required String title, required List<Metric> metrics, String? hint, List<double> trend = const [], String? trendCaption, String? trendValue, double width = Widths.panel})`: evidence panel with sparkline.
 - `DisplayInfo({required String id, required String label, required int width, required int height, int x = 0, int y = 0, String? detail})`: one screen in its own pixel coordinates.
-- `DisplayPicker({required List<DisplayInfo> displays, required String selectedId, required ValueChanged<DisplayInfo> onSelect, String title = 'Show display', String? subtitle, String shownLabel = 'Showing', Widget? footer, double width = 340, bool autofocus = false})`: screens as a map and a list; keys 1 to 9 pick.
+- `DisplayPicker({required List<DisplayInfo> displays, required String selectedId, required Intent Function(DisplayInfo display) intent, String title = 'Show display', String? subtitle, String shownLabel = 'Showing', Widget? footer, double width = Widths.picker, bool autofocus = false})`: screens as a map and a list; keys 1 to 9 pick.
 
 ## Golden test helpers
 
 - The package ships none. `packages/bb_ui/test/` (code_field, device_components, palette, search, tooltip) each wrap widgets in `AppTheme(...)` and `WidgetsApp(...)` by hand.
 - `apps/gallery/test/flutter_test_config.dart`: `Future<void> testExecutable(FutureOr<void> Function() testMain)` binds the test binding, loads the three bundled families from `assets/fonts/`, and loads lucide_icons_flutter's fonts (private helpers `_loadPackageFonts`, `_packageRoot`).
-- Golden tests `apps/gallery/test/*_golden_test.dart` are tagged `@Tags(['golden'])`. They pump `GalleryApp(initialBrightness: ..., scene: GalleryScene.x)` (`package:bb_ui_gallery/gallery.dart`; `GalleryScene { primitives, search, palette, devices, session }`) at widths 1000, 390 and 1600, then call `matchesGoldenFile('goldens/<name>.png')`. Run `flutter test --tags golden` in `apps/gallery`. Baselines come from the pinned Linux CI runner (`docs/verification.md`).
+- Golden tests `apps/gallery/test/*_golden_test.dart` are tagged `@Tags(['golden'])`. They pump `GalleryApp(initialBrightness: ..., scene: GalleryScene.x)` (`package:bb_ui_gallery/gallery.dart`; `GalleryScene { primitives, search, palette, devices, session, editor }`) at widths 1000 and 390 (the palette's at 1600 and 390), then call `matchesGoldenFile('goldens/<name>.png')`. Run `flutter test --tags golden` in `apps/gallery`. Baselines come from the pinned Linux CI runner (`docs/verification.md`).

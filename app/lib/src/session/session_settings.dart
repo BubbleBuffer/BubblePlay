@@ -6,6 +6,7 @@ import '../app.dart';
 import '../app_intents.dart';
 import '../app_tokens.dart';
 import '../model/model.dart';
+import 'copy_report.dart';
 import 'session_intents.dart';
 
 /// The session's settings, in the web viewer's order: quality, input, the default monitor, the
@@ -13,17 +14,21 @@ import 'session_intents.dart';
 Future<void> openSessionSettings(
   BuildContext context,
   ValueListenable<bool> diagnostics,
+  String Function() report,
 ) => showModalPanel<void>(
   context,
-  (panel) => _SessionSettings(diagnostics: diagnostics),
+  (panel) => _SessionSettings(diagnostics: diagnostics, report: report),
   width: AppSizes.settingsWidth,
   shrink: true,
 );
 
 class _SessionSettings extends StatelessWidget {
-  const _SessionSettings({required this.diagnostics});
+  const _SessionSettings({required this.diagnostics, required this.report});
 
   final ValueListenable<bool> diagnostics;
+
+  /// The diagnostics report as it stands when Copy report is pressed.
+  final String Function() report;
 
   @override
   Widget build(BuildContext context) {
@@ -66,6 +71,10 @@ class _SessionSettings extends StatelessWidget {
                   label: diagnostics.value ? 'Hide' : 'Show',
                   intent: const ToggleDiagnosticsIntent(),
                 ),
+              ),
+              SettingsRow(
+                label: 'Report',
+                trailing: CopyReportButton(report: report),
               ),
             ],
           ),
