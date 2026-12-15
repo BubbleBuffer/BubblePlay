@@ -1467,6 +1467,37 @@
         "x": 0.5,
         "y": 0.75
       },
+      "files": {
+        "available": false,
+        "capable": true,
+        "offer": {
+          "bytes": 3145728,
+          "count": 2
+        },
+        "rows": [
+          {
+            "bytes": 1048576,
+            "direction": "Up",
+            "error": null,
+            "id": 1,
+            "name": "report.pdf",
+            "purpose": "Drop",
+            "size": 2097152,
+            "state": "Active"
+          },
+          {
+            "bytes": 0,
+            "direction": "Down",
+            "error": "hash-mismatch",
+            "id": 2,
+            "name": "notes.txt",
+            "purpose": "Save",
+            "size": 1024,
+            "state": "Failed"
+          }
+        ],
+        "status": null
+      },
       "follow_window": true,
       "follow_window_available": true,
       "link": {
@@ -1572,6 +1603,13 @@
       "clipboard_pending": false,
       "crop": null,
       "cursor": null,
+      "files": {
+        "available": false,
+        "capable": false,
+        "offer": null,
+        "rows": [],
+        "status": null
+      },
       "follow_window": false,
       "follow_window_available": false,
       "link": "Live",

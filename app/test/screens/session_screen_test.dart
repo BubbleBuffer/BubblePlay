@@ -1,4 +1,5 @@
 import 'package:bb_ui/bb_ui.dart';
+import 'package:bubbleplay_app/src/model/model.dart' show describeFileError, formatBytes;
 import 'package:bubbleplay_app/src/session/stream_channel.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -141,6 +142,117 @@ void main() {
       await tester.tap(find.byType(Toggle).at(1));
       await tester.pump();
       expect(app.actions.single, {'SetAutoCopy': false});
+    });
+  });
+
+  group('files', () {
+    Object? filesState({bool available = true, String? status}) => contractState('session', (snapshot) {
+          final files = (snapshot['session']! as Map<String, Object?>)['files']! as Map<String, Object?>;
+          files['capable'] = true;
+          files['available'] = available;
+          files['status'] = status;
+          if (!available) {
+            files['offer'] = null;
+            files['rows'] = <Object?>[];
+          }
+        });
+
+    testWidgets('the button is only there when the PC can take files', (tester) async {
+      await openStrip(
+        tester,
+        contractState('session', (snapshot) {
+          final files = (snapshot['session']! as Map<String, Object?>)['files']! as Map<String, Object?>;
+          files['capable'] = false;
+        }),
+      );
+      expect(inStrip('Files'), findsNothing);
+    });
+
+    testWidgets('the panel shows the offer and the transfers and sends what is pressed', (tester) async {
+      final app = await openStrip(tester, filesState());
+      app.keyFiles.toSend = ['C:\\Users\\me\\a.txt'];
+      await tester.tap(inStrip('Files'));
+      await tester.pumpAndSettle();
+      expect(find.text('2 files from PC · 3.0 MB'), findsOneWidget);
+      expect(find.text('1.0 MB of 2.0 MB · sending to PC'), findsOneWidget);
+      expect(find.text('The file arrived damaged; nothing was kept.'), findsOneWidget);
+      await tester.tap(find.text('Download'));
+      await tester.tap(find.text('Cancel'));
+      await tester.tap(find.text('Dismiss'));
+      await tester.tap(find.byType(IconBtn).at(1));
+      await tester.tap(find.text('Choose files…'));
+      await tester.pump();
+      expect(app.actions, [
+        {'Files': 'Download'},
+        {'Files': {'Cancel': {'id': 1}}},
+        {'Files': {'Dismiss': {'id': 2}}},
+        {'Files': 'DismissOffer'},
+        {'Files': {'Send': {'paths': ['C:\\Users\\me\\a.txt']}}},
+      ]);
+    });
+
+    testWidgets('while files are not available the panel says why and offers nothing', (tester) async {
+      await openStrip(tester, filesState(available: false, status: 'Files are paused on the Windows secure desktop.'));
+      await tester.tap(inStrip('Files'));
+      await tester.pumpAndSettle();
+      expect(find.text('Files are paused on the Windows secure desktop.'), findsOneWidget);
+      expect(find.text('Choose files…'), findsNothing);
+    });
+
+    testWidgets('dropped and pasted files read as the web viewer words them', (tester) async {
+      await openStrip(
+        tester,
+        contractState('session', (snapshot) {
+          final files = (snapshot['session']! as Map<String, Object?>)['files']! as Map<String, Object?>;
+          files['capable'] = true;
+          files['available'] = true;
+          files['rows'] = [
+            for (final (id, purpose, state) in [
+              (1, 'Drop', 'Done'),
+              (2, 'Paste', 'Done'),
+              (3, 'Drop', 'Cancelled'),
+              (4, 'Drop', 'Verifying'),
+            ])
+              {'id': id, 'direction': 'Up', 'name': 'f$id', 'size': 10, 'bytes': 10, 'state': state, 'error': null, 'purpose': purpose},
+          ];
+        }),
+      );
+      await tester.tap(inStrip('Files'));
+      await tester.pumpAndSettle();
+      for (final text in ['Dropped on PC', 'Saved and pasted on the PC', 'File drop cancelled', 'Waiting for the PC app to accept…']) {
+        expect(find.text(text), findsOneWidget);
+      }
+      expect(describeFileError('drop-stale-view'), 'The PC view changed. Drop the files again at the new spot.');
+    });
+
+    testWidgets('at phone width and large text every strip control is reachable by touch and keyboard', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      final app = await openStrip(tester, filesState(), screen: Screen.phone);
+      expect(tester.takeException(), isNull);
+      // Touch: drag the strip along; the last control is then on screen and works.
+      await tester.drag(find.byType(EdgeStrip), const Offset(-2000, 0));
+      await tester.pumpAndSettle();
+      await tester.tap(inStrip('Leave'));
+      await tester.pump();
+      expect(app.actions.last, 'Disconnect');
+      // Keyboard: tabbing through the controls brings each into view.
+      await tester.drag(find.byType(EdgeStrip), const Offset(2000, 0));
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 40 && tester.getRect(inStrip('Leave')).right > Screen.phone.width; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+      }
+      expect(tester.getRect(inStrip('Leave')).right, lessThanOrEqualTo(Screen.phone.width));
+      expect(tester.takeException(), isNull);
+    });
+
+    test('error codes and sizes read as in the web viewer', () {
+      expect(describeFileError('too-large'), 'Larger than 2 GB, the limit per file.');
+      expect(describeFileError('no-peer'), 'The PC is not ready for files. Try again in a moment.');
+      expect(describeFileError('odd'), 'Stopped (odd).');
+      expect(describeFileError(null), 'Stopped.');
+      expect([0, 1023, 1536, 3145728, 150 * 1048576].map(formatBytes), ['0 B', '1023 B', '1.5 KB', '3.0 MB', '150 MB']);
     });
   });
 

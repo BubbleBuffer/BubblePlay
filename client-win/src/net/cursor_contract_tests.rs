@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 
-use super::input::InputLink;
+use super::input::{CursorState, InputLink};
 
 #[test]
 fn cursor_packets_follow_the_fixture_table() {
@@ -29,4 +29,27 @@ fn cursor_packets_follow_the_fixture_table() {
         link.receive(&[packet_type, id]);
         assert_eq!(link.snapshot().cursor_kind, fallback, "id {id}");
     }
+}
+
+#[test]
+fn cursor_layouts_and_unknown_kinds_match_browser() {
+    let link = InputLink::default();
+    assert!(link.receive(&[128, 7, 0, 0, 64, 0, 192, 7]));
+    assert_eq!(
+        link.snapshot().cursor,
+        Some(CursorState {
+            ack: 7,
+            x: 16384,
+            y: 49152,
+            has_ack: true,
+            in_bounds: true,
+            visible: true
+        })
+    );
+    assert!(!link.receive(&[128, 0]));
+    assert!(!link.receive(&[129, 1, 2]));
+    assert!(link.receive(&[129, 14]));
+    assert_eq!(link.snapshot().cursor_kind, 14);
+    link.receive(&[129, 255]);
+    assert_eq!(link.snapshot().cursor_kind, 0);
 }

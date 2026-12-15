@@ -12,6 +12,7 @@ import '../model/model.dart';
 import '../session/chrome_regions.dart';
 import '../session/connection_status.dart';
 import '../session/diagnostics.dart';
+import '../session/files_panel.dart';
 import '../session/notice_intents.dart';
 import '../session/secure_notice.dart';
 import '../session/session_intents.dart';
@@ -52,6 +53,7 @@ class _SessionScreenState extends State<SessionScreen> {
 
   /// How far the picture is zoomed (Ctrl and the wheel, Windows); the strip's chip resets it.
   final VideoZoom _zoom = VideoZoom();
+  double _shownZoom = 1;
 
   Session get _session => widget.session;
 
@@ -69,7 +71,11 @@ class _SessionScreenState extends State<SessionScreen> {
     _zoom.addListener(_zoomed);
   }
 
-  void _zoomed() => setState(() {});
+  /// Only a new zoom level changes the screen (chip, diagnostics); following the cursor moves
+  /// the picture alone.
+  void _zoomed() {
+    if (_zoom.zoom != _shownZoom) setState(() => _shownZoom = _zoom.zoom);
+  }
 
   @override
   void dispose() {
@@ -84,6 +90,13 @@ class _SessionScreenState extends State<SessionScreen> {
   void _act(Action action) => AppScope.of(context).controller.act(action);
 
   void _toggleStrip() => setState(() => _open = !_open);
+
+  /// The system file dialog; what the person picks goes to the PC.
+  Future<void> _chooseFiles(BuildContext context) async {
+    final paths = await AppScope.of(context).keyFiles.pickToSend();
+    if (!mounted || paths.isEmpty) return;
+    _act(Files(SendFiles(paths)));
+  }
 
   void _toggleFullscreen() {
     final next = !_fullscreen;
@@ -193,6 +206,12 @@ class _SessionScreenState extends State<SessionScreen> {
         OpenShortcutsIntent: IntentAction<OpenShortcutsIntent>(
           (intent, context) => unawaited(openShortcuts(context)),
         ),
+        OpenFilesIntent: IntentAction<OpenFilesIntent>(
+          (intent, context) => unawaited(openFiles(context)),
+        ),
+        ChooseFilesIntent: IntentAction<ChooseFilesIntent>(
+          (intent, context) => unawaited(_chooseFiles(context)),
+        ),
         SendShortcutIntent: IntentAction<SendShortcutIntent>((intent, context) {
           Navigator.of(context).pop();
           _act(SendShortcut(intent.shortcut));
@@ -245,7 +264,6 @@ class _SessionScreenState extends State<SessionScreen> {
                   zoom: AppScope.of(context).isWindows ? _zoom : null,
                   captured: _session.captured,
                   crop: _session.crop,
-                  cursor: _session.cursor,
                   follow: _session.mode == StreamMode.work,
                   onView: (zoom, v) => _act(
                     SetZoomView(zoom: zoom, x: v.left, y: v.top, w: v.width, h: v.height),
@@ -384,6 +402,14 @@ class _SessionScreenState extends State<SessionScreen> {
             label: _zoom.chip,
             intent: const ResetZoomIntent(),
           ),
+        if (_session.files.capable)
+          EdgeStripButton(
+            icon: Ico.folder,
+            label: 'Files',
+            menu: true,
+            signal: _session.files.attention,
+            intent: const OpenFilesIntent(),
+          ),
         if (_session.clipboardPending)
           const EdgeStripButton(
             key: ValueKey('session-copy-clipboard'),
@@ -428,24 +454,8 @@ class _SessionScreenState extends State<SessionScreen> {
         ),
       ],
     );
-    if (context.sizeClass.isCompact) {
-      return ChromeRegion(
-        child: SizedBox(
-          width: double.infinity,
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: strip,
-          ),
-        ),
-      );
-    }
-    return ChromeRegion(
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        alignment: Alignment.topCenter,
-        child: strip,
-      ),
-    );
+    // The strip fits the width it gets and scrolls when the controls do not.
+    return ChromeRegion(child: strip);
   }
 
   List<Widget> _notices(BuildContext context) {

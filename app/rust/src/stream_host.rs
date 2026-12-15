@@ -76,11 +76,17 @@ mod imp {
     use bubbleplay_client::{
         input::forward::{self, Forwarder},
         model::Action,
-        stream::player::{StreamParams, StreamSession},
+        stream::{
+            file_drop,
+            player::{StreamParams, StreamSession},
+        },
         surface::Rect,
     };
     use serde_json::json;
-    use std::sync::OnceLock;
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        OnceLock,
+    };
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 
     /// The session is only touched on the platform thread, except `is_stopped`, `front`, `state`,
@@ -90,12 +96,20 @@ mod imp {
 
     static SESSION: Mutex<Option<Slot>> = Mutex::new(None);
     static FRAME: OnceLock<Mutex<Option<extern "C" fn()>>> = OnceLock::new();
+    /// Told when the PC's cursor has a new position to read (any thread).
+    static CURSOR: Mutex<Option<extern "C" fn()>> = Mutex::new(None);
+    /// The shell wants cursor wakes (zoomed and following); a session that starts later gets it.
+    static FOLLOW: AtomicBool = AtomicBool::new(false);
 
     /// The subclass on the Flutter view window. It belongs to the platform thread, like the
     /// session, and is only touched there.
     struct Attached(Forwarder);
     unsafe impl Send for Attached {}
     static FORWARDER: Mutex<Option<Attached>> = Mutex::new(None);
+    /// The drop target on the same window, also only touched on the platform thread.
+    struct Dropping(file_drop::FileDropTarget);
+    unsafe impl Send for Dropping {}
+    static DROP_TARGET: Mutex<Option<Dropping>> = Mutex::new(None);
     /// Where the session chrome sits over the video, the last the app reported (physical
     /// pixels); a session that starts later gets it too.
     static CHROME: Mutex<Vec<Rect>> = Mutex::new(Vec::new());
@@ -128,6 +142,13 @@ mod imp {
         })?;
         let mut slot = Slot(session);
         slot.0.set_chrome(&lock(&CHROME));
+        let feed = bubbleplay_client::stream::cursor_feed(&slot.0);
+        feed.set_hook(Arc::new(|| {
+            if let Some(callback) = *lock(&CURSOR) {
+                callback();
+            }
+        }));
+        feed.want(FOLLOW.load(Ordering::Acquire));
         *lock(&SESSION) = Some(slot);
         *lock(&LOGGED) = None;
         Ok(())
@@ -209,6 +230,42 @@ mod imp {
         *lock(frame_cb()) = callback;
     }
 
+    /// Registers the function called when the PC's cursor has a new position, once per burst
+    /// and only while [`bp_stream_follow_cursor`] is on. It may run on any thread.
+    #[no_mangle]
+    pub extern "C" fn bp_stream_set_cursor_callback(callback: Option<extern "C" fn()>) {
+        *lock(&CURSOR) = callback;
+    }
+
+    /// Whether the shell wants cursor wakes: the view is zoomed and follows the cursor.
+    #[no_mangle]
+    pub extern "C" fn bp_stream_follow_cursor(on: bool) {
+        FOLLOW.store(on, Ordering::Release);
+        if let Some(slot) = lock(&SESSION).as_ref() {
+            bubbleplay_client::stream::cursor_feed(&slot.0).want(on);
+        }
+    }
+
+    /// The newest cursor position as fractions of the desktop; false when the PC shows no
+    /// cursor on the picture. Re-arms the wake.
+    ///
+    /// # Safety
+    /// Both pointers must be valid for writes.
+    #[no_mangle]
+    pub unsafe extern "C" fn bp_stream_cursor(x: *mut f32, y: *mut f32) -> bool {
+        let at = lock(&SESSION)
+            .as_ref()
+            .and_then(|slot| bubbleplay_client::stream::cursor_feed(&slot.0).take());
+        let Some((cx, cy)) = at else {
+            return false;
+        };
+        unsafe {
+            *x = cx;
+            *y = cy;
+        }
+        true
+    }
+
     /// The picture to show: writes the shared handle, width, height and serial. Returns false
     /// before the first frame or without a session.
     ///
@@ -269,7 +326,29 @@ mod imp {
     /// Offers a message to the running session's capture; never blocks and never re-enters.
     fn dispatch(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
         let mut guard = SESSION.try_lock().ok()?;
-        guard.as_mut()?.0.on_message(hwnd, msg, wparam, lparam)
+        let session = &mut guard.as_mut()?.0;
+        if session.take_paste(msg, wparam, lparam) {
+            return Some(LRESULT(0));
+        }
+        session.on_message(hwnd, msg, wparam, lparam)
+    }
+
+    /// Takes files dropped on the Flutter view window: the PC gets them where they were let go.
+    fn register_drop(child: isize) {
+        let ready: file_drop::Ready = Box::new(|_, _| {
+            SESSION.try_lock().is_ok_and(|g| g.as_ref().is_some_and(|s| s.0.files_ready()))
+        });
+        let dropped: file_drop::Dropped = Box::new(|paths, x, y| {
+            if let Ok(guard) = SESSION.try_lock() {
+                if let Some(slot) = guard.as_ref() {
+                    slot.0.drop_files(paths, x, y);
+                }
+            }
+        });
+        match file_drop::FileDropTarget::register(hwnd_of(child), ready, dropped) {
+            Ok(target) => *lock(&DROP_TARGET) = Some(Dropping(target)),
+            Err(error) => applog::error(None, "stream::files", "File drop is not available", &error),
+        }
     }
 
     /// Forwards the mouse, keyboard and cursor messages of the Flutter view (a child of `top`)
@@ -280,6 +359,7 @@ mod imp {
         match forward::attach(hwnd_of(top), hwnd_of(child), handler) {
             Ok(forwarder) => {
                 *lock(&FORWARDER) = Some(Attached(forwarder));
+                register_drop(child);
                 true
             }
             Err(error) => {
@@ -294,6 +374,7 @@ mod imp {
     pub extern "C" fn bp_stream_detach() {
         let attached = lock(&FORWARDER).take();
         drop(attached);
+        drop(lock(&DROP_TARGET).take());
     }
 
     /// The session chrome over the video: `count` rectangles of four floats (x, y, width,

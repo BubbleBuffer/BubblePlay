@@ -44,6 +44,7 @@ pub struct LiveControls {
     inner: Arc<Mutex<State>>,
     prefs: InputPrefs,
     clipboard: super::clipboard::RemoteClipboard,
+    files: super::files::FileHub,
 }
 
 impl LiveControls {
@@ -66,6 +67,17 @@ impl LiveControls {
     /// The PC's clipboard, waiting for this computer's.
     pub fn clipboard(&self) -> &super::clipboard::RemoteClipboard {
         &self.clipboard
+    }
+
+    /// File transfer with the PC.
+    pub fn files(&self) -> &super::files::FileHub {
+        &self.files
+    }
+
+    /// The shell's wake-up for what the session shows that no net message changes by itself.
+    pub fn set_wake(&self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        self.clipboard.set_wake(wake.clone());
+        self.files.set_wake(wake);
     }
 
     /// What the input capture reads while it runs.

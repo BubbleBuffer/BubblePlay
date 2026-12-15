@@ -19,6 +19,8 @@ Action settingAction(JsonVariant variant) {
       return SendShortcut(Shortcut.fromJson(variant.value));
     case 'CopyRemoteClipboard':
       return const CopyRemoteClipboard();
+    case 'Files':
+      return Files(FileAction.fromJson(variant.value));
   }
   return sessionAction(variant);
 }
@@ -99,4 +101,14 @@ class CopyRemoteClipboard extends Action {
 
   @override
   Object? toJson() => 'CopyRemoteClipboard';
+}
+
+/// The Files panel: send, download, cancel, dismiss.
+class Files extends Action {
+  const Files(this.action);
+
+  final FileAction action;
+
+  @override
+  Object? toJson() => <String, Object?>{'Files': action.toJson()};
 }

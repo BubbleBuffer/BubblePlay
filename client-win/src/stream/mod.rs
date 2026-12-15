@@ -4,6 +4,7 @@
 
 pub mod control;
 pub mod decode;
+pub mod file_drop;
 pub mod live_input;
 pub mod order;
 pub mod player;
@@ -11,4 +12,5 @@ mod session_view;
 pub mod stats;
 pub mod target;
 
+pub use session_view::cursor_feed;
 pub use stats::{SessionInputState, SessionStats};

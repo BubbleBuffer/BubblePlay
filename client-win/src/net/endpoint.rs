@@ -38,20 +38,38 @@ pub(super) fn monitor_message(controls: &SessionControls, wire: &str, value: &Va
     }
 }
 
+/// The message types `host_message` handles.
+pub(super) fn is_host_message(kind: &str) -> bool {
+    matches!(
+        kind,
+        "host-capabilities"
+            | "secure-action-result"
+            | "clipboard"
+            | "clipboard-image"
+            | "file-offer"
+            | "file-batch-ack"
+    )
+}
 
-/// `host-capabilities` (what the host offers; only Follow active window is read here), the PC's
-/// clipboard chunks, `secure-action-result` (the host's answer to Deny) and `media-view` (the crop
-/// the host sends).
+/// `host-capabilities` (Follow active window and file transfer), the PC's clipboard chunks, the
+/// file transfer messages, `secure-action-result` (the host's answer to Deny) and `media-view`
+/// (the crop the host sends).
 pub(super) fn host_message(controls: &SessionControls, kind: &str, value: &Value) {
-    if kind == "host-capabilities" {
-        controls.live().host_capabilities(&value["followWindow"]);
-    } else if kind == "media-view" {
-        controls.sharp_media_view(value);
-    } else if kind == "clipboard" || kind == "clipboard-image" {
-        controls.live().clipboard().receive(value);
-    } else if value["action"] == "deny" {
-        let ok = value["ok"].as_bool().unwrap_or(false);
-        controls.secure_deny_answer(ok, value["reason"].as_str());
+    match kind {
+        "host-capabilities" => {
+            controls.live().host_capabilities(&value["followWindow"]);
+            let files = controls.live().files();
+            files.set_capable(&value["fileTransfer"], &value["fileDrop"]);
+        }
+        "media-view" => controls.sharp_media_view(value),
+        "file-offer" => controls.live().files().on_offer(value),
+        "file-batch-ack" => controls.live().files().on_batch_ack(value),
+        "clipboard" | "clipboard-image" => controls.live().clipboard().receive(value),
+        _ if value["action"] == "deny" => {
+            let ok = value["ok"].as_bool().unwrap_or(false);
+            controls.secure_deny_answer(ok, value["reason"].as_str());
+        }
+        _ => {}
     }
 }
 
@@ -91,6 +109,7 @@ pub(super) fn desktop_kind(controls: &SessionControls, value: &Value) {
     // The PC's clipboard is not taken while a secure desktop is on screen.
     let secure = controls.snapshot().secure.is_some();
     controls.live().clipboard().set_secure(secure);
+    controls.live().files().set_secure(secure);
 }
 
 /// `input-status`: the host's warning about input. Only an explicit `reason` changes it, and

@@ -44,7 +44,13 @@ param(
     [switch]$MachinePhase,
     # Internal: package bytes have been copied and verified; execute only protected code.
     [switch]$ProtectedPhase,
-    [switch]$NoLaunch
+    [switch]$NoLaunch,
+    # Install the viewer only: no relay configuration is written or required (an existing one is kept).
+    [switch]$ViewerOnly,
+    # Apps & Features uninstall program (the installer passes the path of its own uninstaller); default is uninstall-tray.ps1.
+    [string]$UninstallCommand,
+    # The installer reads the failure text from this file; it never holds a secret.
+    [string]$StatusFile
 )
 
 Set-StrictMode -Version Latest
@@ -58,7 +64,7 @@ $SystemDirectory = [Environment]::GetFolderPath('System')
 $WindowsDirectory = [Environment]::GetFolderPath('Windows')
 $SystemModuleRoot = [IO.Path]::Combine($PSHOME, 'Modules')
 $WindowsModuleRoot = [IO.Path]::Combine($SystemDirectory, 'WindowsPowerShell\v1.0\Modules')
-$IsElevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+$IsElevated = (-not ((-not $MachinePhase) -and (Test-CiElevatedParent))) -and ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if ($IsElevated -or $MachinePhase) {
     # Prevent inherited PSModulePath/autoload from executing a user-owned module
     # before the selected package has reached the protected install directory.
@@ -95,7 +101,7 @@ $TransportServiceName = 'BubblePlayTransport'
 $ServiceProcessNames = @('bubbleplay_broker', 'bubbleplay_transport', 'bubbleplay_agent',
     'bubbleplay_input_proxy', 'bubbleplay_lab_helper', 'bubbleplay_lab_activity_guard', 'bubbleplay-host')
 $UserBinaries = @('bubbleplay-host.exe', 'bubbleplay_tray.exe') + $PrivilegedBinaries
-$UserScripts = @('setup-tray.ps1', 'setup-package.ps1', 'setup-user.ps1', 'update-tray.ps1', 'uninstall-tray.ps1')
+$UserScripts = @('setup-tray.ps1', 'setup-package.ps1', 'setup-user.ps1', 'setup-relay.ps1', 'update-tray.ps1', 'uninstall-tray.ps1')
 $TaskPath = '\BubblePlay\'
 $AgentTaskName = 'AdminAgent'
 $HelperTaskName = 'SecureDesktop'
@@ -133,13 +139,14 @@ $IsWhatIf = [bool]$WhatIfPreference
 if (-not $MachinePhase -and -not $IsElevated) { . (Join-Path $PSScriptRoot 'setup-user.ps1') }
 
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-$IsElevated = ([Security.Principal.WindowsPrincipal]$identity).IsInRole(
+$IsElevated = (-not ((-not $MachinePhase) -and (Test-CiElevatedParent))) -and ([Security.Principal.WindowsPrincipal]$identity).IsInRole(
     [Security.Principal.WindowsBuiltInRole]::Administrator)
 $UserSid = $identity.User.Value
 $UserName = $identity.Name
 
 $phase = if ($MachinePhase) { 'machine' } elseif ($AgentOnly) { 'agent-only' } else { 'full' }
 $refused = $false
+$configCreated = $false
 $trayWasRunning = $false
 $receipt = [ordered]@{
     schema      = 'bubbleplay.setup-tray.v2'
@@ -821,68 +828,6 @@ function Remove-LegacyElevated {
     }
 }
 
-function Get-RemovableServiceNames {
-    if ($KeepServices) { return @($TransportServiceName) }
-    return @($ServiceNames)
-}
-
-function Remove-BubblePlayServices {
-    $present = @(Get-RemovableServiceNames | Where-Object { Get-Service -Name $_ -ErrorAction SilentlyContinue })
-    if ($present.Count -eq 0) {
-        Add-Step 'services' 'unchanged' 'No BubblePlay services registered.'
-    }
-    elseif ($PSCmdlet.ShouldProcess(($present -join ', '), 'Stop and delete service registrations')) {
-        $sc = Join-Path $SystemDirectory 'sc.exe'
-        foreach ($name in $present) {
-            $service = Get-Service -Name $name
-            if ($service.Status -ne 'Stopped') {
-                Stop-Service -Name $name -Force
-                $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
-            }
-            & $sc delete $name | Out-Null
-            if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 1072) { throw "sc.exe delete $name failed with $LASTEXITCODE" }
-        }
-        Add-Step 'services' 'done' "Stopped and deleted: $($present -join ', ')."
-    }
-    else {
-        Add-Step 'services' 'planned' "Stop and delete: $($present -join ', ') (ProgramData is kept)."
-    }
-    if ($KeepServices) { Add-Step 'services-kept' 'skipped' '-KeepServices given; only Transport is removed (decision 25).'; return }
-
-    $leftovers = @(Get-Process -Name $ServiceProcessNames -ErrorAction SilentlyContinue |
-            Where-Object { $_.Path -and $_.Path.StartsWith($MachineDir.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) })
-    if ($leftovers.Count -gt 0) {
-        if ($PSCmdlet.ShouldProcess(($leftovers | ForEach-Object { "$($_.Name):$($_.Id)" }) -join ', ', 'Stop leftover service processes')) {
-            $leftovers | Stop-Process -Force
-            Add-Step 'service-processes' 'done' "Stopped $($leftovers.Count) leftover process(es)."
-        }
-        else { Add-Step 'service-processes' 'planned' "Stop $($leftovers.Count) leftover process(es) under $MachineDir." }
-    }
-
-    # Old ProgramData hash receipts are user data and are never consumed by an
-    # elevated install. Obsolete files remain protected until full uninstall.
-
-    $qos = @()
-    if (Get-Command Get-NetQosPolicy -ErrorAction SilentlyContinue) {
-        foreach ($store in @('ActiveStore', $null)) {
-            $query = @{ ErrorAction = 'SilentlyContinue' }
-            if ($store) { $query.PolicyStore = $store }
-            $qos += @(Get-NetQosPolicy @query | Where-Object { $_.Name -like 'BubblePlay-StreamLab-*' -or $_.Name -like 'BubblePlayLab-*' } |
-                    ForEach-Object { [pscustomobject]@{ Name = $_.Name; Store = $store } })
-        }
-    }
-    if ($qos.Count -eq 0) { Add-Step 'qos' 'unchanged' 'No Stream Lab QoS policies present.'; return }
-    if ($PSCmdlet.ShouldProcess(($qos.Name -join ', '), 'Remove leftover Stream Lab QoS policies')) {
-        foreach ($policy in $qos) {
-            $remove = @{ Name = $policy.Name; Confirm = $false; ErrorAction = 'SilentlyContinue' }
-            if ($policy.Store) { $remove.PolicyStore = $policy.Store }
-            Remove-NetQosPolicy @remove
-        }
-        Add-Step 'qos' 'done' "Removed: $($qos.Name -join ', ')."
-    }
-    else { Add-Step 'qos' 'planned' "Remove: $($qos.Name -join ', ')." }
-}
-
 # Only protected code reaches task/policy registration. No user configuration,
 # service-data directory or receipt path is read or written in this phase.
 function Invoke-MachineSteps([bool]$ConfigNeedsMachine) {
@@ -1027,6 +972,9 @@ catch {
     $receipt.result = 'failed'
     $receipt.error = $_.Exception.Message
     if ($MachinePhase) { Set-SetupFailureNote $_.Exception.Message }  # the unelevated parent reads it from the private copy
+    if ($StatusFile -and -not $MachinePhase) { try { [IO.File]::WriteAllText($StatusFile, $_.Exception.Message, [Text.UTF8Encoding]::new($false)) } catch { Write-Verbose "status file not written: $($_.Exception.Message)" } }
+    # A fresh install that did not finish leaves no relay credential behind (an existing config is never touched).
+    if ($configCreated -and -not $IsWhatIf -and -not $MachinePhase -and $HostConfigPath) { Remove-Item -LiteralPath $HostConfigPath -Force -ErrorAction SilentlyContinue }
     # A remote user must not be left without a host: bring back the tray that was running before the failure.
     if ($trayWasRunning -and -not $IsWhatIf -and -not $NoLaunch -and -not (Test-Path -LiteralPath (Get-InstallMarkerPath))) { Restore-Tray }
     throw

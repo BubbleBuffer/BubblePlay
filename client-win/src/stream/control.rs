@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::{
     audio::AudioHandle,
-    model::{Action, AppState, Monitor, PcKind, RemotePc},
+    model::{Action, AppState, Monitor, PcKind, RemotePc, SessionNotice},
     net::{MonitorEntry, SessionControls},
 };
 
@@ -76,6 +76,8 @@ pub fn overlay_controls(state: &mut AppState, handles: &SessionHandles) {
         session.follow_window_available = live.follow_available();
         session.follow_window = live.follow_shown();
         session.clipboard_pending = handles.controls.live().clipboard().pending();
+        let secure = controls.notice == Some(SessionNotice::SecureDesktop);
+        session.files = live.files().view(secure);
         session.audio_controls_available = handles.audio.is_some();
         if let Some(audio) = &handles.audio {
             session.audio = !audio.stats().muted;
@@ -145,6 +147,10 @@ pub fn act(handles: &SessionHandles, stop: &AtomicBool, action: Action) -> bool 
         }
         Action::CopyRemoteClipboard => {
             handles.controls.live().clipboard().copy_now();
+            true
+        }
+        Action::Files(action) => {
+            handles.controls.live().files().act(action);
             true
         }
         Action::Retry => {

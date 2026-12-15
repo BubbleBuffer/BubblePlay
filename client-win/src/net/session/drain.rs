@@ -15,6 +15,7 @@ impl Session {
     /// Write the user's queued mode, monitor, quality and follow commands on the `/ws` socket.
     /// Commands were already taken out of the shared state, so no lock is held here.
     pub(super) async fn drain_controls(&mut self, link: &mut Link) -> Result<bool, Halt> {
+        self.send_file_controls(link).await?;
         let outbound = self.config.controls.take_outbound(&link.epoch.wire);
         let live = self.config.controls.live().take();
         let deny = self.config.controls.take_secure_deny();
@@ -79,6 +80,25 @@ impl Session {
         }
         self.send_shortcuts(&live.shortcuts);
         Ok(sent)
+    }
+
+    /// File transfer: the file socket follows this epoch, and the sealed `file-batch`,
+    /// `file-batch-cancel` and `file-request` messages the transfers queued go out on `/ws`.
+    async fn send_file_controls(&mut self, link: &mut Link) -> Result<(), Halt> {
+        let files = self.config.controls.live().files().clone();
+        let pc = self.config.viewer.pc().map(|pc| pc.to_string());
+        let ready = self.config.input.as_ref().is_some_and(|input| input.snapshot().ready);
+        files.sync(crate::net::files::Link {
+            relay: &self.config.relay,
+            pc,
+            wire_epoch: &link.epoch.wire,
+            ticket: &link.epoch.ticket,
+            ready,
+        });
+        for message in files.take_outbound() {
+            link.signal.send(message).await?;
+        }
+        Ok(())
     }
 
     /// The Shortcuts menu's chords, as ordinary key packets on the input lane. Nothing is sent

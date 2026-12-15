@@ -1,6 +1,6 @@
 //! Windows input for a remote session, behind the shell's InputCapture seam.
 mod chords;
-mod geometry;
+pub(crate) mod geometry;
 pub mod forward;
 mod hook;
 mod hotkeys;

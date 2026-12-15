@@ -45,3 +45,8 @@ class RevokeDeviceIntent extends ValueIntent {
   @override
   List<Object?> get props => [deviceId];
 }
+
+/// Copies the pairing link (the one the QR code carries) and says so.
+class CopyPairingLinkIntent extends Intent {
+  const CopyPairingLinkIntent();
+}
