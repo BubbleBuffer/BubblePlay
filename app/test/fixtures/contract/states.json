@@ -1469,7 +1469,7 @@
       },
       "files": {
         "available": false,
-        "capable": false,
+        "capable": true,
         "offer": {
           "bytes": 3145728,
           "count": 2
