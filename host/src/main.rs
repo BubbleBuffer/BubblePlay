@@ -2688,8 +2688,7 @@ fn run_serve(
                 && capture_available
                 && drop_media.ready
                 && pending_first_frame.is_none()
-                && pending_transition_idr.is_none()
-                && pending_viewport_idr.is_none(),
+                && pending_transition_idr.is_none(),
             epoch: drop_media.epoch,
             generation: media_generation,
             revision: viewport_revision,
@@ -2699,6 +2698,7 @@ fn run_serve(
             file_drag_preview.tick(
                 NativeDropView {
                     ready: view.ready
+                        && pending_viewport_idr.is_none()
                         && file_service.is_some()
                         && bubbleplay_host::clipboard::input_desktop_is_default(),
                     ..view
