@@ -140,11 +140,10 @@ fn the_layout_holds_at_100_150_and_200_percent() {
             ui.handle(request("SHORT", "Pixel 8", 30));
             for (id, hwnd) in ui.popup_handles() {
                 let (client, origin) = client_of(hwnd);
-                assert_eq!(
-                    (client.right, client.bottom),
-                    (ui.px(CLIENT_W), ui.px(CLIENT_H)),
-                    "{dpi}"
-                );
+                // The test thread is not per-monitor aware, so the frame may take less than the
+                // scaled one: the client area is at least what the layout asks for.
+                assert!(client.right >= ui.px(CLIENT_W), "{dpi}");
+                assert!(client.bottom >= ui.px(CLIENT_H), "{dpi}");
                 let mut buttons = Vec::new();
                 for button in [ID_ALLOW, ID_DENY] {
                     let rect = rect_of(GetDlgItem(Some(hwnd), button).expect("button"));
