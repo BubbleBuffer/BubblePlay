@@ -43,6 +43,7 @@ pub mod hybrid;
 pub mod input;
 pub mod input_diagnostics;
 pub mod input_stall;
+pub mod instance_lock;
 pub mod install_guard;
 pub mod link_capacity;
 pub mod log_upload;
