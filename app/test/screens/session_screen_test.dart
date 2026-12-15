@@ -190,7 +190,6 @@ void main() {
       expect(find.text('-'), findsNWidgets(3));
     });
   });
-  });
 
   group('what the session says', () {
     testWidgets('a reconnecting link says which attempt it is on', (tester) async {
