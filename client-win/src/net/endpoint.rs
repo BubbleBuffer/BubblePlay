@@ -40,10 +40,13 @@ pub(super) fn monitor_message(controls: &SessionControls, wire: &str, value: &Va
 
 
 /// `host-capabilities` (what the host offers; only Follow active window is read here), the PC's
-/// clipboard chunks and `secure-action-result` (the host's answer to Deny).
+/// clipboard chunks, `secure-action-result` (the host's answer to Deny) and `media-view` (the crop
+/// the host sends).
 pub(super) fn host_message(controls: &SessionControls, kind: &str, value: &Value) {
     if kind == "host-capabilities" {
         controls.live().host_capabilities(&value["followWindow"]);
+    } else if kind == "media-view" {
+        controls.sharp_media_view(value);
     } else if kind == "clipboard" || kind == "clipboard-image" {
         controls.live().clipboard().receive(value);
     } else if value["action"] == "deny" {
