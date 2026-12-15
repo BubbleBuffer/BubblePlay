@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -17,6 +18,9 @@ using FrontFn = bool (*)(intptr_t*, uint32_t*, uint32_t*, uint64_t*);
 using SetRectFn = void (*)(intptr_t, float, float, float, float);
 using MessageFn = bool (*)(intptr_t, uint32_t, uintptr_t, intptr_t, intptr_t*);
 using TickFn = void (*)(intptr_t);
+using AttachFn = bool (*)(intptr_t, intptr_t);
+using DetachFn = void (*)();
+using SetChromeFn = void (*)(const float*, size_t);
 
 double Number(const flutter::EncodableMap& map, const char* key) {
   auto it = map.find(flutter::EncodableValue(key));
@@ -37,10 +41,13 @@ struct StreamPlugin::Core {
   SetRectFn set_rect = nullptr;
   MessageFn message = nullptr;
   TickFn tick = nullptr;
+  AttachFn attach = nullptr;
+  DetachFn detach = nullptr;
+  SetChromeFn set_chrome = nullptr;
 
   bool ok() const {
     return module && active && set_frame_callback && front && set_rect &&
-           message && tick;
+           message && tick && attach && detach && set_chrome;
   }
 };
 
@@ -63,6 +70,10 @@ StreamPlugin::StreamPlugin(flutter::FlutterEngine* engine, HWND window)
     core_->set_rect = reinterpret_cast<SetRectFn>(get("bp_stream_set_rect"));
     core_->message = reinterpret_cast<MessageFn>(get("bp_stream_message"));
     core_->tick = reinterpret_cast<TickFn>(get("bp_stream_tick"));
+    core_->attach = reinterpret_cast<AttachFn>(get("bp_stream_attach"));
+    core_->detach = reinterpret_cast<DetachFn>(get("bp_stream_detach"));
+    core_->set_chrome =
+        reinterpret_cast<SetChromeFn>(get("bp_stream_set_chrome"));
   }
 
   auto* registrar =
@@ -85,6 +96,7 @@ StreamPlugin::StreamPlugin(flutter::FlutterEngine* engine, HWND window)
 
 StreamPlugin::~StreamPlugin() {
   if (core_ && core_->ok()) {
+    core_->detach();
     core_->set_frame_callback(nullptr);
   }
   marked_id_.store(-1);
@@ -163,11 +175,36 @@ void StreamPlugin::HandleCall(
       }
     }
     result->Success();
+  } else if (method == "chromeRects") {
+    // The session chrome over the video, physical pixels: the capture leaves
+    // pointer input there to Flutter. A list of {x, y, width, height}.
+    if (core_->ok()) {
+      std::vector<float> rects;
+      if (const auto* list = std::get_if<flutter::EncodableList>(call.arguments())) {
+        for (const auto& item : *list) {
+          if (const auto* map = std::get_if<flutter::EncodableMap>(&item)) {
+            rects.push_back(static_cast<float>(Number(*map, "x")));
+            rects.push_back(static_cast<float>(Number(*map, "y")));
+            rects.push_back(static_cast<float>(Number(*map, "width")));
+            rects.push_back(static_cast<float>(Number(*map, "height")));
+          }
+        }
+      }
+      core_->set_chrome(rects.data(), rects.size() / 4);
+    }
+    result->Success();
   } else if (method == "pointer" || method == "key") {
     // Windows captures the keyboard and mouse on the window itself.
     result->Success();
   } else {
     result->NotImplemented();
+  }
+}
+
+void StreamPlugin::AttachChild(HWND child) {
+  if (core_ && core_->ok() && child) {
+    core_->attach(reinterpret_cast<intptr_t>(window_),
+                  reinterpret_cast<intptr_t>(child));
   }
 }
 

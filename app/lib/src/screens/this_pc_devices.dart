@@ -1,0 +1,77 @@
+import 'package:bb_ui/bb_ui.dart';
+import 'package:flutter/widgets.dart' hide Action, Flow;
+
+import '../devices/devices_controller.dart';
+import 'this_pc_intents.dart';
+
+/// The paired devices of This PC, each with its last-seen time and a Revoke control.
+class DeviceList extends StatelessWidget {
+  const DeviceList({super.key, required this.devices, required this.state});
+
+  final DevicesController devices;
+  final DevicesState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final list = state.devices;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SectionHeader('Paired devices', large: false),
+        const Gap(Space.sm),
+        if (list.isEmpty)
+          Text(
+            'No devices are paired with this PC yet.',
+            style: ts(context.type.ui, c.textSecondary, weight: Weight.regular),
+          )
+        else
+          for (final device in list)
+            DeviceRow(
+              key: ValueKey(device.id),
+              icon: Ico.userCheck,
+              title: device.name,
+              status: device.connected
+                  ? const StatusPill('Connected', kind: StatusKind.online)
+                  : null,
+              meta: [
+                if (!device.connected)
+                  lastSeenText(device.lastSeen, devices.now),
+              ],
+              trailing: SecondaryButton(
+                label: 'Revoke',
+                danger: true,
+                size: ControlSize.md,
+                intent: RevokeDeviceIntent(device.id),
+              ),
+            ),
+      ],
+    );
+  }
+}
+
+/// "Last seen 5 min ago", "Last seen 12 Oct", or "Never seen".
+String lastSeenText(DateTime? seen, DateTime now) {
+  if (seen == null) return 'Never seen';
+  final ago = now.difference(seen);
+  if (ago.inMinutes < 1) return 'Last seen just now';
+  if (ago.inMinutes < 60) return 'Last seen ${ago.inMinutes} min ago';
+  if (ago.inHours < 24) return 'Last seen ${ago.inHours} h ago';
+  if (ago.inDays < 7) return 'Last seen ${ago.inDays} d ago';
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  final local = seen.toLocal();
+  return 'Last seen ${local.day} ${months[local.month - 1]}';
+}

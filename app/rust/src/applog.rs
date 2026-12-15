@@ -50,6 +50,11 @@ pub fn error(pc: Option<&str>, target: &str, msg: &str, error: &dyn std::fmt::Di
     );
 }
 
+/// Logs a routine event worth having in a bug report (a session control, the capture state).
+pub fn info(target: &str, msg: &str, fields: Value) {
+    log(Level::Info, None, target, msg, fields);
+}
+
 /// Logs a notable event that is not an error (a pairing started or ended).
 pub fn warn(target: &str, msg: &str, fields: Value) {
     log(Level::Warn, None, target, msg, fields);
@@ -57,6 +62,7 @@ pub fn warn(target: &str, msg: &str, fields: Value) {
 
 #[derive(Clone, Copy)]
 pub enum Level {
+    Info,
     Warn,
     Error,
 }
@@ -64,6 +70,7 @@ pub enum Level {
 impl Level {
     fn name(self) -> &'static str {
         match self {
+            Level::Info => "info",
             Level::Warn => "warn",
             Level::Error => "error",
         }

@@ -71,12 +71,15 @@ fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 #[cfg(windows)]
 mod imp {
     use super::*;
+    use crate::applog;
     use anyhow::Result;
     use bubbleplay_client::{
+        input::forward::{self, Forwarder},
         model::Action,
         stream::player::{StreamParams, StreamSession},
         surface::Rect,
     };
+    use serde_json::json;
     use std::sync::OnceLock;
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 
@@ -87,6 +90,17 @@ mod imp {
 
     static SESSION: Mutex<Option<Slot>> = Mutex::new(None);
     static FRAME: OnceLock<Mutex<Option<extern "C" fn()>>> = OnceLock::new();
+
+    /// The subclass on the Flutter view window. It belongs to the platform thread, like the
+    /// session, and is only touched there.
+    struct Attached(Forwarder);
+    unsafe impl Send for Attached {}
+    static FORWARDER: Mutex<Option<Attached>> = Mutex::new(None);
+    /// Where the session chrome sits over the video, the last the app reported (physical
+    /// pixels); a session that starts later gets it too.
+    static CHROME: Mutex<Vec<Rect>> = Mutex::new(Vec::new());
+    /// The capture state last written to the log.
+    static LOGGED: Mutex<Option<String>> = Mutex::new(None);
 
     fn frame_cb() -> &'static Mutex<Option<extern "C" fn()>> {
         FRAME.get_or_init(|| Mutex::new(None))
@@ -112,7 +126,10 @@ mod imp {
             log_hook: Some(crate::ctl_log::hook()),
             previews: Some(super::previews().clone()),
         })?;
-        *lock(&SESSION) = Some(Slot(session));
+        let mut slot = Slot(session);
+        slot.0.set_chrome(&lock(&CHROME));
+        *lock(&SESSION) = Some(slot);
+        *lock(&LOGGED) = None;
         Ok(())
     }
 
@@ -163,6 +180,8 @@ mod imp {
     }
 
     pub fn act(action: Action) -> bool {
+        let fields = serde_json::to_value(&action).unwrap_or_default();
+        applog::info("stream::control", "Session action", json!({ "action": fields }));
         lock(&SESSION)
             .as_ref()
             .is_some_and(|slot| slot.0.act(action))
@@ -238,16 +257,7 @@ mod imp {
         result: *mut isize,
     ) -> bool {
         // Never block the window procedure, and never re-enter from inside `start`.
-        let Ok(mut guard) = SESSION.try_lock() else {
-            return false;
-        };
-        let Some(slot) = guard.as_mut() else {
-            return false;
-        };
-        match slot
-            .0
-            .on_message(hwnd_of(hwnd), msg, WPARAM(wparam), LPARAM(lparam))
-        {
+        match dispatch(hwnd_of(hwnd), msg, WPARAM(wparam), LPARAM(lparam)) {
             Some(LRESULT(value)) => {
                 unsafe { *result = value };
                 true
@@ -256,12 +266,103 @@ mod imp {
         }
     }
 
+    /// Offers a message to the running session's capture; never blocks and never re-enters.
+    fn dispatch(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
+        let mut guard = SESSION.try_lock().ok()?;
+        guard.as_mut()?.0.on_message(hwnd, msg, wparam, lparam)
+    }
+
+    /// Forwards the mouse, keyboard and cursor messages of the Flutter view (a child of `top`)
+    /// to the capture. Platform thread only. Returns false when the window cannot be hooked.
+    #[no_mangle]
+    pub extern "C" fn bp_stream_attach(top: isize, child: isize) -> bool {
+        let handler = Box::new(dispatch);
+        match forward::attach(hwnd_of(top), hwnd_of(child), handler) {
+            Ok(forwarder) => {
+                *lock(&FORWARDER) = Some(Attached(forwarder));
+                true
+            }
+            Err(error) => {
+                applog::error(None, "stream::input", "Input forwarding failed", &error);
+                false
+            }
+        }
+    }
+
+    /// Stops forwarding. Platform thread only.
+    #[no_mangle]
+    pub extern "C" fn bp_stream_detach() {
+        let attached = lock(&FORWARDER).take();
+        drop(attached);
+    }
+
+    /// The session chrome over the video: `count` rectangles of four floats (x, y, width,
+    /// height), physical pixels of the client area. Pointer input there stays with the app.
+    /// Platform thread only.
+    ///
+    /// # Safety
+    /// `rects` must point to `count * 4` floats, or be null when `count` is 0.
+    #[no_mangle]
+    pub unsafe extern "C" fn bp_stream_set_chrome(rects: *const f32, count: usize) {
+        let numbers: &[f32] = if rects.is_null() || count == 0 {
+            &[]
+        } else {
+            unsafe { std::slice::from_raw_parts(rects, count * 4) }
+        };
+        let chrome: Vec<Rect> = numbers
+            .chunks_exact(4)
+            .map(|n| Rect {
+                x: n[0],
+                y: n[1],
+                w: n[2],
+                h: n[3],
+            })
+            .collect();
+        if let Some(slot) = lock(&SESSION).as_mut() {
+            slot.0.set_chrome(&chrome);
+        }
+        *lock(&CHROME) = chrome;
+    }
+
+    /// Writes the capture state to the log when it changed: what the capture does with the
+    /// pointer and keyboard, and why it stopped.
+    fn log_capture(slot: &Slot) {
+        let Some(snapshot) = slot.0.capture_snapshot() else {
+            return;
+        };
+        let line = format!(
+            "{} {} {} {} {:?}",
+            snapshot.captured, snapshot.video_focused, snapshot.input_ready, snapshot.reason,
+            snapshot.error
+        );
+        let mut logged = lock(&LOGGED);
+        if logged.as_deref() == Some(line.as_str()) {
+            return;
+        }
+        applog::info(
+            "stream::input",
+            "Capture state",
+            json!({
+                "captured": snapshot.captured,
+                "videoFocused": snapshot.video_focused,
+                "inputReady": snapshot.input_ready,
+                "focused": snapshot.focused,
+                "released": snapshot.released,
+                "mode": snapshot.mode,
+                "reason": snapshot.reason,
+                "error": snapshot.error,
+            }),
+        );
+        *logged = Some(line);
+    }
+
     /// The capture's per-frame step; the runner calls it from a timer.
     #[no_mangle]
     pub extern "C" fn bp_stream_tick(hwnd: isize) {
         if let Ok(mut guard) = SESSION.try_lock() {
             if let Some(slot) = guard.as_mut() {
                 slot.0.tick(hwnd_of(hwnd));
+                log_capture(slot);
             }
         }
     }

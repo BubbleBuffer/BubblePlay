@@ -55,6 +55,11 @@ abstract interface class StreamChannel {
   /// device pixel ratio used to get there. Sent whenever the layout changes.
   Future<void> setVideoRect(double x, double y, double width, double height, double ratio);
 
+  /// Where the session chrome (tab, strip, panels) covers the video, in physical pixels of the
+  /// client area. The Windows capture leaves pointer input there to the app. Sent whenever it
+  /// changes; an empty list when the chrome is gone.
+  Future<void> setChromeRects(List<Rect> rects);
+
   /// A pointer event over the video (Android; ignored on Windows).
   Future<void> pointer(StreamPointer event);
 
@@ -83,6 +88,12 @@ class MethodStreamChannel implements StreamChannel {
       });
 
   @override
+  Future<void> setChromeRects(List<Rect> rects) => _channel.invokeMethod<void>('chromeRects', [
+        for (final rect in rects)
+          {'x': rect.left, 'y': rect.top, 'width': rect.width, 'height': rect.height},
+      ]);
+
+  @override
   Future<void> pointer(StreamPointer event) =>
       _channel.invokeMethod<void>('pointer', event.toMap());
 
@@ -98,6 +109,8 @@ class NoStreamChannel implements StreamChannel {
   Future<int?> textureId() async => null;
   @override
   Future<void> setVideoRect(double x, double y, double width, double height, double ratio) async {}
+  @override
+  Future<void> setChromeRects(List<Rect> rects) async {}
   @override
   Future<void> pointer(StreamPointer event) async {}
   @override

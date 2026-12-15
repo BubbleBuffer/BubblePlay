@@ -6,51 +6,11 @@ import 'package:qr/qr.dart';
 
 import '../devices/devices_controller.dart';
 import '../devices/devices_model.dart';
+import 'this_pc_devices.dart';
+import 'this_pc_intents.dart';
 
-/// Closes the message about an ended pairing or a failed save.
-class DismissDevicesNoticeIntent extends Intent {
-  const DismissDevicesNoticeIntent();
-}
-
-/// Asks the host to start pairing a new device.
-class StartDevicePairingIntent extends Intent {
-  const StartDevicePairingIntent();
-}
-
-/// Asks the host to stop the pairing in progress.
-class CancelDevicePairingIntent extends Intent {
-  const CancelDevicePairingIntent();
-}
-
-/// Answers a pairing request: deny it.
-class DenyPairRequestIntent extends ValueIntent {
-  const DenyPairRequestIntent(this.requestId);
-
-  final String requestId;
-
-  @override
-  List<Object?> get props => [requestId];
-}
-
-/// Answers a pairing request: allow it.
-class AllowPairRequestIntent extends ValueIntent {
-  const AllowPairRequestIntent(this.requestId);
-
-  final String requestId;
-
-  @override
-  List<Object?> get props => [requestId];
-}
-
-/// Asks to revoke a paired device, after a confirm.
-class RevokeDeviceIntent extends ValueIntent {
-  const RevokeDeviceIntent(this.deviceId);
-
-  final String deviceId;
-
-  @override
-  List<Object?> get props => [deviceId];
-}
+export 'this_pc_devices.dart' show lastSeenText;
+export 'this_pc_intents.dart';
 
 /// The detail pane for "This PC": the host's name and relay state, its paired devices, and the
 /// pairing flow. Everything comes from the host through [DevicesController]; with the host out
@@ -112,7 +72,7 @@ class ThisPcDetail extends StatelessWidget {
               ],
               _PairingSection(devices: devices, state: state),
               const Gap(Space.xxl),
-              _DeviceList(devices: devices, state: state),
+              DeviceList(devices: devices, state: state),
             ],
           ],
         );
@@ -509,75 +469,4 @@ class _QrPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_QrPainter old) => old.data != data || old.ink != ink;
-}
-
-class _DeviceList extends StatelessWidget {
-  const _DeviceList({required this.devices, required this.state});
-
-  final DevicesController devices;
-  final DevicesState state;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final list = state.devices;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SectionHeader('Paired devices', large: false),
-        const Gap(Space.sm),
-        if (list.isEmpty)
-          Text(
-            'No devices are paired with this PC yet.',
-            style: ts(context.type.ui, c.textSecondary, weight: Weight.regular),
-          )
-        else
-          for (final device in list)
-            DeviceRow(
-              key: ValueKey(device.id),
-              icon: Ico.userCheck,
-              title: device.name,
-              status: device.connected
-                  ? const StatusPill('Connected', kind: StatusKind.online)
-                  : null,
-              meta: [
-                if (!device.connected)
-                  lastSeenText(device.lastSeen, devices.now),
-              ],
-              trailing: SecondaryButton(
-                label: 'Revoke',
-                danger: true,
-                size: ControlSize.md,
-                intent: RevokeDeviceIntent(device.id),
-              ),
-            ),
-      ],
-    );
-  }
-}
-
-/// "Last seen 5 min ago", "Last seen 12 Oct", or "Never seen".
-String lastSeenText(DateTime? seen, DateTime now) {
-  if (seen == null) return 'Never seen';
-  final ago = now.difference(seen);
-  if (ago.inMinutes < 1) return 'Last seen just now';
-  if (ago.inMinutes < 60) return 'Last seen ${ago.inMinutes} min ago';
-  if (ago.inHours < 24) return 'Last seen ${ago.inHours} h ago';
-  if (ago.inDays < 7) return 'Last seen ${ago.inDays} d ago';
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-  final local = seen.toLocal();
-  return 'Last seen ${local.day} ${months[local.month - 1]}';
 }

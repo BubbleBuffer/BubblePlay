@@ -51,4 +51,7 @@ pub trait InputCapture {
     ) -> Option<LRESULT>;
     fn captured(&self) -> bool;
     fn on_frame(&mut self, hwnd: HWND, video_px: Option<Rect>);
+    /// Rectangles over the video (client-area physical pixels) that belong to the app, not to
+    /// the remote PC: pointer input there is left to the window. The default has none.
+    fn set_chrome(&mut self, _chrome: &[Rect]) {}
 }
