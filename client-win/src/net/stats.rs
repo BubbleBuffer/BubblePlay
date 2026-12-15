@@ -91,6 +91,8 @@ pub struct TransportStats {
     pub(crate) last_decoded_seq: AtomicU64,
     pub(crate) stale_feedback: AtomicU64,
     last_error: Mutex<Option<String>>,
+    /// Since when the PC asks its owner about this connection (ask-first access), if it does.
+    approval_since: Mutex<Option<Instant>>,
     log: Mutex<Vec<String>>,
     /// Lines ever written to `log`; `new_log_lines` reads against it.
     log_total: AtomicU64,
@@ -186,6 +188,19 @@ impl TransportStats {
 
     pub fn state(&self) -> NetState {
         NetState::from_u8(self.state.load(Relaxed))
+    }
+
+    /// Records that the PC is, or no longer is, asking its owner. The first call of a wait
+    /// keeps its start time.
+    pub(crate) fn set_approval_wait(&self, waiting: bool) {
+        let mut since = self.approval_since.lock().unwrap_or_else(|e| e.into_inner());
+        *since = if waiting { since.or(Some(Instant::now())) } else { None };
+    }
+
+    /// Whole seconds the PC has been asking its owner, or `None` when it is not.
+    pub fn approval_wait_secs(&self) -> Option<u32> {
+        let since = *self.approval_since.lock().unwrap_or_else(|e| e.into_inner());
+        since.map(|at| at.elapsed().as_secs() as u32)
     }
 
     /// The last transient or fatal error, as text.

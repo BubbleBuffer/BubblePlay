@@ -3,6 +3,7 @@ package de.bubblebuffer.bubbleplay.flutter
 import android.view.Surface
 import de.bubblebuffer.bubbleplay.keys.DeviceKey
 import de.bubblebuffer.bubbleplay.log.CtlPassThrough
+import de.bubblebuffer.bubbleplay.net.ApprovalState
 import de.bubblebuffer.bubbleplay.net.Session
 import de.bubblebuffer.bubbleplay.pcs.PcEntry
 
@@ -26,6 +27,9 @@ internal interface StreamEvents {
 
     /** The signaling socket that carried input was lost. */
     fun onInputLost() = Unit
+
+    /** The PC asks its owner (waiting), let this device in (allowed) or ended the attempt (denied, no answer). */
+    fun onApproval(state: ApprovalState) = Unit
 
     /** The app stayed in the background past the grace period: end the session like Disconnect. */
     fun onBackgroundExpired() = Unit

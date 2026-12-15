@@ -38,7 +38,7 @@ import { loadSettings, pointerModeFor, qualityStorageView, rememberPointerMode, 
 // File transfer hook (1/5): client + minimal UI; see the "file transfer" section.
 import { SoundController, isAudioPacket, probeOpusDecode, soundButtonView } from "/audio.js";
 import { formatHud, renderHud } from "/hud-text.js";
-import { createSessionState } from "/session-state.js";
+import { createSessionState, detachSignaling } from "/session-state.js";
 import { createWssMediaSocket } from "/wss-media-socket.js";
 import { createRecoveryTracker } from "/recovery-tracker.js";
 import { createWssAudioSession } from "/wss-audio.js";
@@ -47,6 +47,7 @@ import { touchPc } from "/devicekey-store.js";
 import { pcListUrl, registerProof, relayOrigin, viewerHello } from "/dk-relay.js";
 import { b64u } from "/dk-crypto.js";
 import { createViewerSession } from "/dk-session.js";
+import { createApprovalFlow, BYE_WAIT_MS } from "/approval.js";
 import { createLogUploader } from "/dk-upload.js";
 import { createMonitorPreviews } from "/monitor-previews.js";
 import { dropGeneration } from "/file-transfer.js";
@@ -798,6 +799,10 @@ function viewerLog(level, event, detail = {}) {
     transport: requestedTransport, codec: codecSession.codec, ...detail });
 }
 
+// Per-device "ask first": the waiting, denied and no-answer screens and the in-page resume token.
+const approval = createApprovalFlow({ gate: () => sessionState.sessionGate, end: refusal => endAuthenticatedSession(refusal), bye: () => endSession(), leave: () => location.assign(pcListUrl(location.href)),
+  retry: () => { sessionState.terminalSignalingFailure = false; hud.classList.remove("bad"); sessionState.sessionGate?.showBusy("Connecting…"); reconnectSignaling("startup"); } });
+
 function noteSessionAuthenticated() {
   recovery.noteAuthenticated();
   sessionState.signalingBackoffMs = 0;
@@ -963,6 +968,7 @@ async function handleSignal(socket, generation, ev) {
       let logUploader = null;
       const session = createViewerSession({ identity: sessionState.sessionIdentity, pcId: sessionState.sessionPc, pinnedPublic: sessionState.sessionPinnedPublic,
         relayOrigin: relayOrigin(location.href), epoch: msg.mediaEpoch, transport: sessionState.wssSelected ? "wss" : "webrtc", authTimeoutMs: recovery.authTimeoutMs(),
+        resumeToken: approval.resume, onApproval: note => { if (current()) approval.handle(note); },
         send: message => current() && sendRelay(message),
         onAuthenticated: () => {
           if (!current()) return;
@@ -1174,20 +1180,11 @@ setInterval(() => {
 function endAuthenticatedSession(refusal) {
   sessionState.terminalSignalingFailure = true;
   monitorPreviews.reset();
-  sessionState.authenticatedSession?.close();
-  sessionState.authenticatedSession = null;
-  clearTimeout(sessionState.reconnectTimer); sessionState.reconnectTimer = null;
-  const socket = sessionState.ws;
-  sessionState.ws = null;
-  sessionState.signalingGeneration++;
-  sessionState.signalingRegistered = false;
-  sessionState.signalingPc = sessionState.signalingTicket = null;
-  clearFirstFrameWatchdog();
-  cleanupPeer();
+  const socket = detachSignaling(sessionState, clearTimeout);
+  clearFirstFrameWatchdog(); cleanupPeer();
   noteFileEpoch(null);
   setFileTransferAvailable(false);
-  hudState.ws = "error";
-  hud.classList.add("bad");
+  hudState.ws = "error"; hud.classList.add("bad");
   try { socket?.close(1000, "session-ended"); } catch { /* already closed */ }
   sessionState.sessionGate?.showRefusal({ ...refusal, actionLabel: "Back to PCs", onAction: () => location.assign(pcListUrl(location.href)) });
 }
@@ -1815,21 +1812,16 @@ export function startSession({ identity, pc, pinnedPublic, gate = null }) {
   reconnectSignaling("startup");
 }
 
-/** Ends the session before Lock, Switch PC or Forget this browser leave the page. */
-export function endSession() {
+/** Ends the session before Lock, Switch PC or Forget this browser leave the page. The bye tells the PC to forget the resume token and must be on the wire before the session closes. */
+export async function endSession() {
+  sessionState.terminalSignalingFailure = true; approval.forget();
+  await Promise.race([sessionState.authenticatedSession?.bye(), new Promise(resolve => setTimeout(resolve, BYE_WAIT_MS))]);
   lastFrame.drop();
   releaseInput();
   if (document.pointerLockElement) document.exitPointerLock?.();
-  sessionState.terminalSignalingFailure = true;
-  sessionState.authenticatedSession?.close(); sessionState.authenticatedSession = null;
-  clearTimeout(sessionState.reconnectTimer); sessionState.reconnectTimer = null;
+  const socket = detachSignaling(sessionState, clearTimeout);
   cleanupPeer();
   noteFileEpoch(null);
-  const socket = sessionState.ws;
-  sessionState.ws = null;
-  sessionState.signalingRegistered = false;
-  sessionState.signalingPc = sessionState.signalingTicket = null;
-  sessionState.signalingGeneration++;
   try { socket?.close(1000, "session-ended"); } catch { /* already closed */ }
 }
 

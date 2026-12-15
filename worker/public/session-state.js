@@ -97,3 +97,12 @@ export function createSessionState({ wssSelected }) {
     lastSignalingRecycle: null,
   };
 }
+
+/** Closes the authenticated session and unhooks the signaling socket; the caller closes the returned socket. */
+export function detachSignaling(state, clear = clearTimeout) {
+  state.authenticatedSession?.close(); state.authenticatedSession = null;
+  clear(state.reconnectTimer); state.reconnectTimer = null;
+  const socket = state.ws; state.ws = null; state.signalingGeneration++;
+  state.signalingRegistered = false; state.signalingPc = state.signalingTicket = null;
+  return socket;
+}

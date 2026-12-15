@@ -32,6 +32,7 @@ Map<String, Object?> listMsg() => {
           'name': 'Surface Go',
           'lastSeen': devicesNow.subtract(const Duration(hours: 3)).toIso8601String(),
           'connected': false,
+          'access': 'ask',
         },
         {'id': 'dev-c', 'name': 'Old tablet', 'lastSeen': null, 'connected': false},
       ],

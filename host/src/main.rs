@@ -794,20 +794,16 @@ fn run_serve_forever(args: &Args) -> Result<()> {
             )?;
         }
     }
+    let prompt_commands = devices_ui.commands.clone();
     std::thread::Builder::new()
         .name("devices-ui".into())
-        .spawn(move || match devices_window {
-            Some(window) => bubbleplay_host::devices_ui_api::run_ui(
-                bubbleplay_host::devices_pipe::TeeDevicesUi {
-                    ui: window,
-                    pipe: pipe_handle,
-                },
+        .spawn(move || {
+            bubbleplay_host::access_prompt::run_devices_ui(
+                devices_window,
+                pipe_handle,
+                prompt_commands,
                 devices_ui.events,
-            ),
-            None => bubbleplay_host::devices_ui_api::run_ui(
-                bubbleplay_host::devices_ui_api::LogDevicesUi,
-                devices_ui.events,
-            ),
+            )
         })?;
     // Kept alive for the life of the host.
     let _devices_pipe = devices_pipe;

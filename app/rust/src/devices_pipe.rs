@@ -128,9 +128,10 @@ impl LineBuffer {
 }
 
 /// Command types the server understands, and whether each carries a string `id`.
-const COMMANDS: [(&str, bool); 6] = [
+const COMMANDS: [(&str, bool); 7] = [
     ("open", false),
     ("revoke", true),
+    ("setAccess", true),
     ("startPairing", false),
     ("cancelPairing", false),
     ("allow", true),
@@ -156,6 +157,11 @@ pub fn validate_command(line: &str) -> Result<(), String> {
     };
     if needs_id && !matches!(map.get("id"), Some(Value::String(id)) if !id.is_empty()) {
         return Err("command needs a string id".to_owned());
+    }
+    if kind == "setAccess"
+        && !matches!(map.get("access"), Some(Value::String(a)) if a == "open" || a == "ask")
+    {
+        return Err("command needs access open or ask".to_owned());
     }
     Ok(())
 }
@@ -295,7 +301,11 @@ mod imp {
     /// that does not exist, so it behaves like a viewer on another PC and shows no host dialog of this machine.
     #[cfg(feature = "test-hooks")]
     fn test_pipe_suffix() -> String {
-        std::env::var("BUBBLEPLAY_TEST_PIPE_SUFFIX").map(|s| format!("-{s}")).unwrap_or_default()
+        std::env::var("BUBBLEPLAY_TEST_PIPE_SUFFIX")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .map(|s| format!("-{s}"))
+            .unwrap_or_default()
     }
 
     #[cfg(not(feature = "test-hooks"))]
@@ -326,7 +336,7 @@ mod imp {
     }
 
     /// Opens the pipe and verifies its server. Nothing is written before the check passes.
-    fn connect(name: &str, expected: Option<&[u8]>) -> Result<Handle, Reason> {
+    fn connect(name: &str, expected: Option<&[u8]>) -> Result<Handle, (Reason, i32)> {
         let wide: Vec<u16> = std::ffi::OsStr::new(name)
             .encode_wide()
             .chain(std::iter::once(0))
@@ -344,13 +354,13 @@ mod imp {
                 None,
             )
         };
-        let pipe = Handle(opened.map_err(|e| open_failure(&e))?);
+        let pipe = Handle(opened.map_err(|e| (open_failure(&e), e.code().0))?);
         let Some(expected) = expected else {
-            return Err(Reason::NotTrusted);
+            return Err((Reason::NotTrusted, 0));
         };
         match server_sid(pipe.0) {
             Some(sid) if sids_equal(&sid, expected) => Ok(pipe),
-            _ => Err(Reason::NotTrusted),
+            _ => Err((Reason::NotTrusted, 0)),
         }
     }
 
@@ -554,6 +564,7 @@ mod imp {
 
     fn supervise(pipe_name: &str, sink: &Sink, config: &Config, shared: &Shared) {
         let mut last: Option<Status> = None;
+        let mut logged: Option<Reason> = None;
         // Reports a status change to the sink; `false` when the sink is gone.
         let mut announce = |status: Status| -> bool {
             if last == Some(status) {
@@ -573,6 +584,7 @@ mod imp {
             }
             match connect(pipe_name, expected.as_deref()) {
                 Ok(pipe) => {
+                    logged = None;
                     backoff = config.backoff_initial;
                     if !announce(Status::Connected) {
                         return;
@@ -598,7 +610,23 @@ mod imp {
                         }
                     }
                 }
-                Err(reason) => {
+                Err((reason, code)) => {
+                    // The log keeps what the screen cannot say: the Windows error behind the reason and the
+                    // pipe that was opened. Once per change, not once per retry.
+                    if logged != Some(reason) {
+                        logged = Some(reason);
+                        crate::applog::warn(
+                            "devices-pipe",
+                            "the host link is down",
+                            serde_json::json!({
+                                "reason": reason.as_str(),
+                                "hresult": format!("{code:#010x}"),
+                                "win32": code & 0xFFFF,
+                                // The SID digits are masked so the log can be shared; the rest is the name.
+                                "pipe": pipe_name.chars().map(|c| if c.is_ascii_digit() { '#' } else { c }).collect::<String>(),
+                            }),
+                        );
+                    }
                     if !announce(Status::Down(reason)) {
                         return;
                     }
@@ -809,6 +837,8 @@ mod tests {
             r#"{"type":"startPairing"}"#,
             r#"{"type":"cancelPairing"}"#,
             r#"{"type":"revoke","id":"abc"}"#,
+            r#"{"type":"setAccess","id":"abc","access":"ask"}"#,
+            r#"{"type":"setAccess","id":"abc","access":"open"}"#,
             r#"{"type":"allow","id":"abc"}"#,
             r#"{"type":"deny","id":"abc"}"#,
         ] {
@@ -827,6 +857,10 @@ mod tests {
             r#"{"type":5}"#,
             r#"{"id":"a"}"#,
             r#"{"type":"revoke"}"#,
+            r#"{"type":"setAccess","id":"abc"}"#,
+            r#"{"type":"setAccess","access":"ask"}"#,
+            r#"{"type":"setAccess","id":"abc","access":"maybe"}"#,
+            r#"{"type":"setAccess","id":"abc","access":true}"#,
             r#"{"type":"allow","id":7}"#,
             r#"{"type":"deny","id":""}"#,
             "{\"type\":\"open\"}\n{\"type\":\"open\"}",

@@ -38,6 +38,8 @@ void main() {
     expect([for (final d in get().devices) d.name], ['Pixel 8', 'Surface Go', 'Old tablet']);
     expect(get().devices[0].connected, isTrue);
     expect(get().devices[2].lastSeen, isNull);
+    // access: "ask" is ask, missing is open.
+    expect([for (final d in get().devices) d.askFirst], [false, true, false]);
     expect(get().devices[1].lastSeen, devicesNow.subtract(const Duration(hours: 3)));
   });
 
@@ -166,6 +168,8 @@ void main() {
     controller
       ..open()
       ..revoke('dev-a')
+      ..setAccess('dev-a', ask: true)
+      ..setAccess('dev-a', ask: false)
       ..startPairing()
       ..cancelPairing()
       ..allow('dev-new')
@@ -173,6 +177,8 @@ void main() {
     expect(channel.sent, [
       {'type': 'open'},
       {'type': 'revoke', 'id': 'dev-a'},
+      {'type': 'setAccess', 'id': 'dev-a', 'access': 'ask'},
+      {'type': 'setAccess', 'id': 'dev-a', 'access': 'open'},
       {'type': 'startPairing'},
       {'type': 'cancelPairing'},
       {'type': 'allow', 'id': 'dev-new'},

@@ -99,7 +99,7 @@ fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct StreamSession {
     stop: Arc<AtomicBool>,
     pub(super) handles: SessionHandles,
-    stats: SessionStats,
+    pub(super) stats: SessionStats,
     pub(super) input_link: InputLink,
     shared: Arc<Shared>,
     pub(super) capture: LiveInput,
