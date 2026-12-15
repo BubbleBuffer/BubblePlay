@@ -36,7 +36,7 @@ pub fn load(dir: &Path) -> Option<Source> {
     let id: &'static str = Box::leak(file.key_id.into_boxed_str());
     let bare =
         is_loopback(&file.base_url) && !file.base_url["http://127.0.0.1:".len()..].contains('/');
-    bare.then(|| Source {
+    bare.then_some(Source {
         key: TrustedKey { id, public },
         base_url: file.base_url,
     })

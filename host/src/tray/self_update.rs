@@ -206,6 +206,15 @@ impl Updater {
                 PipeCommand::AutoCheck(on) => self.set_auto_check(on),
             }
         }
+        // Nothing is on offer, so no download belongs here. A restart after an update finds the old installer still
+        // held by the setup that started it; it goes once that has ended.
+        if self.status == Status::Idle
+            && self.worker.is_none()
+            && self.held.is_none()
+            && update_fetch::has_downloads(&self.dir)
+        {
+            update_fetch::discard(&self.dir);
+        }
         if let Status::Blocked(version) = &self.status {
             if !session_active {
                 self.status = Status::Ready(version.clone());

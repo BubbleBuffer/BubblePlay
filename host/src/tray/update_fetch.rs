@@ -32,6 +32,18 @@ pub(super) fn discard(dir: &Path) {
     }
 }
 
+/// Whether the update folder holds a downloaded installer or manifest.
+pub(super) fn has_downloads(dir: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        name == "manifest.json" || name.starts_with("BubblePlay-Setup-")
+    })
+}
+
 /// Opens the installer for `manifest` with read sharing only and checks size and SHA-256 on that handle. The
 /// handle stays open for the caller, so the verified bytes are the executed bytes.
 pub(super) fn open_verified(dir: &Path, manifest: &Manifest) -> Result<(PathBuf, File), String> {
