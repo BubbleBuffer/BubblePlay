@@ -6,6 +6,11 @@ description = "BubblePlay streaming host: DXGI capture -> NVENC -> str0m WebRTC"
 license = "AGPL-3.0-or-later"
 build = "build.rs"
 
+[features]
+# Hooks for the end-to-end tests (e2e/): a shorter pairing window and a recorder in place of SendInput.
+# Never enabled in a shipped build.
+test-hooks = []
+
 [dependencies]
 bp-device-key = { path = "../crates/bp-device-key", features = ["keygen", "keyfile", "phase2"] }
 windows-capture = "2.0.0"

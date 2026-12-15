@@ -62,6 +62,21 @@ pub fn pair_close_message() -> Value {
 }
 
 const PAIR_WINDOW: Duration = Duration::from_secs(300);
+
+/// How long a pairing window stays open. The end-to-end tests (feature `test-hooks`, never in a shipped build)
+/// shorten it with `BUBBLEPLAY_TEST_PAIR_WINDOW_S` to test an expired code without waiting five minutes.
+#[cfg(not(feature = "test-hooks"))]
+fn pair_window() -> Duration {
+    PAIR_WINDOW
+}
+
+#[cfg(feature = "test-hooks")]
+fn pair_window() -> Duration {
+    std::env::var("BUBBLEPLAY_TEST_PAIR_WINDOW_S")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .map_or(PAIR_WINDOW, Duration::from_secs)
+}
 const DROP_LOG_INTERVAL: Duration = Duration::from_secs(1);
 const MAX_COMMANDS_PER_POLL: usize = 64;
 const MAX_WIRE_BYTES: usize = 512 * 1024;
@@ -665,17 +680,17 @@ impl HostProtocol {
             code_display: code.display().to_string(),
             qr_uri: pair_qr_uri(&self.origin, &self.pc_id.to_string(), code.as_str()),
             pc_id: self.pc_id.to_string(),
-            expires_at: wall_now + PAIR_WINDOW,
+            expires_at: wall_now + pair_window(),
         };
         self.effects
             .push(Effect::Send(pair_open_message(&code, &self.pc_id)));
         self.pairing = Some(PairWindow {
             code,
-            deadline: now + PAIR_WINDOW,
+            deadline: now + pair_window(),
             claimed: false,
         });
         tracing::info!(
-            expires_in_s = PAIR_WINDOW.as_secs(),
+            expires_in_s = pair_window().as_secs(),
             "pairing: window opened by the owner"
         );
         self.effects.push(Effect::Ui(event));

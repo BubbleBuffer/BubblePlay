@@ -101,7 +101,7 @@ jobs:
       - name: Build
         shell: pwsh
         run: |
-          cargo build --locked --release --manifest-path host/Cargo.toml --bin bubbleplay-host
+          cargo build --locked --release --manifest-path host/Cargo.toml --bin bubbleplay-host --features test-hooks
           if ($LASTEXITCODE -ne 0) { throw 'host build failed' }
       - name: Stage
         shell: pwsh
