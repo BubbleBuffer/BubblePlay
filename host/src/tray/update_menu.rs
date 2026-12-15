@@ -59,6 +59,7 @@ pub fn decorate(mut entries: Vec<MenuEntry>, menu: &UpdateMenu) -> Vec<MenuEntry
 
 #[cfg(test)]
 mod tests {
+    use super::super::Config;
     use super::*;
 
     fn base() -> Vec<MenuEntry> {
