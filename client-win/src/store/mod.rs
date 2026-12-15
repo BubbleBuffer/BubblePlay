@@ -13,6 +13,7 @@ pub mod console;
 mod dpapi;
 pub mod key;
 pub mod pcs;
+pub mod viewer_settings;
 
 use std::path::{Path, PathBuf};
 

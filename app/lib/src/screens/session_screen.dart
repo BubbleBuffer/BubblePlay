@@ -13,6 +13,7 @@ import '../session/chrome_regions.dart';
 import '../session/connection_status.dart';
 import '../session/session_intents.dart';
 import '../session/session_settings.dart';
+import '../session/shortcuts_menu.dart';
 import '../session/stream_channel.dart';
 import 'monitor_preview_overlay.dart';
 import 'stream_video.dart';
@@ -131,11 +132,28 @@ class _SessionScreenState extends State<SessionScreen> {
           ],
           selectedId: selected,
           subtitle: '${monitors.length} on ${_session.pcName}',
+          footer: _session.followWindowAvailable ? _followRow() : null,
           autofocus: true,
           intent: (display) => SelectDisplayIntent(display.id),
         ),
       ),
       desktopHeight: AppSizes.displayPicker,
+    );
+  }
+
+  /// The web viewer's switch under the monitors; it reads the host's answer as it comes.
+  Widget _followRow() {
+    final controller = AppScope.of(context).controller;
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) => SettingsRow(
+        label: 'Follow active window',
+        trailing: Toggle(
+          value: controller.state?.session?.followWindow ?? false,
+          semanticLabel: 'Follow active window',
+          intent: (on) => ActIntent(SetFollowWindow(on)),
+        ),
+      ),
     );
   }
 
@@ -155,6 +173,13 @@ class _SessionScreenState extends State<SessionScreen> {
           (intent, context) => _pickDisplay(),
           enabled: (intent) => _session.monitors.length > 1,
         ),
+        OpenShortcutsIntent: IntentAction<OpenShortcutsIntent>(
+          (intent, context) => unawaited(openShortcuts(context)),
+        ),
+        SendShortcutIntent: IntentAction<SendShortcutIntent>((intent, context) {
+          Navigator.of(context).pop();
+          _act(SendShortcut(intent.shortcut));
+        }),
         ToggleAudioIntent: IntentAction<ToggleAudioIntent>(
           (intent, context) => _act(SetAudio(!_session.audio)),
           enabled: (intent) => _session.audioControlsAvailable,
@@ -302,6 +327,13 @@ class _SessionScreenState extends State<SessionScreen> {
               selected: _session.mode == StreamMode.game,
               intent: ActIntent(SetMode(next)),
             ),
+            if (AppScope.of(context).isWindows)
+              const EdgeStripButton(
+                icon: Ico.keyboard,
+                label: 'Shortcuts',
+                menu: true,
+                intent: OpenShortcutsIntent(),
+              ),
           ],
         ),
         if (_session.audioControlsAvailable)
@@ -313,13 +345,13 @@ class _SessionScreenState extends State<SessionScreen> {
           ),
         if (AppScope.of(context).isWindows)
           EdgeStripButton(
-            icon: Ico.monitorPlay,
+            icon: _fullscreen ? Ico.minimize2 : Ico.maximize,
             label: _fullscreen ? 'Exit fullscreen' : 'Fullscreen',
             selected: _fullscreen,
             intent: const ToggleFullscreenIntent(),
           ),
         const EdgeStripButton(
-          icon: Ico.settings,
+          icon: Ico.slidersHorizontal,
           label: 'Settings',
           intent: OpenSessionSettingsIntent(),
         ),

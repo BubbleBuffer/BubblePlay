@@ -37,6 +37,20 @@
 
 use serde::{Deserialize, Serialize};
 
+#[path = "model/monitor.rs"]
+mod monitor;
+#[path = "model/session_parts.rs"]
+mod session_parts;
+#[path = "model/settings.rs"]
+mod settings;
+#[path = "model/shortcut.rs"]
+mod shortcut;
+
+pub use monitor::Monitor;
+pub use session_parts::{Link, SessionNotice, Stats};
+pub use settings::{Quality, ScrollSpeed, ViewerSettings};
+pub use shortcut::Shortcut;
+
 /// What the UI talks to. The mock implements it; so will the real client.
 pub trait Backend {
     /// Current state. Called once per frame, so keep it cheap (a clone of
@@ -65,6 +79,9 @@ pub struct AppState {
     pub flow: Option<Flow>,
     /// The live session, when connected (or reconnecting).
     pub session: Option<Session>,
+    /// The viewer's saved settings (quality, scroll speed, ...).
+    #[serde(default)]
+    pub settings: ViewerSettings,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -400,10 +417,15 @@ pub struct Session {
     #[serde(default)]
     pub monitor_error: Option<String>,
     pub quality: Quality,
-    /// Whether the quality picker can change anything here (the live client
-    /// cannot yet send a quality change to the host).
+    /// Whether the quality picker can change anything here (a live socket).
     #[serde(default)]
     pub quality_controls_available: bool,
+    /// The host offers Follow active window.
+    #[serde(default)]
+    pub follow_window_available: bool,
+    /// Follow active window is on, as the host last said.
+    #[serde(default)]
+    pub follow_window: bool,
     pub audio: bool,
     /// Whether the audio toggle can change anything here.
     #[serde(default)]
@@ -413,63 +435,6 @@ pub struct Session {
     pub link: Link,
     pub notice: Option<SessionNotice>,
     pub stats: Stats,
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct Monitor {
-    /// The host's id for this monitor, sent back when it is picked.
-    #[serde(default)]
-    pub selector: String,
-    pub name: String,
-    pub width: u32,
-    pub height: u32,
-    pub refresh_hz: u32,
-    /// Position in the host's desktop, for the monitor map.
-    pub x: i32,
-    pub y: i32,
-    pub primary: bool,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Quality {
-    #[default]
-    Auto,
-    Sharp,
-    Smooth,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Link {
-    #[default]
-    Live,
-    Reconnecting {
-        attempt: u32,
-        secs: u32,
-    },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SessionNotice {
-    /// Input to an elevated window is blocked until Admin mode is on.
-    AdminRequired,
-    /// UAC prompt or sign-in screen on the PC.
-    SecureDesktop,
-    /// The PC's Admin mode helper is not answering.
-    AdminUnavailable,
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct Stats {
-    pub resolution: String,
-    pub fps: f32,
-    pub bitrate_mbps: f32,
-    pub rtt_ms: u32,
-    pub decode_ms: f32,
-    pub dropped: u32,
-    pub transport: String,
-    pub codec: String,
-    /// Recent frame times in ms, oldest first, for the sparkline.
-    pub frame_ms: Vec<f32>,
 }
 
 // -------------------------------------------------------------- actions
@@ -546,6 +511,13 @@ pub enum Action {
     SetMode(StreamMode),
     SetMonitor(usize),
     SetQuality(Quality),
+    SetKeyboardLock(bool),
+    SetAutoCopy(bool),
+    SetScrollSpeed(ScrollSpeed),
+    SetDefaultMonitor(Option<String>),
+    SetFollowWindow(bool),
+    /// A chord from the Shortcuts menu, sent to the PC as key presses.
+    SendShortcut(Shortcut),
     SetAudio(bool),
     Disconnect,
 }

@@ -45,12 +45,12 @@ fn pick_before_registration_is_refused_and_stores_nothing() {
 }
 
 #[test]
-fn valid_pick_queues_one_command_and_becomes_the_default() {
+fn valid_pick_queues_one_command_and_leaves_the_saved_default_alone() {
     let controls = connected();
     assert_eq!(controls.pick_monitor("DISPLAY2"), PickOutcome::Queued);
     let snapshot = controls.snapshot();
     assert_eq!(snapshot.pending.as_deref(), Some("DISPLAY2"));
-    assert_eq!(snapshot.default_monitor.as_deref(), Some("DISPLAY2"));
+    assert_eq!(snapshot.default_monitor, None);
     assert_eq!(picked(&controls).as_deref(), Some("DISPLAY2"));
     assert_eq!(picked(&controls), None, "a command is written once");
 }

@@ -144,6 +144,7 @@ struct State {
 #[derive(Clone, Debug, Default)]
 pub struct SessionControls {
     inner: Arc<Mutex<State>>,
+    live: super::live::LiveControls,
 }
 
 /// Commands the net thread takes for writing, already filtered to its epoch.
@@ -158,6 +159,11 @@ pub(crate) struct Outbound {
 impl SessionControls {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Quality and Follow active window.
+    pub fn live(&self) -> &super::live::LiveControls {
+        &self.live
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -255,7 +261,6 @@ impl SessionControls {
                 return (PickOutcome::AlreadySelected, false);
             }
             queue_pick(state, &epoch, selector);
-            state.default_monitor = Some(selector.to_owned());
             (PickOutcome::Queued, true)
         })
     }
@@ -327,6 +332,7 @@ impl SessionControls {
     /// The `/ws` attempt ended. Clears the epoch, any pending pick and queued
     /// commands. The last monitor list is kept, as the browser keeps it.
     pub(crate) fn epoch_restart(&self) {
+        self.live.epoch_restart();
         self.update(|state| {
             let changed = state.epoch.is_some()
                 || state.pending.is_some()

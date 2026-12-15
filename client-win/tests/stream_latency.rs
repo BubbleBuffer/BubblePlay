@@ -299,7 +299,7 @@ fn stream_session_against_fake_host() {
         pc_id: pc.id().to_string(),
         pc_name: "fake host".into(),
         mode: StreamMode::Work,
-        default_monitor: None,
+        settings: Default::default(),
         on_frame: Arc::new({
             let published_ns = published_ns.clone();
             let published = published.clone();

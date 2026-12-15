@@ -3,10 +3,29 @@ use super::protocol;
 use crate::surface::Rect;
 use windows::Win32::{
     Foundation::{HWND, LPARAM, POINT},
-    Graphics::Gdi::ScreenToClient,
-    UI::WindowsAndMessaging::GetCursorPos,
+    Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, ScreenToClient, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    },
+    UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect},
 };
 
+/// Whether the window covers the whole monitor it is on: the session's Fullscreen.
+pub(super) fn fills_monitor(hwnd: HWND) -> bool {
+    let mut window = windows::Win32::Foundation::RECT::default();
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    unsafe {
+        GetWindowRect(hwnd, &mut window).is_ok()
+            && GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info)
+                .as_bool()
+            && window.left <= info.rcMonitor.left
+            && window.top <= info.rcMonitor.top
+            && window.right >= info.rcMonitor.right
+            && window.bottom >= info.rcMonitor.bottom
+    }
+}
 pub(super) fn client_point(lp: LPARAM) -> (f64, f64) {
     (
         (lp.0 & 65535) as i16 as f64,

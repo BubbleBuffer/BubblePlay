@@ -46,7 +46,7 @@ use super::{
 use crate::{
     audio::{AudioPlayer, OutputMode},
     media::{Codec, DecodedFrame, MediaRuntime, MediaStats, NoHardwareVideoDecoder, VideoRenderer},
-    model::{Action, AppState, Session, StreamMode},
+    model::{Action, AppState, Session, StreamMode, ViewerSettings},
     net::{self, DecoderFeedback, InputLink, NetConfig, ViewerAuth},
     input::CaptureSnapshot,
     surface::{InputCapture, Rect},
@@ -60,8 +60,7 @@ pub struct StreamParams {
     pub pc_id: String,
     pub pc_name: String,
     pub mode: StreamMode,
-    /// The PC's saved default monitor selector, if any.
-    pub default_monitor: Option<String>,
+    pub settings: ViewerSettings,
     /// Runs on an internal thread whenever a new picture is ready to show.
     pub on_frame: Arc<dyn Fn() + Send + Sync>,
     /// Runs on an internal thread whenever the session state may have changed.
@@ -195,7 +194,8 @@ impl StreamSession {
         config.stream_mode = Some(live_input::input_mode(params.mode).stream_mode().into());
         let controls = config.controls.clone();
         controls.initialize_mode(params.mode);
-        controls.set_default_monitor(params.default_monitor.clone());
+        controls.set_default_monitor(params.settings.default_monitor.clone());
+        controls.live().initialize(&params.settings);
         controls.set_notifier(Arc::new({
             let on_change = on_change.clone();
             move || on_change()
@@ -277,10 +277,8 @@ impl StreamSession {
             live_input::session_input_factory(
                 input_link.clone(),
                 stop.clone(),
-                Arc::new({
-                    let on_change = on_change.clone();
-                    move || on_change()
-                }),
+                on_change.clone(),
+                controls.live().prefs(),
             ),
         );
         let handles = SessionHandles {

@@ -3,6 +3,9 @@ mod chords;
 mod geometry;
 pub mod forward;
 mod hook;
+mod hotkeys;
+mod keyboard_lock;
+pub mod prefs;
 pub mod keyboard;
 #[cfg(test)]
 mod live_tests;
@@ -17,6 +20,7 @@ use chords::{Chords, Escape};
 use hook::{KeyEvent, KeyboardHook};
 use state::CaptureState;
 use geometry::{client_point, cursor_on_chrome, inside, on_chrome, video_content};
+use prefs::{InputPrefs, WheelScale};
 pub use state::{CaptureSnapshot, CaptureStatus, Mode};
 use std::{
     collections::BTreeSet,
@@ -30,17 +34,12 @@ use windows::Win32::{
     Graphics::Gdi::{ClientToScreen, ScreenToClient},
     UI::{
         Input::{
-            KeyboardAndMouse::{
-                GetAsyncKeyState, RegisterHotKey, ReleaseCapture, SetCapture, UnregisterHotKey,
-                MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT,
-            },
+            KeyboardAndMouse::{GetAsyncKeyState, ReleaseCapture, SetCapture},
             *,
         },
         WindowsAndMessaging::*,
     },
 };
-const HOTKEY_RELEASE: i32 = 0x4250;
-const HOTKEY_QUIT: i32 = 0x4251;
 
 pub struct SessionInput {
     state: CaptureState,
@@ -65,6 +64,8 @@ pub struct SessionInput {
     error: Option<String>,
     sync_epoch: Option<u64>,
     hotkey_window: Option<usize>,
+    prefs: InputPrefs,
+    wheel: WheelScale,
 }
 
 impl SessionInput {
@@ -99,7 +100,14 @@ impl SessionInput {
             error: None,
             sync_epoch: None,
             hotkey_window: None,
+            prefs: InputPrefs::default(),
+            wheel: WheelScale::default(),
         }
+    }
+    /// Reads the viewer settings from `prefs` while it runs.
+    pub fn with_prefs(mut self, prefs: InputPrefs) -> Self {
+        self.prefs = prefs;
+        self
     }
     pub fn status(&self) -> CaptureStatus {
         self.status.clone()
@@ -121,16 +129,7 @@ impl SessionInput {
         if !self.state.active || self.hotkey_window.is_some() || hwnd.is_invalid() {
             return;
         }
-        let modifiers = MOD_ALT | MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT;
-        let setup = unsafe {
-            RegisterHotKey(Some(hwnd), HOTKEY_RELEASE, modifiers, 0x5a)
-                .and_then(|_| RegisterHotKey(Some(hwnd), HOTKEY_QUIT, modifiers, 0x51))
-        };
-        if let Err(error) = setup {
-            unsafe {
-                let _ = UnregisterHotKey(Some(hwnd), HOTKEY_RELEASE);
-                let _ = UnregisterHotKey(Some(hwnd), HOTKEY_QUIT);
-            }
+        if let Err(error) = hotkeys::register(hwnd) {
             self.error = Some(format!("escape hotkey registration failed: {error}"));
             self.state.active = false;
             self.stop.store(true, Ordering::Release);
@@ -203,37 +202,7 @@ impl SessionInput {
         {
             self.release();
         }
-        if self.state.mode == Mode::Game && self.state.captured() && self.hook.is_none() {
-            let setup = (|| -> anyhow::Result<()> {
-                self.hook = Some(KeyboardHook::install(
-                    hwnd,
-                    self.wake.clone(),
-                    self.stop.clone(),
-                    self.link.ready_signal(),
-                )?);
-                let devices = [RAWINPUTDEVICE {
-                    usUsagePage: 1,
-                    usUsage: 2,
-                    dwFlags: RAWINPUTDEVICE_FLAGS(0),
-                    hwndTarget: hwnd,
-                }];
-                unsafe {
-                    RegisterRawInputDevices(
-                        &devices,
-                        std::mem::size_of::<RAWINPUTDEVICE>() as u32,
-                    )?;
-                }
-                self.raw = true;
-                self.clip(hwnd)?;
-                Ok(())
-            })();
-            if let Err(error) = setup {
-                self.error = Some(format!("capture: {error:#}"));
-                self.state.requested = false;
-                self.state.reason = "capture-error";
-                self.release();
-            }
-        }
+        self.capture_game(hwnd);
         if self.hook.as_ref().is_some_and(|h| !h.active()) {
             self.error = self
                 .hook
@@ -316,6 +285,7 @@ impl SessionInput {
                     self.state.video_focused = true;
                 }
             }
+            Escape::Mode => self.state.mode_toggles += 1,
             Escape::Quit => {
                 self.state.reason = "quit-chord";
                 self.state.active = false;
@@ -533,12 +503,10 @@ impl InputCapture for SessionInput {
         self.refresh(hwnd);
         self.drain_hook(hwnd);
         match msg {
-            WM_HOTKEY
-                if self.state.active && matches!(wp.0 as i32, HOTKEY_RELEASE | HOTKEY_QUIT) =>
-            {
-                let quit = wp.0 as i32 == HOTKEY_QUIT;
-                self.chords.reserve(if quit { 0x51 } else { 0x5a });
-                self.escape(if quit { Escape::Quit } else { Escape::Toggle }, hwnd);
+            WM_HOTKEY if self.state.active && hotkeys::escape_of(wp.0 as i32).is_some() => {
+                let (escape, terminal) = hotkeys::escape_of(wp.0 as i32)?;
+                self.chords.reserve(terminal);
+                self.escape(escape, hwnd);
                 Some(LRESULT(0))
             }
             WM_KILLFOCUS | WM_ACTIVATEAPP if msg == WM_KILLFOCUS || wp.0 == 0 => {
@@ -692,6 +660,7 @@ impl InputCapture for SessionInput {
                 self.flush_modifiers();
                 let delta = ((wp.0 >> 16) & 65535) as i16 as i32;
                 let axis = if msg == WM_MOUSEHWHEEL { 2 } else { 3 };
+                let delta = self.wheel.scale(&self.prefs, axis, delta);
                 self.motion[axis] = self.motion[axis].saturating_add(delta);
                 (self.wake)();
                 Some(LRESULT(0))
@@ -713,11 +682,7 @@ impl Drop for SessionInput {
         self.state.reason = "session-end";
         self.release();
         if let Some(hwnd) = self.hotkey_window.take() {
-            unsafe {
-                let hwnd = HWND(hwnd as *mut _);
-                let _ = UnregisterHotKey(Some(hwnd), HOTKEY_RELEASE);
-                let _ = UnregisterHotKey(Some(hwnd), HOTKEY_QUIT);
-            }
+            hotkeys::unregister(HWND(hwnd as *mut _));
         }
         self.publish();
     }

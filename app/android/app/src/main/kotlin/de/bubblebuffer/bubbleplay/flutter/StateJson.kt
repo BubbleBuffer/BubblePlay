@@ -103,6 +103,8 @@ internal object StateJson {
         "monitor_error" to null,
         "quality" to quality,
         "quality_controls_available" to false,
+        "follow_window_available" to false,
+        "follow_window" to false,
         "audio" to audio,
         "audio_controls_available" to false,
         "captured" to false,
@@ -133,5 +135,13 @@ internal object StateJson {
         "host" to null,
         "flow" to flow,
         "session" to session,
+        "settings" to obj(
+            "quality" to "High",
+            "keyboard_lock" to true,
+            "clipboard_auto_copy" to true,
+            "scroll_speed" to "Normal",
+            "default_monitor" to null,
+            "follow_window" to false,
+        ),
     )
 }

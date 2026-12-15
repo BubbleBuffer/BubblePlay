@@ -654,11 +654,12 @@ fn toolbar(
                     if m.clicked() {
                         o.acts.push(Action::SetMode(mnext));
                     }
-                    // Quality cycles Auto, Sharp, Smooth (no menu in the mockup).
+                    // Quality cycles the presets (no menu in the mockup).
                     let (qtext, qnext) = match sess.quality {
-                        Quality::Auto => ("Auto", Quality::Sharp),
-                        Quality::Sharp => ("Sharp", Quality::Smooth),
-                        Quality::Smooth => ("Smooth", Quality::Auto),
+                        Quality::Auto => ("Auto", Quality::High),
+                        Quality::High => ("High", Quality::Balanced),
+                        Quality::Balanced => ("Balanced", Quality::Saver),
+                        Quality::Saver => ("Data Saver", Quality::Auto),
                     };
                     let q = keep(
                         o,
@@ -672,11 +673,7 @@ fn toolbar(
                                 open: false,
                                 leave: false,
                             },
-                            if sess.quality_controls_available {
-                                "Picture quality: click to change"
-                            } else {
-                                "Quality: not available yet"
-                            },
+                            "Picture quality: click to change",
                             sess.quality_controls_available,
                         ),
                     );

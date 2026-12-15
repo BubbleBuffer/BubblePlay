@@ -11,7 +11,7 @@ pub(super) fn media_session(stats: &SessionStats, input: &InputLink) -> Session 
     let net = stats.transport.snapshot();
     let rtt = input.snapshot().rtt_p50_ms.unwrap_or(0.0);
     Session {
-        quality: Quality::Sharp,
+        quality: Quality::High,
         link: if net.state == NetState::Streaming {
             Link::Live
         } else {

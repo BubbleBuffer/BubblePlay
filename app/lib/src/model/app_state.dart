@@ -12,6 +12,7 @@ class AppState {
     this.host,
     this.flow,
     this.session,
+    this.settings = const ViewerSettings(),
   });
 
   factory AppState.fromJson(Object? json) {
@@ -25,6 +26,7 @@ class AppState {
       host: host == null ? null : HostStatus.fromJson(host),
       flow: flow == null ? null : Flow.fromJson(flow),
       session: session == null ? null : Session.fromJson(session),
+      settings: ViewerSettings.fromJson(map['settings']),
     );
   }
 
@@ -42,12 +44,16 @@ class AppState {
   /// The live session, when connected (or reconnecting).
   final Session? session;
 
+  /// What the viewer keeps between sessions.
+  final ViewerSettings settings;
+
   Object? toJson() => <String, Object?>{
         'this_device': thisDevice.toJson(),
         'pcs': [for (final pc in pcs) pc.toJson()],
         'host': host?.toJson(),
         'flow': flow?.toJson(),
         'session': session?.toJson(),
+        'settings': settings.toJson(),
       };
 }
 

@@ -25,7 +25,9 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use super::config::{Codec, NetConfig, RelayEndpoint, ViewerAuth};
 use super::controls::stream_mode_wire;
-use super::endpoint::{desktop_kind, input_status, monitor_message};
+use super::endpoint::{
+    admitted_frame, desktop_kind, host_capabilities, input_status, monitor_message,
+};
 use super::error::NetError;
 use super::events::{DecoderFeedback, NetEvent, ResetEvent, VideoFrame};
 use super::gate::{next_backoff, GateVerdict, KeyframeThrottle, ReceiveGate};
@@ -48,6 +50,8 @@ use super::{
 use bp_device_key::phase2::PairingCode;
 use bp_device_key::DeviceId;
 use str0m::{Event as RtcEvent, IceConnectionState};
+
+mod drain;
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 type Sink = SplitSink<Socket, Message>;
@@ -752,6 +756,7 @@ impl Session {
         if let Some(mode) = &self.config.stream_mode {
             value["streamMode"] = json!(mode);
         }
+        value["quality"] = json!(self.config.controls.live().start_quality());
         if self.config.audio.is_some() {
             value["audio"] = json!(1);
         }
@@ -1157,17 +1162,12 @@ impl Session {
                     return Ok(());
                 }
                 Some("first-frame") if value["requestId"] == link.epoch.request_id => {
-                    if value["phase"] == "admitted" {
+                    if let Some((timestamp, generation)) = admitted_frame(&value) {
                         if let Some(peer) = &mut link.rtc {
                             peer.startup.progress(Instant::now());
                         }
-                        link.epoch.rtc_admitted_timestamp = value["rtpTimestamp"]
-                            .as_u64()
-                            .and_then(|v| u32::try_from(v).ok());
-                        if let Some(generation) = value["generation"]
-                            .as_u64()
-                            .and_then(|v| u32::try_from(v).ok())
-                        {
+                        link.epoch.rtc_admitted_timestamp = timestamp;
+                        if let Some(generation) = generation {
                             link.epoch.rtc_generation = generation;
                         }
                     }
@@ -1188,6 +1188,10 @@ impl Session {
                             count(&self.stats.rejected_controls);
                         }
                     }
+                    return Ok(());
+                }
+                Some("host-capabilities") => {
+                    host_capabilities(&self.config.controls, &value);
                     return Ok(());
                 }
                 Some("monitor-list" | "monitor-error") => {
@@ -1264,44 +1268,6 @@ impl Session {
                 link.epoch.rtc_admitted_timestamp = None;
             }
         }
-    }
-
-    /// Write the user's queued mode and monitor commands on the `/ws` socket.
-    /// Commands were already taken out of the shared state, so no lock is held here.
-    async fn drain_controls(&mut self, link: &mut Link) -> Result<bool, Halt> {
-        let outbound = self.config.controls.take_outbound(&link.epoch.wire);
-        let sent = outbound.mode.is_some() || outbound.pick.is_some();
-        if let Some(mode) = outbound.mode {
-            // As `releaseInput` before `sendStreamMode("user-mode")`: held keys and buttons go first.
-            if let Some(input) = self.config.input.clone() {
-                input.release(self.local_epoch);
-                // Flush the release barrier before the signaling mode command,
-                // as the browser does on its input lane. When gated, next()
-                // retains the barrier for the next admission.
-                if let Some(release) = input.next() {
-                    if self.send_input_packet(link, release.clone()).await? {
-                        input.sent(true);
-                    } else {
-                        input.retry_front(release);
-                    }
-                }
-            }
-            let wire = stream_mode_wire(mode);
-            link.signal
-                .send(mode_control_message(&link.epoch.wire, wire))
-                .await?;
-            // Reconnects start in the mode the user last chose.
-            self.config.stream_mode = Some(wire.to_owned());
-            self.config
-                .controls
-                .mark_mode_written(outbound.mode_request);
-        }
-        if let Some(selector) = outbound.pick {
-            link.signal
-                .send(monitor_control_message(&link.epoch.wire, &selector))
-                .await?;
-        }
-        Ok(sent)
     }
 
     /// True when input was written this turn or is still waiting (logs then yield).

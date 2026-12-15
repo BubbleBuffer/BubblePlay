@@ -49,8 +49,20 @@
     }
   },
   "roll_back_host": "RollBackHost",
+  "send_shortcut": {
+    "SendShortcut": "TaskManager"
+  },
   "set_audio": {
     "SetAudio": true
+  },
+  "set_auto_copy": {
+    "SetAutoCopy": false
+  },
+  "set_default_monitor": {
+    "SetDefaultMonitor": "DISPLAY2"
+  },
+  "set_follow_window": {
+    "SetFollowWindow": true
   },
   "set_host_setting_admin_mode": {
     "SetHostSetting": {
@@ -72,6 +84,9 @@
       "StreamSound": true
     }
   },
+  "set_keyboard_lock": {
+    "SetKeyboardLock": false
+  },
   "set_may_vouch": {
     "SetMayVouch": {
       "device_id": "77VH-7M56-8GJK-Y12J",
@@ -85,7 +100,10 @@
     "SetMonitor": 1
   },
   "set_quality": {
-    "SetQuality": "Smooth"
+    "SetQuality": "Saver"
+  },
+  "set_scroll_speed": {
+    "SetScrollSpeed": "Fast"
   },
   "show_pair_device": "ShowPairDevice",
   "start_hosting": "StartHosting",

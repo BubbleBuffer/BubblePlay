@@ -8,6 +8,8 @@ use super::hook::KeyEvent;
 pub enum Escape {
     Toggle,
     Quit,
+    /// Switch between Work and Game.
+    Mode,
 }
 pub struct Chords {
     down: [bool; 256],
@@ -115,7 +117,7 @@ impl Chords {
         }
         let armed =
             self.has(0x11, 0xa2, 0xa3) && self.has(0x12, 0xa4, 0xa5) && self.has(0x10, 0xa0, 0xa1);
-        if !event.up && !repeated && armed && matches!(event.vk, 0x5a | 0x51) {
+        if !event.up && !repeated && armed && matches!(event.vk, 0x5a | 0x51 | 0x4d) {
             self.pending.clear();
             for key in 0..256 {
                 if self.down[key] && modifier(key as u16) {
@@ -125,10 +127,10 @@ impl Chords {
             self.consumed[vk] = true;
             return Decision {
                 forward: Vec::new(),
-                escape: Some(if event.vk == 0x5a {
-                    Escape::Toggle
-                } else {
-                    Escape::Quit
+                escape: Some(match event.vk {
+                    0x5a => Escape::Toggle,
+                    0x51 => Escape::Quit,
+                    _ => Escape::Mode,
                 }),
                 consumed: true,
             };
@@ -170,7 +172,11 @@ mod tests {
     }
     #[test]
     fn both_escape_chords_consume_all_fresh_parts_and_repeat() {
-        for (terminal, escape) in [(0x5a, Escape::Toggle), (0x51, Escape::Quit)] {
+        for (terminal, escape) in [
+            (0x5a, Escape::Toggle),
+            (0x51, Escape::Quit),
+            (0x4d, Escape::Mode),
+        ] {
             let mut detector = Chords::default();
             for vk in [0xa3, 0xa5, 0xa1] {
                 assert!(detector.key(key(vk, false)).forward.is_empty());
