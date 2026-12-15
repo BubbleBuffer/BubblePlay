@@ -125,6 +125,21 @@ function Invoke-Suite-pairing {
     Assert-True (@($Pipe.Last('list').devices).Count -eq 1) 'the host lists the paired device'
   }
 
+  Invoke-Test 'the Paste button reads a link copied after Add a PC was opened' {
+    Reset-State
+    $w = Open-PairingWindow
+    Use-App 'viewer'
+    Run-J 'open-add-pc'
+    Use-App 'host-ui'
+    Tap-Id 'this-pc.copy-link'
+    $null = Wait-Until { (Get-Clipboard -Raw).Trim() -eq $w.qrUri } 10 'Copy link puts the link on the clipboard'
+    $mark = $Pipe.Mark()
+    Use-App 'viewer'
+    Invoke-PasteLink -Button
+    Assert-True (Test-ShowsId $w.pcId) 'the Paste button fills in the PC ID'
+    Complete-PairingAllow $mark
+  }
+
   Invoke-Test 'pair by typing PC ID, code and relay' {
     Reset-State
     $w = Pair-ByHand

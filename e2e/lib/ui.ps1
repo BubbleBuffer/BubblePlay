@@ -5,7 +5,7 @@ function Tap-Label([string]$Label) { $null = Invoke-Bb @('tap', $Label) }
 
 # True when some node's label contains $Text (case-sensitive, a part of the label is enough).
 function Test-BbContains([string]$Text) {
-  [bool](Get-BbNodes | Where-Object { ($_.Label -and $_.Label.Contains($Text)) -or ($_.Rest -and $_.Rest.Contains($Text)) } | Select-Object -First 1)
+  [bool](Get-BbNodes | Where-Object { ($_.Label -and $_.Label.Contains($Text)) -or ($_.Value -and $_.Value.Contains($Text)) } | Select-Object -First 1)
 }
 function Wait-BbContains([string]$Text, [int]$TimeoutSec = 20) {
   $null = Wait-Until { Test-BbContains $Text } $TimeoutSec "the app shows '$Text'"
@@ -61,19 +61,16 @@ function Set-PairField([string]$Field, [string]$Text) {
   $null = Wait-Until { Test-BbContains $Text } 10 "the $Field field shows its text"
 }
 
-# The owner's way: the link is on the clipboard (Copy link on the PC), the link field is focused and the user pastes.
-# Tries the Paste button, then Ctrl+V in the field, and says which one worked.
-function Invoke-PasteLink {
-  $null = Invoke-Bb @('tap', "$((Get-PairField 'Link').Id)")
-  $btn = Find-BbNode -Ident 'pair.paste' | Select-Object -First 1
-  if ($btn -and $btn.Rest -notmatch 'disabled') {
-    $null = Invoke-Bb @('tap', '#pair.paste'); $route = 'the Paste button'
+# Pastes the link on the clipboard into the focused link field: a real Ctrl+V, or the Paste button.
+function Invoke-PasteLink([switch]$Button) {
+  if ($Button) {
+    Assert-True (Find-BbNode -Ident 'pair.paste' | Where-Object { $_.Rest -notmatch 'disabled' }) 'the Paste button is enabled'
+    $null = Invoke-Bb @('tap', '#pair.paste')
   } else {
-    Send-CtrlV ($script:Apps[($script:Apps.Keys | Where-Object { $script:Apps[$_].Info -eq $script:BbInfo })].Pid); $route = 'Ctrl+V (the Paste button was disabled)'
+    $null = Invoke-Bb @('tap', "$((Get-PairField 'Link').Id)")
+    Send-CtrlV ($script:Apps[($script:Apps.Keys | Where-Object { $script:Apps[$_].Info -eq $script:BbInfo })].Pid)
   }
-  Write-Info "pasted the link with $route"
   $null = Wait-Until { Test-BbContains 'Link read' } 10 'the form reads the pasted link'
-  $route
 }
 
 # The PC ID as the screens show it (four groups of four) and a check that the tree shows an ID in either spelling.

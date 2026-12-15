@@ -42,6 +42,31 @@ void main() {
       expect(app.actions, isEmpty);
     });
 
+    testWidgets('Paste reads the clipboard when pressed, also for a link copied after the form opened', (tester) async {
+      var clipboard = '';
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.getData') return <String, Object?>{'text': clipboard};
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await pumpApp(tester, contractState('pair_enter'));
+
+      await tester.tap(find.byKey(const ValueKey('pair.paste')));
+      await tester.pumpAndSettle();
+      expect(find.text('The clipboard holds no pairing link.'), findsOneWidget);
+
+      clipboard = 'bubbleplay://pair?relay=https%3A%2F%2Frelay.example&pc=k7qx9m2pd4wh6r3t&code=70q1k9mxr1';
+      await tester.tap(find.byKey(const ValueKey('pair.paste')));
+      await tester.pumpAndSettle();
+      expect(find.text('Link read'), findsOneWidget);
+      expect(find.text('K7QX-9M2P-D4WH-6R3T'), findsWidgets);
+
+      clipboard = 'hello';
+      await tester.tap(find.byKey(const ValueKey('pair.paste')));
+      await tester.pumpAndSettle();
+      expect(find.text('This is not a BubblePlay pairing link.'), findsOneWidget);
+    });
+
     testWidgets('a pasted lower-case PC ID and code are shown in upper case', (tester) async {
       await pumpApp(tester, contractState('pair_enter'));
       await tester.enterText(find.byType(CodeField).first, '77vh7m568gjky12j');

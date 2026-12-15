@@ -87,9 +87,16 @@ class _PairEnterFormState extends State<PairEnterForm> {
 
   Future<void> _paste() async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final text = data?.text;
-    if (text == null || !mounted) return;
+    if (!mounted) return;
+    final text = data?.text ?? '';
     _link.text = text;
+    if (text.trim().isEmpty) {
+      setState(() {
+        _linkRead = false;
+        _linkError = 'The clipboard holds no pairing link.';
+      });
+      return;
+    }
     _linkChanged(text);
   }
 
@@ -146,7 +153,14 @@ class _PairEnterFormState extends State<PairEnterForm> {
         ),
       ),
     );
-    return Column(
+    // The Paste button reads the clipboard when it is pressed, so a link copied after the form opened works.
+    return Actions(
+      actions: {
+        _PasteLinkIntent: IntentAction<_PasteLinkIntent>(
+          (intent, context) => unawaited(_paste()),
+        ),
+      },
+      child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -236,6 +250,7 @@ class _PairEnterFormState extends State<PairEnterForm> {
         const Gap(Space.xl),
         _buttons(),
       ],
+    ),
     );
   }
 
@@ -252,9 +267,6 @@ class _PairEnterFormState extends State<PairEnterForm> {
         _SubmitPairingIntent: IntentAction<_SubmitPairingIntent>(
           (intent, context) => _submit(),
           enabled: (intent) => _ready,
-        ),
-        _PasteLinkIntent: IntentAction<_PasteLinkIntent>(
-          (intent, context) => unawaited(_paste()),
         ),
       },
       child: const Row(

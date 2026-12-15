@@ -82,9 +82,9 @@ function Save-AppState([string]$Label, [string]$OutDir) {
 function Get-BbNodes([string]$Bb = 'tree') {
   $r = Invoke-Bb @($Bb)
   $nodes = foreach ($line in ($r.Text -split "`n")) {
-    if ($line -match '^\s*\[(\d+)\]\s+(\S+)\s*(?:#(\S+))?\s*(?:"((?:[^"\\]|\\.)*)")?\s*@(-?\d+),(-?\d+)\s+(\d+)x(\d+)(.*)$') {
+    if ($line -match '^\s*\[(\d+)\]\s+(\S+)\s*(?:#(\S+))?\s*(?:"((?:[^"\\]|\\.)*)")?\s*(?:value="((?:[^"\\]|\\.)*)")?\s*@(-?\d+),(-?\d+)\s+(\d+)x(\d+)(.*)$') {
       [pscustomobject]@{ Id = [int]$Matches[1]; Role = $Matches[2]; Ident = $Matches[3]; Label = $Matches[4]
-        X = [int]$Matches[5]; Y = [int]$Matches[6]; W = [int]$Matches[7]; H = [int]$Matches[8]; Rest = $Matches[9].Trim() }
+        Value = $Matches[5]; X = [int]$Matches[6]; Y = [int]$Matches[7]; W = [int]$Matches[8]; H = [int]$Matches[9]; Rest = $Matches[10].Trim() }
     }
   }
   @($nodes)
