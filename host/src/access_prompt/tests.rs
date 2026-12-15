@@ -2,6 +2,7 @@
 
 use std::time::{Duration, SystemTime};
 
+use super::text::{fit, one_line};
 use super::*;
 
 fn request(id: &str, name: &str, secs: u64) -> DevicesEvent {
@@ -77,7 +78,7 @@ fn the_countdown_closes_a_popup_without_answering() {
     prompts.apply(request("A", "Pixel 8", 30));
     prompts.apply(request("B", "Work laptop", 60));
     let now = SystemTime::now();
-    assert_eq!(prompts.countdown_text("A", now), "Expires in 0:30");
+    assert_eq!(prompts.countdown_text("A", now), "Closes in 0:30");
     assert!(prompts.tick(now).is_empty());
     let later = now + Duration::from_secs(31);
     assert_eq!(prompts.tick(later), vec!["A".to_owned()]);
@@ -109,4 +110,30 @@ fn popups_never_overlap_up_to_what_the_screen_holds() {
             popup_origin(work, size, 0, margin, gap)
         );
     }
+}
+
+/// A device name is one clean line: line breaks, control and bidi characters never reach the
+/// popup, and what does not fit ends in an ellipsis that fits too.
+#[test]
+fn a_device_name_is_one_clean_line_cut_to_fit() {
+    assert_eq!(one_line("Evil\r\nAllow\tDeny\u{0}"), "Evil Allow Deny");
+    // Direction overrides, isolates and marks would reorder what follows the name.
+    assert_eq!(one_line("a\u{202E}b\u{2066}c\u{200F}d\u{200B}e"), "abcde");
+    assert_eq!(one_line("\u{202E}\n"), "");
+    // Ten units per character: 64 characters cut to 20 units leave one character and the ellipsis.
+    let width = |text: &str| text.chars().count() as i32 * 10;
+    let long = "x".repeat(64);
+    assert_eq!(fit(&long, 20, &width), "x\u{2026}");
+    assert_eq!(fit("Pixel 8", 70, &width), "Pixel 8");
+    assert_eq!(fit("Pixel 88", 70, &width), "Pixel\u{2026}");
+    assert_eq!(fit("anything", 5, &width), "\u{2026}");
+    // A trailing space never sits in front of the ellipsis; emoji and RTL text count as characters.
+    assert_eq!(fit("ab cd", 40, &width), "ab\u{2026}");
+    assert_eq!(
+        fit("\u{1F600}\u{1F600}\u{5D0}\u{5D1}", 30, &width),
+        "\u{1F600}\u{1F600}\u{2026}"
+    );
+    let mut prompts = Prompts::default();
+    prompts.apply(request("A", "\u{202E}\n", 30));
+    assert_eq!(prompts.name_text("A"), "Unnamed device");
 }

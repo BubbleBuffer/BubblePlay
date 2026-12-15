@@ -118,7 +118,7 @@ impl Ui {
         }
     }
 
-    /// Dark title bar and dark buttons when the apps theme is dark.
+    /// Dark title bar when the apps theme is dark, and a repaint in the new colours.
     pub(super) unsafe fn apply_theme(&self, hwnd: HWND) {
         let dark = i32::from(self.dark());
         ignore(DwmSetWindowAttribute(
@@ -127,16 +127,6 @@ impl Ui {
             std::ptr::addr_of!(dark).cast(),
             std::mem::size_of::<i32>() as u32,
         ));
-        for id in [ID_ALLOW, ID_DENY] {
-            if let Ok(button) = GetDlgItem(Some(hwnd), id) {
-                let theme = if self.dark() {
-                    w!("DarkMode_Explorer")
-                } else {
-                    w!("Explorer")
-                };
-                ignore(SetWindowTheme(button, theme, PCWSTR::null()));
-            }
-        }
         ignore(InvalidateRect(Some(hwnd), None, true));
     }
 }

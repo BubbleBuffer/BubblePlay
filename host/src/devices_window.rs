@@ -220,14 +220,14 @@ const FONT_KINDS: [FontKind; 11] = [
 ];
 
 pub(crate) const RGB_MILK: (u8, u8, u8) = (0xF3, 0xEF, 0xE7);
-const RGB_RAISED: (u8, u8, u8) = (0xFF, 0xFA, 0xF1);
-const RGB_CLOTH: (u8, u8, u8) = (0xDC, 0xD4, 0xC8);
+pub(crate) const RGB_RAISED: (u8, u8, u8) = (0xFF, 0xFA, 0xF1);
+pub(crate) const RGB_CLOTH: (u8, u8, u8) = (0xDC, 0xD4, 0xC8);
 pub(crate) const RGB_INK: (u8, u8, u8) = (0x28, 0x2A, 0x2F);
-const RGB_TAUPE: (u8, u8, u8) = (0x62, 0x5C, 0x55);
-const RGB_SOFT: (u8, u8, u8) = (0xB8, 0xAD, 0xA1);
+pub(crate) const RGB_TAUPE: (u8, u8, u8) = (0x62, 0x5C, 0x55);
+pub(crate) const RGB_SOFT: (u8, u8, u8) = (0xB8, 0xAD, 0xA1);
 pub(crate) const RGB_DUVET: (u8, u8, u8) = (0x2F, 0x31, 0x38);
-const RGB_CREAM: (u8, u8, u8) = (0xC6, 0xBA, 0xAC);
-const RGB_APRICOT: (u8, u8, u8) = (0xF0, 0xA0, 0x64);
+pub(crate) const RGB_CREAM: (u8, u8, u8) = (0xC6, 0xBA, 0xAC);
+pub(crate) const RGB_APRICOT: (u8, u8, u8) = (0xF0, 0xA0, 0x64);
 const RGB_PASTEL: (u8, u8, u8) = (0xE5, 0xB1, 0xAA);
 const RGB_MOSS: (u8, u8, u8) = (0xCA, 0xD8, 0xCD);
 const RGB_ERROR: (u8, u8, u8) = (0xC4, 0x2B, 0x1C);

@@ -6,6 +6,7 @@
 
 use std::time::{Duration, SystemTime};
 
+use super::text::one_line;
 use crate::devices_ui_api::{DevicesCommand, DevicesEvent};
 use crate::devices_window::{display_name, format_countdown};
 
@@ -103,20 +104,30 @@ impl Prompts {
         self.items.is_empty()
     }
 
-    /// The device name as the popup shows it.
+    /// The device name as the popup shows it: one clean line, `Unnamed device` when empty.
     pub fn name_text(&self, id: &str) -> String {
         self.get(id)
-            .map(|prompt| display_name(&prompt.name).to_owned())
+            .map(|prompt| {
+                let line = one_line(&prompt.name);
+                display_name(&line).to_owned()
+            })
             .unwrap_or_default()
     }
 
-    /// `Expires in 0:27`, as the pairing page words its countdown.
+    /// The ID line, the same text the Devices list shows for this device, as one clean line.
+    pub fn id_text(&self, id: &str) -> String {
+        self.get(id)
+            .map(|prompt| one_line(&prompt.id))
+            .unwrap_or_default()
+    }
+
+    /// `Closes in 0:27`: the time left to answer.
     pub fn countdown_text(&self, id: &str, now: SystemTime) -> String {
         let remaining = self
             .get(id)
             .and_then(|prompt| prompt.expires_at.duration_since(now).ok())
             .unwrap_or(Duration::ZERO);
-        format!("Expires in {}", format_countdown(remaining))
+        format!("Closes in {}", format_countdown(remaining))
     }
 
     fn remove(&mut self, id: &str) -> Option<Prompt> {
