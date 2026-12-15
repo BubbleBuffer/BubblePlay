@@ -2,8 +2,9 @@
 //!
 //! Compiled only with the `soft-decode` cargo feature, and used only when the process also has
 //! `BUBBLEPLAY_SOFT_DECODE=1` and the hardware decoder is missing. It runs Microsoft's own
-//! software H.264 decoder MFT on the CPU and uploads each picture into a plain NV12 texture on
-//! the shared device, so presentation, crop placement and everything after decoding is the same
+//! software H.264 decoder MFT on the CPU, converts each picture to BGRA and uploads it into a
+//! texture on the shared device (the test VMs have no video processor to convert on the GPU;
+//! [`super::soft_draw`] paints it). Crop placement and everything before drawing is the same
 //! code the hardware path feeds. Release builds do not contain it (the package workflow checks
 //! for [`ENV`] in the release binaries).
 
@@ -22,7 +23,7 @@ use windows::{
                 ID3D11Device, ID3D11Texture2D, D3D11_BIND_SHADER_RESOURCE, D3D11_SUBRESOURCE_DATA,
                 D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
             },
-            Dxgi::Common::{DXGI_FORMAT_NV12, DXGI_SAMPLE_DESC},
+            Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC},
         },
         Media::MediaFoundation::*,
         System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER},
@@ -86,7 +87,7 @@ impl SoftBackend {
                 height,
                 draining: false,
                 drain_complete: false,
-                description: "software MF H.264 (CMSH264DecoderMFT), NV12 uploaded to the shared device (test build)"
+                description: "software MF H.264 (CMSH264DecoderMFT), converted to BGRA on the CPU (test build)"
                     .to_owned(),
             };
             backend.negotiate_output()?;
@@ -143,7 +144,7 @@ impl SoftBackend {
         bail!("software decoder offers no NV12 output type")
     }
 
-    /// Copies one decoded NV12 picture into a texture of its own.
+    /// Converts one decoded NV12 picture to BGRA and copies it into a texture of its own.
     unsafe fn upload(&self, sample: &IMFSample) -> Result<ID3D11Texture2D> {
         let buffer = sample.ConvertToContiguousBuffer()?;
         let mut data = ptr::null_mut();
@@ -160,7 +161,7 @@ impl SoftBackend {
                 Height: self.coded.1,
                 MipLevels: 1,
                 ArraySize: 1,
-                Format: DXGI_FORMAT_NV12,
+                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
                 SampleDesc: DXGI_SAMPLE_DESC {
                     Count: 1,
                     Quality: 0,
@@ -170,20 +171,46 @@ impl SoftBackend {
                 CPUAccessFlags: 0,
                 MiscFlags: 0,
             };
+            let nv12 = std::slice::from_raw_parts(data.cast_const(), needed);
+            let bgra = nv12_to_bgra(
+                nv12,
+                self.stride as usize,
+                self.coded.0 as usize,
+                self.coded.1 as usize,
+            );
             let initial = D3D11_SUBRESOURCE_DATA {
-                pSysMem: data.cast_const().cast(),
-                SysMemPitch: self.stride,
+                pSysMem: bgra.as_ptr().cast(),
+                SysMemPitch: self.coded.0 * 4,
                 SysMemSlicePitch: 0,
             };
             let mut texture = None;
             self.device
                 .CreateTexture2D(&desc, Some(&initial), Some(&mut texture))
-                .context("create the NV12 texture for a software-decoded picture")
-                .and_then(|()| texture.context("null NV12 texture"))
+                .context("create the texture for a software-decoded picture")
+                .and_then(|()| texture.context("null picture texture"))
         };
         let _ = buffer.Unlock();
         created
     }
+}
+
+/// BT.709 limited-range NV12 to BGRA (the colour space the hardware path declares).
+fn nv12_to_bgra(nv12: &[u8], stride: usize, width: usize, height: usize) -> Vec<u8> {
+    let chroma = &nv12[stride * height..];
+    let mut out = vec![255u8; width * height * 4];
+    for y in 0..height {
+        for x in 0..width {
+            let luma = i32::from(nv12[y * stride + x]) - 16;
+            let at = (y / 2) * stride + (x / 2) * 2;
+            let (u, v) = (i32::from(chroma[at]) - 128, i32::from(chroma[at + 1]) - 128);
+            let y298 = 298 * luma + 128;
+            let pixel = &mut out[(y * width + x) * 4..][..3];
+            pixel[0] = ((y298 + 541 * u) >> 8).clamp(0, 255) as u8;
+            pixel[1] = ((y298 - 55 * u - 136 * v) >> 8).clamp(0, 255) as u8;
+            pixel[2] = ((y298 + 459 * v) >> 8).clamp(0, 255) as u8;
+        }
+    }
+    out
 }
 
 impl DecodeBackend for SoftBackend {
@@ -344,10 +371,30 @@ mod tests {
         0xe8, 0x93, 0xbc,
     ];
 
-    /// The software path turns an access unit into an NV12 texture the presenter can use, on a
+    /// The conversion keeps the video levels: studio black and white map to 0 and 255, and a red
+    /// chroma shifts only the red channel up.
+    #[test]
+    fn nv12_conversion_uses_studio_range_bt709() {
+        // 2x2 picture, stride 2: four luma samples then one U/V pair.
+        let mut picture = vec![16, 235, 16, 235];
+        picture.extend_from_slice(&[128, 128]);
+        let out = nv12_to_bgra(&picture, 2, 2, 2);
+        assert_eq!(&out[0..4], &[0, 0, 0, 255]);
+        assert_eq!(&out[4..8], &[255, 255, 255, 255]);
+        let mut red = vec![81; 4];
+        red.extend_from_slice(&[90, 240]);
+        let out = nv12_to_bgra(&red, 2, 2, 2);
+        assert!(
+            out[2] > 200 && out[0] < 60 && out[1] < 60,
+            "got {:?}",
+            &out[0..4]
+        );
+    }
+
+    /// The software path turns an access unit into a BGRA texture the presenter can use, on a
     /// machine with no hardware decoder (a WARP device).
     #[test]
-    fn a_software_decoded_picture_arrives_as_an_nv12_texture() -> Result<()> {
+    fn a_software_decoded_picture_arrives_as_a_bgra_texture() -> Result<()> {
         let _runtime = MediaRuntime::new()?;
         let mut device = None;
         unsafe {
@@ -380,7 +427,7 @@ mod tests {
         assert_eq!(frame.pts_100ns, 1);
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         unsafe { frame.texture.GetDesc(&mut desc) };
-        assert_eq!(desc.Format, DXGI_FORMAT_NV12);
+        assert_eq!(desc.Format, DXGI_FORMAT_B8G8R8A8_UNORM);
         assert!(desc.Width >= 128 && desc.Height >= 96);
         Ok(())
     }

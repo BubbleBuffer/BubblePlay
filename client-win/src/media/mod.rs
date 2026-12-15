@@ -11,10 +11,13 @@
 
 mod backend;
 mod diagnose;
+mod layout;
 mod mf;
 mod runtime;
 #[cfg(feature = "soft-decode")]
 mod soft;
+#[cfg(feature = "soft-decode")]
+mod soft_draw;
 mod stats;
 mod video;
 
