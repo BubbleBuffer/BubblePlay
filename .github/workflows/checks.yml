@@ -353,6 +353,8 @@ jobs:
           exit 0
       - name: Clippy (warnings are errors)
         run: cargo clippy --locked --offline --manifest-path host/Cargo.toml --all-targets -- -D warnings
+      - name: Clippy with the update test feature (warnings are errors)
+        run: cargo clippy --locked --offline --manifest-path host/Cargo.toml --features update-test --bin bubbleplay_tray -- -D warnings
       - name: Rustfmt
         run: cargo fmt --manifest-path host/Cargo.toml --all -- --check
       - name: Clippy ratchet

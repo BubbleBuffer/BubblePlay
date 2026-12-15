@@ -15,6 +15,8 @@ use bp_update::{
     Manifest, Refusal, TrustedKey, Version, MANIFEST_URL, MAX_ENVELOPE_BYTES, MAX_HOPS,
 };
 
+#[cfg(feature = "update-test")]
+use super::update_test;
 use super::Outcome;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -72,7 +74,12 @@ pub(super) fn check_and_download(
 ) -> Result<Outcome, String> {
     fs::create_dir_all(dir).map_err(|e| format!("the update folder cannot be created: {e}"))?;
     let envelope_path = dir.join("manifest.next");
-    fetch(MANIFEST_URL, &envelope_path, MAX_ENVELOPE_BYTES as u64, dir)?;
+    fetch(
+        &manifest_source(dir),
+        &envelope_path,
+        MAX_ENVELOPE_BYTES as u64,
+        dir,
+    )?;
     let bytes = fs::read(&envelope_path).map_err(|e| e.to_string())?;
     let manifest = match open_envelope(&bytes, keys) {
         Ok(manifest) => manifest,
@@ -90,10 +97,11 @@ pub(super) fn check_and_download(
     if open_verified(dir, &manifest).is_err() {
         remove_downloads(dir, None);
         let part = dir.join(format!("{}.part", manifest.file));
-        let fetched = fetch(&installer_url(&manifest), &part, manifest.size, dir).and_then(|()| {
-            let file = File::open(&part).map_err(|e| e.to_string())?;
-            verify_installer(file, &manifest).map_err(|e| e.to_string())
-        });
+        let fetched =
+            fetch(&installer_source(dir, &manifest), &part, manifest.size, dir).and_then(|()| {
+                let file = File::open(&part).map_err(|e| e.to_string())?;
+                verify_installer(file, &manifest).map_err(|e| e.to_string())
+            });
         if let Err(message) = fetched {
             discard(dir);
             return Err(message);
@@ -103,6 +111,51 @@ pub(super) fn check_and_download(
     remove_downloads(dir, Some(&manifest.file));
     fs::rename(&envelope_path, dir.join("manifest.json")).map_err(|e| e.to_string())?;
     Ok(Outcome::Ready(manifest.version.as_str().to_owned()))
+}
+
+#[cfg(not(feature = "update-test"))]
+const PROTOCOLS: &str = "=https";
+#[cfg(feature = "update-test")]
+const PROTOCOLS: &str = "=http,https";
+
+#[cfg(not(feature = "update-test"))]
+fn manifest_source(_dir: &Path) -> String {
+    MANIFEST_URL.to_owned()
+}
+
+#[cfg(not(feature = "update-test"))]
+fn installer_source(_dir: &Path, manifest: &Manifest) -> String {
+    installer_url(manifest)
+}
+
+#[cfg(not(feature = "update-test"))]
+fn allowed(url: &str) -> Result<(), Refusal> {
+    check_url(url)
+}
+
+/// The update end-to-end build reads from the loopback server named in `test-source.json`.
+#[cfg(feature = "update-test")]
+fn manifest_source(dir: &Path) -> String {
+    match update_test::load(dir) {
+        Some(source) => format!("{}/update-manifest.json", source.base_url),
+        None => MANIFEST_URL.to_owned(),
+    }
+}
+
+#[cfg(feature = "update-test")]
+fn installer_source(dir: &Path, manifest: &Manifest) -> String {
+    match update_test::load(dir) {
+        Some(source) => format!("{}/{}", source.base_url, manifest.file),
+        None => installer_url(manifest),
+    }
+}
+
+#[cfg(feature = "update-test")]
+fn allowed(url: &str) -> Result<(), Refusal> {
+    if update_test::is_loopback(url) {
+        return Ok(());
+    }
+    check_url(url)
 }
 
 /// Deletes downloaded installers (and partial files) other than `keep`.
@@ -125,14 +178,14 @@ fn fetch(url: &str, out: &Path, cap: u64, dir: &Path) -> Result<(), String> {
     let head_path = dir.join("response-head.txt");
     let mut current = url.to_owned();
     for _ in 0..=MAX_HOPS {
-        check_url(&current).map_err(|e| e.to_string())?;
+        allowed(&current).map_err(|e| e.to_string())?;
         let status = Command::new(system_directory()?.join("curl.exe"))
             .args([
                 "-q",
                 "--silent",
                 "--show-error",
                 "--proto",
-                "=https",
+                PROTOCOLS,
                 "--max-redirs",
                 "0",
             ])
