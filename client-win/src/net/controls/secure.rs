@@ -5,7 +5,8 @@
 use std::time::{Duration, Instant};
 
 use super::{utf16_prefix, SessionControls, MAX_ERROR_CHARS};
-use crate::model::{SecureDesktop, SecureKind};
+use crate::model::secure::SecureKind;
+use crate::model::SecureDesktop;
 
 /// How long Deny waits for the host's answer before it says so (the web's 8 s timer).
 const DENY_ANSWER: Duration = Duration::from_secs(8);

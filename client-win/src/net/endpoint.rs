@@ -132,7 +132,7 @@ mod tests {
         let secure = controls.snapshot().secure;
         assert_eq!(
             secure.map(|s| (s.kind, s.view, s.deny, s.input)),
-            Some((crate::model::SecureKind::Lock, true, false, true))
+            Some((crate::model::secure::SecureKind::Lock, true, false, true))
         );
         // Only the two-key message the host accepts.
         assert_eq!(

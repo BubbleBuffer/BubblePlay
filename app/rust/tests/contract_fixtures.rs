@@ -378,7 +378,7 @@ fn states() -> BTreeMap<&'static str, AppState> {
         },
         notice: Some(SessionNotice::SecureDesktop),
         secure: Some(SecureDesktop {
-            kind: SecureKind::Uac,
+            kind: bubbleplay_client::model::secure::SecureKind::Uac,
             view: true,
             deny: true,
             input: false,

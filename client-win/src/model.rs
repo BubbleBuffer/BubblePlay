@@ -40,7 +40,7 @@ use serde::{Deserialize, Serialize};
 #[path = "model/monitor.rs"]
 mod monitor;
 #[path = "model/secure.rs"]
-mod secure;
+pub mod secure;
 #[path = "model/session_parts.rs"]
 mod session_parts;
 #[path = "model/steps.rs"]
@@ -51,7 +51,7 @@ mod settings;
 mod shortcut;
 
 pub use monitor::Monitor;
-pub use secure::{SecureDesktop, SecureKind};
+pub use secure::SecureDesktop;
 pub use session_parts::{Link, SessionNotice, Stats};
 pub use settings::{Quality, ScrollSpeed, ViewerSettings};
 pub use shortcut::Shortcut;
