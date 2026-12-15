@@ -82,6 +82,11 @@ void main() {
     updates.value = const UpdateState(phase: UpdatePhase.idle, adminMode: false, adminFailed: true);
     await tester.pump();
     expect(find.textContaining('Admin mode was not switched'), findsOneWidget);
+    // Visible at the switch right away, without scrolling: inside the window, right below the switch.
+    final message = tester.getRect(find.textContaining('Admin mode was not switched'));
+    final window = tester.view.physicalSize / tester.view.devicePixelRatio;
+    expect(message.bottom, lessThanOrEqualTo(window.height));
+    expect(message.top, greaterThan(tester.getRect(find.byKey(const ValueKey('settings.adminMode'))).bottom));
     final toggle = tester.widget<Toggle>(find.byKey(const ValueKey('settings.adminMode')));
     expect(toggle.value, isFalse);
   });

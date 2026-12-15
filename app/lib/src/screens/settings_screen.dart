@@ -63,7 +63,8 @@ Future<void> openSettings(BuildContext context, AppState state) {
     context,
     (panel) => _SettingsPanel(body: body),
     width: AppSizes.settingsWidth,
-    height: AppSizes.settingsHeight,
+    height: AppSizes.settingsMaxHeight,
+    shrink: true,
   );
 }
 
@@ -75,6 +76,7 @@ class _SettingsPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Padding(
@@ -100,7 +102,7 @@ class _SettingsPanel extends StatelessWidget {
           ],
         ),
       ),
-      Expanded(child: body),
+      Flexible(child: body),
     ],
   );
 }
@@ -164,6 +166,7 @@ class _SettingsBodyState extends State<_SettingsBody> {
         ),
       },
       child: ListView(
+        shrinkWrap: !compact,
         padding: EdgeInsets.all(compact ? Layout.gutter : Space.xl),
         children: [
           const SettingsHeading('This device'),
@@ -179,7 +182,6 @@ class _SettingsBodyState extends State<_SettingsBody> {
           SettingsRow(label: 'Key file', description: widget.keyPath),
           SettingsRow(
             label: 'Export key',
-            description: 'Save a copy of the key to restore this device later.',
             trailing: const OutlineButton(
               label: 'Export',
               intent: ExportKeyIntent(),
@@ -192,9 +194,38 @@ class _SettingsBodyState extends State<_SettingsBody> {
               message: 'The key could not be exported.',
             ),
           ],
-          const SettingsHeading('Appearance', top: Space.xl),
-          const Gap(Space.sm),
-          if (theme != null)
+          if (updates != null)
+            ValueListenableBuilder<UpdateState>(
+              valueListenable: updates.state,
+              builder: (context, update, _) => update.adminMode == null
+                  ? const SizedBox.shrink()
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const SettingsHeading('This PC', top: Space.xl),
+                        const Gap(Space.sm),
+                        SettingsRow(
+                          label: 'Admin mode',
+                          trailing: Toggle(
+                            key: const ValueKey('settings.adminMode'),
+                            value: update.adminMode ?? false,
+                            semanticLabel: 'Admin mode',
+                            intent: SetAdminModeIntent.new,
+                          ),
+                        ),
+                        if (update.adminFailed) ...[
+                          const Gap(Space.md),
+                          const NoticeBanner(
+                            kind: NoticeKind.danger,
+                            message: 'Admin mode was not switched: no release could be downloaded.',
+                          ),
+                        ],
+                      ],
+                    ),
+            ),
+          if (theme != null) ...[
+            const SettingsHeading('Appearance', top: Space.xl),
+            const Gap(Space.sm),
             SettingsRow(
               label: 'Theme',
               trailing: ValueListenableBuilder<Brightness?>(
@@ -207,6 +238,7 @@ class _SettingsBodyState extends State<_SettingsBody> {
                 ),
               ),
             ),
+          ],
           if (updates != null)
             ValueListenableBuilder<UpdateState>(
               valueListenable: updates.state,
@@ -215,26 +247,6 @@ class _SettingsBodyState extends State<_SettingsBody> {
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (update.adminMode != null) ...[
-                          const SettingsHeading('This PC', top: Space.xl),
-                          const Gap(Space.sm),
-                          SettingsRow(
-                            label: 'Admin mode',
-                            trailing: Toggle(
-                              key: const ValueKey('settings.adminMode'),
-                              value: update.adminMode ?? false,
-                              semanticLabel: 'Admin mode',
-                              intent: SetAdminModeIntent.new,
-                            ),
-                          ),
-                          if (update.adminFailed) ...[
-                            const Gap(Space.md),
-                            const NoticeBanner(
-                              kind: NoticeKind.danger,
-                              message: 'Admin mode was not switched: no release could be downloaded.',
-                            ),
-                          ],
-                        ],
                         const SettingsHeading('Updates', top: Space.xl),
                         const Gap(Space.sm),
                         SettingsRow(

@@ -160,9 +160,6 @@ var
   Info: TNewStaticText;
   L1, L2: TNewStaticText;
 begin
-  ModePage := CreateInputOptionPage(wpWelcome, 'Admin mode', '', '', False, False);
-  ModePage.Add('Admin mode');
-  ModePage.Values[0] := MachineInstalled;
   RelayPage := CreateCustomPage(wpWelcome, 'Connect to your relay',
     'BubblePlay needs the relay address and registration token of the PC you want to reach from other devices.');
   Info := TNewStaticText.Create(RelayPage);
@@ -190,6 +187,10 @@ begin
   SkipBox.Caption := 'Skip: install the viewer only (no PC to reach from other devices)';
   SkipBox.Top := L2.Top + L2.Height + ScaleY(20);
   SkipBox.Width := RelayPage.SurfaceWidth;
+  { Created last: a page made after wpWelcome goes in right behind it, so the Admin mode choice is the first page. }
+  ModePage := CreateInputOptionPage(wpWelcome, 'Admin mode', '', '', False, False);
+  ModePage.Add('Admin mode');
+  ModePage.Values[0] := MachineInstalled;
 end;
 
 { The relay questions are for a first install on a PC without a relay configuration, and never for a silent run. }

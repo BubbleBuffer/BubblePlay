@@ -49,6 +49,14 @@ param([string]$Exe, [string]$Out, [string]$Arguments, [string]$EnvPairs)
 Start-Transcript -LiteralPath ($Out + '.transcript') -Force | Out-Null
 try {
     Write-Host "whoami: $([Security.Principal.WindowsIdentity]::GetCurrent().Name) exe=$Exe args=$Arguments"
+    # Start-Process -Credential hands the caller's environment on: the runner account's profile and temp folder. Point it at this user's own.
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().Name.Split('\')[-1]
+    $profileDir = Join-Path $env:SystemDrive "Users\$me"
+    $env:USERNAME = $me; $env:USERPROFILE = $profileDir; $env:HOMEPATH = "\Users\$me"
+    $env:LOCALAPPDATA = Join-Path $profileDir 'AppData\Local'; $env:APPDATA = Join-Path $profileDir 'AppData\Roaming'
+    $env:TEMP = Join-Path $env:LOCALAPPDATA 'Temp'; $env:TMP = $env:TEMP
+    New-Item -ItemType Directory -Force -Path $env:TEMP, $env:APPDATA | Out-Null
+    Write-Host "temp=$env:TEMP localappdata=$env:LOCALAPPDATA"
     foreach ($pair in ($EnvPairs -split ',')) { if ($pair) { $k, $v = $pair.Split('=', 2); Set-Item -Path "Env:$k" -Value $v } }
     $p = Start-Process -FilePath $Exe -ArgumentList ($Arguments -split ',') -Wait -PassThru
     Set-Content -LiteralPath $Out -Value $p.ExitCode
