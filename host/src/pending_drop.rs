@@ -36,11 +36,8 @@ pub(crate) fn prepared_drop_input_invalidates(data: &[u8]) -> bool {
     }
 }
 pub(crate) fn invalidate_pending_drop_input(pending: &mut Option<PendingNativeDrop>, data: &[u8]) {
-    if pending
-        .as_mut()
-        .is_some_and(|pending| pending.note_input(data))
-    {
-        pending.take().unwrap().request.reject("drop-interrupted");
+    if let Some(drop) = pending.take_if(|pending| pending.note_input(data)) {
+        drop.request.reject("drop-interrupted");
         info!(
             reason = "drop-interrupted",
             "prepared native file drop cancelled"

@@ -158,49 +158,57 @@ impl ViewLog {
 mod tests {
     use super::*;
 
-    #[test]
-    fn after_an_accepted_offer_only_the_session_the_desktop_or_the_monitor_ends_a_drop() {
-        use std::time::{Duration, Instant};
-        let epoch = "0123456789abcdef0123456789abcdef";
-        let point = |generation, viewport_revision| DropPoint {
+    type Tweak = fn(&mut StreamPhase);
+    const EPOCH: &str = "0123456789abcdef0123456789abcdef";
+
+    fn phase(tweak: Tweak) -> StreamPhase {
+        let mut phase = StreamPhase {
+            application_ready: true,
+            media_ready: true,
+            capture_available: true,
+            remote_input_ready: true,
+            first_frame_pending: false,
+            transition_idr_pending: false,
+            viewport_idr_pending: false,
+        };
+        tweak(&mut phase);
+        phase
+    }
+
+    fn stream(phase: &StreamPhase, generation: u32, revision: u32) -> DropStream<'static> {
+        DropStream {
+            ready: phase.drop_ready(),
+            epoch: Some(EPOCH),
+            generation,
+            revision,
+        }
+    }
+
+    fn point(generation: u32, viewport_revision: u32) -> DropPoint {
+        DropPoint {
             x: 10,
             y: 20,
             generation,
             viewport_revision,
-        };
-        let phase = |tweak: fn(&mut StreamPhase)| {
-            let mut phase = StreamPhase {
-                application_ready: true,
-                media_ready: true,
-                capture_available: true,
-                remote_input_ready: true,
-                first_frame_pending: false,
-                transition_idr_pending: false,
-                viewport_idr_pending: false,
-            };
-            tweak(&mut phase);
-            phase
-        };
-        let stream = |phase: &StreamPhase, generation, revision| DropStream {
-            ready: phase.drop_ready(),
-            epoch: Some(epoch),
-            generation,
-            revision,
-        };
+        }
+    }
+
+    #[test]
+    fn after_an_accepted_offer_only_the_session_the_desktop_or_the_monitor_ends_a_drop() {
         let offered_at = point(7, 5);
         // Offered in the current view: accepted. Offered in an outdated one: refused.
         let quiet = phase(|_| {});
         assert_eq!(
-            stream(&quiet, 7, 5).rejection(true, epoch, offered_at, true),
+            stream(&quiet, 7, 5).rejection(true, EPOCH, offered_at, true),
             None
         );
         for outdated in [point(7, 4), point(6, 5)] {
-            let refused = stream(&quiet, 7, 5).rejection(true, epoch, outdated, true);
+            let refused = stream(&quiet, 7, 5).rejection(true, EPOCH, outdated, true);
             assert_eq!(refused, Some("drop-stale-view"));
         }
         // While the files are staged the view moves, its first frame is pending, the quality
         // changes: the drop goes on.
-        let busy: [fn(&mut StreamPhase); 5] = [
+        let busy: [Tweak; 5] = [
             |phase| phase.viewport_idr_pending = true,
             |phase| phase.first_frame_pending = true,
             |phase| phase.transition_idr_pending = true,
@@ -212,17 +220,15 @@ mod tests {
         ];
         for tweak in busy {
             let phase = phase(tweak);
-            assert_eq!(
-                stream(&phase, 9, 8).later_rejection(true, epoch, offered_at, false),
-                None
-            );
+            let later = stream(&phase, 9, 8).later_rejection(true, EPOCH, offered_at, false);
+            assert_eq!(later, None);
             assert!(
                 !phase.preview_ready(),
                 "the hover preview does wait for a picture"
             );
         }
-        // These end it, each with its reason.
-        let gone: [(fn(&mut StreamPhase), bool, bool, &str); 5] = [
+        // These end it, each with its reason: (what changed, desktop usable, monitor moved).
+        let gone: [(Tweak, bool, bool, &str); 5] = [
             (
                 |phase| phase.application_ready = false,
                 true,
@@ -244,15 +250,18 @@ mod tests {
             (|_| {}, false, false, "drop-desktop-unavailable"),
             (|_| {}, true, true, "drop-monitor-changed"),
         ];
-        for (tweak, desktop, monitor_moved, reason) in gone {
+        for (tweak, desktop, moved, reason) in gone {
             let phase = phase(tweak);
-            let ended =
-                stream(&phase, 9, 8).later_rejection(desktop, epoch, offered_at, monitor_moved);
+            let ended = stream(&phase, 9, 8).later_rejection(desktop, EPOCH, offered_at, moved);
             assert_eq!(ended.as_deref(), Some(reason));
         }
         let other = stream(&quiet, 9, 8).later_rejection(true, "another", offered_at, false);
         assert_eq!(other.as_deref(), Some("drop-not-ready"));
-        // The view the offer arrived in is the one in force then, though the files came later.
+    }
+
+    #[test]
+    fn the_view_an_offer_arrived_in_is_the_one_in_force_then_though_the_files_came_later() {
+        use std::time::{Duration, Instant};
         let start = Instant::now();
         let mut log = ViewLog::default();
         log.record(start, 7, 5);
