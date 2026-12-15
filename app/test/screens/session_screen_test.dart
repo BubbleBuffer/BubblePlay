@@ -167,14 +167,14 @@ void main() {
       app.keyFiles.toSend = ['C:\\Users\\me\\a.txt'];
       await tester.tap(inStrip('Files'));
       await tester.pumpAndSettle();
-      expect(find.text('2 files from PC · 3.0 MB'), findsOneWidget);
-      expect(find.text('1.0 MB of 2.0 MB · sending to PC'), findsOneWidget);
+      expect(find.text('2 files from PC Â· 3.0 MB'), findsOneWidget);
+      expect(find.text('1.0 MB of 2.0 MB Â· sending to PC'), findsOneWidget);
       expect(find.text('The file arrived damaged; nothing was kept.'), findsOneWidget);
       await tester.tap(find.text('Download'));
       await tester.tap(find.text('Cancel'));
       await tester.tap(find.text('Dismiss'));
       await tester.tap(find.byType(IconBtn).at(1));
-      await tester.tap(find.text('Choose files…'));
+      await tester.tap(find.text('Choose filesâ€¦'));
       await tester.pump();
       expect(app.actions, [
         {'Files': 'Download'},
@@ -190,7 +190,7 @@ void main() {
       await tester.tap(inStrip('Files'));
       await tester.pumpAndSettle();
       expect(find.text('Files are paused on the Windows secure desktop.'), findsOneWidget);
-      expect(find.text('Choose files…'), findsNothing);
+      expect(find.text('Choose filesâ€¦'), findsNothing);
     });
 
     test('error codes and sizes read as in the web viewer', () {
