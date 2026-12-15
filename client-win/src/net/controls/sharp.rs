@@ -116,7 +116,7 @@ struct Source {
     desktop: (f64, f64),
     enabled: bool,
     /// The media generation whose frames have this crop.
-    generation: Option<u64>,
+    generation: Option<u32>,
 }
 
 impl Source {
@@ -135,7 +135,7 @@ impl Source {
             h,
         };
         let enabled = value["state"] != "full" && (w < desktop.0 || h < desktop.1);
-        Self { area, desktop, enabled, generation: value["generation"].as_u64() }
+        Self { area, desktop, enabled, generation: value["generation"].as_u64().and_then(|g| u32::try_from(g).ok()) }
     }
 
     fn crop(&self) -> Crop {
@@ -172,7 +172,7 @@ pub(super) struct SharpState {
     /// The crops the host announced, newest last, to place a frame by its generation.
     history: Vec<Source>,
     /// The generation of the picture on screen.
-    frame_generation: Option<u64>,
+    frame_generation: Option<u32>,
     timeouts: u8,
     disabled: bool,
     work: bool,
@@ -346,7 +346,7 @@ impl SharpState {
 
     /// The crop of the frames of `generation`, as the web places a frame by its generation. Without
     /// generations from the host the committed crop stands.
-    fn crop_of(&self, generation: Option<u64>) -> Option<Source> {
+    fn crop_of(&self, generation: Option<u32>) -> Option<Source> {
         let known = self.history.iter().find(|s| s.generation.is_some() && s.generation == generation);
         let source = match known {
             Some(source) => source,
@@ -407,7 +407,7 @@ impl SessionControls {
     }
 
     /// The generation of the frame now on screen.
-    pub(crate) fn sharp_frame(&self, generation: u64) {
+    pub(crate) fn sharp_frame(&self, generation: u32) {
         self.update(|state| {
             let changed = state.sharp.frame_generation != Some(generation);
             state.sharp.frame_generation = Some(generation);
@@ -433,7 +433,7 @@ impl SessionControls {
     /// Tells input the size the pointer maps over for a frame of `generation`: the whole desktop
     /// while the frame is a crop, since the picture is placed in the desktop and the pointer is the
     /// desktop's.
-    pub(crate) fn dimensions(&self, input: &InputLink, generation: u64, width: u32, height: u32) {
+    pub(crate) fn dimensions(&self, input: &InputLink, generation: u32, width: u32, height: u32) {
         let (w, h) = self.update(|state| {
             let size = state.sharp.crop_of(Some(generation)).map(|s| (s.desktop.0 as u32, s.desktop.1 as u32));
             (size.unwrap_or((width, height)), false)

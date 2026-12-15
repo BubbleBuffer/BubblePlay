@@ -16,7 +16,7 @@ fn state_with(view: ZoomView) -> SharpState {
     SharpState { view: Some(view), dirty: true, work: true, ..SharpState::default() }
 }
 
-fn media_view(revision: u32, state: &str, generation: u64) -> Value {
+fn media_view(revision: u32, state: &str, generation: u32) -> Value {
     json!({"type": "media-view", "state": state, "revision": revision, "generation": generation,
         "desktopWidth": 1920, "desktopHeight": 1080,
         "sourceX": 384, "sourceY": 208, "sourceWidth": 1152, "sourceHeight": 656})
