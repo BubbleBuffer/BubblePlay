@@ -54,7 +54,7 @@ fn is_held_elsewhere(error: &io::Error) -> bool {
 /// host still holds it. A folder that cannot be written serves without a lock (the host must
 /// not stay down over a lock file).
 pub fn acquire(dir: &Path, wait: Duration) -> Option<InstanceLock> {
-    let _ = std::fs::create_dir_all(dir);
+    std::fs::create_dir_all(dir).ok();
     let path = dir.join(LOCK_FILE);
     let deadline = Instant::now() + wait;
     loop {
@@ -109,6 +109,6 @@ mod tests {
             acquire(&dir, Duration::ZERO).is_some(),
             "released lock is free"
         );
-        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
