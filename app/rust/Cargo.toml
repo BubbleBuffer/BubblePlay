@@ -11,6 +11,10 @@ description = "BubblePlay Flutter app, Windows core: the real Backend and the fl
 [lib]
 crate-type = ["cdylib", "staticlib", "rlib"]
 
+[features]
+# Test machines only (see client-win's soft-decode); never in a shipped build.
+soft-decode = ["bubbleplay-client/soft-decode"]
+
 [dependencies]
 bubbleplay-client = { path = "../../client-win", default-features = false }
 bp-device-key = { path = "../../crates/bp-device-key", features = ["keygen", "keyfile", "phase2"] }

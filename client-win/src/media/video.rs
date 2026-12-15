@@ -8,6 +8,7 @@
 
 use super::{
     backend::{Codec, DecodedFrame},
+    layout::{letterbox, viewport_rect},
     mf::video_interface_error,
     stats::MediaStats,
 };
@@ -21,14 +22,11 @@ use std::{
     time::Instant,
 };
 use windows::core::{Interface, BOOL};
-use windows::Win32::{
-    Foundation::RECT,
-    Graphics::{
-        Direct3D11::*,
-        Dxgi::Common::{
-            DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709,
-            DXGI_RATIONAL,
-        },
+use windows::Win32::Graphics::{
+    Direct3D11::*,
+    Dxgi::Common::{
+        DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709,
+        DXGI_RATIONAL,
     },
 };
 
@@ -144,7 +142,10 @@ struct Processor {
 pub struct VideoRenderer {
     // Retain the device for the renderer lifetime.
     _device: ID3D11Device,
-    video_device: ID3D11VideoDevice,
+    /// `None` only on a test machine whose device has no video interface (software decoding).
+    video_device: Option<ID3D11VideoDevice>,
+    #[cfg(feature = "soft-decode")]
+    soft: Option<super::soft_draw::Painter>,
     fence: ID3D11Fence,
     fence_value: u64,
     shared: Arc<Shared>,
@@ -160,30 +161,36 @@ impl VideoRenderer {
     /// multithread protection. `wake` runs on the decode thread after each frame.
     pub fn new(device: &ID3D11Device, stats: MediaStats, wake: Option<WakeFn>) -> Result<Self> {
         unsafe {
-            let video_device: ID3D11VideoDevice = device.cast().map_err(|e| {
-                video_interface_error(
-                    Codec::H264,
-                    e,
-                    "D3D11 device has no ID3D11VideoDevice interface",
-                )
-            })?;
-            // Fail capability checks before entering the draw loop, where VideoLayer
-            // reports presentation errors through its display/statistics contract.
-            let context = device.GetImmediateContext()?;
-            let _: ID3D11VideoContext = context.cast().map_err(|e| {
-                video_interface_error(
-                    Codec::H264,
-                    e,
-                    "D3D11 device context has no ID3D11VideoContext interface",
-                )
-            })?;
-            let _: ID3D11VideoContext1 = context.cast().map_err(|e| {
-                video_interface_error(
-                    Codec::H264,
-                    e,
-                    "D3D11 device context has no ID3D11VideoContext1 interface",
-                )
-            })?;
+            let video_device: Option<ID3D11VideoDevice> = match device.cast() {
+                Ok(video_device) => Some(video_device),
+                Err(_) if super::soft_decode_enabled(Codec::H264) => None,
+                Err(e) => {
+                    return Err(video_interface_error(
+                        Codec::H264,
+                        e,
+                        "D3D11 device has no ID3D11VideoDevice interface",
+                    ))
+                }
+            };
+            if video_device.is_some() {
+                // Fail capability checks before entering the draw loop, where VideoLayer
+                // reports presentation errors through its display/statistics contract.
+                let context = device.GetImmediateContext()?;
+                let _: ID3D11VideoContext = context.cast().map_err(|e| {
+                    video_interface_error(
+                        Codec::H264,
+                        e,
+                        "D3D11 device context has no ID3D11VideoContext interface",
+                    )
+                })?;
+                let _: ID3D11VideoContext1 = context.cast().map_err(|e| {
+                    video_interface_error(
+                        Codec::H264,
+                        e,
+                        "D3D11 device context has no ID3D11VideoContext1 interface",
+                    )
+                })?;
+            }
             let device5: ID3D11Device5 = device
                 .cast()
                 .context("ID3D11Device5 required for the GPU fence")?;
@@ -193,6 +200,8 @@ impl VideoRenderer {
             Ok(Self {
                 _device: device.clone(),
                 video_device,
+                #[cfg(feature = "soft-decode")]
+                soft: None,
                 fence,
                 fence_value: 0,
                 shared: Arc::new(Shared {
@@ -293,8 +302,9 @@ impl VideoRenderer {
             OutputHeight: output.1,
             Usage: D3D11_VIDEO_USAGE_PLAYBACK_NORMAL,
         };
-        let enumerator = self.video_device.CreateVideoProcessorEnumerator(&desc)?;
-        let processor = self.video_device.CreateVideoProcessor(&enumerator, 0)?;
+        let video_device = self.video_device.clone().context("no ID3D11VideoDevice")?;
+        let enumerator = video_device.CreateVideoProcessorEnumerator(&desc)?;
+        let processor = video_device.CreateVideoProcessor(&enumerator, 0)?;
         let video_context: ID3D11VideoContext = ctx.cast().map_err(|e| {
             video_interface_error(
                 codec,
@@ -359,6 +369,15 @@ impl VideoRenderer {
             bail!("decoded frame has no visible size");
         }
         let pts = frame.pts_100ns;
+        #[cfg(feature = "soft-decode")]
+        if super::soft_draw::is_soft_frame(frame) {
+            let painter = match &mut self.soft {
+                Some(painter) => painter,
+                none => none.insert(super::soft_draw::Painter::new(&self._device)?),
+            };
+            painter.draw(ctx, rtv, viewport, frame)?;
+            return self.signal(ctx, pts);
+        }
         self.shared
             .trace("vp_surface_prepare_enter", pts, Instant::now());
         let back: ID3D11Texture2D = rtv
@@ -397,7 +416,8 @@ impl VideoRenderer {
         let mut input = None;
         self.shared
             .trace("vp_input_view_enter", pts, Instant::now());
-        let created = self.video_device.CreateVideoProcessorInputView(
+        let video_device = self.video_device.clone().context("no ID3D11VideoDevice")?;
+        let created = video_device.CreateVideoProcessorInputView(
             &frame.texture,
             &processor.enumerator,
             &input_desc,
@@ -417,7 +437,7 @@ impl VideoRenderer {
         let mut output = None;
         self.shared
             .trace("vp_output_view_enter", pts, Instant::now());
-        let created = self.video_device.CreateVideoProcessorOutputView(
+        let created = video_device.CreateVideoProcessorOutputView(
             &back,
             &processor.enumerator,
             &output_desc,
@@ -460,6 +480,11 @@ impl VideoRenderer {
         ManuallyDrop::drop(&mut stream.pInputSurface);
         blt.context("VideoProcessorBlt")?;
 
+        self.signal(ctx, pts)
+    }
+
+    /// Signals the fence after a frame's GPU work, so the frame can be retired when it passes.
+    unsafe fn signal(&mut self, ctx: &ID3D11DeviceContext, pts: i64) -> Result<u64> {
         let ctx4: ID3D11DeviceContext4 = ctx
             .cast()
             .context("ID3D11DeviceContext4 required for the GPU fence")?;
@@ -517,51 +542,9 @@ impl VideoLayer for VideoRenderer {
     }
 }
 
-/// Largest centred rectangle with the frame's aspect ratio inside `viewport`.
-fn letterbox(width: u32, height: u32, viewport: Rect) -> RECT {
-    let (fw, fh) = (width as f32, height as f32);
-    let scale = (viewport.w / fw).min(viewport.h / fh).max(0.0);
-    let (dw, dh) = ((fw * scale).round(), (fh * scale).round());
-    let left = viewport.x + ((viewport.w - dw) / 2.0).floor();
-    let top = viewport.y + ((viewport.h - dh) / 2.0).floor();
-    RECT {
-        left: left as i32,
-        top: top as i32,
-        right: (left + dw) as i32,
-        bottom: (top + dh) as i32,
-    }
-}
-
-fn viewport_rect(viewport: Rect) -> RECT {
-    RECT {
-        left: viewport.x.floor() as i32,
-        top: viewport.y.floor() as i32,
-        right: (viewport.x + viewport.w).ceil() as i32,
-        bottom: (viewport.y + viewport.h).ceil() as i32,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn letterbox_fits_and_centres() {
-        let v = Rect {
-            x: 10.0,
-            y: 20.0,
-            w: 1000.0,
-            h: 1000.0,
-        };
-        // 2:1 source into a square viewport: full width, centred vertically.
-        let r = letterbox(2000, 1000, v);
-        assert_eq!((r.left, r.right), (10, 1010));
-        assert_eq!((r.top, r.bottom), (20 + 250, 20 + 250 + 500));
-        // Taller source: full height, centred horizontally.
-        let r = letterbox(1000, 2000, v);
-        assert_eq!((r.top, r.bottom), (20, 1020));
-        assert_eq!((r.left, r.right), (10 + 250, 10 + 250 + 500));
-    }
 
     #[test]
     fn codec_wire_ids_round_trip() {

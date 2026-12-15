@@ -50,6 +50,9 @@ jobs:
           $ErrorActionPreference = 'Stop'
           flutter config --no-analytics
           flutter pub get
+          # The kit's app can decode H.264 in software (the test VMs have no GPU decoder). Cargokit
+          # reads this file for the Rust core; the file is not committed, so no shipped build has it.
+          Set-Content -Path rust/cargokit.yaml -Value "cargo:`n  profile:`n    extra_flags: [`"--features`", `"soft-decode`"]"
           flutter build windows --profile
           if ($LASTEXITCODE -ne 0) { throw "flutter build windows failed with $LASTEXITCODE" }
       - name: Compile the agent command line
@@ -73,6 +76,14 @@ jobs:
           $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($so.FullName))
           if (-not $text.Contains('x-bb-token')) { throw 'The profile app does not hold the agent bridge.' }
           Write-Host 'The profile app holds the agent bridge.'
+      - name: Check the profile app holds the software decoder
+        # The positive control for the release check in package.yml.
+        shell: pwsh
+        run: |
+          $hit = Get-ChildItem app/build/windows/x64/runner/Profile -Recurse -Include *.dll, *.exe | Where-Object {
+            [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($_.FullName)).Contains('BUBBLEPLAY_SOFT_DECODE') }
+          if (-not $hit) { throw 'The profile app does not hold the software decoder.' }
+          Write-Host 'The profile app holds the software decoder.'
       - name: Assemble the kit
         shell: pwsh
         run: |

@@ -16,7 +16,7 @@ use windows::Win32::Graphics::Direct3D11::ID3D11Device;
 
 use super::order::{ChainAction, InputTag, OrderTracker};
 use crate::{
-    media::{Codec, DecodeBackend, DecodedFrame, MediaRuntime, MfBackend},
+    media::{Codec, DecodeBackend, DecodedFrame, MediaRuntime},
     net::{DecoderFeedback, NetEvent, VideoFrame},
 };
 
@@ -55,7 +55,7 @@ where
     D: FnMut(u64),
 {
     let _runtime = MediaRuntime::new().context("decode thread Media Foundation startup")?;
-    let mut backend: Option<MfBackend> = None;
+    let mut backend: Option<Box<dyn DecodeBackend>> = None;
     let mut order = OrderTracker::default();
     let mut pending: VecDeque<(VideoFrame, FrameMeta)> = VecDeque::new();
     let mut submitted: BTreeMap<i64, FrameMeta> = BTreeMap::new();
@@ -132,8 +132,12 @@ where
                             crate::net::Codec::Hevc => Codec::Hevc,
                         };
                         let create_started = Instant::now();
-                        let created =
-                            MfBackend::new(codec, &device, frame.width as u32, frame.height as u32);
+                        let created = crate::media::open_decoder(
+                            codec,
+                            &device,
+                            frame.width as u32,
+                            frame.height as u32,
+                        );
                         eprintln!(
                             "BP_TIMING decoder_create {codec:?}: {:.3}ms",
                             create_started.elapsed().as_secs_f64() * 1000.0
@@ -231,7 +235,7 @@ where
     if let Some(decoder) = backend.as_mut() {
         if decoder.drain().is_ok() {
             let until = Instant::now() + Duration::from_millis(50);
-            while !DecodeBackend::is_drained(decoder) && Instant::now() < until {
+            while !decoder.is_drained() && Instant::now() < until {
                 match decoder.poll() {
                     Ok(Some(_)) => {}
                     Ok(None) => std::thread::sleep(Duration::from_millis(1)),
