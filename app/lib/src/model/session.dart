@@ -14,6 +14,8 @@ class Session {
     this.monitorError,
     required this.quality,
     this.qualityControlsAvailable = false,
+    this.followWindowAvailable = false,
+    this.followWindow = false,
     required this.audio,
     this.audioControlsAvailable = false,
     required this.captured,
@@ -37,6 +39,9 @@ class Session {
       quality: Quality.fromJson(jsonField(map, 'quality')),
       qualityControlsAvailable:
           jsonBoolOr(map['quality_controls_available'], false),
+      followWindowAvailable:
+          jsonBoolOr(map['follow_window_available'], false),
+      followWindow: jsonBoolOr(map['follow_window'], false),
       audio: jsonBool(jsonField(map, 'audio')),
       audioControlsAvailable:
           jsonBoolOr(map['audio_controls_available'], false),
@@ -65,6 +70,12 @@ class Session {
 
   /// Whether the quality picker can change anything here.
   final bool qualityControlsAvailable;
+
+  /// The host can follow the window the person is working in (the web viewer's switch).
+  final bool followWindowAvailable;
+
+  /// Following is on, as the host last said.
+  final bool followWindow;
   final bool audio;
 
   /// Whether the audio toggle can change anything here.
@@ -87,6 +98,8 @@ class Session {
         'monitor_error': monitorError,
         'quality': quality.toJson(),
         'quality_controls_available': qualityControlsAvailable,
+        'follow_window_available': followWindowAvailable,
+        'follow_window': followWindow,
         'audio': audio,
         'audio_controls_available': audioControlsAvailable,
         'captured': captured,
@@ -147,16 +160,20 @@ class Monitor {
       };
 }
 
-/// The stream's quality preset.
+/// The stream's quality preset, as the web viewer names them.
 enum Quality {
-  auto('Auto'),
-  sharp('Sharp'),
-  smooth('Smooth');
+  auto('Auto', 'Auto'),
+  high('High', 'High'),
+  balanced('Balanced', 'Balanced'),
+  saver('Saver', 'Data Saver');
 
-  const Quality(this.wire);
+  const Quality(this.wire, this.label);
 
   /// The name serde writes.
   final String wire;
+
+  /// What the person reads.
+  final String label;
 
   static Quality fromJson(Object? json) {
     for (final value in values) {
@@ -166,6 +183,83 @@ enum Quality {
   }
 
   String toJson() => wire;
+}
+
+/// How fast the wheel scrolls on the PC.
+enum ScrollSpeed {
+  slow('Slow', 'Slow'),
+  normal('Normal', 'Normal'),
+  fast('Fast', 'Fast'),
+  fastest('Fastest', 'Fastest');
+
+  const ScrollSpeed(this.wire, this.label);
+
+  /// The name serde writes.
+  final String wire;
+
+  /// What the person reads.
+  final String label;
+
+  static ScrollSpeed fromJson(Object? json) {
+    for (final value in values) {
+      if (value.wire == json) return value;
+    }
+    throw FormatException('Unknown ScrollSpeed: $json');
+  }
+
+  String toJson() => wire;
+}
+
+/// What the viewer keeps between sessions (the web viewer's saved settings).
+class ViewerSettings {
+  const ViewerSettings({
+    this.quality = Quality.high,
+    this.keyboardLock = true,
+    this.clipboardAutoCopy = true,
+    this.scrollSpeed = ScrollSpeed.normal,
+    this.defaultMonitor,
+    this.followWindow = false,
+  });
+
+  /// A missing or short object (an older core) gives the defaults.
+  factory ViewerSettings.fromJson(Object? json) {
+    if (json == null) return const ViewerSettings();
+    final map = jsonMap(json);
+    return ViewerSettings(
+      quality: map['quality'] == null
+          ? Quality.high
+          : Quality.fromJson(map['quality']),
+      keyboardLock: jsonBoolOr(map['keyboard_lock'], true),
+      clipboardAutoCopy: jsonBoolOr(map['clipboard_auto_copy'], true),
+      scrollSpeed: map['scroll_speed'] == null
+          ? ScrollSpeed.normal
+          : ScrollSpeed.fromJson(map['scroll_speed']),
+      defaultMonitor: jsonStringOrNull(map['default_monitor']),
+      followWindow: jsonBoolOr(map['follow_window'], false),
+    );
+  }
+
+  final Quality quality;
+
+  /// Capture the system shortcuts while the window fills the screen.
+  final bool keyboardLock;
+
+  /// Copy what the PC copies to this device's clipboard.
+  final bool clipboardAutoCopy;
+  final ScrollSpeed scrollSpeed;
+
+  /// The selector of the monitor new sessions start on; null leaves it to the PC.
+  final String? defaultMonitor;
+  final bool followWindow;
+
+  Object? toJson() => <String, Object?>{
+        'quality': quality.toJson(),
+        'keyboard_lock': keyboardLock,
+        'clipboard_auto_copy': clipboardAutoCopy,
+        'scroll_speed': scrollSpeed.toJson(),
+        'default_monitor': defaultMonitor,
+        'follow_window': followWindow,
+      };
 }
 
 /// The state of the connection to the host.

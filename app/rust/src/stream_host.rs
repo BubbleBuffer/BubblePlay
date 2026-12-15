@@ -11,7 +11,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
-use bubbleplay_client::model::{Session, StreamMode};
+use bubbleplay_client::model::{Session, StreamMode, ViewerSettings};
 use bubbleplay_client::net::ViewerAuth;
 
 /// What the backend hands over to start a session.
@@ -21,7 +21,7 @@ pub struct Start {
     pub pc_id: String,
     pub pc_name: String,
     pub mode: StreamMode,
-    pub default_monitor: Option<String>,
+    pub settings: ViewerSettings,
     pub on_change: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -115,7 +115,7 @@ mod imp {
             pc_id: params.pc_id,
             pc_name: params.pc_name,
             mode: params.mode,
-            default_monitor: params.default_monitor,
+            settings: params.settings,
             on_frame: Arc::new(|| {
                 let callback = *lock(frame_cb());
                 if let Some(callback) = callback {

@@ -365,8 +365,10 @@ fn states() -> BTreeMap<&'static str, AppState> {
         monitor: 1,
         monitor_pending: true,
         monitor_error: Some("The PC could not switch displays.".into()),
-        quality: Quality::Sharp,
+        quality: Quality::Balanced,
         quality_controls_available: true,
+        follow_window_available: true,
+        follow_window: true,
         audio: true,
         audio_controls_available: true,
         captured: true,
@@ -508,7 +510,12 @@ fn actions() -> BTreeMap<&'static str, Action> {
     put("replace_key", Action::ReplaceKey);
     put("set_mode", Action::SetMode(StreamMode::Game));
     put("set_monitor", Action::SetMonitor(1));
-    put("set_quality", Action::SetQuality(Quality::Smooth));
+    put("set_quality", Action::SetQuality(Quality::Saver));
+    put("set_keyboard_lock", Action::SetKeyboardLock(false));
+    put("set_auto_copy", Action::SetAutoCopy(false));
+    put("set_scroll_speed", Action::SetScrollSpeed(ScrollSpeed::Fast));
+    put("set_default_monitor", Action::SetDefaultMonitor(Some("DISPLAY2".into())));
+    put("set_follow_window", Action::SetFollowWindow(true));
     put("set_audio", Action::SetAudio(true));
     put("disconnect", Action::Disconnect);
     map

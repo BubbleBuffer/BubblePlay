@@ -91,7 +91,9 @@ The session screen mirrors the web viewer's strip (`worker/public/index.html`, `
 | Fullscreen | Working on Windows: a borderless window over its monitor, restored on the second tap and on leaving (`stream_plugin.cc`); not shown on Android |
 | Zoom reset | Absent: the native view has no zoom |
 | Shortcuts (key chords) | Absent: Dart has no way to inject a chord (`bp_stream_key` does nothing on Windows) |
-| Follow active window, Default monitor, Quality | Absent: `net/controls` has no outbound path or action for them (`Action::Retry` and the quality actions are dropped in `stream/control.rs`) |
+| Quality | Working on Windows: Settings, Stream, Quality (Auto, High, Balanced, Data Saver) sends the web's `media-control` `quality` message on a registered signaling socket, and the start message carries it (`net/live.rs`, `net/session/drain.rs`); saved in `viewer/settings.json`; not offered on Android |
+| Follow active window | Working on Windows when the host advertises `followWindow` in `host-capabilities`: a switch under the monitor list, `media-control` `follow`, resent on every connect, the host's `monitor-list.follow` read back (`net/live.rs`) |
+| Default monitor | Working on Windows: Settings, Display, Default monitor for new sessions ("Host's choice" or a monitor from the current list), applied once on the first monitor list of a connection like the web; replaces the old per-PC default, which a pick in the session no longer changes |
 | Files, Copy remote clipboard, Auto copy | Absent: the native client has no file transfer or host clipboard support |
 | Keyboard lock, Scroll speed | Absent: no settings storage or native support yet |
 | Device key, Browser access, Report a problem, About, Copy report | Absent from the session settings; the app's own Settings screen holds the device key |

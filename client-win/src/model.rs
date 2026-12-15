@@ -37,6 +37,11 @@
 
 use serde::{Deserialize, Serialize};
 
+mod monitor;
+
+pub use crate::store::viewer_settings::{Quality, ScrollSpeed, ViewerSettings};
+pub use monitor::Monitor;
+
 /// What the UI talks to. The mock implements it; so will the real client.
 pub trait Backend {
     /// Current state. Called once per frame, so keep it cheap (a clone of
@@ -65,6 +70,9 @@ pub struct AppState {
     pub flow: Option<Flow>,
     /// The live session, when connected (or reconnecting).
     pub session: Option<Session>,
+    /// The viewer's saved settings (quality, scroll speed, ...).
+    #[serde(default)]
+    pub settings: ViewerSettings,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -400,10 +408,15 @@ pub struct Session {
     #[serde(default)]
     pub monitor_error: Option<String>,
     pub quality: Quality,
-    /// Whether the quality picker can change anything here (the live client
-    /// cannot yet send a quality change to the host).
+    /// Whether the quality picker can change anything here (a live socket).
     #[serde(default)]
     pub quality_controls_available: bool,
+    /// The host offers Follow active window.
+    #[serde(default)]
+    pub follow_window_available: bool,
+    /// Follow active window is on, as the host last said.
+    #[serde(default)]
+    pub follow_window: bool,
     pub audio: bool,
     /// Whether the audio toggle can change anything here.
     #[serde(default)]
@@ -413,29 +426,6 @@ pub struct Session {
     pub link: Link,
     pub notice: Option<SessionNotice>,
     pub stats: Stats,
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct Monitor {
-    /// The host's id for this monitor, sent back when it is picked.
-    #[serde(default)]
-    pub selector: String,
-    pub name: String,
-    pub width: u32,
-    pub height: u32,
-    pub refresh_hz: u32,
-    /// Position in the host's desktop, for the monitor map.
-    pub x: i32,
-    pub y: i32,
-    pub primary: bool,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Quality {
-    #[default]
-    Auto,
-    Sharp,
-    Smooth,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -546,6 +536,11 @@ pub enum Action {
     SetMode(StreamMode),
     SetMonitor(usize),
     SetQuality(Quality),
+    SetKeyboardLock(bool),
+    SetAutoCopy(bool),
+    SetScrollSpeed(ScrollSpeed),
+    SetDefaultMonitor(Option<String>),
+    SetFollowWindow(bool),
     SetAudio(bool),
     Disconnect,
 }

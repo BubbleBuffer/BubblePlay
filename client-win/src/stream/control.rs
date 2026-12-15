@@ -19,7 +19,7 @@ use super::live_input::{input_mode, LiveInputControl};
 pub struct SessionHandles {
     pub controls: SessionControls,
     pub input: LiveInputControl,
-    /// The PC being viewed. Its saved default monitor is shown on its entry in `pcs`.
+    /// The PC being viewed. Its last mode is shown on its entry in `pcs`.
     pub pc_id: String,
     pub pc_name: String,
     /// The sound player, when the session plays the stream's sound and the person can mute it
@@ -28,17 +28,16 @@ pub struct SessionHandles {
 }
 
 /// Puts the network's view over the session's state: the mode, the monitor
-/// list with its selection, pending and error, and the saved default on the
-/// viewed PC. Media numbers in `state` are left alone.
+/// list with its selection, pending and error. Media numbers in `state` are
+/// left alone.
 ///
-/// The viewed PC is updated in place: only `last_mode` and `default_monitor`
-/// change, and the other PCs are kept. A PC missing from `state` is appended.
+/// The viewed PC is updated in place: only `last_mode` changes, and the other
+/// PCs are kept. A PC missing from `state` is appended.
 pub fn overlay_controls(state: &mut AppState, handles: &SessionHandles) {
     let controls = handles.controls.snapshot();
     match state.pcs.iter_mut().find(|pc| pc.id == handles.pc_id) {
         Some(pc) => {
             pc.last_mode = Some(controls.mode);
-            pc.default_monitor = controls.default_monitor.clone();
         }
         None => state.pcs.push(RemotePc {
             id: handles.pc_id.clone(),
@@ -46,7 +45,6 @@ pub fn overlay_controls(state: &mut AppState, handles: &SessionHandles) {
             kind: PcKind::Desktop,
             online: true,
             last_mode: Some(controls.mode),
-            default_monitor: controls.default_monitor.clone(),
             ..Default::default()
         }),
     }
@@ -69,8 +67,12 @@ pub fn overlay_controls(state: &mut AppState, handles: &SessionHandles) {
         session.notice = controls.notice;
         session.monitor_pending = controls.pending.is_some();
         session.monitor_error = controls.error.as_ref().map(|error| error.reason.clone());
-        // Quality has no live path yet. Sound is the viewer's own mute, as in the browser.
-        session.quality_controls_available = false;
+        // Sound is the viewer's own mute, as in the browser.
+        let live = handles.controls.live();
+        session.quality = live.quality();
+        session.quality_controls_available = controls.connected;
+        session.follow_window_available = live.follow_available();
+        session.follow_window = live.follow_shown();
         session.audio_controls_available = handles.audio.is_some();
         if let Some(audio) = &handles.audio {
             session.audio = !audio.stats().muted;
@@ -94,7 +96,7 @@ fn monitor_view(entry: &MonitorEntry) -> Monitor {
     }
 }
 
-/// Applies one session action: leave, mode, display and sound. Quality has no live path yet. Returns true when the caller should tell the UI something changed.
+/// Applies one session action: leave, mode, display, quality, follow and sound. Returns true when the caller should tell the UI something changed.
 pub fn act(handles: &SessionHandles, stop: &AtomicBool, action: Action) -> bool {
     match action {
         Action::Disconnect => {
@@ -123,16 +125,13 @@ pub fn act(handles: &SessionHandles, stop: &AtomicBool, action: Action) -> bool 
             if entry.selector.is_empty() {
                 return false;
             }
-            if entry.selected {
-                // Choosing the current display still saves the user's default, with no
-                // redundant wire switch.
-                handles
-                    .controls
-                    .set_default_monitor(Some(entry.selector.clone()));
-                return true;
-            }
             handles.controls.pick_monitor(&entry.selector);
             true
+        }
+        Action::SetQuality(quality) => handles.controls.live().set_quality(quality),
+        Action::SetFollowWindow(on) => {
+            let live = handles.controls.live();
+            live.follow_shown() != on && live.toggle_follow().is_some()
         }
         Action::SetAudio(on) => {
             let Some(audio) = &handles.audio else {

@@ -131,11 +131,28 @@ class _SessionScreenState extends State<SessionScreen> {
           ],
           selectedId: selected,
           subtitle: '${monitors.length} on ${_session.pcName}',
+          footer: _session.followWindowAvailable ? _followRow() : null,
           autofocus: true,
           intent: (display) => SelectDisplayIntent(display.id),
         ),
       ),
       desktopHeight: AppSizes.displayPicker,
+    );
+  }
+
+  /// The web viewer's switch under the monitors; it reads the host's answer as it comes.
+  Widget _followRow() {
+    final controller = AppScope.of(context).controller;
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) => SettingsRow(
+        label: 'Follow active window',
+        trailing: Toggle(
+          value: controller.state?.session?.followWindow ?? false,
+          semanticLabel: 'Follow active window',
+          intent: (on) => ActIntent(SetFollowWindow(on)),
+        ),
+      ),
     );
   }
 

@@ -3,6 +3,8 @@ import 'host.dart';
 import 'json_util.dart';
 import 'session.dart';
 
+part 'action_settings.dart';
+
 /// What the UI sends back to the backend.
 ///
 /// Serde is externally tagged: a unit variant is a bare string
@@ -132,14 +134,12 @@ sealed class Action {
         return SetMode(StreamMode.fromJson(variant.value));
       case 'SetMonitor':
         return SetMonitor(jsonInt(variant.value));
-      case 'SetQuality':
-        return SetQuality(Quality.fromJson(variant.value));
       case 'SetAudio':
         return SetAudio(jsonBool(variant.value));
       case 'Disconnect':
         return const Disconnect();
     }
-    throw FormatException('Unknown Action variant: ${variant.name}');
+    return settingAction(variant);
   }
 
   Object? toJson();
@@ -476,16 +476,6 @@ class SetMonitor extends Action {
 
   @override
   Object? toJson() => <String, Object?>{'SetMonitor': monitor};
-}
-
-/// Change the quality preset.
-class SetQuality extends Action {
-  const SetQuality(this.quality);
-
-  final Quality quality;
-
-  @override
-  Object? toJson() => <String, Object?>{'SetQuality': quality.toJson()};
 }
 
 /// Turn the viewer's sound on or off.

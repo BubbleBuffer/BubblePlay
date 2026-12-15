@@ -158,6 +158,26 @@ void main() {
       expect(app.actions.single, {'SetMonitor': 1});
       expect(find.byType(DisplayPicker), findsNothing);
     });
+
+    testWidgets('Follow active window shows when the host offers it and sends SetFollowWindow', (tester) async {
+      final app = await openStrip(tester, contractState('session'));
+      await tester.tap(inStrip('Monitors'));
+      await tester.pumpAndSettle();
+      expect(find.text('Follow active window'), findsOneWidget);
+      await tester.tap(find.byType(Toggle));
+      await tester.pumpAndSettle();
+      expect(app.actions.single, {'SetFollowWindow': false});
+    });
+
+    testWidgets('without host support there is no Follow row', (tester) async {
+      final state = contractState('session', (snapshot) {
+        (snapshot['session']! as Map<String, Object?>)['follow_window_available'] = false;
+      });
+      await openStrip(tester, state);
+      await tester.tap(inStrip('Monitors'));
+      await tester.pumpAndSettle();
+      expect(find.text('Follow active window'), findsNothing);
+    });
   });
 
   group('the settings', () {
@@ -173,7 +193,7 @@ void main() {
     testWidgets('Diagnostics shows the stream metrics', (tester) async {
       await showMetrics(tester, contractState('session'));
       expect(find.byType(MetricsPanel), findsOneWidget);
-      expect(find.text('Stream'), findsOneWidget);
+      expect(find.descendant(of: find.byType(MetricsPanel), matching: find.text('Stream')), findsOneWidget);
       expect(find.text('2560x1440'), findsOneWidget);
       expect(find.text('59.5 fps'), findsOneWidget);
       expect(find.text('18 ms'), findsOneWidget);
@@ -183,6 +203,18 @@ void main() {
       expect(find.text('Dropped'), findsOneWidget);
       // The host sends no bitrate, so none is shown.
       expect(find.text('Bitrate'), findsNothing);
+    });
+
+    testWidgets('Quality shows the running preset and picking another sends SetQuality', (tester) async {
+      final app = await openStrip(tester, contractState('session'));
+      await tester.tap(inStrip('Settings'));
+      await tester.pumpAndSettle();
+      expect(find.text('Quality'), findsOneWidget);
+      await tester.tap(find.text('Balanced'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Data Saver'));
+      await tester.pumpAndSettle();
+      expect(app.actions.single, {'SetQuality': 'Saver'});
     });
 
     testWidgets('empty values read as a dash', (tester) async {

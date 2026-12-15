@@ -24,6 +24,7 @@ pub(super) fn monitor_message(controls: &SessionControls, wire: &str, value: &Va
         Some("monitor-list") => match parse_monitor_list(value) {
             Some(monitors) => {
                 controls.apply_monitor_list(monitors, wire);
+                controls.live().host_follow(value["follow"].as_bool());
                 true
             }
             None => false,
@@ -36,6 +37,11 @@ pub(super) fn monitor_message(controls: &SessionControls, wire: &str, value: &Va
     }
 }
 
+
+/// `host-capabilities`: what the host offers. Only Follow active window is read here.
+pub(super) fn host_capabilities(controls: &SessionControls, value: &Value) {
+    controls.live().host_capabilities(&value["followWindow"]);
+}
 
 /// `desktop-state`: the host says which desktop is on screen. A value other than `default`,
 /// `secure` or `none` leaves the last one in place.

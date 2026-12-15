@@ -18,6 +18,7 @@ use bubbleplay_client::model::{
 use bubbleplay_client::net::{self, Codec, NetConfig, ViewerAuth};
 use bubbleplay_client::store::key::{KeyStore, KEY_FILE_NAME};
 use bubbleplay_client::store::pcs::PcStore;
+use bubbleplay_client::store::viewer_settings::ViewerSettingsStore;
 use serde_json::json;
 use zeroize::Zeroizing;
 
@@ -29,6 +30,7 @@ use crate::stream_host;
 pub struct Paths {
     pub keys: KeyStore,
     pub pcs: PcStore,
+    pub settings: ViewerSettingsStore,
 }
 
 impl Paths {
@@ -37,6 +39,7 @@ impl Paths {
         Ok(Self {
             keys: KeyStore::default_location()?,
             pcs: PcStore::default_location()?,
+            settings: ViewerSettingsStore::default_location()?,
         })
     }
 
@@ -44,6 +47,7 @@ impl Paths {
         Self {
             keys: KeyStore::in_dir(dir),
             pcs: PcStore::in_dir(dir),
+            settings: ViewerSettingsStore::in_dir(dir),
         }
     }
 }
@@ -101,6 +105,7 @@ impl AppBackend {
         inner.state.this_device.key_path = paths.keys.path().display().to_string();
         load_key(&paths, &mut inner);
         refresh_pcs(&paths, &mut inner);
+        inner.state.settings = paths.settings.load();
         Self {
             paths: Arc::new(paths),
             inner: Arc::new(Mutex::new(inner)),
@@ -293,11 +298,12 @@ impl AppBackend {
                 }
                 stream_host::act(Action::SetMode(mode));
             }
-            Action::SetQuality(quality) => {
-                if let Some(session) = &mut inner.state.session {
-                    session.quality = quality;
-                }
-            }
+            Action::SetQuality(_)
+            | Action::SetKeyboardLock(_)
+            | Action::SetAutoCopy(_)
+            | Action::SetScrollSpeed(_)
+            | Action::SetDefaultMonitor(_)
+            | Action::SetFollowWindow(_) => self.change_setting(inner, action),
             // The viewer's own mute; the snapshot reads the state back from the player.
             Action::SetAudio(audio) => {
                 stream_host::act(Action::SetAudio(audio));
@@ -484,6 +490,21 @@ impl AppBackend {
         }
     }
 
+    /// Saves a changed setting and lets the running session know.
+    fn change_setting(&self, inner: &mut Inner, action: Action) {
+        if crate::settings::apply(&mut inner.state.settings, &action) {
+            if let Err(error) = self.paths.settings.save(&inner.state.settings) {
+                applog::error(
+                    None,
+                    "backend::change_setting",
+                    "The settings could not be saved",
+                    &format!("{error:#}"),
+                );
+            }
+        }
+        stream_host::act(action);
+    }
+
     fn rename(&self, inner: &mut Inner, pc_id: &str, name: &str) {
         let name = name.trim();
         if name.is_empty() {
@@ -549,7 +570,7 @@ impl AppBackend {
             pc_id: pc.id.clone(),
             pc_name: pc.name.clone(),
             mode,
-            default_monitor: pc.default_monitor.clone(),
+            settings: inner.state.settings.clone(),
             on_change: Arc::new(move || notify(&notifier)),
         })
     }

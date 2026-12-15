@@ -1,0 +1,60 @@
+//! Writing what the user changed while the session runs: mode, monitor, quality and Follow
+//! active window.
+
+use crate::net::live::{follow_message, quality_message};
+use super::*;
+
+impl Session {
+    /// Write the user's queued mode, monitor, quality and follow commands on the `/ws` socket.
+    /// Commands were already taken out of the shared state, so no lock is held here.
+    pub(super) async fn drain_controls(&mut self, link: &mut Link) -> Result<bool, Halt> {
+        let outbound = self.config.controls.take_outbound(&link.epoch.wire);
+        let live = self.config.controls.live().take();
+        let sent = outbound.mode.is_some()
+            || outbound.pick.is_some()
+            || live.quality.is_some()
+            || live.follow.is_some();
+        if let Some(mode) = outbound.mode {
+            // As `releaseInput` before `sendStreamMode("user-mode")`: held keys and buttons go first.
+            if let Some(input) = self.config.input.clone() {
+                input.release(self.local_epoch);
+                // Flush the release barrier before the signaling mode command,
+                // as the browser does on its input lane. When gated, next()
+                // retains the barrier for the next admission.
+                if let Some(release) = input.next() {
+                    if self.send_input_packet(link, release.clone()).await? {
+                        input.sent(true);
+                    } else {
+                        input.retry_front(release);
+                    }
+                }
+            }
+            let wire = stream_mode_wire(mode);
+            link.signal
+                .send(mode_control_message(&link.epoch.wire, wire))
+                .await?;
+            // Reconnects start in the mode the user last chose.
+            self.config.stream_mode = Some(wire.to_owned());
+            self.config
+                .controls
+                .mark_mode_written(outbound.mode_request);
+        }
+        if let Some(selector) = outbound.pick {
+            link.signal
+                .send(monitor_control_message(&link.epoch.wire, &selector))
+                .await?;
+        }
+        if let Some(quality) = live.quality {
+            let mode = self.config.stream_mode.as_deref().unwrap_or("work");
+            link.signal
+                .send(quality_message(&link.epoch.wire, link.epoch.codec, mode, quality))
+                .await?;
+        }
+        if let Some(follow) = live.follow {
+            link.signal
+                .send(follow_message(&link.epoch.wire, follow))
+                .await?;
+        }
+        Ok(sent)
+    }
+}

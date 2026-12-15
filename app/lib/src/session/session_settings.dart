@@ -2,11 +2,14 @@ import 'package:bb_ui/bb_ui.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart' hide Action, Flow;
 
+import '../app.dart';
+import '../app_intents.dart';
 import '../app_tokens.dart';
+import '../model/model.dart';
 import 'session_intents.dart';
 
-/// The session's settings: whether the stream metrics are shown. A panel over the video; its
-/// intents are answered by the session screen's Actions.
+/// The session's settings, in the web viewer's order: quality, the default monitor, the stream
+/// metrics. A panel over the video; its intents are answered by the session screen's Actions.
 Future<void> openSessionSettings(
   BuildContext context,
   ValueListenable<bool> diagnostics,
@@ -24,9 +27,13 @@ class _SessionSettings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final env = AppScope.of(context);
     return ListenableBuilder(
-      listenable: diagnostics,
+      listenable: Listenable.merge([diagnostics, env.controller]),
       builder: (context, _) {
+        final state = env.controller.state;
+        final settings = state?.settings ?? const ViewerSettings();
+        final session = state?.session;
         return Padding(
           padding: const EdgeInsets.all(Space.xl),
           child: Column(
@@ -48,6 +55,8 @@ class _SessionSettings extends StatelessWidget {
                   ),
                 ],
               ),
+              if (env.isWindows) ..._stream(settings, session),
+              if (env.isWindows) ..._display(settings, session),
               const SettingsHeading('Diagnostics', top: Space.lg),
               const Gap(Space.sm),
               SettingsRow(
@@ -62,5 +71,45 @@ class _SessionSettings extends StatelessWidget {
         );
       },
     );
+  }
+
+  List<Widget> _stream(ViewerSettings settings, Session? session) => [
+        const SettingsHeading('Stream', top: Space.lg),
+        const Gap(Space.sm),
+        SettingsRow(
+          label: 'Quality',
+          trailing: SelectButton<Quality>(
+            title: 'Quality',
+            value: session?.quality ?? settings.quality,
+            options: Quality.values,
+            labelOf: (quality) => quality.label,
+            intent: (quality) => ActIntent(SetQuality(quality)),
+          ),
+        ),
+      ];
+
+  List<Widget> _display(ViewerSettings settings, Session? session) {
+    final saved = settings.defaultMonitor;
+    final monitors = session?.monitors ?? const [];
+    // A saved monitor the host does not list now stays in the choices, named by its selector.
+    final names = <String?, String>{
+      null: "Host's choice",
+      for (final monitor in monitors) monitor.selector: monitor.name,
+      if (saved != null) saved: saved,
+    };
+    return [
+      const SettingsHeading('Display', top: Space.lg),
+      const Gap(Space.sm),
+      SettingsRow(
+        label: 'Default monitor for new sessions',
+        trailing: SelectButton<String?>(
+          title: 'Default monitor',
+          value: saved,
+          options: names.keys.toList(),
+          labelOf: (selector) => names[selector] ?? "Host's choice",
+          intent: (selector) => ActIntent(SetDefaultMonitor(selector)),
+        ),
+      ),
+    ];
   }
 }

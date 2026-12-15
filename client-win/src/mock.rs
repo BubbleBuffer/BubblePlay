@@ -156,6 +156,7 @@ fn base_state() -> AppState {
         host: Some(host_base()),
         flow: None,
         session: None,
+        settings: Default::default(),
     }
 }
 
@@ -379,15 +380,13 @@ fn session_base() -> Session {
             },
         ],
         monitor: 0,
-        monitor_pending: false,
-        monitor_error: None,
         quality: Quality::Auto,
         quality_controls_available: true,
+        follow_window_available: true,
+        follow_window: false,
         audio: true,
         audio_controls_available: true,
-        captured: false,
         link: Link::Live,
-        notice: None,
         stats: Stats {
             resolution: "2560 x 1440".into(),
             fps: 143.8,
@@ -400,6 +399,7 @@ fn session_base() -> Session {
             codec: "Opus 10 ms".into(),
             frame_ms,
         },
+        ..Default::default()
     }
 }
 

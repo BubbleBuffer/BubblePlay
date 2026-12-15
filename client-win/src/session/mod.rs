@@ -681,7 +681,7 @@ fn app_state(stats: &SessionStats) -> AppState {
         session: Some(Session {
             pc_id: "dev-replay".into(),
             pc_name: "Local replay".into(),
-            quality: Quality::Sharp,
+            quality: Quality::High,
             link: if net.state == NetState::Streaming {
                 Link::Live
             } else {
