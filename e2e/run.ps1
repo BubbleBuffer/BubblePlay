@@ -17,6 +17,7 @@ $here = $PSScriptRoot
 . "$here/lib/host.ps1"
 . "$here/lib/pipe.ps1"
 . "$here/lib/app.ps1"
+. "$here/lib/input.ps1"
 . "$here/lib/ui.ps1"
 . "$here/lib/tests.ps1"
 

@@ -27,26 +27,6 @@ function Reset-Screens {
   if (Test-BbId 'pair.cancel') { Tap-Id 'pair.cancel'; Start-Sleep -Milliseconds 500 }
 }
 
-# Host side: opens a pairing window through the screen and returns what the host reports (code, link, PC ID).
-function Open-PairingWindow {
-  Reset-Screens
-  Use-App 'host-ui'
-  $mark = $Pipe.Mark()
-  Run-J 'host-start'
-  $w = $Pipe.WaitFor('pairWaiting', $mark, 20000)
-  Assert-True $w 'the host reports an open pairing window'
-  Add-Secret $w.codeDisplay; Add-Secret $w.qrUri
-  $w
-}
-
-# Closes whatever a failed test left open (the host dialog, the Add a PC form) so the next test starts from the home screen.
-function Reset-Screens {
-  foreach ($a in 'host-ui', 'viewer') {
-    Use-App $a
-    for ($i = 0; $i -lt 2; $i++) { $null = Invoke-Bb @('key', 'escape') -AllowFail }
-  }
-}
-
 # Viewer side: opens Add a PC and types the PC ID, code and relay.
 function Enter-PairingByHand($Window, [string]$Code = $null, [string]$RelayText = $null) {
   Use-App 'viewer'

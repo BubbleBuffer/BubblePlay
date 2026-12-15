@@ -69,7 +69,7 @@ function Invoke-PasteLink {
   if ($btn -and $btn.Rest -notmatch 'disabled') {
     $null = Invoke-Bb @('tap', '#pair.paste'); $route = 'the Paste button'
   } else {
-    $null = Invoke-Bb @('key', 'ctrl+v'); $route = 'Ctrl+V (the Paste button was disabled)'
+    Send-CtrlV ($script:Apps[($script:Apps.Keys | Where-Object { $script:Apps[$_].Info -eq $script:BbInfo })].Pid); $route = 'Ctrl+V (the Paste button was disabled)'
   }
   Write-Info "pasted the link with $route"
   $null = Wait-Until { Test-BbContains 'Link read' } 10 'the form reads the pasted link'
