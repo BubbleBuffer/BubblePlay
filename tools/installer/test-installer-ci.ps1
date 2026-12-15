@@ -220,3 +220,5 @@ catch {
     Show-Diagnostics
     throw
 }
+
+exit 0
