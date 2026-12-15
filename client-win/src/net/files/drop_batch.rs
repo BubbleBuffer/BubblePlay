@@ -272,9 +272,12 @@ mod tests {
             },
         );
         for index in 0..count {
+            let path =
+                std::env::temp_dir().join(format!("bp-drop-test-{}-{index}", std::process::id()));
+            std::fs::write(&path, b"data").unwrap();
             engine.ups.push_back(UpJob {
                 row: index as u64 + 1,
-                path: std::path::PathBuf::from(format!("f{index}.txt")),
+                path,
                 name: format!("f{index}.txt"),
                 size: 4,
                 mime: String::new(),
@@ -326,7 +329,9 @@ mod tests {
             engine
                 .on_upload_packet(packet(wire::ACCEPT, tids[2], &[]))
                 .await;
-            assert!(engine.up.as_ref().unwrap().accepted);
+            // The last ACCEPT opens the gate (the test has no socket, so the content itself
+            // cannot go out).
+            assert_eq!(engine.accepts_due, 0);
         });
     }
 
@@ -385,6 +390,14 @@ mod tests {
     fn a_pc_that_stops_answering_ends_every_row_of_the_drop_with_an_error() {
         run(async {
             let mut engine = engine_with_drop(3);
+            for job in engine.ups.iter_mut() {
+                job.row = engine.shared.add_row(
+                    FileDirection::Up,
+                    job.name.clone(),
+                    job.size,
+                    FilePurpose::Drop,
+                );
+            }
             engine.next_upload().await;
             engine.host_went_silent();
             let rows = engine.shared.rows();

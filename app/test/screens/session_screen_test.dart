@@ -493,6 +493,7 @@ void main() {
         };
         session['notice'] = null;
         session['secure'] = null;
+        session['mode'] = 'Work';
         (session['files']! as Map<String, Object?>)
           ..['drag'] = null
           ..['drop_progress'] = null;
@@ -567,6 +568,7 @@ void main() {
         session['link'] = 'Live';
         session['notice'] = null;
         session['secure'] = null;
+        session['mode'] = 'Work';
         (session['files']! as Map<String, Object?>)
           ..['drag'] = null
           ..['drop_progress'] = null;

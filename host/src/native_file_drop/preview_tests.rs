@@ -59,16 +59,7 @@ fn preview_descriptor_leaves_unknown_file_size_unspecified() {
 }
 #[test]
 fn preview_source_never_commits_and_contents_never_render() {
-    let state = Arc::new(PreviewState {
-        update: Mutex::new(PreviewUpdate {
-            point: POINT::default(),
-            heartbeat: Instant::now(),
-            error: None,
-        }),
-        cancelled: AtomicBool::new(false),
-        finished: AtomicBool::new(false),
-        created: Instant::now(),
-    });
+    let state = Arc::new(bare_state(1));
     let source: IDropSource = PreviewSource {
         state: state.clone(),
         feedback: AtomicUsize::new(usize::MAX),
