@@ -2,7 +2,7 @@
 <#
 .SYNOPSIS
     Package-trust helpers of setup-tray.ps1, dot-sourced at its start in every phase: who may change a
-    package folder, the admin-only staging copy the elevated child runs from, ACL findings, the
+    package folder, ACL findings, the
     install-incomplete marker, the collecting rollback of a failed file swap and the TrayAtLogon task.
 #>
 
@@ -146,7 +146,7 @@ function Get-InstallIncompleteText {
 }
 
 # The elevated child cannot show text, and the marker is gone after a full restore. It leaves the reason in its
-# private package copy, which the parent reads before it removes that copy.
+# verified copy; the elevation bootstrap (setup-stage.ps1) hands it to the parent.
 function Set-SetupFailureNote([string]$Text) {
     if (-not $SourceDir -or (Test-SamePath $SourceDir $MachineDir)) { return }
     try { [IO.File]::WriteAllText((Join-Path $SourceDir 'setup-failure.txt'), $Text, [Text.UTF8Encoding]::new($false)) } catch { Write-Verbose "could not leave the failure note: $($_.Exception.Message)" }

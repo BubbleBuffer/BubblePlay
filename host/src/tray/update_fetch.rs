@@ -1,9 +1,14 @@
 //! Download side of the self-update: the signed manifest, the installer file and the checks before it runs.
 
-use std::fs::{self, File};
+use std::ffi::OsString;
+use std::fs::{self, File, OpenOptions};
+use std::os::windows::ffi::OsStringExt;
+use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
 
 use bp_update::{
     check_newer, check_url, installer_url, next_hop, open_envelope, verify_installer, Hop,
@@ -13,25 +18,50 @@ use bp_update::{
 use super::Outcome;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// The installer is opened with read sharing only: nobody can write, truncate or delete it while we hold it.
+const FILE_SHARE_READ: u32 = 1;
 
-/// The downloaded update, if its manifest still verifies, is newer than `running`, and its file is there.
+/// Removes every downloaded installer, the signed manifest and any partial file: after a refused check nothing
+/// of the download stays behind to be offered again.
+pub(super) fn discard(dir: &Path) {
+    remove_downloads(dir, None);
+    for name in ["manifest.json", "manifest.next", "response-head.txt"] {
+        fs::remove_file(dir.join(name)).ok();
+    }
+}
+
+/// Opens the installer for `manifest` with read sharing only and checks size and SHA-256 on that handle. The
+/// handle stays open for the caller, so the verified bytes are the executed bytes.
+pub(super) fn open_verified(dir: &Path, manifest: &Manifest) -> Result<(PathBuf, File), String> {
+    let path = dir.join(&manifest.file);
+    let mut file = OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(&path)
+        .map_err(|_| "the update installer is missing".to_owned())?;
+    verify_installer(&mut file, manifest).map_err(|e| e.to_string())?;
+    Ok((path, file))
+}
+
+/// The downloaded update, if its manifest still verifies, is newer than `running`, and its installer matches the
+/// manifest by size and hash. Anything else deletes the download: a bad file is not kept to be offered later.
 pub(super) fn load_ready(
     dir: &Path,
     running: &Version,
     keys: &[TrustedKey],
-) -> Result<(Manifest, PathBuf), String> {
-    let bytes = fs::read(dir.join("manifest.json"))
-        .map_err(|_| "no update has been downloaded".to_owned())?;
-    let manifest = open_envelope(&bytes, keys).map_err(|e| e.to_string())?;
-    check_newer(running, &manifest).map_err(|e| e.to_string())?;
-    let path = dir.join(&manifest.file);
-    let size = fs::metadata(&path)
-        .map_err(|_| "the update installer is missing".to_owned())?
-        .len();
-    if size != manifest.size {
-        return Err("the update installer has the wrong size".to_owned());
+) -> Result<(Manifest, PathBuf, File), String> {
+    let result = fs::read(dir.join("manifest.json"))
+        .map_err(|_| "no update has been downloaded".to_owned())
+        .and_then(|bytes| open_envelope(&bytes, keys).map_err(|e| e.to_string()))
+        .and_then(|manifest| {
+            check_newer(running, &manifest).map_err(|e| e.to_string())?;
+            let (path, file) = open_verified(dir, &manifest)?;
+            Ok((manifest, path, file))
+        });
+    if result.is_err() && dir.join("manifest.json").exists() {
+        discard(dir);
     }
-    Ok((manifest, path))
+    result
 }
 
 /// Worker thread: fetch the manifest, and when it names a newer release, download and verify its installer.
@@ -57,15 +87,17 @@ pub(super) fn check_and_download(
         Err(other) => return Err(other.to_string()),
     }
     let target = dir.join(&manifest.file);
-    let ready = fs::metadata(&target)
-        .map(|m| m.len() == manifest.size)
-        .unwrap_or(false);
-    if !ready {
+    if open_verified(dir, &manifest).is_err() {
         remove_downloads(dir, None);
         let part = dir.join(format!("{}.part", manifest.file));
-        fetch(&installer_url(&manifest), &part, manifest.size, dir)?;
-        let file = File::open(&part).map_err(|e| e.to_string())?;
-        verify_installer(file, &manifest).map_err(|e| e.to_string())?;
+        let fetched = fetch(&installer_url(&manifest), &part, manifest.size, dir).and_then(|()| {
+            let file = File::open(&part).map_err(|e| e.to_string())?;
+            verify_installer(file, &manifest).map_err(|e| e.to_string())
+        });
+        if let Err(message) = fetched {
+            discard(dir);
+            return Err(message);
+        }
         fs::rename(&part, &target).map_err(|e| e.to_string())?;
     }
     remove_downloads(dir, Some(&manifest.file));
@@ -90,14 +122,11 @@ fn remove_downloads(dir: &Path, keep: Option<&str>) {
 /// connects to it. curl.exe ships with Windows; the manifest signature and the installer hash decide trust, not
 /// the transport.
 fn fetch(url: &str, out: &Path, cap: u64, dir: &Path) -> Result<(), String> {
-    let curl = Path::new(&std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()))
-        .join("System32")
-        .join("curl.exe");
     let head_path = dir.join("response-head.txt");
     let mut current = url.to_owned();
     for _ in 0..=MAX_HOPS {
         check_url(&current).map_err(|e| e.to_string())?;
-        let status = Command::new(&curl)
+        let status = Command::new(system_directory()?.join("curl.exe"))
             .args([
                 "-q",
                 "--silent",
@@ -142,4 +171,85 @@ fn fetch(url: &str, out: &Path, cap: u64, dir: &Path) -> Result<(), String> {
         }
     }
     Err(Refusal::TooManyRedirects.to_string())
+}
+
+/// `GetSystemDirectoryW`, not the `SystemRoot` variable: nothing the user's environment says picks the program.
+fn system_directory() -> Result<PathBuf, String> {
+    let mut buffer = [0u16; 260];
+    // SAFETY: the slice is writable memory of the stated length.
+    let length = unsafe { GetSystemDirectoryW(Some(&mut buffer)) } as usize;
+    if length == 0 || length >= buffer.len() {
+        return Err("the Windows folder cannot be found".to_owned());
+    }
+    Ok(PathBuf::from(OsString::from_wide(&buffer[..length])))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bp_update::testing::{signed_manifest, trusted_key};
+
+    const INSTALLER: &[u8] = b"synthetic installer, never run";
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("bp-fetch-{name}-{}", std::process::id()));
+        fs::remove_dir_all(&dir).ok();
+        fs::create_dir_all(&dir).expect("test folder");
+        dir
+    }
+
+    fn download(dir: &Path, installer: &[u8]) {
+        fs::write(
+            dir.join("manifest.json"),
+            signed_manifest("t", 7, "9.0.0", INSTALLER),
+        )
+        .expect("manifest");
+        fs::write(dir.join("BubblePlay-Setup-9.0.0.exe"), installer).expect("installer");
+    }
+
+    #[test]
+    fn an_installer_that_differs_from_the_manifest_is_deleted_not_offered() {
+        let dir = folder("swap");
+        // Same size, other bytes: only the hash tells them apart.
+        let mut other = INSTALLER.to_vec();
+        other[0] ^= 1;
+        download(&dir, &other);
+        let running = Version::parse("0.1.0").expect("version");
+        let keys = [trusted_key("t", 7)];
+        assert!(load_ready(&dir, &running, &keys).is_err());
+        assert!(!dir.join("BubblePlay-Setup-9.0.0.exe").exists());
+        assert!(!dir.join("manifest.json").exists());
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn the_verified_installer_is_held_so_it_cannot_be_swapped() {
+        let dir = folder("held");
+        download(&dir, INSTALLER);
+        let running = Version::parse("0.1.0").expect("version");
+        let (_, path, held) = load_ready(&dir, &running, &[trusted_key("t", 7)]).expect("ready");
+        assert!(OpenOptions::new().write(true).open(&path).is_err());
+        assert!(fs::remove_file(&path).is_err());
+        assert!(fs::rename(&path, dir.join("moved.exe")).is_err());
+        drop(held);
+        assert!(fs::remove_file(&path).is_ok());
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn fetch_refuses_addresses_outside_github_before_any_connection() {
+        let dir = folder("urls");
+        let out = dir.join("out.bin");
+        for url in [
+            "http://github.com/BubbleBuffer/BubblePlay/releases/latest/download/update-manifest.json",
+            "https://example.com/update-manifest.json",
+            "https://github.com.evil.test/x",
+            "https://user@github.com/x",
+        ] {
+            let refused = fetch(url, &out, 1024, &dir).expect_err(url);
+            assert!(!refused.contains("curl") && !refused.contains("reached"), "{url}: {refused}");
+            assert!(!out.exists(), "{url}");
+        }
+        fs::remove_dir_all(dir).ok();
+    }
 }

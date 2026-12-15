@@ -50,6 +50,7 @@ windows = { version = "0.62.2", features = [
     "Win32_System_RemoteDesktop",
     "Win32_System_StationsAndDesktops",
     "Win32_System_Threading",
+    "Win32_System_SystemInformation",
     "Win32_System_Registry",
     "Win32_System_LibraryLoader",
     "Win32_UI_Shell",
@@ -75,6 +76,7 @@ zeroize = { version = "=1.9.0", features = ["alloc"] }
 qrcode = { version = "=0.14.1", default-features = false }
 
 [dev-dependencies]
+bp-update = { path = "../crates/bp-update", features = ["testing"] }
 # tests/device_keys_relay.rs starts the native relay in-process on its own tokio runtime.
 bp-relay-server = { path = "../relay-rs/server" }
 tokio = { version = "1", features = ["net", "rt-multi-thread"] }

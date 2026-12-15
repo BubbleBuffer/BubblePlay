@@ -8,6 +8,8 @@
 mod http;
 mod manifest;
 mod policy;
+#[cfg(feature = "testing")]
+pub mod testing;
 mod version;
 
 pub use http::{next_hop, Hop, MAX_HOPS};

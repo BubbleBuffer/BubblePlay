@@ -56,8 +56,8 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-# Package-trust helpers (source folder checks, admin-only staging copy, install marker, rollback). In the
-# elevated child this file sits in the private staging copy, next to this script.
+# Package-trust helpers (source folder checks, install marker, rollback). In the elevated child this file sits in the
+# hash-checked copy below Program Files, next to this script.
 . (Join-Path $PSScriptRoot 'setup-package.ps1')
 if (-not [Environment]::Is64BitProcess) { throw 'Use 64-bit PowerShell for the Windows x64 BubblePlay package.' }
 if ($IncludeAgent -and $SkipAgent) { throw '-IncludeAgent and -SkipAgent cannot be combined.' }
@@ -971,7 +971,7 @@ try {
 catch {
     $receipt.result = 'failed'
     $receipt.error = $_.Exception.Message
-    if ($MachinePhase) { Set-SetupFailureNote $_.Exception.Message }  # the unelevated parent reads it from the private copy
+    if ($MachinePhase) { Set-SetupFailureNote $_.Exception.Message }  # the elevation bootstrap passes it to the parent
     if ($StatusFile -and -not $MachinePhase) { try { [IO.File]::WriteAllText($StatusFile, $_.Exception.Message, [Text.UTF8Encoding]::new($false)) } catch { Write-Verbose "status file not written: $($_.Exception.Message)" } }
     # A fresh install that did not finish leaves no relay credential behind (an existing config is never touched).
     if ($configCreated -and -not $IsWhatIf -and -not $MachinePhase -and $HostConfigPath) { Remove-Item -LiteralPath $HostConfigPath -Force -ErrorAction SilentlyContinue }

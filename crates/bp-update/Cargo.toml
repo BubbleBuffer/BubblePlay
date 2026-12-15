@@ -11,6 +11,8 @@ license = "AGPL-3.0-or-later"
 [features]
 default = []
 # The key generation / signing / verification command line used by the release workflow.
+# Signed manifests and keys for other crates' tests (never in a shipped binary).
+testing = []
 tool = ["dep:rand_core", "rand_core/getrandom"]
 
 [[bin]]

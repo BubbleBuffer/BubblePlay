@@ -32,15 +32,15 @@ jobs:
     needs: check-tag
     uses: ./.github/workflows/package.yml
 
-  draft:
+  # Signs the manifest. This job holds the signing key and can write nothing to the repository; the job that
+  # creates the draft release has write access and never sees the key. The secret reaches only the signing step.
+  sign:
     needs: package
     runs-on: windows-latest
     timeout-minutes: 30
     environment: release
     permissions:
-      contents: write
-    # The signing secret and the token are given only to the single steps that use them (never job-wide), so
-    # checkout, downloads, the toolchain and every build script run without them.
+      contents: read
     steps:
       - name: Fail closed without the signing key
         shell: pwsh
@@ -71,10 +71,6 @@ jobs:
           }
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
         with:
-          name: bubbleplay-windows-package
-          path: release
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
-        with:
           name: bubbleplay-windows-installer
           path: release
       - name: Install pinned Rust toolchain
@@ -86,7 +82,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          cargo build --release --manifest-path crates/bp-update/Cargo.toml --features tool --bin bp-update-tool
+          cargo build --locked --release --manifest-path crates/bp-update/Cargo.toml --features tool --bin bp-update-tool
           if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
           if (-not (Test-Path crates/bp-update/target/release/bp-update-tool.exe)) { throw 'bp-update-tool.exe was not built' }
       - name: Sign the update manifest
@@ -114,6 +110,35 @@ jobs:
           $version = (Get-Content VERSION -Raw).Trim()
           & crates/bp-update/target/release/bp-update-tool.exe verify --manifest release/update-manifest.json --key-id $env:BP_UPDATE_KEY_ID --public-key $env:BP_UPDATE_PUBLIC_KEY --installer "release/BubblePlay-Setup-$version.exe"
           if ($LASTEXITCODE -ne 0) { throw 'verification failed' }
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: bubbleplay-update-manifest
+          path: release/update-manifest.json
+          if-no-files-found: error
+
+  # Collects the files and creates the draft release. No environment, so no access to the signing key.
+  draft:
+    needs: [package, sign]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: bubbleplay-windows-package
+          path: release
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: bubbleplay-windows-installer
+          path: release
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: bubbleplay-update-manifest
+          path: release
       - name: Checksums
         shell: pwsh
         run: |

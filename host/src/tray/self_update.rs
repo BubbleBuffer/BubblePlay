@@ -7,19 +7,19 @@
 //! started, so the verified bytes are the executed bytes. The installer is started as the normal user; its
 //! own setup asks for administrator rights with the usual UAC prompt. Nothing here runs elevated.
 //!
-//! Files in `%LOCALAPPDATA%\BubblePlay\update`: `config.json` (the check setting), `state.json` (what the app and
-//! the menu show), `request.json` (the app asks for "apply" or "check"), `manifest.json` (the signed envelope of
-//! the downloaded update) and the downloaded installer.
+//! Files in `%LOCALAPPDATA%\BubblePlay\update`: `config.json` (the check setting, written by this tray only),
+//! `state.json` (what the app and the menu show), `manifest.json` (the signed envelope of the downloaded update)
+//! and the downloaded installer. The app asks for a step through the pipe of `update_pipe` only; no file starts
+//! an install.
 
-use std::fs::{self, File, OpenOptions};
-use std::os::windows::fs::OpenOptionsExt;
+use std::fs::{self, File};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use bp_update::{verify_installer, TrustedKey, Version};
+use bp_update::{TrustedKey, Version};
 use serde::{Deserialize, Serialize};
 
 #[path = "update_fetch.rs"]
@@ -28,10 +28,13 @@ mod update_fetch;
 mod update_keys;
 #[path = "update_menu.rs"]
 mod update_menu;
+#[path = "update_pipe.rs"]
+mod update_pipe;
 
 use update_fetch::{check_and_download, load_ready};
 use update_keys::trusted_keys;
 pub use update_menu::{decorate, UpdateMenu};
+use update_pipe::Command;
 
 pub const CMD_UPDATE_APPLY: usize = 17;
 pub const CMD_UPDATE_AUTO: usize = 18;
@@ -43,7 +46,6 @@ const FIRST_CHECK_DELAY: Duration = Duration::from_secs(90);
 const CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 const RETRY_INTERVAL: Duration = Duration::from_secs(60 * 60);
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const FILE_SHARE_READ: u32 = 1;
 
 /// The version this build is, from the repository's VERSION file (build.rs).
 fn running_version() -> Option<Version> {
@@ -106,11 +108,6 @@ struct PublicState<'a> {
     error: Option<&'a str>,
 }
 
-#[derive(Deserialize)]
-struct Request {
-    action: String,
-}
-
 pub(super) enum Outcome {
     UpToDate,
     Ready(String),
@@ -129,12 +126,21 @@ pub struct Updater {
     held: Option<File>,
     published: String,
     keys: Vec<TrustedKey>,
+    commands: Option<Receiver<Command>>,
+    session_mutex: update_pipe::SessionMutex,
 }
 
 impl Updater {
     /// `enabled` is false in test mode and when this build has no version or no trusted key.
     pub fn new(data: &Path, enabled: bool) -> Self {
-        let keys = trusted_keys();
+        let mut updater = Self::with_keys(data, enabled, trusted_keys());
+        if updater.enabled {
+            updater.commands = update_pipe::start();
+        }
+        updater
+    }
+
+    fn with_keys(data: &Path, enabled: bool, keys: Vec<TrustedKey>) -> Self {
         let enabled = enabled && running_version().is_some() && !keys.is_empty();
         let mut updater = Self {
             dir: data.join("update"),
@@ -151,9 +157,11 @@ impl Updater {
             held: None,
             published: String::new(),
             keys,
+            commands: None,
+            session_mutex: update_pipe::SessionMutex::default(),
         };
         if enabled {
-            updater.reload_config();
+            updater.load_config();
             updater.restore_ready();
             if updater.config.auto_check {
                 updater.next_check = Some(Instant::now() + FIRST_CHECK_DELAY);
@@ -177,13 +185,13 @@ impl Updater {
         if !self.enabled {
             return;
         }
-        self.reload_config();
+        self.session_mutex.sync(session_active);
         self.collect_result();
-        if let Some(request) = self.take_request() {
-            match request.as_str() {
-                "apply" => self.apply(session_active),
-                "check" => self.next_check = Some(Instant::now()),
-                _ => {}
+        while let Some(command) = self.commands.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            match command {
+                Command::Apply => self.apply(session_active),
+                Command::Check => self.next_check = Some(Instant::now()),
+                Command::AutoCheck(on) => self.set_auto_check(on),
             }
         }
         if let Status::Blocked(version) = &self.status {
@@ -199,36 +207,29 @@ impl Updater {
 
     /// A tray menu command from this module's ids.
     pub fn command(&mut self, id: usize, session_active: bool) {
+        if !self.enabled {
+            return;
+        }
         match id {
             CMD_UPDATE_APPLY => self.apply(session_active),
-            CMD_UPDATE_AUTO => {
-                self.config.auto_check = !self.config.auto_check;
-                self.save_config();
-                self.next_check = self
-                    .config
-                    .auto_check
-                    .then(|| Instant::now() + Duration::from_secs(5));
-            }
+            CMD_UPDATE_AUTO => self.set_auto_check(!self.config.auto_check),
             CMD_UPDATE_CHECK => self.next_check = Some(Instant::now()),
             _ => {}
         }
         self.publish();
     }
 
-    fn reload_config(&mut self) {
-        let Ok(text) = fs::read_to_string(self.dir.join("config.json")) else {
-            return;
-        };
-        let Ok(config) = serde_json::from_str::<Config>(&text) else {
-            return;
-        };
-        if config.auto_check && !self.config.auto_check && self.next_check.is_none() {
-            self.next_check = Some(Instant::now() + Duration::from_secs(5));
+    fn load_config(&mut self) {
+        let text = fs::read_to_string(self.dir.join("config.json")).unwrap_or_default();
+        if let Ok(config) = serde_json::from_str::<Config>(&text) {
+            self.config = config;
         }
-        if !config.auto_check {
-            self.next_check = None;
-        }
-        self.config = config;
+    }
+
+    fn set_auto_check(&mut self, on: bool) {
+        self.config.auto_check = on;
+        self.save_config();
+        self.next_check = on.then(|| Instant::now() + Duration::from_secs(5));
     }
 
     fn save_config(&self) {
@@ -239,15 +240,6 @@ impl Updater {
         if let Err(error) = written {
             tracing::warn!("update settings were not saved: {error}");
         }
-    }
-
-    fn take_request(&self) -> Option<String> {
-        let path = self.dir.join("request.json");
-        let text = fs::read_to_string(&path).ok()?;
-        fs::remove_file(&path).ok()?;
-        serde_json::from_str::<Request>(&text)
-            .ok()
-            .map(|r| r.action)
     }
 
     fn start_check(&mut self) {
@@ -300,7 +292,7 @@ impl Updater {
     /// After a restart: an update downloaded earlier is offered again without another download.
     fn restore_ready(&mut self) {
         if let Some(running) = running_version() {
-            if let Ok((manifest, _)) = load_ready(&self.dir, &running, &self.keys) {
+            if let Ok((manifest, _, _)) = load_ready(&self.dir, &running, &self.keys) {
                 self.status = Status::Ready(manifest.version.as_str().to_owned());
             }
         }
@@ -326,13 +318,7 @@ impl Updater {
     /// Verify the signed manifest again, verify the installer on a held handle, then start it.
     fn launch_installer(&mut self) -> Result<(), String> {
         let running = running_version().ok_or("this build has no version")?;
-        let (manifest, path) = load_ready(&self.dir, &running, &self.keys)?;
-        let mut file = OpenOptions::new()
-            .read(true)
-            .share_mode(FILE_SHARE_READ)
-            .open(&path)
-            .map_err(|e| format!("the update installer cannot be opened: {e}"))?;
-        verify_installer(&mut file, &manifest).map_err(|e| e.to_string())?;
+        let (_, path, file) = load_ready(&self.dir, &running, &self.keys)?;
         Command::new(&path)
             .args(["/SILENT", "/NORESTART"])
             .creation_flags(CREATE_NO_WINDOW)
@@ -368,5 +354,71 @@ impl Updater {
             Ok(()) => self.published = text,
             Err(error) => tracing::warn!("update state was not written: {error}"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bp_update::testing::{signed_manifest, trusted_key};
+
+    const INSTALLER: &[u8] = b"synthetic installer, never run";
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("bp-update-{name}-{}", std::process::id()));
+        fs::remove_dir_all(&dir).ok();
+        dir
+    }
+
+    /// A tray whose data folder holds a downloaded, correctly signed update newer than this build.
+    fn with_download(name: &str) -> (Updater, PathBuf) {
+        let data = folder(name);
+        let update = data.join("update");
+        fs::create_dir_all(&update).expect("test folder");
+        fs::write(
+            update.join("manifest.json"),
+            signed_manifest("t", 7, "9.0.0", INSTALLER),
+        )
+        .expect("manifest");
+        fs::write(update.join("BubblePlay-Setup-9.0.0.exe"), INSTALLER).expect("installer");
+        (
+            Updater::with_keys(&data, true, vec![trusted_key("t", 7)]),
+            data,
+        )
+    }
+
+    #[test]
+    fn a_build_without_keys_never_checks_downloads_or_installs() {
+        let data = folder("nokeys");
+        let mut updater = Updater::with_keys(&data, true, Vec::new());
+        assert!(!updater.menu().enabled);
+        assert_eq!(updater.status, Status::Unavailable);
+        updater.tick(false);
+        updater.command(CMD_UPDATE_CHECK, false);
+        updater.command(CMD_UPDATE_APPLY, false);
+        assert_eq!(updater.status, Status::Unavailable);
+        assert!(updater.worker.is_none() && updater.next_check.is_none());
+        assert!(!data.exists(), "nothing is written without keys");
+    }
+
+    #[test]
+    fn a_ready_update_waits_for_the_click_and_for_the_session_to_end() {
+        let (mut updater, data) = with_download("click");
+        assert_eq!(updater.status, Status::Ready("9.0.0".to_owned()));
+        for _ in 0..3 {
+            updater.tick(false);
+        }
+        assert_eq!(updater.status, Status::Ready("9.0.0".to_owned()));
+        assert!(updater.held.is_none(), "no install starts without a click");
+        updater.command(CMD_UPDATE_APPLY, true);
+        assert_eq!(updater.status, Status::Blocked("9.0.0".to_owned()));
+        assert!(updater.held.is_none(), "no install starts during a session");
+        updater.tick(false);
+        assert_eq!(updater.status, Status::Ready("9.0.0".to_owned()));
+        assert!(
+            updater.held.is_none(),
+            "the end of a session is not a click"
+        );
+        fs::remove_dir_all(data).ok();
     }
 }

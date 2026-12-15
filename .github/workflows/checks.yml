@@ -135,8 +135,8 @@ jobs:
       - name: bp-update tests, clippy and fmt
         working-directory: crates/bp-update
         run: |
-          cargo test --all-features
-          cargo clippy --all-targets --all-features -- -D warnings
+          cargo test --locked --all-features
+          cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo fmt --all -- --check
       - name: relay-rs tests, clippy and fmt
         working-directory: relay-rs
