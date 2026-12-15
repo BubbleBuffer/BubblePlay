@@ -15,7 +15,7 @@
 use std::fs::{self, File};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -113,6 +113,13 @@ pub(super) enum Outcome {
     Ready(String),
 }
 
+fn spawn_installer(path: &Path) -> std::io::Result<Child> {
+    Command::new(path)
+        .args(["/SILENT", "/NORESTART"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+}
+
 pub struct Updater {
     dir: PathBuf,
     enabled: bool,
@@ -121,8 +128,12 @@ pub struct Updater {
     next_check: Option<Instant>,
     last_check_ms: Option<u64>,
     worker: Option<Receiver<Result<Outcome, String>>>,
-    /// The verified installer, kept open (no write or delete sharing) until this tray exits.
-    held: Option<File>,
+    /// The installer this tray started and its verified file, kept open (no write or delete sharing) while the
+    /// installer process runs. When the process ends (the prompt was declined, setup refused or failed) the handle is
+    /// released and the update is offered again; the next launch verifies the file again.
+    held: Option<(Child, File)>,
+    /// Starts the installer; replaced in tests.
+    spawn: fn(&Path) -> std::io::Result<Child>,
     published: String,
     keys: Vec<TrustedKey>,
     commands: Option<Receiver<PipeCommand>>,
@@ -154,6 +165,7 @@ impl Updater {
             last_check_ms: None,
             worker: None,
             held: None,
+            spawn: spawn_installer,
             published: String::new(),
             keys,
             commands: None,
@@ -186,6 +198,7 @@ impl Updater {
         }
         self.session_mutex.sync(session_active);
         self.collect_result();
+        self.reap_installer();
         while let Some(command) = self.commands.as_ref().and_then(|rx| rx.try_recv().ok()) {
             match command {
                 PipeCommand::Apply => self.apply(session_active),
@@ -301,8 +314,9 @@ impl Updater {
         let (Status::Ready(version) | Status::Blocked(version)) = self.status.clone() else {
             return;
         };
+        self.reap_installer();
         if self.held.is_some() {
-            return; // an installer was already started by this tray
+            return; // the installer started by this tray is still running
         }
         if session_active {
             self.status = Status::Blocked(version);
@@ -321,13 +335,21 @@ impl Updater {
     fn launch_installer(&mut self) -> Result<(), String> {
         let running = running_version().ok_or("this build has no version")?;
         let (_, path, file) = load_ready(&self.dir, &running, &self.keys)?;
-        Command::new(&path)
-            .args(["/SILENT", "/NORESTART"])
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
-            .map_err(|e| format!("the update installer did not start: {e}"))?;
-        self.held = Some(file);
+        let child =
+            (self.spawn)(&path).map_err(|e| format!("the update installer did not start: {e}"))?;
+        self.held = Some((child, file));
         Ok(())
+    }
+
+    /// Lets go of the installer's file once its process has ended while this tray lives on.
+    fn reap_installer(&mut self) {
+        let ended = match self.held.as_mut() {
+            Some((child, _)) => !matches!(child.try_wait(), Ok(None)),
+            None => false,
+        };
+        if ended {
+            self.held = None;
+        }
     }
 
     fn publish(&mut self) {
@@ -421,6 +443,48 @@ mod tests {
             updater.held.is_none(),
             "the end of a session is not a click"
         );
+        fs::remove_dir_all(data).ok();
+    }
+
+    /// A stand-in installer that keeps running until the test ends it.
+    fn long_running(_: &Path) -> std::io::Result<Child> {
+        Command::new("cmd.exe")
+            .args(["/C", "ping -n 60 127.0.0.1 >nul"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+    }
+
+    #[test]
+    fn a_declined_or_failed_installer_does_not_block_the_next_click() {
+        let (mut updater, data) = with_download("relaunch");
+        updater.spawn = long_running;
+        updater.command(CMD_UPDATE_APPLY, false);
+        assert!(updater.held.is_some(), "the click starts the installer");
+        let first = updater.held.as_ref().map(|(child, _)| child.id());
+        updater.command(CMD_UPDATE_APPLY, false);
+        assert_eq!(
+            updater.held.as_ref().map(|(child, _)| child.id()),
+            first,
+            "a second click while it runs starts nothing"
+        );
+        // The prompt was declined or setup refused: the installer process ends, this tray lives on.
+        if let Some((child, _)) = updater.held.as_mut() {
+            child.kill().expect("end the stand-in installer");
+            child.wait().expect("reap it");
+        }
+        updater.tick(false);
+        assert!(updater.held.is_none(), "the file is released once it ends");
+        assert_eq!(updater.status, Status::Ready("9.0.0".to_owned()));
+        updater.command(CMD_UPDATE_APPLY, false);
+        let second = updater.held.as_ref().map(|(child, _)| child.id());
+        assert!(
+            second.is_some() && second != first,
+            "the update can be started again"
+        );
+        if let Some((child, _)) = updater.held.as_mut() {
+            child.kill().ok();
+            child.wait().ok();
+        }
         fs::remove_dir_all(data).ok();
     }
 }
