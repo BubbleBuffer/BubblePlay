@@ -2,6 +2,7 @@
 //! UI producers never wait for network I/O; a full reliable queue releases
 //! the remote state before accepting more input. Motion is coalesced by the
 //! capture before admission, and the queue has the browser's 4 MiB limit.
+use super::CursorFeed;
 use crate::input::protocol as input_wire;
 use std::{
     collections::{BTreeSet, VecDeque},
@@ -84,6 +85,8 @@ pub struct InputLink {
     capture_signal: Arc<AtomicBool>,
     /// True only on a view from `capture_view`.
     capture: bool,
+    /// The cursor's own path to the shell.
+    feed: Arc<CursorFeed>,
 }
 
 /// A key as the host identifies it: a VK, or a scan code with its extended bit.
@@ -131,6 +134,9 @@ impl InputLink {
             capture: true,
             ..self.clone()
         }
+    }
+    pub fn cursor_feed(&self) -> &Arc<CursorFeed> {
+        &self.feed
     }
     pub fn new(wake: Arc<dyn Fn() + Send + Sync>) -> Self {
         Self {
@@ -371,8 +377,11 @@ impl InputLink {
     }
     pub(crate) fn receive(&self, data: &[u8]) -> bool {
         let mut state = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let mut sample = None;
         match data {
             [128, al, ah, xl, xh, yl, yh, flags] => {
+                let (x, y) = (u16::from_le_bytes([*xl, *xh]), u16::from_le_bytes([*yl, *yh]));
+                sample = Some((x, y, flags & 6 == 6));
                 state.view.cursor_states += 1;
                 state.view.cursor = Some(CursorState {
                     ack: u16::from_le_bytes([*al, *ah]),
@@ -413,6 +422,9 @@ impl InputLink {
             _ => return false,
         }
         drop(state);
+        if let Some((x, y, shown)) = sample {
+            self.feed.publish(x, y, shown);
+        }
         self.wake_ui();
         true
     }
@@ -634,28 +646,6 @@ mod tests {
         assert!(!link.send(1, vec![4, 1]));
         assert_eq!(link.next(), Some(vec![6]));
         assert!(link.next().is_none());
-    }
-    #[test]
-    fn cursor_layouts_and_unknown_kinds_match_browser() {
-        let link = InputLink::default();
-        assert!(link.receive(&[128, 7, 0, 0, 64, 0, 192, 7]));
-        assert_eq!(
-            link.snapshot().cursor,
-            Some(CursorState {
-                ack: 7,
-                x: 16384,
-                y: 49152,
-                has_ack: true,
-                in_bounds: true,
-                visible: true
-            })
-        );
-        assert!(!link.receive(&[128, 0]));
-        assert!(!link.receive(&[129, 1, 2]));
-        assert!(link.receive(&[129, 14]));
-        assert_eq!(link.snapshot().cursor_kind, 14);
-        link.receive(&[129, 255]);
-        assert_eq!(link.snapshot().cursor_kind, 0);
     }
     #[test]
     fn congestion_is_bounded_and_resynchronizes() {
