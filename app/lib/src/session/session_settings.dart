@@ -34,7 +34,7 @@ class _SessionSettings extends StatelessWidget {
         final state = env.controller.state;
         final settings = state?.settings ?? const ViewerSettings();
         final session = state?.session;
-        return Padding(
+        return SingleChildScrollView(
           padding: const EdgeInsets.all(Space.xl),
           child: Column(
             mainAxisSize: MainAxisSize.min,

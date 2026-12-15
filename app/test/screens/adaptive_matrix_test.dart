@@ -43,6 +43,8 @@ Future<void> _openSettings(WidgetTester tester) async {
 /// Shows the stream metrics through Settings, then closes the panel.
 Future<void> _openStats(WidgetTester tester) async {
   await _openSettings(tester);
+  await tester.ensureVisible(find.text('Show'));
+  await tester.pumpAndSettle();
   await tester.tap(find.text('Show'));
   await tester.pumpAndSettle();
   Navigator.of(tester.element(find.text('Stream metrics'))).pop();
