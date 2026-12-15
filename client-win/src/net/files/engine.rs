@@ -365,6 +365,9 @@ impl Engine {
             self.host_went_silent();
             return;
         }
+        if self.supersede_waiting_drop(now).await {
+            self.pump().await;
+        }
         self.idle_check(now);
     }
 
@@ -373,10 +376,13 @@ impl Engine {
         let Some(conn) = self.conn.as_ref() else {
             return false;
         };
-        let waiting = self.up.is_some() || self.down.is_some() || !self.offered.is_empty();
-        let limit = if waiting {
+        // Files all sent and the PC unpacking or asking a question: it may be quiet for long.
+        let finishing = self.up.as_ref().is_some_and(|a| a.finishing);
+        let sending =
+            (self.up.is_some() && !finishing) || self.down.is_some() || !self.offered.is_empty();
+        let limit = if sending {
             HOST_SILENCE
-        } else if !self.settling.is_empty() {
+        } else if finishing || !self.settling.is_empty() {
             SETTLE_SILENCE
         } else {
             return false;

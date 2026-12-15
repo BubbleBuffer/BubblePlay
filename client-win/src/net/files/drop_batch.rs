@@ -3,6 +3,7 @@
 //! the files' contents follow one after the other, and the PC answers them all when the drop ends.
 
 use std::fs::File;
+use std::time::{Duration, Instant};
 
 use crate::model::files::{FileDirection, FilePurpose, FileState};
 
@@ -11,6 +12,9 @@ use super::engine::Engine;
 use super::hash::Sha256;
 use super::upload::{ActiveUp, UpJob};
 use super::{wire, Seed};
+
+/// A drop the PC has held this long without an answer is waiting on a person at the PC.
+const WAITING_DROP: Duration = Duration::from_secs(5);
 
 impl Engine {
     pub(super) fn active_for(
@@ -44,6 +48,7 @@ impl Engine {
             pipelined,
             accepted: false,
             finishing: false,
+            done_at: None,
             file: None,
             seq: 0,
             sent: 0,
@@ -192,6 +197,50 @@ impl Engine {
             self.abandon_batch(&item.job.batch, "cancelled");
             self.pump().await;
         }
+    }
+
+    /// A drop the PC has held for more than [`WAITING_DROP`] without an answer (Explorer asking
+    /// whether to replace a file) ends when something else is queued behind it: the PC is told,
+    /// the old rows say why, and the new work goes ahead. Returns true when something ended.
+    pub(super) async fn supersede_waiting_drop(&mut self, now: Instant) -> bool {
+        if self.ups.is_empty() {
+            return false;
+        }
+        let mut stale: Vec<String> = Vec::new();
+        for active in self.up.iter().chain(self.settling.iter()) {
+            let waited = active.finishing
+                && active
+                    .done_at
+                    .is_some_and(|at| now.saturating_duration_since(at) >= WAITING_DROP);
+            let drop = self
+                .batches
+                .get(&active.job.batch)
+                .is_some_and(|b| b.dest.point().is_some());
+            if waited && drop && !stale.contains(&active.job.batch) {
+                stale.push(active.job.batch.clone());
+            }
+        }
+        for batch in &stale {
+            let held: Vec<(u32, u64)> = self
+                .up
+                .iter()
+                .chain(self.offered.iter())
+                .chain(self.settling.iter())
+                .filter(|a| &a.job.batch == batch)
+                .map(|a| (a.tid, a.job.row))
+                .collect();
+            for (tid, row) in held {
+                let cancel =
+                    wire::encode_json(wire::CANCEL, tid, &wire::cancel_json("drop-superseded"));
+                self.send_bytes(cancel).await;
+                self.finish_row(row, false, Some("drop-superseded"));
+            }
+            if self.up.as_ref().is_some_and(|a| &a.job.batch == batch) {
+                self.finish_up(false, Some("drop-superseded"));
+            }
+            self.abandon_batch(batch, "cancelled");
+        }
+        !stale.is_empty()
     }
 
     /// The batch has nothing left to send or await: forget it.
@@ -407,6 +456,39 @@ mod tests {
                 .all(|row| row.error.as_deref() == Some("timeout")));
             assert!(engine.up.is_none() && engine.offered.is_empty() && engine.settling.is_empty());
             assert!(engine.batches.is_empty());
+        });
+    }
+
+    #[test]
+    fn a_new_upload_ends_a_drop_the_pc_has_held_unanswered_and_says_why() {
+        run(async {
+            let mut engine = engine_with_drop(1);
+            let row =
+                engine
+                    .shared
+                    .add_row(FileDirection::Up, "f0.txt".into(), 4, FilePurpose::Drop);
+            engine.ups[0].row = row;
+            engine.next_upload().await;
+            let mut next = engine_with_drop(1).ups.pop_front().unwrap();
+            next.batch = "next".into();
+            engine.ups.push_back(next);
+            {
+                let active = engine.up.as_mut().unwrap();
+                active.finishing = true;
+                active.done_at = Some(Instant::now());
+            }
+            // The PC is still within its first seconds: a normal drop is left alone.
+            assert!(!engine.supersede_waiting_drop(Instant::now()).await);
+            assert!(engine.up.is_some());
+            // Explorer has been asking its question for a while: the new work ends the old drop.
+            let later = Instant::now() + WAITING_DROP;
+            assert!(engine.supersede_waiting_drop(later).await);
+            assert!(engine.up.is_none());
+            assert_eq!(engine.ups.len(), 1, "the new upload stays queued");
+            assert_eq!(
+                engine.shared.rows()[0].error.as_deref(),
+                Some("drop-superseded")
+            );
         });
     }
 }

@@ -44,6 +44,8 @@ pub(super) struct ActiveUp {
     pub(super) pipelined: bool,
     pub(super) accepted: bool,
     pub(super) finishing: bool,
+    /// When the last byte and DONE went out: the PC has been answering since.
+    pub(super) done_at: Option<std::time::Instant>,
     pub(super) file: Option<File>,
     pub(super) seq: u32,
     pub(super) sent: u64,
@@ -374,6 +376,7 @@ impl Engine {
                 return Step::Abort("unreadable");
             };
             active.finishing = true;
+            active.done_at = Some(std::time::Instant::now());
             let (tid, row) = (active.tid, active.job.row);
             self.shared
                 .update(row, |row| row.state = FileState::Verifying);

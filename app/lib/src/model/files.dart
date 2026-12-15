@@ -377,6 +377,8 @@ String describeFileError(String? code) {
       return 'File dropping is unavailable on the PC right now.';
     case 'drop-cancelled':
       return 'The file drop was cancelled.';
+    case 'drop-superseded':
+      return 'The PC kept waiting for an answer, so a newer drop replaced this one.';
     case 'drop-too-large':
       return 'The files exceed the 2 GB limit for one drop.';
     case null:
