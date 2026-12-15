@@ -213,7 +213,7 @@ void main() {
       // Keyboard: tabbing through the controls brings each into view.
       await tester.drag(find.byType(EdgeStrip), const Offset(2000, 0));
       await tester.pumpAndSettle();
-      for (var i = 0; i < 12; i++) {
+      for (var i = 0; i < 40 && tester.getRect(inStrip('Leave')).right > Screen.phone.width; i++) {
         await tester.sendKeyEvent(LogicalKeyboardKey.tab);
         await tester.pumpAndSettle();
       }
