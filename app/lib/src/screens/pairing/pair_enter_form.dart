@@ -5,10 +5,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' hide Action, Flow;
 
 import '../../app.dart';
+import '../../app_controller.dart';
 import '../../app_intents.dart';
 import '../../model/model.dart';
 import '../../pairing/pairing_link.dart';
 import '../../pairing/relay_address.dart';
+import '../focus_field.dart';
 
 /// Sends the pairing request typed or pasted into the form.
 class _SubmitPairingIntent extends Intent {
@@ -24,9 +26,17 @@ class _PasteLinkIntent extends Intent {
 /// typed by hand. Whatever a link filled in stays editable. [initialRelay] is the relay of the PC
 /// used last.
 class PairEnterForm extends StatefulWidget {
-  const PairEnterForm({super.key, this.error, this.initialRelay = ''});
+  const PairEnterForm({
+    super.key,
+    this.error,
+    this.errorKind = PairErrorKind.other,
+    this.initialRelay = '',
+  });
 
   final String? error;
+
+  /// Why the last attempt failed; what the form keeps and focuses follows this, not the text.
+  final PairErrorKind errorKind;
   final String initialRelay;
 
   @override
@@ -45,6 +55,44 @@ class _PairEnterFormState extends State<PairEnterForm> {
   /// What is wrong with the link, or with the relay when Pair was pressed.
   String? _linkError;
   String? _relayError;
+
+  // After a failed attempt the form comes back with what was typed; the wrong part gets the focus.
+  bool _draftChecked = false;
+  bool _focusCode = false;
+  bool _focusRelay = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_draftChecked) return;
+    _draftChecked = true;
+    final controller = AppScope.of(context).controller;
+    final draft = controller.pairDraft;
+    final error = widget.error;
+    if (draft == null || error == null) {
+      controller.pairDraft = null;
+      return;
+    }
+    _pcId.text = draft.pcId;
+    _relay.text = draft.relay;
+    switch (widget.errorKind) {
+      case PairErrorKind.codeRefused:
+        _focusCode = true;
+      case PairErrorKind.relayUnreachable:
+        _code.text = draft.code;
+        _focusRelay = true;
+      case PairErrorKind.other:
+        _code.text = draft.code;
+    }
+    // The panel around the form holds the focus after the first frame, so the wrong field asks for it
+    // once, then.
+    if (_focusCode || _focusRelay) {
+      final key = ValueKey(_focusCode ? 'pair.code' : 'pair.relay');
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) focusFirstField(context as Element, key: key);
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -87,9 +135,16 @@ class _PairEnterFormState extends State<PairEnterForm> {
 
   Future<void> _paste() async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final text = data?.text;
-    if (text == null || !mounted) return;
+    if (!mounted) return;
+    final text = data?.text ?? '';
     _link.text = text;
+    if (text.trim().isEmpty) {
+      setState(() {
+        _linkRead = false;
+        _linkError = 'The clipboard holds no pairing link.';
+      });
+      return;
+    }
     _linkChanged(text);
   }
 
@@ -102,6 +157,11 @@ class _PairEnterFormState extends State<PairEnterForm> {
       return;
     }
     setState(() => _relayError = null);
+    AppScope.of(context).controller.pairDraft = PairDraft(
+      pcId: _pcId.text,
+      code: _code.text,
+      relay: _relay.text,
+    );
     // The fields are what is sent, so what the person corrected after a paste is what counts.
     unawaited(
       AppScope.of(context).controller.act(
@@ -122,25 +182,39 @@ class _PairEnterFormState extends State<PairEnterForm> {
         MediaQuery.textScalerOf(context).scale(1) > 1.3;
     final idField = _labelled(
       'PC ID',
-      CodeField(
-        key: const ValueKey('pair.pc-id'),
-        controller: _pcId,
-        groups: pcIdGroups,
-        placeholder: 'XXXX-XXXX-XXXX-XXXX',
-        semanticLabel: 'PC ID',
+      Semantics(
+        identifier: 'pair.pc-id',
+        child: CodeField(
+          key: const ValueKey('pair.pc-id'),
+          controller: _pcId,
+          groups: pcIdGroups,
+          placeholder: 'XXXX-XXXX-XXXX-XXXX',
+          semanticLabel: 'PC ID',
+        ),
       ),
     );
     final codeField = _labelled(
       'One-time code',
-      CodeField(
-        key: const ValueKey('pair.code'),
-        controller: _code,
-        groups: codeGroups,
-        placeholder: 'XXXXX-XXXXX',
-        semanticLabel: 'One-time code',
+      Semantics(
+        identifier: 'pair.code',
+        child: CodeField(
+          key: const ValueKey('pair.code'),
+          controller: _code,
+          groups: codeGroups,
+          placeholder: 'XXXXX-XXXXX',
+          semanticLabel: 'One-time code',
+          autofocus: _focusCode,
+        ),
       ),
     );
-    return Column(
+    // The Paste button reads the clipboard when it is pressed, so a link copied after the form opened works.
+    return Actions(
+      actions: {
+        _PasteLinkIntent: IntentAction<_PasteLinkIntent>(
+          (intent, context) => unawaited(_paste()),
+        ),
+      },
+      child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -155,13 +229,16 @@ class _PairEnterFormState extends State<PairEnterForm> {
         Row(
           children: [
             Expanded(
-              child: SettingsField(
-                key: const ValueKey('pair.link'),
-                controller: _link,
-                mono: true,
-                autofocus: true,
-                placeholder: 'Paste the pairing link',
-                onChanged: _linkChanged,
+              child: Semantics(
+                identifier: 'pair.link',
+                child: SettingsField(
+                  key: const ValueKey('pair.link'),
+                  controller: _link,
+                  mono: true,
+                  autofocus: !_focusCode && !_focusRelay,
+                  placeholder: 'Paste the pairing link',
+                  onChanged: _linkChanged,
+                ),
               ),
             ),
             const Gap(Space.xs),
@@ -202,13 +279,17 @@ class _PairEnterFormState extends State<PairEnterForm> {
         const Gap(Space.md),
         _labelled(
           'Relay',
-          SettingsField(
-            key: const ValueKey('pair.relay'),
-            controller: _relay,
-            mono: true,
-            placeholder: 'relay.example',
-            onChanged: (_) => setState(() => _relayError = null),
-            onSubmitted: (_) => _submit(),
+          Semantics(
+            identifier: 'pair.relay',
+            child: SettingsField(
+              key: const ValueKey('pair.relay'),
+              controller: _relay,
+              mono: true,
+              autofocus: _focusRelay,
+              placeholder: 'relay.example',
+              onChanged: (_) => setState(() => _relayError = null),
+              onSubmitted: (_) => _submit(),
+            ),
           ),
         ),
         if (_relayError ?? error case final message?) ...[
@@ -224,6 +305,7 @@ class _PairEnterFormState extends State<PairEnterForm> {
         const Gap(Space.xl),
         _buttons(),
       ],
+    ),
     );
   }
 
@@ -240,9 +322,6 @@ class _PairEnterFormState extends State<PairEnterForm> {
         _SubmitPairingIntent: IntentAction<_SubmitPairingIntent>(
           (intent, context) => _submit(),
           enabled: (intent) => _ready,
-        ),
-        _PasteLinkIntent: IntentAction<_PasteLinkIntent>(
-          (intent, context) => unawaited(_paste()),
         ),
       },
       child: const Row(

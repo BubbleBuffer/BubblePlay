@@ -665,17 +665,17 @@ impl HostProtocol {
             code_display: code.display().to_string(),
             qr_uri: pair_qr_uri(&self.origin, &self.pc_id.to_string(), code.as_str()),
             pc_id: self.pc_id.to_string(),
-            expires_at: wall_now + PAIR_WINDOW,
+            expires_at: wall_now + crate::test_hooks::pair_window(PAIR_WINDOW),
         };
         self.effects
             .push(Effect::Send(pair_open_message(&code, &self.pc_id)));
         self.pairing = Some(PairWindow {
             code,
-            deadline: now + PAIR_WINDOW,
+            deadline: now + crate::test_hooks::pair_window(PAIR_WINDOW),
             claimed: false,
         });
         tracing::info!(
-            expires_in_s = PAIR_WINDOW.as_secs(),
+            expires_in_s = crate::test_hooks::pair_window(PAIR_WINDOW).as_secs(),
             "pairing: window opened by the owner"
         );
         self.effects.push(Effect::Ui(event));

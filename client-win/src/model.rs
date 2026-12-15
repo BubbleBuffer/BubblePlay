@@ -229,6 +229,19 @@ pub struct AnsweredRequest {
 
 // ---------------------------------------------------------------- flows
 
+/// Why pairing came back to the input form. The UI decides what to keep and where to focus by
+/// this, never by the wording of the error text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PairErrorKind {
+    /// Anything else: the input is not valid, the PC could not be saved, and so on.
+    #[default]
+    Other,
+    /// The relay did not accept the PC ID and code (wrong, expired or used up).
+    CodeRefused,
+    /// The relay could not be reached.
+    RelayUnreachable,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Flow {
     /// First start without a device key: create or import one.
@@ -236,7 +249,13 @@ pub enum Flow {
     /// Pairing input. `remote: false` takes the PC ID and the one-time code
     /// from the tray (or the pairing link); `remote: true` asks a PC with
     /// remote pairing on, by PC ID only.
-    PairEnter { remote: bool, error: Option<String> },
+    /// `error_kind` says what went wrong in a form the UI can act on; `error` is only the text.
+    PairEnter {
+        remote: bool,
+        error: Option<String>,
+        #[serde(default)]
+        error_kind: PairErrorKind,
+    },
     /// The pairing wait: the comparison number is shown here and confirmed
     /// at the PC or by a paired device that vouches.
     PairConfirm {
@@ -324,10 +343,12 @@ pub enum ConnError {
     NoFirstFrame { secs: u32 },
     /// The relay did not answer.
     RelayUnreachable,
-    /// Another viewer is connected (one viewer per PC).
-    PcBusy,
-    /// A running session dropped and reconnecting gave up.
-    Lost { attempts: u32 },
+    /// The relay took the viewer but the PC never answered: its host is not connected.
+    PcOffline,
+    /// This device's key is not unlocked, so nothing could be signed.
+    KeyLocked,
+    /// Any other reason; `message` is the real one, shown as it is.
+    Other { message: String },
     /// This computer has no hardware decoder for the stream's codec
     /// (`media::NoHardwareVideoDecoder`); `detail` is its one-line reason.
     NoHardwareDecoder { codec: String, detail: String },

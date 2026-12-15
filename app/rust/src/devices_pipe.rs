@@ -288,7 +288,19 @@ mod imp {
         let sid = own_sid()
             .and_then(|sid| sid_to_string(&sid))
             .ok_or_else(|| "cannot read the current user's SID".to_owned())?;
-        Ok(format!(r"\\.\pipe\bubbleplay-devices-v1-{sid}"))
+        Ok(format!(r"\\.\pipe\bubbleplay-devices-v1-{sid}{}", test_pipe_suffix()))
+    }
+
+    /// End-to-end tests only (feature `test-hooks`): a second app instance on the same machine looks for a pipe
+    /// that does not exist, so it behaves like a viewer on another PC and shows no host dialog of this machine.
+    #[cfg(feature = "test-hooks")]
+    fn test_pipe_suffix() -> String {
+        std::env::var("BUBBLEPLAY_TEST_PIPE_SUFFIX").map(|s| format!("-{s}")).unwrap_or_default()
+    }
+
+    #[cfg(not(feature = "test-hooks"))]
+    fn test_pipe_suffix() -> &'static str {
+        ""
     }
 
     /// The user SID of the process serving the pipe.
