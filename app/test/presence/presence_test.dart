@@ -104,7 +104,10 @@ void main() {
         polls++;
         return PresenceReply(200, jsonEncode({url.queryParameters['ids']: true}));
       });
-      final channel = FakeChannel(contractState('home', offline));
+      final channel = FakeChannel(contractState('home', (state) {
+        offline(state);
+        state['settings'] = {'scroll_speed': 'Fastest'};
+      }));
       final controller = AppController(
         channel,
         presence: service,
@@ -115,6 +118,8 @@ void main() {
       expect(controller.state!.pcs.first.online, isFalse);
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(controller.state!.pcs.first.online, isTrue);
+      // The overlay keeps what the core saved: the settings panel reads it.
+      expect(controller.state!.settings.scrollSpeed, ScrollSpeed.fastest);
       await Future<void>.delayed(const Duration(milliseconds: 100));
       expect(polls, greaterThanOrEqualTo(2));
 
