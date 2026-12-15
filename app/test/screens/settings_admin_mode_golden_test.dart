@@ -22,7 +22,13 @@ void main() {
       testWidgets('golden $golden', (tester) async {
         final updates = FakeUpdateChannel(state);
         addTearDown(updates.dispose);
-        await pumpApp(tester, contractState('home'), updates: updates, brightness: brightness);
+        await pumpApp(
+          tester,
+          contractState('home'),
+          updates: updates,
+          brightness: brightness,
+          size: const Size(1000, 1100),
+        );
         await tester.tap(find.text('Settings'));
         await tester.pumpAndSettle();
         await expectLater(find.byType(WidgetsApp), matchesGoldenFile('goldens/$golden.png'));

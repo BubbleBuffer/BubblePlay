@@ -46,10 +46,12 @@ Assert (-not (Get-LocalGroupMember -Group 'Administrators' | Where-Object { $_.N
 
 @'
 param([string]$Exe, [string]$Out, [string]$Arguments, [string]$EnvPairs)
-foreach ($pair in ($EnvPairs -split ',')) { if ($pair) { $k, $v = $pair.Split('=', 2); Set-Item -Path "Env:$k" -Value $v } }
-$p = Start-Process -FilePath $Exe -ArgumentList ($Arguments -split ',') -Wait -PassThru
-Set-Content -LiteralPath $Out -Value $p.ExitCode
-exit $p.ExitCode
+try {
+    foreach ($pair in ($EnvPairs -split ',')) { if ($pair) { $k, $v = $pair.Split('=', 2); Set-Item -Path "Env:$k" -Value $v } }
+    $p = Start-Process -FilePath $Exe -ArgumentList ($Arguments -split ',') -Wait -PassThru
+    Set-Content -LiteralPath $Out -Value $p.ExitCode
+    exit $p.ExitCode
+} catch { Set-Content -LiteralPath ($Out + '.err') -Value ($_ | Out-String); exit 97 }
 '@ | Set-Content -LiteralPath (Join-Path $share 'run-as.ps1') -Encoding UTF8
 @'
 param([string]$Out)
@@ -66,8 +68,10 @@ $entries = @(Get-ChildItem $un -ErrorAction SilentlyContinue | Where-Object { (G
 function Invoke-AsUser([string]$Script, [string[]]$ScriptArgs, [int]$Seconds = 240) {
     $pwsh = (Get-Command pwsh).Source
     $list = @('-NoProfile', '-File', (Join-Path $share $Script)) + $ScriptArgs
-    $p = Start-Process -FilePath $pwsh -ArgumentList $list -Credential $cred -LoadUserProfile -WorkingDirectory $share -PassThru -WindowStyle Hidden
+    $p = Start-Process -FilePath $pwsh -ArgumentList $list -Credential $cred -LoadUserProfile -WorkingDirectory $share -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $share 'as-out.txt') -RedirectStandardError (Join-Path $share 'as-err.txt')
     if (-not $p.WaitForExit($Seconds * 1000)) { & taskkill.exe /T /F /PID $p.Id | Out-Null; return -1 }  # a prompt that never ends counts as failure
+    $p.WaitForExit()
+    if ($p.ExitCode -ne 0) { foreach ($f in 'as-out.txt', 'as-err.txt') { Get-Content -LiteralPath (Join-Path $share $f) -ErrorAction SilentlyContinue | Select-Object -Last 30 | ForEach-Object { Write-Host "  $f - $_" } } }
     return $p.ExitCode
 }
 function Invoke-InstallerAsUser([string]$Installer, [string[]]$Switches, [string[]]$EnvPairs = @()) {
@@ -75,6 +79,10 @@ function Invoke-InstallerAsUser([string]$Installer, [string[]]$Switches, [string
     $args2 = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOLAUNCH', "/LOG=$(Join-Path $share "install-$(Get-Random).log")", '/RELAY=https://relay.ci.invalid') + $Switches
     $code = Invoke-AsUser 'run-as.ps1' (@('-Exe', $Installer, '-Out', $out, '-Arguments', ($args2 -join ',')) + $(if ($EnvPairs) { '-EnvPairs', ($EnvPairs -join ',') }))
     Write-Host "installer (standard user) exit code $code"
+    if ($code -ne 0) {  # evidence for a failed run: the wrapper's error and the installer's own log
+        if (Test-Path -LiteralPath ($out + '.err')) { Write-Host (Get-Content -LiteralPath ($out + '.err') -Raw); Remove-Item ($out + '.err') }
+        Get-ChildItem -LiteralPath $share -Filter 'install-*.log' | Sort-Object LastWriteTime | Select-Object -Last 1 | ForEach-Object { Get-Content -LiteralPath $_.FullName -Tail 40 | ForEach-Object { Write-Host "  log: $_" } }
+    }
     return $code
 }
 function Get-UserFacts {
