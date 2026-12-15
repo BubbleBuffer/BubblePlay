@@ -350,11 +350,23 @@ void main() {
       expect(find.text('Try again'), findsNothing);
     });
 
+    testWidgets('a refused connect says so and goes back to the list', (
+      tester,
+    ) async {
+      final app = await pumpApp(tester, contractState('refused'));
+      expect(find.text('Not admitted'), findsOneWidget);
+      expect(find.textContaining('did not let this device through'), findsOneWidget);
+      expect(find.textContaining('streaming'), findsNothing);
+      await tester.tap(find.text('Back to PCs'));
+      await tester.pump();
+      expect(app.actions.single, 'CancelFlow');
+    });
+
     testWidgets('approval falls back to Not available yet', (tester) async {
       final app = await pumpApp(tester, contractState('approval'));
       expect(find.text('Not available yet'), findsOneWidget);
       expect(
-        find.text('This step needs streaming, which this version does not have.'),
+        find.text('This step is not available in this version.'),
         findsOneWidget,
       );
       await tester.tap(find.text('Close'));

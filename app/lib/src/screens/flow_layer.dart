@@ -28,6 +28,7 @@ class FlowLayer extends StatelessWidget {
     PairConfirm(outcome: Waiting()) => 'Compare the number',
     PairConfirm() => 'Add a PC',
     Failed() => 'Session unavailable',
+    Refused() => 'Not admitted',
     _ => 'Not available yet',
   };
 
@@ -53,6 +54,7 @@ class FlowLayer extends StatelessWidget {
     ),
     final PairConfirm confirm => PairConfirmView(confirm: confirm),
     final Failed failed => _FailedStep(error: failed.error),
+    final Refused refused => _RefusedStep(pcId: refused.pcId),
     _ => const _UnavailableStep(),
   };
 
@@ -196,8 +198,8 @@ class _PhonePane extends StatelessWidget {
   }
 }
 
-/// Approval, connecting, failed, refused and key rotation all need a live stream, which this
-/// version does not have.
+/// Approval, connecting and key rotation have no screen here: the core never raises them in this
+/// version (only the mock does).
 class _UnavailableStep extends StatelessWidget {
   const _UnavailableStep();
 
@@ -210,10 +212,40 @@ class _UnavailableStep extends StatelessWidget {
         const NoticeBanner(
           kind: NoticeKind.attention,
           message:
-              'This step needs streaming, which this version does not have.',
+              'This step is not available in this version.',
         ),
         const Gap(Space.xl),
         const SecondaryButton(label: 'Close', intent: ActIntent(CancelFlow())),
+      ],
+    );
+  }
+}
+
+/// The PC no longer accepts this device (unpaired or removed there). Like the web viewer: the
+/// relay's refusal, naming the PC, and a way back to the list. The viewer offers no pairing
+/// from here, so neither does this panel.
+class _RefusedStep extends StatelessWidget {
+  const _RefusedStep({required this.pcId});
+
+  final String pcId;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        NoticeBanner(
+          kind: NoticeKind.attention,
+          message:
+              'The relay did not let this device through to $pcId. If it was '
+              'unpaired on the PC, pair again.',
+        ),
+        const Gap(Space.xl),
+        const SecondaryButton(
+          label: 'Back to PCs',
+          intent: ActIntent(CancelFlow()),
+        ),
       ],
     );
   }
