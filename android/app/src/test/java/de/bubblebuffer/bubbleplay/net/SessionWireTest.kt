@@ -28,7 +28,7 @@ import java.security.MessageDigest
 
 class SessionWireTest {
     /** Fixture keys/nonces, with the relay's opaque hex epoch and a freshly signed transcript. */
-    private class Script(val epoch: String = "f".repeat(32)) {
+    private class Script(val epoch: String = "f".repeat(32), resume: String? = null) {
         val sent = mutableListOf<String>()
         var rejectType: String? = null
         val viewer = viewerKey()
@@ -38,7 +38,7 @@ class SessionWireTest {
                 val accepted = JSONObject(text).getString("type") != rejectType
                 if (accepted) sent.add(text)
                 accepted
-            }, random = fixtureRandom())
+            }, random = fixtureRandom(), resume = resume)
         private val transcript = Handshake.start(viewer, origin, epoch, normalMode(), fixtureRandom()).transcriptFor(
             pcId(), pcPublic(), b64(handshakeVectors.getJSONObject("pc").getString("nonce")),
             b64(handshakeVectors.getJSONObject("pc").getString("ephemeral")),
@@ -108,6 +108,7 @@ class SessionWireTest {
     fun allApplicationSendersUseCtlAndBinaryInputKeepsItsExactBytes() {
         val s = Script().apply { authenticate() }
         s.pcChannel.open(s.sent.last()) // viewer caps, seq 0
+        s.wire.receive(s.pcCaps()) // a PC that asks nobody lets the viewer in with its caps
         val types = listOf("media-control", "first-frame", "clipboard", "secure-action", "file-control", "stats", "caps")
         for (type in types) {
             val message = JSONObject().put("type", type).put("marker", type).toString()
@@ -140,6 +141,84 @@ class SessionWireTest {
         assertArrayEquals(bytes, cursor.bytes)
         for (type in listOf("ping", "pong", "peer-left", "peer-joined", "error", "pair-closed")) {
             assertTrue(s.wire.receive("""{"type":"$type"}""") is SessionWire.Event.Relay)
+        }
+    }
+
+    private fun Script.pcSends(kind: String, json: String) = wire.receive(pcChannel.seal(kind, json.toByteArray()))
+
+    /** A PC that asks its owner: its caps offer approval-v1 and the connection waits. */
+    private fun Script.heldByThePc() {
+        authenticate()
+        pcChannel.open(sent.last()) // viewer caps
+        assertTrue(wire.receive(pcChannel.seal("caps", """{"type":"caps","caps":["control-aead-v1","approval-v1"]}""".toByteArray())) is SessionWire.Event.Endpoint)
+    }
+
+    @Test
+    fun nothingButCapsPingAndByeLeavesBeforeTheOwnerAllows() {
+        val s = Script().apply { heldByThePc() }
+        val before = s.sent.size
+        for (type in listOf("media-control", "first-frame", "clipboard", "secure-action", "file-control", "stats", "offer", "ice")) {
+            assertFalse(type, s.wire.sendJson("""{"type":"$type"}"""))
+        }
+        assertFalse(s.wire.sendInput(byteArrayOf(1)))
+        assertEquals(before, s.sent.size)
+        // Waiting changes nothing.
+        assertEquals(SessionWire.Event.Approval(ApprovalState.Waiting(30)), s.pcSends("approval", """{"type":"approval","state":"waiting","seconds":30}"""))
+        assertFalse(s.wire.sendJson("""{"type":"media-control"}"""))
+        assertFalse(s.wire.approvalOpen)
+        assertTrue(s.wire.sendJson("""{"type":"ping"}"""))
+        assertTrue(s.wire.bye())
+        assertEquals("bye", s.pcChannel.open(s.sent.last()).kind)
+
+        assertEquals(SessionWire.Event.Approval(ApprovalState.Allowed("tok")), s.pcSends("approval", """{"type":"approval","state":"allowed","resume":"tok"}"""))
+        assertTrue(s.wire.approvalOpen)
+        assertTrue(s.wire.sendJson("""{"type":"media-control"}"""))
+        assertTrue(s.wire.sendInput(byteArrayOf(1)))
+    }
+
+    @Test
+    fun anOwnerAnswerOfNoOrNoAnswerEndsInItsOwnStateAndStaysClosed() {
+        val denied = Script().apply { heldByThePc() }
+        assertEquals(SessionWire.Event.Approval(ApprovalState.Denied(15)),
+            denied.pcSends("approval", """{"type":"approval","state":"denied","retryInSecs":15}"""))
+        val late = Script().apply { heldByThePc() }
+        assertEquals(SessionWire.Event.Approval(ApprovalState.TimedOut(15)),
+            late.pcSends("approval", """{"type":"approval","state":"timeout","retryInSecs":15}"""))
+        for (s in listOf(denied, late)) {
+            assertFalse(s.wire.approvalOpen)
+            assertFalse(s.wire.sendJson("""{"type":"media-control"}"""))
+            // A stray allowed after the end does not open it.
+            assertEquals(SessionWire.Event.Ignored, s.pcSends("approval", """{"type":"approval","state":"allowed"}"""))
+            assertFalse(s.wire.approvalOpen)
+        }
+    }
+
+    @Test
+    fun theResumeTokenRidesTheNextConnectionsFirstCapsUntilTheUserCancelsOrTheOwnerRefuses() {
+        val memory = ApprovalMemory()
+        memory.onApproval(ApprovalState.Waiting(30))
+        assertNull(memory.token)
+        memory.onApproval(ApprovalState.Allowed("tok-1"))
+        val reconnect = Script(resume = memory.token).apply { authenticate() }
+        val caps = JSONObject(reconnect.pcChannel.open(reconnect.sent.last()).text())
+        assertEquals("tok-1", caps.getString("resume"))
+        assertTrue(caps.getJSONArray("caps").toString().contains("approval-v1"))
+        // The host rotates it on an accepted resume.
+        memory.onApproval(ApprovalState.Allowed("tok-2"))
+        assertEquals("tok-2", memory.token)
+
+        // Cancel (the user leaves): the PC hears bye, and the next first caps carries no token.
+        val live = Script().apply { heldByThePc() }
+        memory.cancel(live.wire)
+        assertEquals("bye", live.pcChannel.open(live.sent.last()).kind)
+        assertNull(memory.token)
+        val fresh = Script(resume = memory.token).apply { authenticate() }
+        assertFalse(JSONObject(fresh.pcChannel.open(fresh.sent.last()).text()).has("resume"))
+
+        for (refusal in listOf(ApprovalState.Denied(15), ApprovalState.TimedOut(15))) {
+            memory.onApproval(ApprovalState.Allowed("tok-3"))
+            memory.onApproval(refusal)
+            assertNull(memory.token)
         }
     }
 

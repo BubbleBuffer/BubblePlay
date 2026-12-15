@@ -70,6 +70,8 @@ class StateJsonTest {
             keysOf(confirm),
             keysOf(StateJson.pairConfirm("a", "b", 1, 2, false, "Waiting").getJSONObject("PairConfirm")),
         )
+        val approval = flows().firstNotNullOf { inner(it, "Approval") }
+        assertEquals(keysOf(approval), keysOf(StateJson.approval("a", 1, "Waiting").getJSONObject("Approval")))
         val enter = flows().firstNotNullOf { inner(it, "PairEnter") }
         assertEquals(keysOf(enter), keysOf(StateJson.pairEnter(false, null).getJSONObject("PairEnter")))
 

@@ -75,6 +75,8 @@ class Session(
         fun onFileEpoch(epoch: String?)
         /** The grant of the current signaling session (PC and ticket, session memory only); empty once signaling closed. */
         fun onViewerGrant(grant: ViewerGrant) {}
+        /** The PC's owner is asked (waiting), let this device in, or ended the attempt (denied, no answer). */
+        fun onApproval(state: ApprovalState) {}
         /** Host sound (BPA1) from host-capabilities; false when the host does not stream sound. */
         fun onSoundCapability(enabled: Boolean)
         /** A host `file-offer`; an empty item list withdraws it. */
@@ -172,6 +174,11 @@ class Session(
     private var grant = ViewerGrant.NONE
     @Volatile private var wire: SessionWire? = null
     private var authTimer: Runnable? = null
+    // The PC's access gate: a PC that asks its owner holds everything but caps/ping/bye until it allows (ApprovalGate).
+    private val approval = ApprovalMemory()
+    private var hostAllowed = false
+    private var approvalWaiting = false
+    private var heldCaps: JSONObject? = null
 
     // Host state.
     @Volatile private var scancode = false
@@ -351,6 +358,7 @@ class Session(
     fun stop() {
         cursorCallbacksEnabled = false
         handler.post {
+            approval.cancel(wire) // the PC hears "bye" and drops the resume token, before the socket closes
             running = false
             grace?.cancel()
             handler.removeCallbacksAndMessages(null)
@@ -438,7 +446,7 @@ class Session(
                     send = { text ->
                         if (webSocket !== sig || !sigOpen) false
                         else webSocket.send(text).also { if (it) liveness.sent(now()) else webSocket.cancel() }
-                    })
+                    }, resume = approval.token)
                 if (wire?.start() != true) webSocket.cancel()
             }
 
@@ -550,6 +558,7 @@ class Session(
 
     private fun closeWire() {
         cancelAuthTimer()
+        hostAllowed = false; approvalWaiting = false; heldCaps = null
         previews.clear()
         selectedMonitor = null
         endPreview()
@@ -634,40 +643,63 @@ class Session(
                 sigRetry.succeeded()
                 sigReconnecting = false
                 lastSeen = System.currentTimeMillis()
-                val currentGrant = grant
-                val epoch = mediaEpoch
-                main.post {
-                    listener.onViewerGrant(currentGrant)
-                    listener.onFileEpoch(epoch)
-                    onPcState(lastSeen, null)
-                }
+                main.post { onPcState(lastSeen, null) }
                 surfaceRecovery.waitingGeneration()?.let { generation ->
                     surfaceWatchdog?.let { handler.removeCallbacks(it) }
                     armSurfaceWatchdog(generation)
                 }
-                ctl.attach(pc.id, object : CtlLink {
-                    override fun send(json: String): Boolean {
-                        if (wire !== current) return false
-                        return try {
-                            current.sendJson(json)
-                        } catch (_: Exception) {
-                            controlFailed(current)
-                            false
-                        }
-                    }
-
-                    override val bufferedBytes: Long get() = queuedBytes()
-                })
-                sendSig(JSONObject().put("type", "media-control").put("action", "mode").put("protocol", V4.VERSION)
-                    .put("epoch", mediaEpoch).put("streamMode", streamMode).put("reason", "signaling-start"))
-                startMedia()
+                // Everything else waits for the PC's caps and, when it asks its owner, for "allowed" (admit).
             }
             is SessionWire.Event.Cursor -> deliverCursor(event.bytes)
             is SessionWire.Event.Endpoint -> handleEndpoint(JSONObject(event.text))
+            is SessionWire.Event.Approval -> handleApproval(current, event.state)
             is SessionWire.Event.Relay -> handleRelay(JSONObject(event.text))
             is SessionWire.Event.Failed -> endSession(event.problem, event.detail)
             SessionWire.Event.Disconnected -> sig?.cancel()
             SessionWire.Event.Ignored -> Unit
+        }
+    }
+
+    /** The PC let this connection in: only now does the session ask for anything (media, files, logs). */
+    private fun admit(current: SessionWire) {
+        if (hostAllowed || wire !== current) return
+        hostAllowed = true
+        approvalWaiting = false
+        val currentGrant = grant
+        val epoch = mediaEpoch
+        main.post {
+            listener.onViewerGrant(currentGrant)
+            listener.onFileEpoch(epoch)
+        }
+        ctl.attach(pc.id, object : CtlLink {
+            override fun send(json: String): Boolean {
+                if (wire !== current) return false
+                return try {
+                    current.sendJson(json)
+                } catch (_: Exception) {
+                    controlFailed(current)
+                    false
+                }
+            }
+
+            override val bufferedBytes: Long get() = queuedBytes()
+        })
+        heldCaps?.let { ctl.onEndpoint(it) }
+        heldCaps = null
+        sendSig(JSONObject().put("type", "media-control").put("action", "mode").put("protocol", V4.VERSION)
+            .put("epoch", mediaEpoch).put("streamMode", streamMode).put("reason", "signaling-start"))
+        startMedia()
+        publishStatus()
+    }
+
+    private fun handleApproval(current: SessionWire, state: ApprovalState) {
+        approval.onApproval(state)
+        main.post { listener.onApproval(state) }
+        when (state) {
+            is ApprovalState.Allowed -> admit(current)
+            is ApprovalState.Waiting -> { approvalWaiting = true; publishStatus() }
+            is ApprovalState.Denied -> endSession(SessionProblem.APPROVAL_DENIED)
+            is ApprovalState.TimedOut -> endSession(SessionProblem.APPROVAL_TIMEOUT)
         }
     }
 
@@ -686,7 +718,12 @@ class Session(
         when (msg.optString("type")) {
             // Full protocol caps; feature details follow as host-capabilities. The log/feedback door also
             // takes the PC's caps (its "opened" event) and the upload acknowledgements.
-            "caps", "logs-state", "logs-ack", "feedback-ack" -> ctl.onEndpoint(msg)
+            "caps" -> {
+                // The log door learns the PC's caps once the PC has let this connection in.
+                heldCaps = msg
+                wire?.takeIf { it.approvalOpen }?.let { admit(it) }
+            }
+            "logs-state", "logs-ack", "feedback-ack" -> ctl.onEndpoint(msg)
             "host-capabilities" -> {
                 val files = msg.optInt("fileTransfer") >= FileWire.PROTOCOL
                 val sound = msg.optInt("audio") >= 1
@@ -997,13 +1034,13 @@ class Session(
 
     // ---- media (v4) -------------------------------------------------------------
     private fun startMedia() {
-        if (!registered || terminal != null || mediaEpoch == null || media != null || mediaPaused || !surfaceRecovery.canRestartMedia()) return
+        if (!registered || !hostAllowed || terminal != null || mediaEpoch == null || media != null || mediaPaused || !surfaceRecovery.canRestartMedia()) return
         openMedia()
     }
 
     private fun openMedia() {
         val epoch = mediaEpoch ?: return
-        if (!running || !registered || !surfaceRecovery.canRestartMedia()) return
+        if (!running || !registered || !hostAllowed || !surfaceRecovery.canRestartMedia()) return
         val id = mediaLeg.open()
         val current = grant
         if (current === ViewerGrant.NONE) return
@@ -1188,7 +1225,7 @@ class Session(
         val watchdog = Runnable {
             if (!running) return@Runnable
             if (mediaPaused) { surfaceWatchdog = null; return@Runnable }
-            when (surfaceRecovery.missed(generation, signalingUp = sigOpen && registered)) {
+            when (surfaceRecovery.missed(generation, signalingUp = sigOpen && registered && hostAllowed)) {
                 SurfaceRecovery.Action.WAIT -> armSurfaceWatchdog(generation)
                 SurfaceRecovery.Action.KEYFRAME -> {
                     Log.w(TAG, "surface timeout generation=$generation: retry forced keyframe")
@@ -1276,6 +1313,7 @@ class Session(
         if (surfaceRecovery.exhausted) return Status(State.ERROR, "Stream recovery stopped. Tap to retry.")
         if (link.inputReconnecting && framesPresented > 0) return Status(State.RECONNECTING, "Input reconnecting…")
         if (!sigOpen || !registered) return Status(if (sigReconnecting) State.RECONNECTING else State.CONNECTING, if (sigReconnecting) "Reconnecting…" else "Connecting…")
+        if (approvalWaiting) return Status(State.CONNECTING, "Waiting for the PC to allow this device…")
         if (!desktopAvailable) return Status(State.ERROR, "Desktop unavailable")
         if (mediaOpen && !hostPresent && framesPresented == 0L) return Status(State.CONNECTING, "Waiting for host…")
         val status = when (V4.status(mediaOpen, mediaReconnecting, framesPresented, lastFrameAt, now())) {

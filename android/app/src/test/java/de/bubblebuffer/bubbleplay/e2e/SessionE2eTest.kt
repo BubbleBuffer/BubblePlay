@@ -5,6 +5,7 @@ import de.bubblebuffer.bubbleplay.auth.CtlChannel
 import de.bubblebuffer.bubbleplay.auth.pcKey
 import de.bubblebuffer.bubbleplay.auth.viewerKey
 import de.bubblebuffer.bubbleplay.log.CtlPassThrough
+import de.bubblebuffer.bubbleplay.net.ApprovalState
 import de.bubblebuffer.bubbleplay.net.MonitorPreviews
 import de.bubblebuffer.bubbleplay.net.SessionWire
 import okhttp3.OkHttpClient
@@ -65,7 +66,13 @@ class SessionE2eTest {
         assertEquals(CtlChannel.KIND_CAPS, caps.kind)
         val capsJson = AuthJson.parseObject(caps.text())
         assertEquals("caps", capsJson["type"])
-        assertEquals(listOf(CtlChannel.CAP, CtlPassThrough.CAP, MonitorPreviews.CAP), capsJson["caps"])
+        assertEquals(listOf(CtlChannel.CAP, CtlPassThrough.CAP, MonitorPreviews.CAP, ApprovalState.CAP), capsJson["caps"])
+        assertFalse(capsJson.containsKey("resume")) // no token on a first connection
+
+        // PC -> viewer: caps first (decisions item 16); the PC offers no approval, so the viewer is let in with them.
+        handshake.sendCtlJson(linkedMapOf("type" to "caps", "caps" to listOf(CtlChannel.CAP)))
+        val pcCaps = viewer.expect<SessionWire.Event.Endpoint>()
+        assertEquals("caps", AuthJson.parseObject(pcCaps.text)["type"])
         assertEquals(DEVICE_NAME, capsJson["name"])
 
         // A binary input frame goes as ctl kind "input" and decrypts to the exact bytes.
@@ -81,12 +88,9 @@ class SessionE2eTest {
         assertEquals("media-control", control.kind)
         assertEquals("monitors", AuthJson.parseObject(control.text())["action"])
 
-        // PC -> viewer: caps first (decisions item 16), then a cursor binary ctl (item 20).
-        handshake.sendCtlJson(linkedMapOf("type" to "caps", "caps" to listOf(CtlChannel.CAP)))
+        // PC -> viewer: a cursor binary ctl (item 20).
         val cursor = byteArrayOf(0x43, 0x55, 0x52, 0x31, 0x02, 0x00, 0x10, 0x00, 0x20)
         handshake.sendCtl(CtlChannel.KIND_CURSOR, cursor)
-        val pcCaps = viewer.expect<SessionWire.Event.Endpoint>()
-        assertEquals("caps", AuthJson.parseObject(pcCaps.text)["type"])
         val cursorEvent = viewer.expect<SessionWire.Event.Cursor>()
         assertArrayEquals(cursor, cursorEvent.bytes)
 
