@@ -25,7 +25,9 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use super::config::{Codec, NetConfig, RelayEndpoint, ViewerAuth};
 use super::controls::stream_mode_wire;
-use super::endpoint::{desktop_kind, host_capabilities, input_status, monitor_message};
+use super::endpoint::{
+    admitted_frame, desktop_kind, host_capabilities, input_status, monitor_message,
+};
 use super::error::NetError;
 use super::events::{DecoderFeedback, NetEvent, ResetEvent, VideoFrame};
 use super::gate::{next_backoff, GateVerdict, KeyframeThrottle, ReceiveGate};
@@ -1160,17 +1162,12 @@ impl Session {
                     return Ok(());
                 }
                 Some("first-frame") if value["requestId"] == link.epoch.request_id => {
-                    if value["phase"] == "admitted" {
+                    if let Some((timestamp, generation)) = admitted_frame(&value) {
                         if let Some(peer) = &mut link.rtc {
                             peer.startup.progress(Instant::now());
                         }
-                        link.epoch.rtc_admitted_timestamp = value["rtpTimestamp"]
-                            .as_u64()
-                            .and_then(|v| u32::try_from(v).ok());
-                        if let Some(generation) = value["generation"]
-                            .as_u64()
-                            .and_then(|v| u32::try_from(v).ok())
-                        {
+                        link.epoch.rtc_admitted_timestamp = timestamp;
+                        if let Some(generation) = generation {
                             link.epoch.rtc_generation = generation;
                         }
                     }

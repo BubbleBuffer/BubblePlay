@@ -68,6 +68,12 @@ pub(super) fn input_status(controls: &SessionControls, value: &Value) -> bool {
     true
 }
 
+/// An admitted `first-frame` report: the RTP timestamp and the generation it carries.
+pub(super) fn admitted_frame(value: &Value) -> Option<(Option<u32>, Option<u32>)> {
+    let word = |v: &Value| v.as_u64().and_then(|v| u32::try_from(v).ok());
+    (value["phase"] == "admitted").then(|| (word(&value["rtpTimestamp"]), word(&value["generation"])))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

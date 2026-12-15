@@ -202,38 +202,7 @@ impl SessionInput {
         {
             self.release();
         }
-        if self.state.mode == Mode::Game && self.state.captured() && self.hook.is_none() {
-            let setup = (|| -> anyhow::Result<()> {
-                self.hook = Some(KeyboardHook::install(
-                    hwnd,
-                    self.wake.clone(),
-                    self.stop.clone(),
-                    self.link.ready_signal(),
-                )?);
-                let devices = [RAWINPUTDEVICE {
-                    usUsagePage: 1,
-                    usUsage: 2,
-                    dwFlags: RAWINPUTDEVICE_FLAGS(0),
-                    hwndTarget: hwnd,
-                }];
-                unsafe {
-                    RegisterRawInputDevices(
-                        &devices,
-                        std::mem::size_of::<RAWINPUTDEVICE>() as u32,
-                    )?;
-                }
-                self.raw = true;
-                self.clip(hwnd)?;
-                Ok(())
-            })();
-            if let Err(error) = setup {
-                self.error = Some(format!("capture: {error:#}"));
-                self.state.requested = false;
-                self.state.reason = "capture-error";
-                self.release();
-            }
-        }
-        self.keyboard_lock(hwnd);
+        self.capture_game(hwnd);
         if self.hook.as_ref().is_some_and(|h| !h.active()) {
             self.error = self
                 .hook
