@@ -1,9 +1,9 @@
 import 'package:bb_ui/bb_ui.dart';
 import 'package:flutter/widgets.dart' hide Action, Flow;
 
-import '../app_intents.dart';
 import '../app_tokens.dart';
 import '../model/model.dart';
+import 'session_intents.dart';
 
 /// The Shortcuts menu: chords the person cannot type on the remote PC, in the web viewer's order.
 /// Picking one sends it and closes the menu.
