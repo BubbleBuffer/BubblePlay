@@ -13,6 +13,7 @@ use super::{
     mf::output_source_rect,
 };
 use anyhow::{bail, Context, Result};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::{mem::ManuallyDrop, ptr};
 use windows::{
     core::GUID,
@@ -35,6 +36,9 @@ pub const ENV: &str = "BUBBLEPLAY_SOFT_DECODE";
 
 /// CLSID_CMSH264DecoderMFT, the inbox software H.264 decoder.
 const SOFT_H264_DECODER: GUID = GUID::from_u128(0x62ce7e72_4c71_4d20_b15d_452831a87d9d);
+
+/// Test switch: every Nth access unit is refused as if damaged, to force decoder recoveries.
+const DAMAGE_ENV: &str = "BUBBLEPLAY_SOFT_DAMAGE";
 
 pub fn enabled() -> bool {
     std::env::var(ENV).is_ok_and(|value| value == "1")
@@ -229,6 +233,15 @@ impl DecodeBackend for SoftBackend {
             }
             if access_unit.is_empty() {
                 bail!("Empty access unit");
+            }
+            // The count outlives a decoder reset, so recoveries keep coming at the same pace.
+            static SEEN: AtomicU64 = AtomicU64::new(0);
+            let every = std::env::var(DAMAGE_ENV)
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok());
+            let seen = SEEN.fetch_add(1, Ordering::Relaxed) + 1;
+            if every.is_some_and(|n| n > 0 && seen.is_multiple_of(n)) {
+                bail!("test damage: access unit {seen} refused");
             }
             let size: u32 = access_unit.len().try_into().context("AU larger than u32")?;
             let buffer = MFCreateMemoryBuffer(size)?;
