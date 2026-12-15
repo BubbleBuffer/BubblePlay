@@ -122,22 +122,28 @@ class _PairEnterFormState extends State<PairEnterForm> {
         MediaQuery.textScalerOf(context).scale(1) > 1.3;
     final idField = _labelled(
       'PC ID',
-      CodeField(
-        key: const ValueKey('pair.pc-id'),
-        controller: _pcId,
-        groups: pcIdGroups,
-        placeholder: 'XXXX-XXXX-XXXX-XXXX',
-        semanticLabel: 'PC ID',
+      Semantics(
+        identifier: 'pair.pc-id',
+        child: CodeField(
+          key: const ValueKey('pair.pc-id'),
+          controller: _pcId,
+          groups: pcIdGroups,
+          placeholder: 'XXXX-XXXX-XXXX-XXXX',
+          semanticLabel: 'PC ID',
+        ),
       ),
     );
     final codeField = _labelled(
       'One-time code',
-      CodeField(
-        key: const ValueKey('pair.code'),
-        controller: _code,
-        groups: codeGroups,
-        placeholder: 'XXXXX-XXXXX',
-        semanticLabel: 'One-time code',
+      Semantics(
+        identifier: 'pair.code',
+        child: CodeField(
+          key: const ValueKey('pair.code'),
+          controller: _code,
+          groups: codeGroups,
+          placeholder: 'XXXXX-XXXXX',
+          semanticLabel: 'One-time code',
+        ),
       ),
     );
     return Column(
@@ -155,13 +161,16 @@ class _PairEnterFormState extends State<PairEnterForm> {
         Row(
           children: [
             Expanded(
-              child: SettingsField(
-                key: const ValueKey('pair.link'),
-                controller: _link,
-                mono: true,
-                autofocus: true,
-                placeholder: 'Paste the pairing link',
-                onChanged: _linkChanged,
+              child: Semantics(
+                identifier: 'pair.link',
+                child: SettingsField(
+                  key: const ValueKey('pair.link'),
+                  controller: _link,
+                  mono: true,
+                  autofocus: true,
+                  placeholder: 'Paste the pairing link',
+                  onChanged: _linkChanged,
+                ),
               ),
             ),
             const Gap(Space.xs),
@@ -202,13 +211,16 @@ class _PairEnterFormState extends State<PairEnterForm> {
         const Gap(Space.md),
         _labelled(
           'Relay',
-          SettingsField(
-            key: const ValueKey('pair.relay'),
-            controller: _relay,
-            mono: true,
-            placeholder: 'relay.example',
-            onChanged: (_) => setState(() => _relayError = null),
-            onSubmitted: (_) => _submit(),
+          Semantics(
+            identifier: 'pair.relay',
+            child: SettingsField(
+              key: const ValueKey('pair.relay'),
+              controller: _relay,
+              mono: true,
+              placeholder: 'relay.example',
+              onChanged: (_) => setState(() => _relayError = null),
+              onSubmitted: (_) => _submit(),
+            ),
           ),
         ),
         if (_relayError ?? error case final message?) ...[

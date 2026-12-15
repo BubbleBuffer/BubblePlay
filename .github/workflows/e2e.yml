@@ -29,9 +29,6 @@ on:
       suite:
         description: Which suite to run (pairing, session or all)
         default: all
-      kit_run_id:
-        description: Reuse the built relay, host and app of an earlier run of this workflow instead of building (faster for script changes)
-        default: ""
 
 permissions:
   contents: read
@@ -46,9 +43,39 @@ env:
   RUST_TOOLCHAIN: "1.97.1"
 
 jobs:
+  plan:
+    name: Find an earlier build of these sources
+    # The relay, host and app are built once per state of their sources: the artifacts carry the hash of the
+    # sources in their name, and a run that finds them skips the build (a change under e2e/ alone costs no build).
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      hash: ${{ steps.find.outputs.hash }}
+      relay: ${{ steps.find.outputs.relay }}
+      host: ${{ steps.find.outputs.host }}
+      app: ${{ steps.find.outputs.app }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Look for the artifacts
+        id: find
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HASH: ${{ hashFiles('app/**', 'host/**', 'relay-rs/**', 'client-win/**', 'crates/**', 'worker/public/**', '.github/workflows/e2e.yml') }}
+        run: |
+          echo "hash=$HASH" >> "$GITHUB_OUTPUT"
+          for n in relay host app; do
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=e2e-$n-$HASH&per_page=10" \
+              --jq '[.artifacts[] | select(.expired == false)][0].workflow_run.id // empty')
+            echo "$n=$id" >> "$GITHUB_OUTPUT"
+            echo "$n: ${id:-to build}"
+          done
   relay:
     name: Build the relay
-    if: inputs.kit_run_id == ''
+    needs: plan
+    if: needs.plan.outputs.relay == ''
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -75,14 +102,15 @@ jobs:
           Copy-Item worker/public kit-relay/assets -Recurse
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
-          name: e2e-relay
+          name: e2e-relay-${{ needs.plan.outputs.hash }}
           path: kit-relay
           if-no-files-found: error
           retention-days: 7
 
   host:
     name: Build the host
-    if: inputs.kit_run_id == ''
+    needs: plan
+    if: needs.plan.outputs.host == ''
     runs-on: windows-latest
     timeout-minutes: 40
     env:
@@ -115,14 +143,15 @@ jobs:
           Copy-Item host/target/release/bubbleplay-host.exe kit-host/
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
-          name: e2e-host
+          name: e2e-host-${{ needs.plan.outputs.hash }}
           path: kit-host
           if-no-files-found: error
           retention-days: 7
 
   app:
     name: Build the app
-    if: inputs.kit_run_id == ''
+    needs: plan
+    if: needs.plan.outputs.app == ''
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -178,15 +207,15 @@ jobs:
           Copy-Item "$env:RUNNER_TEMP/kit-tools/*" kit-app/tools/
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
-          name: e2e-app
+          name: e2e-app-${{ needs.plan.outputs.hash }}
           path: kit-app
           if-no-files-found: error
           retention-days: 7
 
   run:
     name: Run the end-to-end tests
-    needs: [relay, host, app]
-    # The build jobs are skipped when an earlier run's build is reused.
+    needs: [plan, relay, host, app]
+    # The build jobs are skipped when an earlier build of the same sources is reused.
     if: ${{ !cancelled() && (needs.relay.result == 'success' || needs.relay.result == 'skipped') && (needs.host.result == 'success' || needs.host.result == 'skipped') && (needs.app.result == 'success' || needs.app.result == 'skipped') }}
     runs-on: windows-latest
     timeout-minutes: 30
@@ -197,22 +226,20 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: 22
-      - name: Download the build of this run
-        if: inputs.kit_run_id == ''
-        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
-        with:
-          pattern: e2e-*
-          path: kit
-      - name: Download the build of an earlier run
-        if: inputs.kit_run_id != ''
+      - name: Download the build (this run's, or an earlier run's of the same sources)
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.kit_run_id }}
+          HASH: ${{ needs.plan.outputs.hash }}
+          RELAY_RUN: ${{ needs.plan.outputs.relay }}
+          HOST_RUN: ${{ needs.plan.outputs.host }}
+          APP_RUN: ${{ needs.plan.outputs.app }}
         run: |
-          foreach ($n in 'e2e-relay', 'e2e-host', 'e2e-app') {
-            gh run download $env:RUN_ID --repo $env:GITHUB_REPOSITORY --name $n --dir "kit/$n"
-            if ($LASTEXITCODE -ne 0) { throw "download of $n failed" }
+          $runs = @{ relay = $env:RELAY_RUN; host = $env:HOST_RUN; app = $env:APP_RUN }
+          foreach ($n in 'relay', 'host', 'app') {
+            $id = if ($runs[$n]) { $runs[$n] } else { $env:GITHUB_RUN_ID }
+            gh run download $id --repo $env:GITHUB_REPOSITORY --name "e2e-$n-$env:HASH" --dir "kit/e2e-$n"
+            if ($LASTEXITCODE -ne 0) { throw "download of e2e-$n from run $id failed" }
           }
       - name: Run
         shell: pwsh

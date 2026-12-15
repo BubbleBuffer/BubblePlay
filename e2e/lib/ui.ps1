@@ -40,16 +40,42 @@ function Tap-LabelLike([string]$Pattern) {
   $null = Invoke-Bb @('tap', "$($n.Id)")
 }
 
-# The text fields of the Add a PC form, in screen order. They carry no identifier, so they are told apart by position
-# (a bb-ui field note: text fields publish no identifier).
-$script:PairFields = @{ Link = 0; PcId = 1; Code = 2; Relay = 3 }
-function Set-PairField([string]$Field, [string]$Text) {
-  $fields = @(Get-BbNodes | Where-Object { $_.Role -eq 'textfield' })
-  if ($fields.Count -lt 4) { throw "the pairing form shows $($fields.Count) text fields, expected 4" }
-  $n = $fields[$script:PairFields[$Field]]
-  $null = Invoke-Bb @('tap', "$($n.Id)")
-  $null = Invoke-Bb @('type', $Text, '--replace')
-  # A pasted link is read into the other fields and the form says so; the field's own value may be cut short.
-  $shown = if ($Field -eq 'Link') { 'Link read' } else { $Text }
-  $null = Wait-Until { Test-BbContains $shown } 10 "the $Field field shows its text"
+# The text fields of the Add a PC form: by their identifier, else by the label the screen gives them.
+$script:PairFields = @{
+  Link  = @{ Id = 'pair.link'; Label = 'Paste the pairing link' }
+  PcId  = @{ Id = 'pair.pc-id'; Label = 'PC ID' }
+  Code  = @{ Id = 'pair.code'; Label = 'One-time code' }
+  Relay = @{ Id = 'pair.relay'; Label = 'relay.example' }
 }
+function Get-PairField([string]$Field) {
+  $f = $script:PairFields[$Field]
+  $nodes = @(Get-BbNodes | Where-Object { $_.Role -eq 'textfield' })
+  $n = $nodes | Where-Object { $_.Ident -eq $f.Id } | Select-Object -First 1
+  if (-not $n) { $n = $nodes | Where-Object { $_.Label -eq $f.Label } | Select-Object -First 1 }
+  if (-not $n) { throw "the pairing form has no '$($f.Id)' field" }
+  $n
+}
+function Set-PairField([string]$Field, [string]$Text) {
+  $null = Invoke-Bb @('tap', "$((Get-PairField $Field).Id)")
+  $null = Invoke-Bb @('type', $Text, '--replace')
+  $null = Wait-Until { Test-BbContains $Text } 10 "the $Field field shows its text"
+}
+
+# The owner's way: the link is on the clipboard (Copy link on the PC), the link field is focused and the user pastes.
+# Tries the Paste button, then Ctrl+V in the field, and says which one worked.
+function Invoke-PasteLink {
+  $null = Invoke-Bb @('tap', "$((Get-PairField 'Link').Id)")
+  $btn = Find-BbNode -Ident 'pair.paste' | Select-Object -First 1
+  if ($btn -and $btn.Rest -notmatch 'disabled') {
+    $null = Invoke-Bb @('tap', '#pair.paste'); $route = 'the Paste button'
+  } else {
+    $null = Invoke-Bb @('key', 'ctrl+v'); $route = 'Ctrl+V (the Paste button was disabled)'
+  }
+  Write-Info "pasted the link with $route"
+  $null = Wait-Until { Test-BbContains 'Link read' } 10 'the form reads the pasted link'
+  $route
+}
+
+# The PC ID as the screens show it (four groups of four) and a check that the tree shows an ID in either spelling.
+function Format-PcId([string]$Id) { $d = $Id -replace '-', ''; if ($d.Length -eq 16) { ($d -split '(.{4})' | Where-Object { $_ }) -join '-' } else { $Id } }
+function Test-ShowsId([string]$Id) { (Invoke-Bb @('tree')).Text.Replace('-', '').Contains($Id.Replace('-', '')) }
