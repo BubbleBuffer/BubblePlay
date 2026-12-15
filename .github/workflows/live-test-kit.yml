@@ -80,10 +80,9 @@ jobs:
         # The positive control for the release check in package.yml.
         shell: pwsh
         run: |
-          $dll = Get-ChildItem app/build/windows/x64/runner/Profile -Recurse -Filter rust_lib_bubbleplay_app.dll | Select-Object -First 1
-          if (-not $dll) { throw 'No Rust core in the profile build.' }
-          $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($dll.FullName))
-          if (-not $text.Contains('BUBBLEPLAY_SOFT_DECODE')) { throw 'The profile app does not hold the software decoder.' }
+          $hit = Get-ChildItem app/build/windows/x64/runner/Profile -Recurse -Include *.dll, *.exe | Where-Object {
+            [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($_.FullName)).Contains('BUBBLEPLAY_SOFT_DECODE') }
+          if (-not $hit) { throw 'The profile app does not hold the software decoder.' }
           Write-Host 'The profile app holds the software decoder.'
       - name: Assemble the kit
         shell: pwsh

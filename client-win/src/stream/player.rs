@@ -123,7 +123,7 @@ pub fn create_device() -> Result<ID3D11Device> {
     }
 }
 
-pub(super) fn create_device_on(driver: D3D_DRIVER_TYPE) -> Result<ID3D11Device> {
+fn create_device_on(driver: D3D_DRIVER_TYPE) -> Result<ID3D11Device> {
     let mut device = None;
     let mut context = None;
     unsafe {
