@@ -1,6 +1,8 @@
 import 'package:bb_ui/bb_ui.dart';
 import 'package:flutter/widgets.dart' hide Action, Flow;
 
+import '../model/model.dart' show Shortcut;
+
 /// Opens or closes the strip of session controls.
 class ToggleStripIntent extends Intent {
   const ToggleStripIntent();
@@ -39,4 +41,19 @@ class OpenSessionSettingsIntent extends Intent {
 /// Shows or hides the stream metrics.
 class ToggleDiagnosticsIntent extends Intent {
   const ToggleDiagnosticsIntent();
+}
+
+/// Opens the Shortcuts menu.
+class OpenShortcutsIntent extends Intent {
+  const OpenShortcutsIntent();
+}
+
+/// Sends one chord of the Shortcuts menu and closes the menu.
+class SendShortcutIntent extends ValueIntent {
+  const SendShortcutIntent(this.shortcut);
+
+  final Shortcut shortcut;
+
+  @override
+  List<Object?> get props => [shortcut.wire];
 }

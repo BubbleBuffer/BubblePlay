@@ -13,6 +13,7 @@ import '../session/chrome_regions.dart';
 import '../session/connection_status.dart';
 import '../session/session_intents.dart';
 import '../session/session_settings.dart';
+import '../session/shortcuts_menu.dart';
 import '../session/stream_channel.dart';
 import 'monitor_preview_overlay.dart';
 import 'stream_video.dart';
@@ -172,6 +173,13 @@ class _SessionScreenState extends State<SessionScreen> {
           (intent, context) => _pickDisplay(),
           enabled: (intent) => _session.monitors.length > 1,
         ),
+        OpenShortcutsIntent: IntentAction<OpenShortcutsIntent>(
+          (intent, context) => unawaited(openShortcuts(context)),
+        ),
+        SendShortcutIntent: IntentAction<SendShortcutIntent>((intent, context) {
+          Navigator.of(context).pop();
+          _act(SendShortcut(intent.shortcut));
+        }),
         ToggleAudioIntent: IntentAction<ToggleAudioIntent>(
           (intent, context) => _act(SetAudio(!_session.audio)),
           enabled: (intent) => _session.audioControlsAvailable,
@@ -319,6 +327,13 @@ class _SessionScreenState extends State<SessionScreen> {
               selected: _session.mode == StreamMode.game,
               intent: ActIntent(SetMode(next)),
             ),
+            if (AppScope.of(context).isWindows)
+              const EdgeStripButton(
+                icon: Ico.keyboard,
+                label: 'Shortcuts',
+                menu: true,
+                intent: OpenShortcutsIntent(),
+              ),
           ],
         ),
         if (_session.audioControlsAvailable)
@@ -336,7 +351,7 @@ class _SessionScreenState extends State<SessionScreen> {
             intent: const ToggleFullscreenIntent(),
           ),
         const EdgeStripButton(
-          icon: Ico.settings,
+          icon: Ico.slidersHorizontal,
           label: 'Settings',
           intent: OpenSessionSettingsIntent(),
         ),

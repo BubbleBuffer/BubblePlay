@@ -18,6 +18,7 @@ pub(crate) mod phase2;
 mod previews;
 mod protocol;
 mod session;
+mod shortcut;
 mod stats;
 mod tls;
 pub(crate) mod webrtc;

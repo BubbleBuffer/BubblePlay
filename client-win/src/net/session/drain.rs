@@ -13,7 +13,8 @@ impl Session {
         let sent = outbound.mode.is_some()
             || outbound.pick.is_some()
             || live.quality.is_some()
-            || live.follow.is_some();
+            || live.follow.is_some()
+            || !live.shortcuts.is_empty();
         if let Some(mode) = outbound.mode {
             // As `releaseInput` before `sendStreamMode("user-mode")`: held keys and buttons go first.
             if let Some(input) = self.config.input.clone() {
@@ -55,6 +56,23 @@ impl Session {
                 .send(follow_message(&link.epoch.wire, follow))
                 .await?;
         }
+        self.send_shortcuts(&live.shortcuts);
         Ok(sent)
+    }
+
+    /// The Shortcuts menu's chords, as ordinary key packets on the input lane. Nothing is sent
+    /// while input is not ready, as on the web.
+    fn send_shortcuts(&self, shortcuts: &[crate::model::Shortcut]) {
+        let Some(input) = self.config.input.as_ref() else {
+            return;
+        };
+        for shortcut in shortcuts {
+            let scancode = input.snapshot().scancode;
+            for packet in shortcut.packets(scancode) {
+                if !input.send(self.local_epoch, packet) {
+                    break;
+                }
+            }
+        }
     }
 }

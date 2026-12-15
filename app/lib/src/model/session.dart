@@ -210,6 +210,37 @@ enum ScrollSpeed {
   String toJson() => wire;
 }
 
+/// A chord of the Shortcuts menu, in the web viewer's order.
+enum Shortcut {
+  closeTab('CloseTab', 'Close tab', 'Ctrl+W'),
+  newTab('NewTab', 'New tab', 'Ctrl+T'),
+  newWindow('NewWindow', 'New window', 'Ctrl+N'),
+  reopenTab('ReopenTab', 'Reopen closed tab', 'Ctrl+Shift+T'),
+  switchWindow('SwitchWindow', 'Switch window', 'Alt+Tab'),
+  closeWindow('CloseWindow', 'Close window', 'Alt+F4'),
+  startMenu('StartMenu', 'Start menu', 'Win'),
+  showDesktop('ShowDesktop', 'Show desktop', 'Win+D'),
+  taskManager('TaskManager', 'Task Manager', 'Ctrl+Shift+Esc');
+
+  const Shortcut(this.wire, this.label, this.chord);
+
+  /// The name serde writes.
+  final String wire;
+
+  /// What the person reads, and the keys it sends.
+  final String label;
+  final String chord;
+
+  static Shortcut fromJson(Object? json) {
+    for (final value in values) {
+      if (value.wire == json) return value;
+    }
+    throw FormatException('Unknown Shortcut: $json');
+  }
+
+  String toJson() => wire;
+}
+
 /// What the viewer keeps between sessions (the web viewer's saved settings).
 class ViewerSettings {
   const ViewerSettings({

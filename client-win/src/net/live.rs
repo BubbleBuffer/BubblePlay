@@ -8,7 +8,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde_json::{json, Value};
 
-use crate::model::{Quality, ViewerSettings};
+use crate::input::prefs::InputPrefs;
+use crate::model::{Quality, Shortcut, ViewerSettings};
 
 use super::config::Codec;
 use super::protocol::V4_VERSION;
@@ -24,6 +25,8 @@ struct State {
     follow_capable: bool,
     /// The host's own `follow` flag from its last `monitor-list`.
     host_follow: Option<bool>,
+    /// Shortcuts waiting to be sent as key packets.
+    shortcuts: Vec<Shortcut>,
 }
 
 /// What the net thread writes next.
@@ -31,11 +34,13 @@ struct State {
 pub(crate) struct LiveOutbound {
     pub(crate) quality: Option<Quality>,
     pub(crate) follow: Option<bool>,
+    pub(crate) shortcuts: Vec<Shortcut>,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct LiveControls {
     inner: Arc<Mutex<State>>,
+    prefs: InputPrefs,
 }
 
 impl LiveControls {
@@ -50,6 +55,13 @@ impl LiveControls {
         let mut state = self.state();
         state.quality = settings.quality;
         state.follow = settings.follow_window;
+        self.prefs.set_scroll(settings.scroll_speed.factor());
+        self.prefs.set_keyboard_lock(settings.keyboard_lock);
+    }
+
+    /// What the input capture reads while it runs.
+    pub fn prefs(&self) -> InputPrefs {
+        self.prefs.clone()
     }
 
     pub fn quality(&self) -> Quality {
@@ -70,6 +82,11 @@ impl LiveControls {
         state.quality = quality;
         state.quality_queued = true;
         true
+    }
+
+    /// Queue a chord from the Shortcuts menu.
+    pub fn send_shortcut(&self, shortcut: Shortcut) {
+        self.state().shortcuts.push(shortcut);
     }
 
     /// Whether the host offers Follow active window.
@@ -118,6 +135,7 @@ impl LiveControls {
         state.host_follow = None;
         state.follow_queued = false;
         state.quality_queued = false;
+        state.shortcuts.clear();
     }
 
     pub(crate) fn take(&self) -> LiveOutbound {
@@ -125,6 +143,7 @@ impl LiveControls {
         LiveOutbound {
             quality: std::mem::take(&mut state.quality_queued).then_some(state.quality),
             follow: std::mem::take(&mut state.follow_queued).then_some(state.follow),
+            shortcuts: std::mem::take(&mut state.shortcuts),
         }
     }
 }

@@ -354,11 +354,11 @@ fn run_windowed(options: DevOptions) -> Result<()> {
                 let wake = wake.clone();
                 move || wake.wake()
             }),
+            controls.live().prefs(),
         ),
     );
     shell.set_input_capture(Box::new(input_capture));
-    // The viewed PC's saved default is handed to the network here, before
-    // `net::run` below starts. The replay has no saved PC, so it has no default.
+    // The viewed PC's saved default goes to the network before `net::run`; the replay has none.
     let viewed = RemotePc {
         id: "dev-replay".into(),
         name: "Local replay".into(),

@@ -49,6 +49,9 @@
     }
   },
   "roll_back_host": "RollBackHost",
+  "send_shortcut": {
+    "SendShortcut": "TaskManager"
+  },
   "set_audio": {
     "SetAudio": true
   },

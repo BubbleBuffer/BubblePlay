@@ -128,6 +128,18 @@ pub fn act(handles: &SessionHandles, stop: &AtomicBool, action: Action) -> bool 
             handles.controls.pick_monitor(&entry.selector);
             true
         }
+        Action::SetScrollSpeed(speed) => {
+            handles.controls.live().prefs().set_scroll(speed.factor());
+            true
+        }
+        Action::SetKeyboardLock(on) => {
+            handles.controls.live().prefs().set_keyboard_lock(on);
+            true
+        }
+        Action::SendShortcut(shortcut) => {
+            handles.controls.live().send_shortcut(shortcut);
+            true
+        }
         Action::SetQuality(quality) => handles.controls.live().set_quality(quality),
         Action::SetFollowWindow(on) => {
             let live = handles.controls.live();

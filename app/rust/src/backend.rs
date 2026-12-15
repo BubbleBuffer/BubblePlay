@@ -308,6 +308,9 @@ impl AppBackend {
             Action::SetAudio(audio) => {
                 stream_host::act(Action::SetAudio(audio));
             }
+            Action::SendShortcut(shortcut) => {
+                stream_host::act(Action::SendShortcut(shortcut));
+            }
             Action::SetMonitor(index) => {
                 stream_host::act(Action::SetMonitor(index));
             }

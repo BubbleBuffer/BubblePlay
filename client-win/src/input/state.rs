@@ -30,6 +30,8 @@ pub struct CaptureSnapshot {
     pub epoch: u64,
     pub reason: String,
     pub error: Option<String>,
+    /// How many times Ctrl+Alt+Shift+M was pressed on this capture.
+    pub mode_toggles: u32,
 }
 #[derive(Clone)]
 pub struct CaptureStatus(Arc<Mutex<CaptureSnapshot>>);
@@ -51,6 +53,7 @@ pub struct CaptureState {
     pub active: bool,
     pub epoch: u64,
     pub reason: &'static str,
+    pub mode_toggles: u32,
 }
 impl CaptureState {
     pub fn new(mode: Mode) -> Self {
@@ -64,6 +67,7 @@ impl CaptureState {
             active: true,
             epoch: 0,
             reason: "starting",
+            mode_toggles: 0,
         }
     }
     pub fn eligible(&self) -> bool {
@@ -95,6 +99,7 @@ impl CaptureState {
             epoch: self.epoch,
             reason: self.reason.into(),
             error,
+            mode_toggles: self.mode_toggles,
         }
     }
     pub fn status(&self) -> CaptureStatus {

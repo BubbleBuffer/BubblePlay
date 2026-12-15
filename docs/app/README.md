@@ -84,18 +84,18 @@ The session screen mirrors the web viewer's strip (`worker/public/index.html`, `
 | Secure desktop badge and notice | Working: `desktop-state.desktop` reaches the notice (`net/endpoint.rs`); the kind (UAC, lock) and `secureCapabilities` are not read, so the notice has one text and there is no Deny prompt |
 | Admin required / unavailable | Working: `input-status.reason` reaches the notice; not yet seen against a real host |
 | Monitors | Working; a refresh rate is shown only when the host sends one (it does not today); with one monitor the control is inert, as on the web |
-| Pointer mode | Working in the strip (Work/Game); the Settings panel does not repeat it; Ctrl+Alt+Shift+M is not handled |
+| Pointer mode | Working in the strip (Work/Game); the Settings panel does not repeat it (the kit's control inventory rejects a second control for the same action). Ctrl+Alt+Shift+M switches Work and Game from the keyboard (hook and `RegisterHotKey`, `input/hotkeys.rs`, `chords.rs`), releasing held input first |
 | Sound | Working: a local mute (`control.rs`, `SetAudio`) |
 | Diagnostics | Working through Settings; no bitrate is shown because the host sends none and the client samples none |
 | Leave (Settings, Browser access) | Native Leave button in the strip |
 | Fullscreen | Working on Windows: a borderless window over its monitor, restored on the second tap and on leaving (`stream_plugin.cc`); not shown on Android |
 | Zoom reset | Absent: the native view has no zoom |
-| Shortcuts (key chords) | Absent: Dart has no way to inject a chord (`bp_stream_key` does nothing on Windows) |
+| Shortcuts (key chords) | Working on Windows: the strip's Shortcuts menu lists the web's nine desktop chords and `Action::SendShortcut` writes them as ordinary scan-code key packets (VK packets for a legacy host), presses in order, releases in reverse, only while input is ready (`net/shortcut.rs`, `net/session/drain.rs`) |
 | Quality | Working on Windows: Settings, Stream, Quality (Auto, High, Balanced, Data Saver) sends the web's `media-control` `quality` message on a registered signaling socket, and the start message carries it (`net/live.rs`, `net/session/drain.rs`); saved in `viewer/settings.json`; not offered on Android |
 | Follow active window | Working on Windows when the host advertises `followWindow` in `host-capabilities`: a switch under the monitor list, `media-control` `follow`, resent on every connect, the host's `monitor-list.follow` read back (`net/live.rs`) |
 | Default monitor | Working on Windows: Settings, Display, Default monitor for new sessions ("Host's choice" or a monitor from the current list), applied once on the first monitor list of a connection like the web; replaces the old per-PC default, which a pick in the session no longer changes |
 | Files, Copy remote clipboard, Auto copy | Absent: the native client has no file transfer or host clipboard support |
-| Keyboard lock, Scroll speed | Absent: no settings storage or native support yet |
+| Keyboard lock, Scroll speed | Working on Windows: Settings, Input. Scroll speed multiplies the wheel distance with the fraction carried (`input/prefs.rs`). Keyboard lock puts the keyboard hook on in Work mode while the video has focus and the window fills its monitor, so Win and Alt+Tab go to the PC (`input/keyboard_lock.rs`); not seen on a real desktop |
 | Device key, Browser access, Report a problem, About, Copy report | Absent from the session settings; the app's own Settings screen holds the device key |
 | Touch-only controls (keyboard, Keys, Arrows, More) | Out of scope on Windows |
 

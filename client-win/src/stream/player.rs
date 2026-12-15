@@ -277,10 +277,8 @@ impl StreamSession {
             live_input::session_input_factory(
                 input_link.clone(),
                 stop.clone(),
-                Arc::new({
-                    let on_change = on_change.clone();
-                    move || on_change()
-                }),
+                on_change.clone(),
+                controls.live().prefs(),
             ),
         );
         let handles = SessionHandles {

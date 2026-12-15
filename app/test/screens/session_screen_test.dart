@@ -180,6 +180,25 @@ void main() {
     });
   });
 
+  group('the shortcuts menu', () {
+    testWidgets('lists the web chords, sends the picked one and closes', (tester) async {
+      final app = await openStrip(tester, contractState('session'));
+      await tester.tap(inStrip('Shortcuts'));
+      await tester.pumpAndSettle();
+      expect(find.text('Reopen closed tab'), findsOneWidget);
+      expect(find.text('Ctrl+Shift+Esc'), findsOneWidget);
+      await tester.tap(find.text('Task Manager'));
+      await tester.pumpAndSettle();
+      expect(app.actions.single, {'SendShortcut': 'TaskManager'});
+      expect(find.text('Task Manager'), findsNothing);
+    });
+
+    testWidgets('a phone has no Shortcuts button', (tester) async {
+      await openStrip(tester, contractState('session'), screen: Screen.phone, windows: false);
+      expect(inStrip('Shortcuts'), findsNothing);
+    });
+  });
+
   group('the settings', () {
     /// Opens Settings from the open strip and shows the stream metrics.
     Future<void> showMetrics(WidgetTester tester, Object? state) async {

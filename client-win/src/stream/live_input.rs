@@ -26,7 +26,7 @@ use std::sync::{atomic::AtomicBool, Arc, Mutex, MutexGuard};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 
 use crate::{
-    input::{Mode, SessionInput},
+    input::{prefs::InputPrefs, Mode, SessionInput},
     model::StreamMode,
     net::{InputLink, ModeOutcome, SessionControls},
     surface::{InputCapture, Rect},
@@ -51,6 +51,8 @@ pub struct LiveInput {
     released: Box<dyn Fn() -> bool>,
     /// Where the app's chrome sits over the video; every new capture gets it.
     chrome: Vec<Rect>,
+    /// Mode-chord presses of the installed capture already answered.
+    toggles_seen: u32,
 }
 
 /// The latest mode request. Each accepted request gets a new `seq`.
@@ -130,6 +132,7 @@ impl LiveInput {
             current: Some(capture),
             seen_seq: 0,
             chrome: Vec::new(),
+            toggles_seen: 0,
             control: control.clone(),
             released: Box::new({
                 let control = control.clone();
@@ -173,7 +176,26 @@ impl LiveInput {
         let (mut capture, status) = (self.make)(target.mode);
         capture.set_chrome(&self.chrome);
         self.current = Some(capture);
+        self.toggles_seen = 0;
         *lock(&self.control.status) = status;
+    }
+
+    /// Ctrl+Alt+Shift+M on the installed capture asks for the other pointer mode, as in the
+    /// browser.
+    fn answer_mode_chord(&mut self) {
+        let Some(status) = self.control.status() else {
+            return;
+        };
+        let toggles = status.snapshot().mode_toggles;
+        if toggles == self.toggles_seen {
+            return;
+        }
+        self.toggles_seen = toggles;
+        let other = match lock(&self.control.target).mode {
+            Mode::Work => Mode::Game,
+            Mode::Game => Mode::Work,
+        };
+        self.control.set_mode(other);
     }
 }
 
@@ -202,6 +224,7 @@ impl InputCapture for LiveInput {
     }
 
     fn on_frame(&mut self, hwnd: HWND, video_px: Option<Rect>) {
+        self.answer_mode_chord();
         self.advance();
         if let Some(capture) = self.current.as_mut() {
             capture.on_frame(hwnd, video_px);
@@ -215,12 +238,14 @@ pub fn session_input_factory(
     link: InputLink,
     stop: Arc<AtomicBool>,
     wake: Arc<dyn Fn() + Send + Sync>,
+    prefs: InputPrefs,
 ) -> CaptureFactory {
     Box::new(move |mode: Mode| {
         // SessionInput's private allocator starts at zero. Release-all does
         // not reset the host watermark, so preserve the per-epoch wire space.
         link.restart_producer();
-        let input = SessionInput::new(mode, link.capture_view(), stop.clone(), wake.clone());
+        let input = SessionInput::new(mode, link.capture_view(), stop.clone(), wake.clone())
+            .with_prefs(prefs.clone());
         let status = input.status();
         (Box::new(input) as Box<dyn InputCapture>, Some(status))
     })

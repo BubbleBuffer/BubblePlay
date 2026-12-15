@@ -517,6 +517,7 @@ fn actions() -> BTreeMap<&'static str, Action> {
     put("set_default_monitor", Action::SetDefaultMonitor(Some("DISPLAY2".into())));
     put("set_follow_window", Action::SetFollowWindow(true));
     put("set_audio", Action::SetAudio(true));
+    put("send_shortcut", Action::SendShortcut(Shortcut::TaskManager));
     put("disconnect", Action::Disconnect);
     map
 }

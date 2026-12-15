@@ -15,6 +15,8 @@ Action settingAction(JsonVariant variant) {
       return SetDefaultMonitor(jsonStringOrNull(variant.value));
     case 'SetFollowWindow':
       return SetFollowWindow(jsonBool(variant.value));
+    case 'SendShortcut':
+      return SendShortcut(Shortcut.fromJson(variant.value));
   }
   throw FormatException('Unknown Action variant: ${variant.name}');
 }
@@ -77,4 +79,14 @@ class SetFollowWindow extends Action {
 
   @override
   Object? toJson() => <String, Object?>{'SetFollowWindow': on};
+}
+
+/// Send a chord from the Shortcuts menu to the PC.
+class SendShortcut extends Action {
+  const SendShortcut(this.shortcut);
+
+  final Shortcut shortcut;
+
+  @override
+  Object? toJson() => <String, Object?>{'SendShortcut': shortcut.toJson()};
 }

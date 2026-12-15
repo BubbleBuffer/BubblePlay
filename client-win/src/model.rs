@@ -37,10 +37,19 @@
 
 use serde::{Deserialize, Serialize};
 
+#[path = "model/monitor.rs"]
 mod monitor;
+#[path = "model/session_parts.rs"]
+mod session_parts;
+#[path = "model/settings.rs"]
+mod settings;
+#[path = "model/shortcut.rs"]
+mod shortcut;
 
-pub use crate::store::viewer_settings::{Quality, ScrollSpeed, ViewerSettings};
 pub use monitor::Monitor;
+pub use session_parts::{Link, SessionNotice, Stats};
+pub use settings::{Quality, ScrollSpeed, ViewerSettings};
+pub use shortcut::Shortcut;
 
 /// What the UI talks to. The mock implements it; so will the real client.
 pub trait Backend {
@@ -428,40 +437,6 @@ pub struct Session {
     pub stats: Stats,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Link {
-    #[default]
-    Live,
-    Reconnecting {
-        attempt: u32,
-        secs: u32,
-    },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SessionNotice {
-    /// Input to an elevated window is blocked until Admin mode is on.
-    AdminRequired,
-    /// UAC prompt or sign-in screen on the PC.
-    SecureDesktop,
-    /// The PC's Admin mode helper is not answering.
-    AdminUnavailable,
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct Stats {
-    pub resolution: String,
-    pub fps: f32,
-    pub bitrate_mbps: f32,
-    pub rtt_ms: u32,
-    pub decode_ms: f32,
-    pub dropped: u32,
-    pub transport: String,
-    pub codec: String,
-    /// Recent frame times in ms, oldest first, for the sparkline.
-    pub frame_ms: Vec<f32>,
-}
-
 // -------------------------------------------------------------- actions
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -541,6 +516,8 @@ pub enum Action {
     SetScrollSpeed(ScrollSpeed),
     SetDefaultMonitor(Option<String>),
     SetFollowWindow(bool),
+    /// A chord from the Shortcuts menu, sent to the PC as key presses.
+    SendShortcut(Shortcut),
     SetAudio(bool),
     Disconnect,
 }
