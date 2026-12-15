@@ -15,6 +15,8 @@ pub struct CursorFeed {
     /// `SHOWN`, x and y of the newest sample (Q16 over the desktop).
     latest: AtomicU64,
     wanted: AtomicBool,
+    /// A mouse button is down: the view stands still, so the release lands where the press did.
+    held: AtomicBool,
     /// A wake went out and [`Self::take`] has not read since.
     pending: AtomicBool,
     hook: Mutex<Option<Hook>>,
@@ -24,6 +26,20 @@ impl CursorFeed {
     /// The function woken when a new position is waiting. It may run on any thread.
     pub fn set_hook(&self, hook: Hook) {
         *self.hook.lock().unwrap_or_else(|e| e.into_inner()) = Some(hook);
+    }
+
+    /// A mouse button went down or came up. While one is down no wake goes out; the newest
+    /// position is kept and wakes the shell once on release.
+    pub fn hold(&self, on: bool) {
+        if self.held.swap(on, Ordering::AcqRel) == on || on {
+            return;
+        }
+        if self.wanted.load(Ordering::Acquire) && !self.pending.swap(true, Ordering::AcqRel) {
+            let hook = self.hook.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
     }
 
     /// Whether the shell wants wakes at all.
@@ -40,6 +56,7 @@ impl CursorFeed {
         let value = (u64::from(x) << 16) | u64::from(y) | if shown { SHOWN } else { 0 };
         if self.latest.swap(value, Ordering::AcqRel) == value
             || !self.wanted.load(Ordering::Acquire)
+            || self.held.load(Ordering::Acquire)
             || self.pending.swap(true, Ordering::AcqRel)
         {
             return;
@@ -90,6 +107,24 @@ mod tests {
         assert_eq!(feed.take(), Some((20000.0 / 65535.0, 100.0 / 65535.0)));
         feed.publish(65535, 0, true);
         assert_eq!(wakes.load(Ordering::SeqCst), 2, "reading re-arms the wake");
+    }
+
+    #[test]
+    fn a_held_button_keeps_the_view_still_until_release() {
+        let feed = CursorFeed::default();
+        let wakes = counted(&feed);
+        feed.want(true);
+        feed.hold(true);
+        feed.publish(100, 100, true);
+        feed.publish(200, 100, true);
+        assert_eq!(
+            wakes.load(Ordering::SeqCst),
+            0,
+            "no wake while a button is down"
+        );
+        feed.hold(false);
+        assert_eq!(wakes.load(Ordering::SeqCst), 1, "one wake on release");
+        assert_eq!(feed.take(), Some((200.0 / 65535.0, 100.0 / 65535.0)));
     }
 
     #[test]
