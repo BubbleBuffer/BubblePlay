@@ -143,7 +143,7 @@ impl Ui {
     }
 
     /// Face, border, text and accent colours of a button, as `COLORREF`s.
-    fn button_colours(&self, pressed: bool) -> (COLORREF, COLORREF, COLORREF, COLORREF) {
+    unsafe fn button_colours(&self, pressed: bool) -> (COLORREF, COLORREF, COLORREF, COLORREF) {
         let high = self.high_contrast.get();
         if high {
             (
