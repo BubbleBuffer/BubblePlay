@@ -11,8 +11,6 @@ use super::SessionInput;
 /// also paste its own clipboard.
 pub type PasteTake = Arc<dyn Fn() -> bool + Send + Sync>;
 
-const CTRL: u8 = 1;
-const OTHER: u8 = 2;
 const V: u16 = 0x56;
 
 #[derive(Default)]
