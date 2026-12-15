@@ -109,39 +109,42 @@ impl DropStream<'_> {
     }
 }
 
-/// The views of this host run (media generation, viewport revision, monitor region) that held, the
-/// last `VIEW_LOG_LEN` of them. A drop's point names the view the user saw; the host accepts it
-/// while that view is in the log and the monitor is still the one it showed, and maps the point
-/// as the point says (a fixed place on that monitor), whatever view holds now. There is no age
-/// limit: hashing a large file takes minutes, and the number covers a long pan.
-pub struct ViewLog<R>(std::collections::VecDeque<(u32, u32, R)>);
+/// The monitor regions this host run has shown, each with the range of media generations it was
+/// shown for. A drop's point names the view the user saw; the host accepts it while that
+/// generation was shown on the monitor now, and maps the point as the point says (a fixed place
+/// on that monitor), whatever view holds now. The view's crop does not matter, so panning adds
+/// nothing: the log grows only when the monitor changes, never forgets within a session and has no
+/// age limit, however long a large file takes to hash.
+pub struct ViewLog<R>(Vec<(R, u32, u32)>);
 
-const VIEW_LOG_LEN: usize = 512;
+/// Monitor changes remembered; the oldest go first.
+const VIEW_LOG_LEN: usize = 64;
 
 impl<R> Default for ViewLog<R> {
     fn default() -> Self {
-        Self(std::collections::VecDeque::new())
+        Self(Vec::new())
     }
 }
 
 impl<R: Copy + PartialEq> ViewLog<R> {
-    pub fn record(&mut self, generation: u32, revision: u32, region: R) {
-        if self
-            .0
-            .back()
-            .is_none_or(|&(g, r, _)| (g, r) != (generation, revision))
-        {
-            self.0.push_back((generation, revision, region));
-            if self.0.len() > VIEW_LOG_LEN {
-                self.0.pop_front();
+    pub fn record(&mut self, generation: u32, region: R) {
+        match self.0.last_mut() {
+            Some((shown, first, last)) if *shown == region && generation >= *first => {
+                *last = (*last).max(generation);
+            }
+            _ => {
+                self.0.push((region, generation, generation));
+                if self.0.len() > VIEW_LOG_LEN {
+                    self.0.remove(0);
+                }
             }
         }
     }
 
-    /// Whether `point`'s view is in the log and was on `region`, the monitor now.
+    /// Whether `point`'s generation was shown on `region`, the monitor now.
     pub fn knows(&self, point: DropPoint, region: R) -> bool {
-        self.0.iter().any(|&(g, r, shown)| {
-            (g, r) == (point.generation, point.viewport_revision) && shown == region
+        self.0.iter().any(|&(shown, first, last)| {
+            shown == region && (first..=last).contains(&point.generation)
         })
     }
 }
@@ -246,25 +249,27 @@ mod tests {
     }
 
     #[test]
-    fn a_point_is_accepted_in_any_view_the_monitor_still_shows_and_refused_otherwise() {
+    fn a_point_is_accepted_for_any_generation_the_monitor_showed_and_refused_otherwise() {
         let mut log = ViewLog::default();
-        log.record(7, 5, "left");
-        log.record(7, 5, "left");
-        log.record(9, 8, "left");
-        log.record(10, 9, "right");
-        // The view the user saw, though two later ones hold now: accepted.
-        assert!(log.knows(point(7, 5), "left"));
-        assert!(log.knows(point(9, 8), "left"));
-        // Never held, another generation, or another monitor than it showed: refused.
-        assert!(!log.knows(point(7, 6), "left"));
-        assert!(!log.knows(point(8, 5), "left"));
-        assert!(!log.knows(point(9, 8), "right"));
-        // A long pan does not push a recent view out; only a very long one the oldest.
-        for step in 0..VIEW_LOG_LEN as u32 {
-            log.record(100 + step, 0, "left");
+        for generation in 7..=9 {
+            log.record(generation, "left");
         }
-        assert!(!log.knows(point(7, 5), "left"));
-        assert!(log.knows(point(100, 0), "left"));
+        log.record(10, "right");
+        log.record(12, "left");
+        // A view the user saw, though later ones hold now: accepted.
+        assert!(log.knows(point(7, 5), "left"));
+        assert!(log.knows(point(9, 0), "left"));
+        assert!(log.knows(point(10, 0), "right"));
+        // Never shown, or on another monitor than it showed: refused.
+        assert!(!log.knows(point(6, 5), "left"));
+        assert!(!log.knows(point(9, 8), "right"));
+        assert!(!log.knows(point(10, 0), "left"));
+        // Panning for a very long time adds nothing and forgets nothing.
+        for generation in 13..100_000 {
+            log.record(generation, "left");
+        }
+        assert!(log.knows(point(7, 5), "left"));
+        assert!(log.knows(point(99_999, 0), "left"));
     }
 
     #[test]

@@ -2658,7 +2658,7 @@ fn run_serve(
             generation: media_generation,
             revision: viewport_revision,
         };
-        view_log.record(media_generation, viewport_revision, capture.region());
+        view_log.record(media_generation, capture.region());
         if file_drag_preview.desired.is_some() || file_drag_preview.active.is_some() {
             file_drag_preview.tick(
                 NativeDropView {
