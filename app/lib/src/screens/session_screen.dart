@@ -257,6 +257,12 @@ class _SessionScreenState extends State<SessionScreen> {
                   waiting: 'Waiting for video.',
                   zoom: AppScope.of(context).isWindows ? _zoom : null,
                   captured: _session.captured,
+                  crop: _session.crop,
+                  cursor: _session.cursor,
+                  follow: _session.mode == StreamMode.work,
+                  onView: (zoom, v) => _act(
+                    SetZoomView(zoom: zoom, x: v.left, y: v.top, w: v.width, h: v.height),
+                  ),
                 ),
               ),
               Positioned.fill(

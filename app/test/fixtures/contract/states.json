@@ -1455,6 +1455,18 @@
       "audio_controls_available": true,
       "captured": true,
       "clipboard_pending": false,
+      "crop": {
+        "desktop_h": 1440,
+        "desktop_w": 2560,
+        "h": 0.25,
+        "w": 0.5,
+        "x": 0.25,
+        "y": 0.5
+      },
+      "cursor": {
+        "x": 0.5,
+        "y": 0.75
+      },
       "files": {
         "available": false,
         "capable": false,
@@ -1587,6 +1599,8 @@
       "audio_controls_available": false,
       "captured": false,
       "clipboard_pending": false,
+      "crop": null,
+      "cursor": null,
       "files": {
         "available": false,
         "capable": false,

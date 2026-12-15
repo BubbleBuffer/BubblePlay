@@ -11,7 +11,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use crate::model::{SecureDesktop, SessionNotice, StreamMode};
 
 mod secure;
-use secure::SecureState;
+mod sharp;
+use {secure::SecureState, sharp::SharpState};
 
 /// Longest list the browser accepts; a longer `monitor-list` is refused whole.
 pub const MAX_MONITORS: usize = 16;
@@ -137,6 +138,7 @@ struct State {
     epoch: Option<String>,
     /// The secure desktop the host shows, and the Deny request (`desktop-state`).
     secure: SecureState,
+    sharp: SharpState, // the crop asked for and the one the host runs
     /// The host's last `input-status` warning (`admin-required`, `admin-unavailable`).
     input_warning: Option<SessionNotice>,
     outbox: Outbox,
@@ -333,6 +335,7 @@ impl SessionControls {
     pub(crate) fn epoch_restart(&self) {
         self.live.epoch_restart();
         self.secure_epoch_restart();
+        self.sharp_reset();
         self.update(|state| {
             let changed = state.epoch.is_some()
                 || state.pending.is_some()

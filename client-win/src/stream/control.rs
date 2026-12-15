@@ -66,6 +66,7 @@ pub fn overlay_controls(state: &mut AppState, handles: &SessionHandles) {
             .unwrap_or(0);
         session.notice = controls.notice;
         session.secure = controls.secure;
+        session.crop = handles.controls.sharp_view();
         session.monitor_pending = controls.pending.is_some();
         session.monitor_error = controls.error.as_ref().map(|error| error.reason.clone());
         // Sound is the viewer's own mute, as in the browser.
@@ -157,6 +158,10 @@ pub fn act(handles: &SessionHandles, stop: &AtomicBool, action: Action) -> bool 
             true
         }
         Action::DenySecurePrompt => handles.controls.deny_secure_prompt(),
+        Action::SetZoomView { zoom, x, y, w, h } => {
+            handles.controls.set_view(zoom, x, y, w, h);
+            false
+        }
         Action::SendShortcut(shortcut) => {
             handles.controls.live().send_shortcut(shortcut);
             true

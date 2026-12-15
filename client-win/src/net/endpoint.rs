@@ -52,13 +52,15 @@ pub(super) fn is_host_message(kind: &str) -> bool {
 }
 
 /// `host-capabilities` (Follow active window and file transfer), the PC's clipboard chunks, the
-/// file transfer messages and `secure-action-result` (the host's answer to Deny).
+/// file transfer messages, `secure-action-result` (the host's answer to Deny) and `media-view`
+/// (the crop the host sends).
 pub(super) fn host_message(controls: &SessionControls, kind: &str, value: &Value) {
     match kind {
         "host-capabilities" => {
             controls.live().host_capabilities(&value["followWindow"]);
             controls.live().files().set_capable(&value["fileTransfer"]);
         }
+        "media-view" => controls.sharp_media_view(value),
         "file-offer" => controls.live().files().on_offer(value),
         "file-batch-ack" => controls.live().files().on_batch_ack(value),
         "clipboard" | "clipboard-image" => controls.live().clipboard().receive(value),

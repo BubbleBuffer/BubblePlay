@@ -1,4 +1,5 @@
 import 'package:bubbleplay_app/src/session/stream_channel.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,6 +40,7 @@ Object? sessionWith(String resolution) => contractState('session', (state) {
       final session = (state['session'] as Map).cast<String, Object?>();
       final stats = (session['stats'] as Map).cast<String, Object?>();
       stats['resolution'] = resolution;
+      session['crop'] = null;
     });
 
 void main() {
@@ -120,5 +122,45 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
     expect(stream.keys.length, 2);
+  });
+
+  testWidgets('a crop sits in the desktop; zoomed, the pointer still maps over the whole desktop',
+      (tester) async {
+    final stream = RecordingStream()..texture = 3;
+    final app = await pumpApp(
+      tester,
+      contractState('session', (state) {
+        final session = (state['session'] as Map).cast<String, Object?>();
+        (session['stats'] as Map)['resolution'] = '800x450';
+        session['crop'] = {'desktop_h': 900, 'desktop_w': 1600, 'h': 0.5, 'w': 0.5, 'x': 0.25, 'y': 0.25};
+      }),
+      stream: stream,
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    // The desktop is 1000x562.5 in the 1000x720 window; the crop is its middle quarter.
+    final shown = tester.getRect(find.byType(Texture));
+    expect(shown.left, closeTo(250, 0.5));
+    expect(shown.top, closeTo(78.75 + 140.625, 0.5));
+    expect(shown.size, within(distance: 0.5, from: const Size(500, 281.25)));
+
+    final wheel = TestPointer(1, PointerDeviceKind.mouse);
+    await tester.sendEventToBinding(wheel.hover(const Offset(500, 360)));
+    for (var i = 0; i < 10; i++) {
+      await tester.sendEventToBinding(wheel.scroll(const Offset(0, -100)));
+    }
+    await tester.pump();
+    await tester.pump();
+    // The platform maps the pointer through the whole desktop's rectangle, not the crop's.
+    final rect = stream.rects.last;
+    expect(rect[0], closeTo(-500, 1));
+    expect(rect[1], closeTo(-202.5, 1));
+    expect(rect[2], closeTo(2000, 1));
+    expect(rect[3], closeTo(1125, 1));
+    // And the PC is told what is in view, as fractions of the desktop.
+    final view = (app.actions.last as Map)['SetZoomView'] as Map;
+    expect(view['zoom'], closeTo(2, 1e-6));
+    expect([view['x'], view['y'], view['w'], view['h']],
+        [closeTo(0.25, 1e-3), closeTo(0.18, 1e-3), closeTo(0.5, 1e-3), closeTo(0.64, 1e-3)]);
   });
 }

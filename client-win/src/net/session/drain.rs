@@ -6,6 +6,12 @@ use crate::net::live::{follow_message, quality_message};
 use super::*;
 
 impl Session {
+    /// A frame of `generation` passed the gate: input and the picture's crop follow it.
+    pub(super) fn accept_generation(&mut self, generation: u32) {
+        self.gate_generation = Some(generation);
+        self.config.controls.sharp_frame(generation);
+    }
+
     /// Write the user's queued mode, monitor, quality and follow commands on the `/ws` socket.
     /// Commands were already taken out of the shared state, so no lock is held here.
     pub(super) async fn drain_controls(&mut self, link: &mut Link) -> Result<bool, Halt> {
@@ -13,7 +19,10 @@ impl Session {
         let outbound = self.config.controls.take_outbound(&link.epoch.wire);
         let live = self.config.controls.live().take();
         let deny = self.config.controls.take_secure_deny();
+        let sharp = self.config.controls.sharp_step(link.media.is_some());
         let sent = deny
+            || sharp.request.is_some()
+            || sharp.keyframe
             || outbound.mode.is_some()
             || outbound.pick.is_some()
             || live.quality.is_some()
@@ -62,6 +71,12 @@ impl Session {
         }
         if deny {
             link.signal.send(deny_message()).await?;
+        }
+        if let Some(request) = sharp.request {
+            link.signal.send(request.message(&link.epoch.wire)).await?;
+        }
+        if sharp.keyframe {
+            self.pending_keyframe = Some("viewport-transition-timeout".into());
         }
         self.send_shortcuts(&live.shortcuts);
         Ok(sent)

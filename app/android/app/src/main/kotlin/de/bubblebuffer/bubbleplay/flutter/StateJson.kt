@@ -119,6 +119,8 @@ internal object StateJson {
         "link" to "Live",
         "notice" to null,
         "secure" to null,
+        "crop" to null,
+        "cursor" to null,
         "stats" to obj(
             "resolution" to "",
             "fps" to 0.0,
