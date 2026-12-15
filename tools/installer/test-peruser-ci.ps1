@@ -46,7 +46,9 @@ Assert (-not (Get-LocalGroupMember -Group 'Administrators' | Where-Object { $_.N
 
 @'
 param([string]$Exe, [string]$Out, [string]$Arguments, [string]$EnvPairs)
+Start-Transcript -LiteralPath ($Out + '.transcript') -Force | Out-Null
 try {
+    Write-Host "whoami: $([Security.Principal.WindowsIdentity]::GetCurrent().Name) exe=$Exe args=$Arguments"
     foreach ($pair in ($EnvPairs -split ',')) { if ($pair) { $k, $v = $pair.Split('=', 2); Set-Item -Path "Env:$k" -Value $v } }
     $p = Start-Process -FilePath $Exe -ArgumentList ($Arguments -split ',') -Wait -PassThru
     Set-Content -LiteralPath $Out -Value $p.ExitCode
@@ -79,7 +81,9 @@ function Invoke-InstallerAsUser([string]$Installer, [string[]]$Switches, [string
     $args2 = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOLAUNCH', "/LOG=$(Join-Path $share "install-$(Get-Random).log")", '/RELAY=https://relay.ci.invalid') + $Switches
     $code = Invoke-AsUser 'run-as.ps1' (@('-Exe', $Installer, '-Out', $out, '-Arguments', ($args2 -join ',')) + $(if ($EnvPairs) { '-EnvPairs', ($EnvPairs -join ',') }))
     Write-Host "installer (standard user) exit code $code"
-    if ($code -ne 0) {  # evidence for a failed run: the wrapper's error and the installer's own log
+    if ($code -ne 0) {
+        if (Test-Path -LiteralPath ($out + '.transcript')) { Get-Content -LiteralPath ($out + '.transcript') -Tail 40 | ForEach-Object { Write-Host "  transcript: $_" } }
+        Write-Host ('  exit.txt: ' + $(if (Test-Path -LiteralPath $out) { Get-Content -LiteralPath $out -Raw } else { '(not written)' }))  # evidence for a failed run: the wrapper's error and the installer's own log
         if (Test-Path -LiteralPath ($out + '.err')) { Write-Host (Get-Content -LiteralPath ($out + '.err') -Raw); Remove-Item ($out + '.err') }
         Get-ChildItem -LiteralPath $share -Filter 'install-*.log' | Sort-Object LastWriteTime | Select-Object -Last 1 | ForEach-Object { Get-Content -LiteralPath $_.FullName -Tail 40 | ForEach-Object { Write-Host "  log: $_" } }
     }
@@ -90,6 +94,10 @@ function Get-UserFacts {
     Assert ((Invoke-AsUser 'facts.ps1' @('-Out', $out) 60) -eq 0) 'Could not read the standard user registry.'
     return Get-Content -LiteralPath $out -Raw | ConvertFrom-Json
 }
+# the harness itself first: the standard user must be able to run a script and write beside it
+$probe = Join-Path $share 'probe.json'
+$probeCode = Invoke-AsUser 'facts.ps1' @('-Out', $probe) 60
+Write-Host "harness probe exit code $probeCode; output file $(Test-Path -LiteralPath $probe)"
 $tamperEnv = @('GITHUB_ACTIONS=true', 'RUNNER_ENVIRONMENT=github-hosted', 'BUBBLEPLAY_SETUP_CI_ELEVATED_PARENT=1')
 
 # --- helpers on the install --------------------------------------------------------------------------------------
