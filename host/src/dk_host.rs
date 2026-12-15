@@ -24,6 +24,20 @@ pub enum Effect {
     Bound,
 }
 
+/// A fixed label for why a session ended, for the park log.
+fn end_cause(reason: End) -> &'static str {
+    match reason {
+        End::Protocol(cause) | End::Auth(cause) | End::Ctl(cause) | End::Refused(cause) => cause,
+        End::DtlsBindRequired => "dtls-bind-required",
+        End::PairCodeMismatch => "pair-code-mismatch",
+        End::PairDenied => "pair-denied",
+        End::PairSaveFailed => "pair-save-failed",
+        End::PairFinished => "pair-finished",
+        End::Stopped(cause) => cause,
+        End::PeerReset => "peer-reset",
+    }
+}
+
 pub enum Inbound {
     Json(String),
     Input(Vec<u8>),
@@ -75,6 +89,10 @@ pub struct HostProtocol {
     dropped: u64,
     /// The current viewer's claimed device ID, kept for the pairing log after its session ends.
     peer_viewer: Option<String>,
+    /// When the current viewer's peer-joined arrived, for the leave log.
+    joined_at: Option<Instant>,
+    /// Why the last `Park` effect was queued; the host loop logs it with its own call-site label.
+    park_cause: &'static str,
     /// Receiving side of the client log and feedback upload; `None` when the logs directory is
     /// unusable (the `client-logs-v1` capability is then not advertised).
     upload: Option<LogUpload>,
@@ -175,6 +193,8 @@ impl HostProtocol {
             early_hello: None,
             dropped: 0,
             peer_viewer: None,
+            joined_at: None,
+            park_cause: "none",
             upload,
             viewer_caps: Vec::new(),
         })
@@ -231,7 +251,8 @@ impl HostProtocol {
             self.close_pairing(DevicesEvent::PairStopped, "pairing peer replaced");
         }
         self.reset_peer();
-        self.effects.push(Effect::Park);
+        self.park("peer-joined");
+        self.log_viewer_arrival(peer.pairing);
         let code = if peer.pairing {
             match self.pairing.as_mut().filter(|window| !window.claimed) {
                 Some(window) => {
@@ -255,6 +276,7 @@ impl HostProtocol {
         };
         let trusted = self.trusted_snapshot()?;
         self.epoch = Some(peer.media_epoch.clone());
+        self.joined_at = Some(Instant::now());
         self.peer_pairing = peer.pairing;
         let events = self.session.peer_joined(peer, trusted, code)?;
         self.consume(events, false)?;
@@ -277,7 +299,7 @@ impl HostProtocol {
             self.close_pairing(DevicesEvent::PairStopped, "pairing peer left");
         } else {
             self.reset_peer();
-            self.effects.push(Effect::Park);
+            self.park("peer-left");
             self.queue_list();
         }
     }
@@ -299,8 +321,32 @@ impl HostProtocol {
         }
         self.pairing = None;
         self.reset_peer();
-        self.effects.push(Effect::Park);
+        self.park("terminate");
         self.queue_list();
+    }
+
+    /// Why the last viewer park happened (`peer-joined`, `peer-left`, `terminate`, `revoke`, ...).
+    pub fn park_cause(&self) -> &'static str {
+        self.park_cause
+    }
+
+    fn park(&mut self, cause: &'static str) {
+        self.park_cause = cause;
+        self.effects.push(Effect::Park);
+    }
+
+    /// One line per arriving viewer; a normal viewer arriving under an unclaimed window is the
+    /// signature of a key the PC already trusts trying to pair.
+    fn log_viewer_arrival(&self, pairing: bool) {
+        let window_open = self.pairing.is_some();
+        let window_claimed = self.pairing.as_ref().is_some_and(|window| window.claimed);
+        tracing::info!(pairing, window_open, window_claimed, "viewer arrived");
+        if !pairing && window_open && !window_claimed {
+            tracing::warn!(
+                "viewer arrived without pairing while a pairing window is open and unclaimed; \
+                 a browser that is already trusted would be admitted this way"
+            );
+        }
     }
 
     /// Auth/pair/ctl only. Relay-generated controls are handled by Signaling. Endpoint plaintext
@@ -566,6 +612,13 @@ impl HostProtocol {
     }
 
     fn reset_peer(&mut self) {
+        if let Some(joined) = self.joined_at.take() {
+            tracing::info!(
+                authenticated = self.session.is_established(),
+                ms_since_join = joined.elapsed().as_millis() as u64,
+                "viewer left"
+            );
+        }
         if let Some(upload) = self.upload.as_mut() {
             upload.stop();
         }
@@ -588,7 +641,7 @@ impl HostProtocol {
         if self.peer_pairing {
             self.session.stop(End::Stopped(reason));
             self.reset_peer();
-            self.effects.push(Effect::Park);
+            self.park(reason);
         }
         self.effects.push(Effect::Ui(ui));
         self.queue_list();
@@ -676,7 +729,7 @@ impl HostProtocol {
                             );
                         } else if connected || !self.session.is_established() {
                             self.reset_peer();
-                            self.effects.push(Effect::Park);
+                            self.park("revoke");
                         }
                         self.effects.push(Effect::Send(self.admit()));
                         self.queue_list();
@@ -911,7 +964,7 @@ impl HostProtocol {
                 _ => self.effects.push(Effect::Ui(DevicesEvent::PairFailed)),
             }
         }
-        self.effects.push(Effect::Park);
+        self.park(end_cause(reason));
         self.queue_list();
     }
 
@@ -1698,6 +1751,7 @@ mod tests {
         assert!(host.viewer_epoch().is_none());
         assert!(!host.application_ready());
         assert!(matches!(host.take_effects().first(), Some(Effect::Park)));
+        assert_eq!(host.park_cause(), "peer-joined");
         assert!(host
             .seal_text(r#"{"type":"clipboard","text":"secret"}"#)
             .unwrap()

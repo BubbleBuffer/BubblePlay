@@ -1396,6 +1396,11 @@ impl Signaling {
         self.device_protocol.viewer_has_cap(cap)
     }
 
+    /// Why the device protocol last parked the viewer, for the host's park log.
+    pub fn park_cause(&self) -> &'static str {
+        self.device_protocol.park_cause()
+    }
+
     pub fn viewer_epoch(&self) -> Option<&str> {
         self.device_protocol.viewer_epoch()
     }
