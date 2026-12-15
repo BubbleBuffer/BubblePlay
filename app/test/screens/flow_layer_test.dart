@@ -81,7 +81,7 @@ void main() {
       await tester.pump();
       app.channel.push(contractState('pair_waiting'));
       await app.controller.refresh();
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 50));
       expect(find.byKey(const ValueKey('pair.relay')), findsNothing);
       app.channel.push(contractState('pair_enter', (state) {
         (state['flow'] as Map)['PairEnter'] = <String, Object?>{'error': error, 'error_kind': kind, 'remote': false};

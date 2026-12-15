@@ -239,6 +239,8 @@ function Invoke-Suite-pairing {
     Assert-True $connect 'the PC row has a Connect button'
     Tap-Id $connect.Ident
     Wait-BbContains 'Not accepted' 45
+    # The refused connect leaves a panel ("Not available yet") over the list; closing it is part of the way back.
+    if (Test-BbText 'Close') { Tap-Label 'Close' }
     Forget-OnViewer
   }
 

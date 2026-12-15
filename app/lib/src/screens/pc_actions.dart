@@ -190,6 +190,10 @@ class _RenameBoxState extends State<_RenameBox> {
       baseOffset: 0,
       extentOffset: widget.initial.length,
     );
+    // The dialog's own autofocus does not win over the panel's focus, so the field asks once.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) FocusScope.of(context).nextFocus();
+    });
   }
 
   @override
