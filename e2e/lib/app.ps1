@@ -60,7 +60,7 @@ function Invoke-Journey([string]$File, [hashtable]$Vars = @{}, [string]$OutDir =
   $runFile = Join-Path $run "$name.yaml"
   [IO.File]::WriteAllText($runFile, $text, [Text.UTF8Encoding]::new($false))
   Write-Info "journey $name"
-  $r = Invoke-Bb @('journey', $runFile, '--expect-timeout', "$ExpectTimeoutMs", '--report', (Join-Path $OutDir "journeys\$name.report.json"), '--screenshots', (Join-Path $OutDir "journeys\$name")) -AllowFail
+  $r = Invoke-Bb @('journey', $runFile, '--expect-timeout', "$ExpectTimeoutMs", '--report', (Join-Path $OutDir "journeys\$name.report.json")) -AllowFail
   Write-Host $r.Text
   if ($r.Code -ne 0) {
     Save-AppState "$name-failed" $OutDir
