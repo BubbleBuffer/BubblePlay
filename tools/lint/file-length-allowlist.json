@@ -83,7 +83,7 @@
   "host/src/log_upload/tests.rs": 1092,
   "host/src/logging/mod.rs": 891,
   "host/src/logging/redact.rs": 688,
-  "host/src/main.rs": 9010,
+  "host/src/main.rs": 8976,
   "host/src/mf_color.rs": 1688,
   "host/src/mf_encode.rs": 1966,
   "host/src/monitor_previews.rs": 622,

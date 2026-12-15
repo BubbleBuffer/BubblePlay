@@ -9,6 +9,33 @@ pub struct DropMediaBinding<'a> {
     pub epoch: Option<&'a str>,
 }
 
+/// What the main loop knows about the stream. A drop needs the session and the capture; the
+/// phases of the media pipeline (input not yet on, first frame, a transition or viewport IDR
+/// pending) only matter to the hover preview, which needs a picture to point at.
+pub struct StreamPhase {
+    pub application_ready: bool,
+    pub media_ready: bool,
+    pub capture_available: bool,
+    pub remote_input_ready: bool,
+    pub first_frame_pending: bool,
+    pub transition_idr_pending: bool,
+    pub viewport_idr_pending: bool,
+}
+
+impl StreamPhase {
+    pub fn drop_ready(&self) -> bool {
+        self.application_ready && self.media_ready && self.capture_available
+    }
+
+    pub fn preview_ready(&self) -> bool {
+        self.drop_ready()
+            && self.remote_input_ready
+            && !self.first_frame_pending
+            && !self.transition_idr_pending
+            && !self.viewport_idr_pending
+    }
+}
+
 /// A drop binds to the stream the viewer is on. On the WSS route that is the active WSS
 /// epoch; on the WebRTC route there is no WSS media, so it is the authenticated viewer epoch
 /// (the one the file service pairs on) once ICE is connected. Either way a drop carrying
@@ -61,9 +88,19 @@ impl DropStream<'_> {
         }
     }
 
-    /// Why a drop already offered is stopped, or `None`: the view no longer counts.
-    pub fn later_rejection(&self, desktop: bool, epoch: &str, point: DropPoint) -> Option<String> {
-        self.rejection(desktop, epoch, point, false)
+    /// Why a drop already offered is stopped, or `None`. After an accepted offer only the session
+    /// ending, the desktop or the monitor it was aimed at going away (`monitor_moved`) end it; the
+    /// view, its first frame and the quality do not.
+    pub fn later_rejection(
+        &self,
+        desktop: bool,
+        epoch: &str,
+        point: DropPoint,
+        monitor_moved: bool,
+    ) -> Option<String> {
+        let reason = self.rejection(desktop, epoch, point, false);
+        reason
+            .or(monitor_moved.then_some("drop-monitor-changed"))
             .map(String::from)
     }
 
@@ -122,7 +159,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_drop_offered_in_an_outdated_view_is_refused_and_one_whose_view_moved_later_goes_on() {
+    fn after_an_accepted_offer_only_the_session_the_desktop_or_the_monitor_ends_a_drop() {
         use std::time::{Duration, Instant};
         let epoch = "0123456789abcdef0123456789abcdef";
         let point = |generation, viewport_revision| DropPoint {
@@ -131,31 +168,90 @@ mod tests {
             generation,
             viewport_revision,
         };
-        let stream = |generation, revision, ready| DropStream {
-            ready,
+        let phase = |tweak: fn(&mut StreamPhase)| {
+            let mut phase = StreamPhase {
+                application_ready: true,
+                media_ready: true,
+                capture_available: true,
+                remote_input_ready: true,
+                first_frame_pending: false,
+                transition_idr_pending: false,
+                viewport_idr_pending: false,
+            };
+            tweak(&mut phase);
+            phase
+        };
+        let stream = |phase: &StreamPhase, generation, revision| DropStream {
+            ready: phase.drop_ready(),
             epoch: Some(epoch),
             generation,
             revision,
         };
-        let now = stream(7, 5, true);
+        let offered_at = point(7, 5);
+        // Offered in the current view: accepted. Offered in an outdated one: refused.
+        let quiet = phase(|_| {});
         assert_eq!(
-            now.rejection(true, epoch, point(7, 4), true),
-            Some("drop-stale-view")
+            stream(&quiet, 7, 5).rejection(true, epoch, offered_at, true),
+            None
         );
-        assert_eq!(
-            now.rejection(true, epoch, point(6, 5), true),
-            Some("drop-stale-view")
-        );
-        assert_eq!(now.rejection(true, epoch, point(7, 5), true), None);
-        // Staging takes a while and the view moves on: the offer was fine, so the drop goes on.
-        let later = stream(9, 8, true);
-        assert_eq!(later.rejection(true, epoch, point(7, 5), false), None);
-        // A stream that is gone still ends it.
-        let gone = stream(9, 8, false);
-        assert_eq!(
-            gone.rejection(true, epoch, point(7, 5), false),
-            Some("drop-not-ready")
-        );
+        for outdated in [point(7, 4), point(6, 5)] {
+            let refused = stream(&quiet, 7, 5).rejection(true, epoch, outdated, true);
+            assert_eq!(refused, Some("drop-stale-view"));
+        }
+        // While the files are staged the view moves, its first frame is pending, the quality
+        // changes: the drop goes on.
+        let busy: [fn(&mut StreamPhase); 5] = [
+            |phase| phase.viewport_idr_pending = true,
+            |phase| phase.first_frame_pending = true,
+            |phase| phase.transition_idr_pending = true,
+            |phase| phase.remote_input_ready = false,
+            |phase| {
+                phase.viewport_idr_pending = true;
+                phase.transition_idr_pending = true;
+            },
+        ];
+        for tweak in busy {
+            let phase = phase(tweak);
+            assert_eq!(
+                stream(&phase, 9, 8).later_rejection(true, epoch, offered_at, false),
+                None
+            );
+            assert!(
+                !phase.preview_ready(),
+                "the hover preview does wait for a picture"
+            );
+        }
+        // These end it, each with its reason.
+        let gone: [(fn(&mut StreamPhase), bool, bool, &str); 5] = [
+            (
+                |phase| phase.application_ready = false,
+                true,
+                false,
+                "drop-not-ready",
+            ),
+            (
+                |phase| phase.media_ready = false,
+                true,
+                false,
+                "drop-not-ready",
+            ),
+            (
+                |phase| phase.capture_available = false,
+                true,
+                false,
+                "drop-not-ready",
+            ),
+            (|_| {}, false, false, "drop-desktop-unavailable"),
+            (|_| {}, true, true, "drop-monitor-changed"),
+        ];
+        for (tweak, desktop, monitor_moved, reason) in gone {
+            let phase = phase(tweak);
+            let ended =
+                stream(&phase, 9, 8).later_rejection(desktop, epoch, offered_at, monitor_moved);
+            assert_eq!(ended.as_deref(), Some(reason));
+        }
+        let other = stream(&quiet, 9, 8).later_rejection(true, "another", offered_at, false);
+        assert_eq!(other.as_deref(), Some("drop-not-ready"));
         // The view the offer arrived in is the one in force then, though the files came later.
         let start = Instant::now();
         let mut log = ViewLog::default();

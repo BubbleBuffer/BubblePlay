@@ -15,7 +15,9 @@ use host_session::*;
 mod host_benchmark;
 use host_benchmark::*;
 mod encode_retry;
+mod pending_drop;
 mod producer_wait;
+use pending_drop::*;
 mod session_support;
 mod session_watchdog;
 mod viewer_display;
@@ -510,47 +512,6 @@ fn reconcile_carried_input(
     }
 }
 
-struct PendingNativeDrop {
-    request: bubbleplay_host::native_file_drop::NativeDropRequest,
-    since: Instant,
-    target: Option<bubbleplay_host::native_file_drop::NativeDropTarget>,
-    input: Option<bubbleplay_host::native_file_drop::NativeDropInputGuard>,
-    /// Where the drop lands on the desktop, fixed when it was offered.
-    point: POINT,
-}
-impl PendingNativeDrop {
-    fn note_input(&mut self, data: &[u8]) -> bool {
-        if self.target.is_none() {
-            return false;
-        }
-        prepared_drop_input_invalidates(data)
-    }
-}
-fn prepared_drop_input_invalidates(data: &[u8]) -> bool {
-    match data.first().copied() {
-        Some(0) => data.len() == 3, // key press
-        Some(4) => data.len() == 2 && data[1] != 0,
-        Some(5) => data.len() == 3 && (data[1] != 0 || data[2] != 0),
-        Some(7) => data.len() == 11 && data[7..11].iter().any(|value| *value != 0),
-        Some(9) => data.len() == 8 && data[7] != 0,
-        Some(11) => data.len() > 1,
-        Some(12) => data.len() >= 8 && data[1] & 1 != 0, // paste, not clipboard synchronization
-        Some(13) => data.len() == 6 && data[1] & 1 == 0,
-        _ => false, // motion, releases and cursor feedback cannot change the binding
-    }
-}
-fn invalidate_pending_drop_input(pending: &mut Option<PendingNativeDrop>, data: &[u8]) {
-    if pending
-        .as_mut()
-        .is_some_and(|pending| pending.note_input(data))
-    {
-        pending.take().unwrap().request.reject("drop-interrupted");
-        info!(
-            reason = "drop-interrupted",
-            "prepared native file drop cancelled"
-        );
-    }
-}
 fn main() -> Result<()> {
     // Read and remove the tray's key handoff before anything else can spawn a child process.
     let device_key_handoff = bubbleplay_host::device_key::take_handoff_env();
@@ -2682,13 +2643,17 @@ fn run_serve(
             ice_connected,
             viewer_epoch.as_deref(),
         );
+        let phase = bubbleplay_host::drop_binding::StreamPhase {
+            application_ready: signaling.application_ready(),
+            media_ready: drop_media.ready,
+            capture_available,
+            remote_input_ready,
+            first_frame_pending: pending_first_frame.is_some(),
+            transition_idr_pending: pending_transition_idr.is_some(),
+            viewport_idr_pending: pending_viewport_idr.is_some(),
+        };
         let view = NativeDropView {
-            ready: signaling.application_ready()
-                && remote_input_ready
-                && capture_available
-                && drop_media.ready
-                && pending_first_frame.is_none()
-                && pending_transition_idr.is_none(),
+            ready: phase.drop_ready(),
             epoch: drop_media.epoch,
             generation: media_generation,
             revision: viewport_revision,
@@ -2697,8 +2662,7 @@ fn run_serve(
         if file_drag_preview.desired.is_some() || file_drag_preview.active.is_some() {
             file_drag_preview.tick(
                 NativeDropView {
-                    ready: view.ready
-                        && pending_viewport_idr.is_none()
+                    ready: phase.preview_ready()
                         && file_service.is_some()
                         && bubbleplay_host::clipboard::input_desktop_is_default(),
                     ..view
@@ -2768,11 +2732,13 @@ fn run_serve(
                     target,
                     input: None,
                     point,
+                    region: capture.region(),
                 });
             }
             if let Some(mut pending) = pending_native_drop.take() {
                 let (epoch, point) = (&pending.request.epoch, pending.request.point);
-                let mut reason = view.later_rejection(desktop, epoch, point);
+                let mut reason =
+                    view.later_rejection(desktop, epoch, point, pending.region != capture.region());
                 let preparation = pending.request.preparation_status();
                 if let Err(error) = &preparation {
                     reason.get_or_insert_with(|| error.clone());
