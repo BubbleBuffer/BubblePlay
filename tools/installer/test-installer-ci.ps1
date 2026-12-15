@@ -87,7 +87,7 @@ function Assert-TokenNowhere {
         }
     }
 }
-function Assert-Installed([string]$Version, [string]$UninstallMode) {
+function Assert-Installed([string]$Version, [string]$UninstallMode, [bool]$ExpectAutostart = $true) {
     Assert ((Get-InstalledVersion) -eq $Version) "Installed version is not $Version."
     foreach ($file in 'bubbleplay_tray.exe', 'bubbleplay-host.exe', 'bubbleplay_admin_agent.exe', 'setup-tray.ps1', 'uninstall-tray.ps1') {
         Assert (Test-Path -LiteralPath (Join-Path $bp $file)) "Missing $file in Program Files."
@@ -99,7 +99,8 @@ function Assert-Installed([string]$Version, [string]$UninstallMode) {
         ($_.FileSystemRights -band ([Security.AccessControl.FileSystemRights]::WriteData -bor [Security.AccessControl.FileSystemRights]::AppendData -bor [Security.AccessControl.FileSystemRights]::Delete -bor [Security.AccessControl.FileSystemRights]::ChangePermissions))
     })
     Assert ($writers.Count -eq 0) ("Program Files\BubblePlay is writable by ordinary users: $((@($writers | ForEach-Object { "$($_.IdentityReference) $($_.FileSystemRights) inherit=$($_.IsInherited) flags=$($_.InheritanceFlags)" })) -join '; ')")
-    Assert ($null -ne (Get-ItemProperty -Path $runKey -Name BubblePlayTray -ErrorAction SilentlyContinue)) 'HKCU Run autostart is missing.'
+    # Setup never turns autostart on for a user whose Run entry is gone (an uninstall removed it): same rule as script installs.
+    if ($ExpectAutostart) { Assert ($null -ne (Get-ItemProperty -Path $runKey -Name BubblePlayTray -ErrorAction SilentlyContinue)) 'HKCU Run autostart is missing.' }
     $entry = Get-ItemProperty -Path $uninstallKey -ErrorAction SilentlyContinue
     Assert ($null -ne $entry) 'The Apps & Features entry is missing.'
     Assert ($entry.DisplayVersion -eq $Version) "Apps & Features shows $($entry.DisplayVersion), not $Version."
@@ -174,7 +175,7 @@ try {
 
     Step 'S4b reinstall over kept data, then uninstall with /REMOVEDATA'
     Assert ((Invoke-Installer $InstallerV1 @() '') -eq 0) 'Reinstall over kept configuration failed.'
-    Assert-Installed $VersionV1 'installer'
+    Assert-Installed $VersionV1 'installer' $false
     Assert ((Get-FileHash (Join-Path $data 'host.json')).Hash -eq $configHash) 'Reinstall changed the kept configuration.'
     Assert ((Start-Process -FilePath (Join-Path $setupDir 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/REMOVEDATA' -Wait -PassThru).ExitCode -eq 0) 'Uninstall with data removal failed.'
     Assert-Removed
