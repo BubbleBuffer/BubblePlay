@@ -311,6 +311,9 @@ impl AppBackend {
             Action::SendShortcut(shortcut) => {
                 stream_host::act(Action::SendShortcut(shortcut));
             }
+            Action::CopyRemoteClipboard => {
+                stream_host::act(Action::CopyRemoteClipboard);
+            }
             Action::DenySecurePrompt => {
                 stream_host::act(Action::DenySecurePrompt);
             }

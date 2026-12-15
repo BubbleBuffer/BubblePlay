@@ -19,6 +19,7 @@ class Session {
     this.followWindow = false,
     required this.audio,
     this.audioControlsAvailable = false,
+    this.clipboardPending = false,
     required this.captured,
     required this.link,
     this.notice,
@@ -47,6 +48,7 @@ class Session {
       audio: jsonBool(jsonField(map, 'audio')),
       audioControlsAvailable:
           jsonBoolOr(map['audio_controls_available'], false),
+      clipboardPending: jsonBoolOr(map['clipboard_pending'], false),
       captured: jsonBool(jsonField(map, 'captured')),
       link: Link.fromJson(jsonField(map, 'link')),
       notice: notice == null ? null : SessionNotice.fromJson(notice),
@@ -84,6 +86,10 @@ class Session {
   /// Whether the audio toggle can change anything here.
   final bool audioControlsAvailable;
 
+  /// The PC sent a clipboard that is not on this computer yet (the web viewer's "Copy remote
+  /// clipboard" button).
+  final bool clipboardPending;
+
   /// Input capture is running.
   final bool captured;
   final Link link;
@@ -108,6 +114,7 @@ class Session {
         'follow_window': followWindow,
         'audio': audio,
         'audio_controls_available': audioControlsAvailable,
+        'clipboard_pending': clipboardPending,
         'captured': captured,
         'link': link.toJson(),
         'notice': notice?.toJson(),

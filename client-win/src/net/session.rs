@@ -26,7 +26,7 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 use super::config::{Codec, NetConfig, RelayEndpoint, ViewerAuth};
 use super::controls::stream_mode_wire;
 use super::endpoint::{
-    admitted_frame, desktop_kind, host_message, input_status, monitor_message,
+    admitted_frame, desktop_kind, host_message, input_capabilities, input_status, monitor_message,
 };
 use super::error::NetError;
 use super::events::{DecoderFeedback, NetEvent, ResetEvent, VideoFrame};
@@ -1190,7 +1190,7 @@ impl Session {
                     }
                     return Ok(());
                 }
-                Some(kind @ ("host-capabilities" | "secure-action-result")) => {
+                Some(kind @ ("host-capabilities" | "secure-action-result" | "clipboard" | "clipboard-image")) => {
                     host_message(&self.config.controls, kind, &value);
                     return Ok(());
                 }
@@ -1219,11 +1219,7 @@ impl Session {
         };
         match value["type"].as_str() {
             Some("input-capabilities") => {
-                self.config
-                    .input
-                    .as_ref()
-                    .unwrap()
-                    .capabilities(value["protocol"] == 1 && value["scancode"] == true);
+                input_capabilities(&self.config.controls, self.config.input.as_ref(), &value);
                 true
             }
             Some("input-status") => input_status(&self.config.controls, &value),
