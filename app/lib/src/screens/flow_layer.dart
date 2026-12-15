@@ -48,6 +48,7 @@ class FlowLayer extends StatelessWidget {
     final PairEnter enter => PairEnterForm(
       key: const ValueKey('pair-enter'),
       error: enter.error,
+      errorKind: enter.errorKind,
       initialRelay: _lastRelay(controller),
     ),
     final PairConfirm confirm => PairConfirmView(confirm: confirm),

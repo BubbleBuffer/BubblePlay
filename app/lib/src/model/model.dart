@@ -13,6 +13,7 @@ export 'files_drop.dart';
 export 'flow.dart';
 export 'host.dart';
 export 'json_util.dart';
+export 'pair_error_kind.dart';
 export 'secure.dart';
 export 'session.dart';
 export 'view_parts.dart';

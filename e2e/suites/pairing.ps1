@@ -182,6 +182,7 @@ function Invoke-Suite-pairing {
     Enter-PairingByHand $w -Code $wrong
     Run-J 'submit-expect-error' @{ ERROR_TITLE = 'Pairing did not start' }
     Wait-BbContains 'The relay did not accept the code'
+    Assert-True (Test-ShowsId $w.pcId) 'the form kept the PC ID'
     Set-PairField 'Code' $w.codeDisplay
     Complete-PairingAllow $mark
     Use-App 'viewer'
@@ -213,9 +214,8 @@ function Invoke-Suite-pairing {
     Enter-PairingByHand $w -RelayText $dead
     Run-J 'submit-expect-error' @{ ERROR_TITLE = 'Pairing did not start' }
     Wait-BbContains 'The relay could not be reached'
-    # The form comes back without the ID and the code: a person enters them again with the right relay.
-    Set-PairField 'PcId' (Format-PcId $w.pcId)
-    Set-PairField 'Code' $w.codeDisplay
+    # The form keeps what was typed: only the relay needs correcting.
+    Assert-True (Test-ShowsId $w.pcId) 'the form kept the PC ID'
     Set-PairField 'Relay' $Relay.Origin
     Complete-PairingAllow $mark
   }
@@ -251,9 +251,19 @@ function Invoke-Suite-pairing {
     Tap-Id 'home.pc.rename'
     Wait-BbContains 'Rename PC'
     $field = Get-BbNodes | Where-Object { $_.Role -eq 'textfield' } | Select-Object -First 1
-    $null = Invoke-Bb @('tap', "$($field.Id)")
-    $null = Invoke-Bb @('type', 'Office PC', '--replace')
+    Assert-True ($field.Rest -match 'isFocused') 'the rename field is focused when the dialog opens'
+    $null = Invoke-Bb @('type', 'Office PC')
     Tap-Label 'Rename'
     Wait-BbContains 'Actions for Office PC'
+  }
+
+  # Last: it stops the host. The app asks the relay every 30 s who is online.
+  Invoke-Test 'the PC shows Online while the host runs and Offline shortly after it stops' {
+    Reset-State
+    $null = Pair-ByHand
+    Use-App 'viewer'
+    Wait-BbContains 'Online' 60
+    Stop-Tracked 'host'
+    Wait-BbContains 'Offline' 90
   }
 }

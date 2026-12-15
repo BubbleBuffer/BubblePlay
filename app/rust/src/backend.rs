@@ -13,7 +13,7 @@ use anyhow::Result;
 use bp_device_key::{phase2::PairingCode, DeviceId, DeviceIdentity, DeviceKeyError, KeyFile};
 use bubbleplay_client::model::{
     Action, Answerer, AppState, Backend, ConnError, ConnStep, EnrollStep, Flow, Notifier, Outcome,
-    PcKind, PcProblem, RemotePc, Session, StepStatus, StreamMode,
+    PairErrorKind, PcKind, PcProblem, RemotePc, Session, StepStatus, StreamMode,
 };
 use bubbleplay_client::net::{self, Codec, NetConfig, ViewerAuth};
 use bubbleplay_client::store::key::{KeyStore, KEY_FILE_NAME};
@@ -256,18 +256,21 @@ impl AppBackend {
                 inner.state.flow = Some(Flow::PairEnter {
                     remote: false,
                     error: None,
+                    error_kind: Default::default(),
                 });
             }
             Action::StartRemotePairing => {
                 inner.state.flow = Some(Flow::PairEnter {
                     remote: true,
                     error: None,
+                    error_kind: Default::default(),
                 });
             }
             Action::RequestRemotePairing { .. } => {
                 inner.state.flow = Some(Flow::PairEnter {
                     remote: true,
                     error: Some("Remote pairing is not available in this version.".to_owned()),
+                    error_kind: Default::default(),
                 });
             }
             Action::SubmitPairing {
@@ -693,6 +696,7 @@ impl AppBackend {
             inner.state.flow = Some(Flow::PairEnter {
                 remote: false,
                 error: Some(message.to_owned()),
+                error_kind: Default::default(),
             });
         };
         let (mut pc_id, mut code, mut relay) = (pc_id, code, relay);
@@ -797,6 +801,7 @@ impl AppBackend {
                     inner.state.flow = Some(Flow::PairEnter {
                         remote: false,
                         error: Some(PAIRING_PANIC_TEXT.to_owned()),
+                        error_kind: Default::default(),
                     });
                 }
             }
@@ -830,6 +835,7 @@ fn finish_pairing(paths: &Paths, inner: &mut Inner, id: &DeviceId, public: &[u8;
             inner.state.flow = Some(Flow::PairEnter {
                 remote: false,
                 error: Some(format!("The PC could not be saved: {error:#}")),
+                error_kind: Default::default(),
             });
         }
     }
@@ -857,6 +863,7 @@ fn fail_pairing(inner: &mut Inner, error: &net::NetError) {
             inner.state.flow = Some(Flow::PairEnter {
                 remote: false,
                 error: Some(pair_error_text(error)),
+                error_kind: pair_error_kind(error),
             })
         }
     }
@@ -873,6 +880,17 @@ fn error_class(error: &net::NetError) -> &'static str {
         }
         net::NetError::DeviceKeys(_) => "device-keys",
         _ => "other",
+    }
+}
+
+/// What the pairing form acts on (what to keep, where to focus), whatever the text says.
+fn pair_error_kind(error: &net::NetError) -> PairErrorKind {
+    match error {
+        net::NetError::NotAdmitted => PairErrorKind::CodeRefused,
+        net::NetError::Socket(_) | net::NetError::Handshake(_) | net::NetError::Stalled(_) => {
+            PairErrorKind::RelayUnreachable
+        }
+        _ => PairErrorKind::Other,
     }
 }
 

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' hide Action, Flow;
 
 import '../../app.dart';
+import '../../app_controller.dart';
 import '../../app_intents.dart';
 import '../../model/model.dart';
 import '../../pairing/pairing_link.dart';
@@ -24,9 +25,17 @@ class _PasteLinkIntent extends Intent {
 /// typed by hand. Whatever a link filled in stays editable. [initialRelay] is the relay of the PC
 /// used last.
 class PairEnterForm extends StatefulWidget {
-  const PairEnterForm({super.key, this.error, this.initialRelay = ''});
+  const PairEnterForm({
+    super.key,
+    this.error,
+    this.errorKind = PairErrorKind.other,
+    this.initialRelay = '',
+  });
 
   final String? error;
+
+  /// Why the last attempt failed; what the form keeps and focuses follows this, not the text.
+  final PairErrorKind errorKind;
   final String initialRelay;
 
   @override
@@ -45,6 +54,36 @@ class _PairEnterFormState extends State<PairEnterForm> {
   /// What is wrong with the link, or with the relay when Pair was pressed.
   String? _linkError;
   String? _relayError;
+
+  // After a failed attempt the form comes back with what was typed; the wrong part gets the focus.
+  bool _draftChecked = false;
+  bool _focusCode = false;
+  bool _focusRelay = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_draftChecked) return;
+    _draftChecked = true;
+    final controller = AppScope.of(context).controller;
+    final draft = controller.pairDraft;
+    final error = widget.error;
+    if (draft == null || error == null) {
+      controller.pairDraft = null;
+      return;
+    }
+    _pcId.text = draft.pcId;
+    _relay.text = draft.relay;
+    switch (widget.errorKind) {
+      case PairErrorKind.codeRefused:
+        _focusCode = true;
+      case PairErrorKind.relayUnreachable:
+        _code.text = draft.code;
+        _focusRelay = true;
+      case PairErrorKind.other:
+        _code.text = draft.code;
+    }
+  }
 
   @override
   void dispose() {
@@ -109,6 +148,11 @@ class _PairEnterFormState extends State<PairEnterForm> {
       return;
     }
     setState(() => _relayError = null);
+    AppScope.of(context).controller.pairDraft = PairDraft(
+      pcId: _pcId.text,
+      code: _code.text,
+      relay: _relay.text,
+    );
     // The fields are what is sent, so what the person corrected after a paste is what counts.
     unawaited(
       AppScope.of(context).controller.act(
@@ -150,6 +194,7 @@ class _PairEnterFormState extends State<PairEnterForm> {
           groups: codeGroups,
           placeholder: 'XXXXX-XXXXX',
           semanticLabel: 'One-time code',
+          autofocus: _focusCode,
         ),
       ),
     );
@@ -181,7 +226,7 @@ class _PairEnterFormState extends State<PairEnterForm> {
                   key: const ValueKey('pair.link'),
                   controller: _link,
                   mono: true,
-                  autofocus: true,
+                  autofocus: !_focusCode && !_focusRelay,
                   placeholder: 'Paste the pairing link',
                   onChanged: _linkChanged,
                 ),
@@ -231,6 +276,7 @@ class _PairEnterFormState extends State<PairEnterForm> {
               key: const ValueKey('pair.relay'),
               controller: _relay,
               mono: true,
+              autofocus: _focusRelay,
               placeholder: 'relay.example',
               onChanged: (_) => setState(() => _relayError = null),
               onSubmitted: (_) => _submit(),

@@ -1,5 +1,6 @@
 import 'common.dart';
 import 'json_util.dart';
+import 'pair_error_kind.dart';
 
 /// The connect / pair / rotate flow, when one is in progress.
 sealed class Flow {
@@ -15,7 +16,7 @@ sealed class Flow {
           final map = jsonMap(variant.value);
           return PairEnter(
             remote: jsonBool(jsonField(map, 'remote')),
-            error: jsonStringOrNull(map['error']),
+            error: jsonStringOrNull(map['error']), errorKind: PairErrorKind.parse(map['error_kind']),
           );
         }
       case 'PairConfirm':
@@ -90,17 +91,16 @@ class Enroll extends Flow {
 
 /// Pairing input.
 class PairEnter extends Flow {
-  const PairEnter({required this.remote, this.error});
+  const PairEnter({required this.remote, this.error, this.errorKind = PairErrorKind.other});
 
   /// False takes the PC ID and the one-time code from the tray (or the
   /// pairing link); true asks a PC with remote pairing on, by PC ID only.
   final bool remote;
   final String? error;
+  final PairErrorKind errorKind;
 
   @override
-  Object? toJson() => <String, Object?>{
-        'PairEnter': <String, Object?>{'remote': remote, 'error': error},
-      };
+  Object? toJson() => {'PairEnter': {'remote': remote, 'error': error, 'error_kind': errorKind.wire}};
 }
 
 /// The pairing wait: the comparison number is shown here.

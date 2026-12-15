@@ -25,14 +25,8 @@ use crate::model::{
 pub fn show(ui: &mut Ui, cx: &mut Cx, state: &AppState, flow: &Flow, _us: &mut UiState) {
     let back = match flow {
         Flow::Enroll(step) => enroll(ui, cx, state, step),
-        Flow::PairEnter {
-            remote: false,
-            error,
-        } => pair_enter(ui, cx, state, error.as_deref()),
-        Flow::PairEnter {
-            remote: true,
-            error,
-        } => pair_remote(ui, cx, state, error.as_deref()),
+        Flow::PairEnter { remote: false, error, .. } => pair_enter(ui, cx, state, error.as_deref()),
+        Flow::PairEnter { remote: true, error, .. } => pair_remote(ui, cx, state, error.as_deref()),
         Flow::PairConfirm {
             pc_name,
             pc_id,

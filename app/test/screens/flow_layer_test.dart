@@ -67,6 +67,69 @@ void main() {
       expect(find.text('This is not a BubblePlay pairing link.'), findsOneWidget);
     });
 
+    // The attempt leaves the form and comes back with the core's error; what was typed must still be there.
+    Future<TestApp> failedAttempt(WidgetTester tester, String error, String kind) async {
+      final app = await pumpApp(tester, contractState('pair_enter'));
+      await tester.enterText(find.byType(CodeField).first, '77vh7m568gjky12j');
+      await tester.enterText(find.byType(CodeField).at(1), '70q1k9mxr1');
+      await tester.enterText(
+        find.descendant(of: find.byKey(const ValueKey('pair.relay')), matching: find.byType(EditableText)),
+        'http://127.0.0.1:9',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('pair.submit')));
+      await tester.pump();
+      app.channel.push(contractState('pair_waiting'));
+      await app.controller.refresh();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pair.relay')), findsNothing);
+      app.channel.push(contractState('pair_enter', (state) {
+        (state['flow'] as Map)['PairEnter'] = <String, Object?>{'error': error, 'error_kind': kind, 'remote': false};
+      }));
+      await app.controller.refresh();
+      await tester.pumpAndSettle();
+      return app;
+    }
+
+    bool hasFocus(WidgetTester tester, String key) => tester
+        .widget<EditableText>(find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(EditableText)))
+        .focusNode
+        .hasFocus;
+
+    testWidgets('an unreachable relay keeps the ID, the code and the relay, with Pair enabled', (tester) async {
+      final app = await failedAttempt(tester, 'Some other wording for the same trouble.', 'RelayUnreachable');
+      expect(find.text('77VH-7M56-8GJK-Y12J'), findsWidgets);
+      expect(find.text('70Q1K-9MXR1'), findsOneWidget);
+      expect(find.text('http://127.0.0.1:9'), findsOneWidget);
+      expect(find.text('Pairing did not start'), findsOneWidget);
+      expect(hasFocus(tester, 'pair.relay'), isTrue);
+      await tester.tap(find.byKey(const ValueKey('pair.submit')));
+      await tester.pump();
+      expect(app.actions.length, 2, reason: 'Pair is enabled and sends the kept values again');
+    });
+
+    testWidgets('a refused code keeps the ID and the relay, clears the code and focuses it', (tester) async {
+      await failedAttempt(tester, 'Reworded: the code was not good.', 'CodeRefused');
+      expect(find.text('77VH-7M56-8GJK-Y12J'), findsWidgets);
+      expect(find.text('http://127.0.0.1:9'), findsOneWidget);
+      expect(find.text('70Q1K-9MXR1'), findsNothing);
+      expect(hasFocus(tester, 'pair.code'), isTrue);
+    });
+
+    testWidgets('the typed pairing values are kept only while pairing runs and dropped when the form closes', (tester) async {
+      final app = await failedAttempt(tester, 'x', 'RelayUnreachable');
+      expect(app.controller.pairDraft, isNotNull);
+      app.channel.push(contractState('pair_approved_pc'));
+      await app.controller.refresh();
+      expect(app.controller.pairDraft, isNull, reason: 'success drops them');
+
+      final again = await failedAttempt(tester, 'x', 'RelayUnreachable');
+      expect(again.controller.pairDraft, isNotNull);
+      again.channel.push(contractState('home'));
+      await again.controller.refresh();
+      expect(again.controller.pairDraft, isNull, reason: 'Cancel or closing the form drops them');
+    });
+
     testWidgets('a pasted lower-case PC ID and code are shown in upper case', (tester) async {
       await pumpApp(tester, contractState('pair_enter'));
       await tester.enterText(find.byType(CodeField).first, '77vh7m568gjky12j');

@@ -1195,6 +1195,83 @@
     "flow": {
       "PairEnter": {
         "error": null,
+        "error_kind": "Other",
+        "remote": false
+      }
+    },
+    "host": null,
+    "pcs": [
+      {
+        "allowed": "View and input",
+        "default_monitor": "DISPLAY1",
+        "id": "77VH-7M56-8GJK-Y12J",
+        "kind": "Desktop",
+        "last_mode": "Game",
+        "last_seen": "Today 09:12",
+        "name": "Studio",
+        "online": true,
+        "problem": null,
+        "relay": "https://relay.example",
+        "vouch_request": null
+      }
+    ],
+    "session": null,
+    "settings": {
+      "clipboard_auto_copy": true,
+      "default_monitor": null,
+      "follow_window": false,
+      "keyboard_lock": true,
+      "quality": "High",
+      "scroll_speed": "Normal"
+    },
+    "this_device": {
+      "id": "AB12-CD34-EF56-GH78",
+      "key_path": "C:\\Users\\me\\AppData\\Local\\BubblePlay\\viewer\\device-key.bpkey"
+    }
+  },
+  "pair_enter_code_refused": {
+    "flow": {
+      "PairEnter": {
+        "error": "The relay did not accept the code. Check the PC ID and the code, and that the pairing window on the PC is open.",
+        "error_kind": "CodeRefused",
+        "remote": false
+      }
+    },
+    "host": null,
+    "pcs": [
+      {
+        "allowed": "View and input",
+        "default_monitor": "DISPLAY1",
+        "id": "77VH-7M56-8GJK-Y12J",
+        "kind": "Desktop",
+        "last_mode": "Game",
+        "last_seen": "Today 09:12",
+        "name": "Studio",
+        "online": true,
+        "problem": null,
+        "relay": "https://relay.example",
+        "vouch_request": null
+      }
+    ],
+    "session": null,
+    "settings": {
+      "clipboard_auto_copy": true,
+      "default_monitor": null,
+      "follow_window": false,
+      "keyboard_lock": true,
+      "quality": "High",
+      "scroll_speed": "Normal"
+    },
+    "this_device": {
+      "id": "AB12-CD34-EF56-GH78",
+      "key_path": "C:\\Users\\me\\AppData\\Local\\BubblePlay\\viewer\\device-key.bpkey"
+    }
+  },
+  "pair_enter_relay_unreachable": {
+    "flow": {
+      "PairEnter": {
+        "error": "The relay could not be reached (refused). Check the relay address and the network.",
+        "error_kind": "RelayUnreachable",
         "remote": false
       }
     },
@@ -1232,6 +1309,7 @@
     "flow": {
       "PairEnter": {
         "error": "Remote pairing is not available in this version.",
+        "error_kind": "Other",
         "remote": true
       }
     },

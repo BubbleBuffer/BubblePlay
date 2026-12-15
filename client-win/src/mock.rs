@@ -298,6 +298,10 @@ fn den_pc() -> RemotePc {
     }
 }
 
+fn pair_enter(remote: bool, error: Option<&str>, error_kind: crate::model::PairErrorKind) -> Flow {
+    Flow::PairEnter { remote, error: error.map(Into::into), error_kind }
+}
+
 fn pair_wait(remote: bool, outcome: Outcome) -> Flow {
     Flow::PairConfirm {
         pc_name: "Den PC".into(),
@@ -425,10 +429,7 @@ fn scene_parts(index: usize) -> (AppState, View, SessionUi, Option<HomeEdit>) {
             View::Home(HomeSel::ThisPc)
         }
         5 => {
-            s.flow = Some(Flow::PairEnter {
-                remote: false,
-                error: None,
-            });
+            s.flow = Some(pair_enter(false, None, Default::default()));
             View::Home(HomeSel::FirstPc)
         }
         6 => {
@@ -524,17 +525,11 @@ fn scene_parts(index: usize) -> (AppState, View, SessionUi, Option<HomeEdit>) {
             View::Home(HomeSel::FirstPc)
         }
         32 => {
-            s.flow = Some(Flow::PairEnter {
-                remote: false,
-                error: Some("The PC didn't accept that code. It may have expired (codes last 5 minutes) or been used already. Choose Pair device in the tray for a new one.".into()),
-            });
+            s.flow = Some(pair_enter(false, Some("The PC didn't accept that code. It may have expired (codes last 5 minutes) or been used already. Choose Pair device in the tray for a new one."), crate::model::PairErrorKind::CodeRefused));
             View::Home(HomeSel::FirstPc)
         }
         33 => {
-            s.flow = Some(Flow::PairEnter {
-                remote: true,
-                error: None,
-            });
+            s.flow = Some(pair_enter(true, None, Default::default()));
             View::Home(HomeSel::FirstPc)
         }
         34 => {
@@ -735,10 +730,7 @@ fn apply(state: &mut AppState, action: Action) {
             state.flow = None;
         }
         Action::StartRemotePairing => {
-            state.flow = Some(Flow::PairEnter {
-                remote: true,
-                error: None,
-            })
+            state.flow = Some(pair_enter(true, None, Default::default()))
         }
         Action::SubmitPairing { .. } => state.flow = Some(pair_wait(false, Outcome::Waiting)),
         Action::RequestRemotePairing { .. } => state.flow = Some(pair_wait(true, Outcome::Waiting)),
@@ -799,10 +791,7 @@ fn apply(state: &mut AppState, action: Action) {
             }
         }
         Action::StartPairing => {
-            state.flow = Some(Flow::PairEnter {
-                remote: false,
-                error: None,
-            })
+            state.flow = Some(pair_enter(false, None, Default::default()))
         }
         Action::SetHostSetting(setting) => {
             if let Some(host) = state.host.as_mut() {

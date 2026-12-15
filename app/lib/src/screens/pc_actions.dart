@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bb_ui/bb_ui.dart';
 import 'package:flutter/widgets.dart' hide Action, Flow;
 
@@ -50,6 +52,16 @@ String pcLastText(RemotePc pc) {
   return seen == null ? 'Never connected' : 'Last seen $seen';
 }
 
+/// Closes the popover or sheet around [surface] and runs [next] once it is gone and has given its
+/// focus back, so a dialog opened by [next] keeps the focus its own autofocus takes.
+Future<void> _closeThen(BuildContext surface, Future<void> Function() next) async {
+  final route = ModalRoute.of(surface);
+  Navigator.of(surface).pop();
+  await route?.completed;
+  await WidgetsBinding.instance.endOfFrame;
+  await next();
+}
+
 /// Desktop: a popover under the more button with Rename and Forget.
 Future<void> showPcMenu(BuildContext context, RemotePc pc) {
   final opener = context;
@@ -59,8 +71,7 @@ Future<void> showPcMenu(BuildContext context, RemotePc pc) {
     (menu) => Actions(
       actions: {
         RenamePcIntent: IntentAction<RenamePcIntent>((intent, menu) {
-          Navigator.of(menu).pop();
-          renamePc(opener, pc);
+          unawaited(_closeThen(menu, () async { if (opener.mounted) await renamePc(opener, pc); }));
         }),
         ForgetPcIntent: IntentAction<ForgetPcIntent>((intent, menu) {
           Navigator.of(menu).pop();
@@ -100,8 +111,7 @@ Future<void> showPcActions(BuildContext context, RemotePc pc) {
           controller.act(Connect(pcId: pc.id));
         }),
         RenamePcIntent: IntentAction<RenamePcIntent>((intent, sheet) {
-          Navigator.of(sheet).pop();
-          renamePc(context, pc);
+          unawaited(_closeThen(sheet, () async { if (context.mounted) await renamePc(context, pc); }));
         }),
         ForgetPcIntent: IntentAction<ForgetPcIntent>((intent, sheet) {
           Navigator.of(sheet).pop();
@@ -171,6 +181,16 @@ class _RenameBoxState extends State<_RenameBox> {
   late final TextEditingController _controller = TextEditingController(
     text: widget.initial,
   );
+
+  /// The name is selected, so typing replaces it.
+  @override
+  void initState() {
+    super.initState();
+    _controller.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: widget.initial.length,
+    );
+  }
 
   @override
   void dispose() {
