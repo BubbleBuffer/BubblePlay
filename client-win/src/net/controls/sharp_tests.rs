@@ -113,4 +113,15 @@ fn a_view_at_the_desktop_edge_is_inside_a_crop_the_host_ended_two_pixels_short()
     state.media_view(&committed, Some(DESKTOP));
     state.dirty = true;
     assert_eq!(state.step(at(200, base), true, true, Some(DESKTOP)), SharpStep::default());
+    // The same two pixels short in the middle of the desktop is a stale view and asks again.
+    let mut state = state_with(view(4.0, 0.5, 0.25));
+    let request = state.step(at(0, base), true, true, Some(DESKTOP)).request.expect("a crop is asked for");
+    let mut short = media_view(request.revision, "active", 2);
+    short["sourceX"] = json!(900);
+    short["sourceY"] = json!(220);
+    short["sourceWidth"] = json!(538);
+    short["sourceHeight"] = json!(368);
+    state.media_view(&short, Some(DESKTOP));
+    state.dirty = true;
+    assert!(state.step(at(200, base), true, true, Some(DESKTOP)).request.is_some());
 }
