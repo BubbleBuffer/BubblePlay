@@ -40,13 +40,17 @@ pub(crate) struct Prepared {
 pub(super) struct ActiveUp {
     pub job: UpJob,
     pub tid: u32,
-    accepted: bool,
-    finishing: bool,
-    file: Option<File>,
-    seq: u32,
-    sent: u64,
-    acked: u64,
-    hasher: Option<Sha256>,
+    /// Part of a drop batch: offered with its siblings, sent one after the other.
+    pub(super) pipelined: bool,
+    pub(super) accepted: bool,
+    pub(super) finishing: bool,
+    /// When the last byte and DONE went out: the PC has been answering since.
+    pub(super) done_at: Option<std::time::Instant>,
+    pub(super) file: Option<File>,
+    pub(super) seq: u32,
+    pub(super) sent: u64,
+    pub(super) acked: u64,
+    pub(super) hasher: Option<Sha256>,
 }
 
 /// What to do next with the running upload.
@@ -204,11 +208,21 @@ impl Engine {
 
     /// Start the next upload once the PC admitted its batch (announcing it first).
     pub(super) async fn next_upload(&mut self) {
+        if !self.offered.is_empty() || !self.settling.is_empty() {
+            return;
+        }
         let Some(batch_id) = self.ups.front().map(|job| job.batch.clone()) else {
             return;
         };
         if !self.admitted(&batch_id) {
             return;
+        }
+        let drop = self
+            .batches
+            .get(&batch_id)
+            .is_some_and(|b| b.dest.point().is_some());
+        if drop && self.batch_size(&batch_id) > 1 {
+            return self.start_drop_batch(&batch_id).await;
         }
         if let Some(job) = self.ups.pop_front() {
             self.start_upload(job).await;
@@ -221,37 +235,13 @@ impl Engine {
             self.finish_batch_item(&job.batch, false);
             return;
         };
-        let tid = self.alloc_tid();
-        let dest = self.batches.get(&job.batch).map_or(Dest::Save, |batch| batch.dest);
-        let meta = wire::Meta {
-            name: job.name.clone(),
-            size: job.size,
-            mime: job.mime.clone(),
-            mtime_ms: job.mtime_ms,
-            purpose: dest.purpose().to_owned(),
-            batch_id: job.batch.clone(),
-            batch_index: job.index as u64,
-            batch_count: self.batch_size(&job.batch),
-            drop: dest.point(),
-        };
-        self.shared
-            .update(job.row, |row| row.state = FileState::Connecting);
-        self.up = Some(ActiveUp {
-            job,
-            tid,
-            accepted: false,
-            finishing: false,
-            file: None,
-            seq: 0,
-            sent: 0,
-            acked: 0,
-            hasher: Some(hasher),
-        });
-        self.send_bytes(wire::encode_json(wire::OFFER, tid, &meta.to_json()))
-            .await;
+        let (active, offer) = self.active_for(job, hasher, false);
+        self.up = Some(active);
+        self.accepts_due = 1;
+        self.send_bytes(offer).await;
     }
 
-    fn batch_size(&self, id: &str) -> u64 {
+    pub(super) fn batch_size(&self, id: &str) -> u64 {
         self.batches
             .get(id)
             .map_or(1, |batch| batch.files.len() as u64)
@@ -259,14 +249,24 @@ impl Engine {
 
     pub(super) async fn on_upload_packet(&mut self, packet: wire::Packet) {
         self.touch();
+        if self
+            .up
+            .as_ref()
+            .is_none_or(|active| active.tid != packet.transfer_id)
+        {
+            return self.on_queued_packet(packet).await;
+        }
         match packet.kind {
-            wire::ACCEPT => self.upload_accepted().await,
+            wire::ACCEPT => self.offer_accepted().await,
             wire::ACK => self.upload_acked(wire::ack_total(&packet)).await,
             wire::RESULT => match wire::parse_result(&packet.payload) {
                 Some((true, _)) if self.up.as_ref().is_some_and(|a| !a.finishing) => {
                     self.abort_upload("unexpected").await;
                 }
                 Some((ok, error)) => {
+                    if !ok {
+                        self.save_up_instead(error.as_deref().unwrap_or("refused"));
+                    }
                     self.finish_up(ok, Some(error.as_deref().unwrap_or("refused")));
                     self.pump().await;
                 }
@@ -274,10 +274,19 @@ impl Engine {
             },
             wire::CANCEL => {
                 let reason = wire::parse_cancel(&packet.payload);
+                self.save_up_instead(reason.as_deref().unwrap_or("refused"));
                 self.finish_up(false, Some(reason.as_deref().unwrap_or("refused")));
                 self.pump().await;
             }
             _ => self.abort_upload("unexpected").await,
+        }
+    }
+
+    /// An ACCEPT: data starts once every offer of the batch has been accepted.
+    pub(super) async fn offer_accepted(&mut self) {
+        self.accepts_due = self.accepts_due.saturating_sub(1);
+        if self.accepts_due == 0 {
+            self.upload_accepted().await;
         }
     }
 
@@ -326,7 +335,11 @@ impl Engine {
                 }
                 Step::Last(bytes) => {
                     self.send_bytes(bytes).await;
-                    return;
+                    match self.settle_and_promote() {
+                        Ok(true) => {}
+                        Ok(false) => return,
+                        Err(code) => return self.abort_upload(code).await,
+                    }
                 }
             }
         }
@@ -363,6 +376,7 @@ impl Engine {
                 return Step::Abort("unreadable");
             };
             active.finishing = true;
+            active.done_at = Some(std::time::Instant::now());
             let (tid, row) = (active.tid, active.job.row);
             self.shared
                 .update(row, |row| row.state = FileState::Verifying);
@@ -423,14 +437,23 @@ impl Engine {
     fn finish_batch_item(&mut self, id: &str, ok: bool) {
         if !ok {
             self.abandon_batch(id, "cancelled");
-        } else if !self.ups.iter().any(|job| job.batch == id) {
-            self.batches.remove(id);
+        } else {
+            self.retire_batch(id);
         }
     }
 
     pub(super) async fn cancel_upload(&mut self, row: u64) {
         if self.up.as_ref().is_some_and(|active| active.job.row == row) {
             return self.abort_upload("cancelled").await;
+        }
+        let queued = self
+            .offered
+            .iter()
+            .chain(self.settling.iter())
+            .find(|a| a.job.row == row)
+            .map(|a| a.tid);
+        if let Some(tid) = queued {
+            return self.fail_drop_file(tid, "cancelled").await;
         }
         if let Some(at) = self.ups.iter().position(|job| job.row == row) {
             if let Some(job) = self.ups.remove(at) {
@@ -442,18 +465,30 @@ impl Engine {
 
     /// The socket is gone or never came: what ran stops, queued work fails with `code`.
     pub(super) fn fail_active(&mut self, code: &str) {
+        // The files waiting behind the running one end with the same code: ending the running
+        // one first would take them down as "cancelled".
+        let queued: Vec<ActiveUp> = self
+            .offered
+            .drain(..)
+            .chain(self.settling.drain(..))
+            .collect();
+        for item in queued {
+            self.finish_row(item.job.row, false, Some(code));
+            self.batches.remove(&item.job.batch);
+        }
         self.finish_up(false, Some(code));
         self.finish_down(false, Some(code));
     }
 
     pub(super) fn fail_queued(&mut self, code: &str) {
         let active = self.up.as_ref().map(|active| active.job.batch.clone());
+        let held: Vec<String> = self.settling.iter().map(|a| a.job.batch.clone()).collect();
         for job in std::mem::take(&mut self.ups) {
             self.shared.fail(job.row, code);
         }
         let ids: Vec<String> = self.batches.keys().cloned().collect();
         for id in ids {
-            if active.as_deref() != Some(id.as_str()) {
+            if active.as_deref() != Some(id.as_str()) && !held.contains(&id) {
                 self.cancel_on_pc(&id);
                 self.batches.remove(&id);
             }

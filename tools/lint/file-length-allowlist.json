@@ -89,7 +89,6 @@
   "host/src/mf_encode.rs": 1966,
   "host/src/monitor_previews.rs": 622,
   "host/src/native_file_drop.rs": 1825,
-  "host/src/native_file_drop/preview.rs": 603,
   "host/src/quality.rs": 560,
   "host/src/reconstruction_feedback.rs": 588,
   "host/src/rtc.rs": 846,

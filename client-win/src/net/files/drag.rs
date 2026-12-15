@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use crate::model::files::{DragVeil, DropProgress, FileDirection, FilePurpose, FileRow};
+use crate::model::files::{DragVeil, DropPhase, DropProgress, FileDirection, FilePurpose, FileRow};
 
 use super::progress::{progress, LARGE_DROP};
 use super::{pasted, upload, Cmd, Dest, FileHub};
@@ -35,12 +35,20 @@ impl FileHub {
             state.drop_rows.clear();
             return None;
         }
-        Some(progress(&mine))
+        let shown = progress(&mine);
+        // A small drop that went well needs no card; one that failed always shows why.
+        if shown.total < LARGE_DROP && shown.phase != DropPhase::Failed {
+            if shown.terminal {
+                state.drop_rows.clear();
+            }
+            return None;
+        }
+        Some(shown)
     }
 
-    /// Remember the rows of a drop that is large enough for a card.
-    pub(super) fn note_drop(&self, rows: Vec<u64>, bytes: u64) {
-        if bytes >= LARGE_DROP && !rows.is_empty() {
+    /// Remember the rows of a drop: a large one gets a card, any one gets it when it fails.
+    pub(super) fn note_drop(&self, rows: Vec<u64>) {
+        if !rows.is_empty() {
             self.shared.lock().drop_rows = rows;
         }
     }

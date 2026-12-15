@@ -118,6 +118,7 @@ internal object StateJson {
             "drop_progress" to null,
         ),
         "captured" to false,
+        "released" to false,
         "link" to "Live",
         "notice" to null,
         "secure" to null,

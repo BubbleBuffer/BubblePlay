@@ -31,6 +31,10 @@ const OPEN_WAIT: Duration = Duration::from_secs(10);
 const PEER_WAIT: Duration = Duration::from_secs(10);
 const PING_EVERY: Duration = Duration::from_secs(15);
 const IDLE_CLOSE: Duration = Duration::from_secs(60);
+/// A transfer that waits on the PC hears nothing at all for this long: it has stalled.
+const HOST_SILENCE: Duration = Duration::from_secs(30);
+/// Files sent and waiting for the PC to finish the drop may be quiet longer (it unpacks them).
+const SETTLE_SILENCE: Duration = Duration::from_secs(120);
 const OPEN_TRIES: u32 = 3;
 
 /// An open `/file-ws` socket.
@@ -42,6 +46,8 @@ pub(super) struct Conn {
     peer_deadline: Instant,
     next_ping: Instant,
     idle_since: Instant,
+    /// When anything last came in on this socket.
+    last_rx: Instant,
 }
 
 pub(super) struct Engine {
@@ -52,6 +58,12 @@ pub(super) struct Engine {
     pub(super) ups: VecDeque<UpJob>,
     pub(super) downs: VecDeque<DownJob>,
     pub(super) up: Option<ActiveUp>,
+    /// A drop batch offers every file before any data goes out: these are offered, not started.
+    pub(super) offered: VecDeque<ActiveUp>,
+    /// Files of a drop batch whose DONE is sent; the PC answers all of them when the drop ends.
+    pub(super) settling: Vec<ActiveUp>,
+    /// ACCEPTs still awaited before the running upload (or the drop batch) may send data.
+    pub(super) accepts_due: usize,
     pub(super) down: Option<ActiveDown>,
     pub(super) batches: HashMap<String, Batch>,
     next_tid: u32,
@@ -95,7 +107,7 @@ async fn connect(
 }
 
 impl Engine {
-    fn new(shared: Shared, tx: UnboundedSender<Cmd>) -> Self {
+    pub(super) fn new(shared: Shared, tx: UnboundedSender<Cmd>) -> Self {
         Self {
             shared,
             tx,
@@ -104,6 +116,9 @@ impl Engine {
             ups: VecDeque::new(),
             downs: VecDeque::new(),
             up: None,
+            offered: VecDeque::new(),
+            settling: Vec::new(),
+            accepts_due: 0,
             down: None,
             batches: HashMap::new(),
             next_tid: 1,
@@ -166,7 +181,7 @@ impl Engine {
 
     /// Start whatever is waiting: open the socket, then the next upload and download.
     pub(super) async fn pump(&mut self) {
-        let busy = self.up.is_some() || self.down.is_some();
+        let busy = self.up.is_some() || self.down.is_some() || !self.settling.is_empty();
         if self.ups.is_empty() && self.downs.is_empty() && !busy {
             return;
         }
@@ -209,6 +224,7 @@ impl Engine {
                     peer_deadline: now + PEER_WAIT,
                     next_ping: now + PING_EVERY,
                     idle_since: now,
+                    last_rx: now,
                 });
             }
             _ => self.open_failed(),
@@ -259,6 +275,9 @@ impl Engine {
     }
 
     async fn on_message(&mut self, item: Item) {
+        if let Some(conn) = self.conn.as_mut() {
+            conn.last_rx = Instant::now();
+        }
         match item {
             Some(Ok(Message::Text(text))) => self.on_text(text.as_str()).await,
             Some(Ok(Message::Binary(bytes))) => self.on_packet(&bytes).await,
@@ -290,10 +309,10 @@ impl Engine {
             self.protocol_error().await;
             return;
         };
-        let up = self
-            .up
-            .as_ref()
-            .is_some_and(|a| a.tid == packet.transfer_id);
+        let tid = packet.transfer_id;
+        let up = self.up.as_ref().is_some_and(|a| a.tid == tid)
+            || self.offered.iter().any(|a| a.tid == tid)
+            || self.settling.iter().any(|a| a.tid == tid);
         let down = self
             .down
             .as_ref()
@@ -342,11 +361,46 @@ impl Engine {
         }
         self.batch_timers(now).await;
         self.ack_if_due(now).await;
+        if self.host_silent(now) {
+            self.host_went_silent();
+            return;
+        }
+        if self.supersede_waiting_drop(now).await {
+            self.pump().await;
+        }
         self.idle_check(now);
+    }
+
+    /// A transfer waits on the PC and nothing has come in for too long.
+    fn host_silent(&self, now: Instant) -> bool {
+        let Some(conn) = self.conn.as_ref() else {
+            return false;
+        };
+        // Files all sent and the PC unpacking or asking a question: it may be quiet for long.
+        let finishing = self.up.as_ref().is_some_and(|a| a.finishing);
+        let sending =
+            (self.up.is_some() && !finishing) || self.down.is_some() || !self.offered.is_empty();
+        let limit = if sending {
+            HOST_SILENCE
+        } else if finishing || !self.settling.is_empty() {
+            SETTLE_SILENCE
+        } else {
+            return false;
+        };
+        now.saturating_duration_since(conn.last_rx) >= limit
+    }
+
+    /// The PC stopped answering: every row waiting on it ends with a visible error rather than
+    /// staying "sending" for ever, and the socket is dropped so a later try starts clean.
+    pub(super) fn host_went_silent(&mut self) {
+        self.conn = None;
+        self.fail_active("timeout");
+        self.fail_queued("timeout");
     }
 
     fn idle_check(&mut self, now: Instant) {
         let busy = self.up.is_some()
+            || !self.settling.is_empty()
             || self.down.is_some()
             || !self.ups.is_empty()
             || !self.downs.is_empty();

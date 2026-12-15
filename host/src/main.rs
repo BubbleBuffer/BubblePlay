@@ -2813,7 +2813,7 @@ fn run_serve(
                     reason.get_or_insert("drop-target-changed".into());
                 }
                 let preview_finished = file_drag_preview.finished();
-                if !preview_finished && pending.since.elapsed() >= Duration::from_secs(2) {
+                if !preview_finished && pending.since.elapsed() >= Duration::from_secs(4) {
                     reason.get_or_insert("drop-unavailable".into());
                 }
                 let mut input_ready = pending.target.is_none();
