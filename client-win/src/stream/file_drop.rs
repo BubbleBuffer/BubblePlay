@@ -299,6 +299,8 @@ impl StreamSession {
             _ => (DragMode::Save, None),
         };
         files.hover(spot.map(|at| (at, drag.types.as_slice())));
+        // The view stands still while files are over it, so the spot shown is the spot dropped on.
+        self.input_link.cursor_feed().hold_drag(true);
         let veil = DragVeil { mode, count: drag.count, x: x as f32, y: y as f32 };
         files.set_drag(Some(veil));
         mode != DragMode::Blocked
@@ -306,6 +308,7 @@ impl StreamSession {
 
     /// The drag left or ended: the veil goes and the host is told to stop showing the spot.
     pub fn drag_end(&self) {
+        self.input_link.cursor_feed().hold_drag(false);
         let files = self.handles.controls.live().files();
         files.set_drag(None);
         files.hover(None);

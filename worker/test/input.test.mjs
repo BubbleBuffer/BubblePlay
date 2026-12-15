@@ -86,6 +86,11 @@ test("locally authoritative cursor follows at 2x before host feedback", () => {
     locallyAuthoritative: false,
   }), false);
 });
+test("a file drag over the picture keeps a zoomed view from following the cursor, and following resumes after", () => {
+  const follow = fileDrag => controls.shouldCenterCameraOnCursor({ zoom: 2, pointerMode: "desktop", synced: true, locallyAuthoritative: true, fileDrag });
+  assert.equal(follow(true), false);
+  assert.equal(follow(false), true);
+});
 test("touchpad gain maps a finger delta to the same visible remote distance", () => { const v=new Viewport(200,100,{x:0,y:0,width:200,height:100}), c=new RemoteCursor(); v.setZoom(2,{x:100,y:50}); assert.deepEqual(c.remoteDeltaForScreen(10,-5,v,{width:800,height:400}),{dx:20,dy:-10}); });
 test("touch motion flushes immediately through bounded motion sender", () => { const sent=[]; const c=new InputController({sendMotion:p=>(sent.push([...p]),true)}); assert.equal(c.motionNow(3,4),true); assert.equal(sent.length,1); assert.deepEqual(sent[0].slice(0,7),[7,0,0,3,0,4,0]); });
 test("cancelling an active double-tap drag releases it once", () => { const g=new TouchGesture(); g.down(1,{x:0,y:0},0); g.up(1,20); g.down(2,{x:0,y:0},100); assert.deepEqual(g.cancel(2),[{type:"drag-end"}]); assert.deepEqual(g.cancel(2),[]); });

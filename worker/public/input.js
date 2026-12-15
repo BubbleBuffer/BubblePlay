@@ -198,8 +198,8 @@ export const shouldCaptureKeyboard = ({ inputReady, pointerMode, locked, surface
   keyboardFocused, localControlFocused }) =>
   inputReady && (locked || surfaceFocused || keyboardFocused ||
     (pointerMode === "desktop" && !localControlFocused));
-export const shouldCenterCameraOnCursor = ({ zoom, pointerMode, synced, locallyAuthoritative }) =>
-  zoom > 1 && pointerMode === "desktop" && (synced || locallyAuthoritative);
+export const shouldCenterCameraOnCursor = ({ zoom, pointerMode, synced, locallyAuthoritative, fileDrag = false }) =>
+  !fileDrag && zoom > 1 && pointerMode === "desktop" && (synced || locallyAuthoritative);
 export const cursorDriftPixels = (state, cursor, remote) => {
   if (!state?.inBounds) return Number.POSITIVE_INFINITY;
   const target = cursor.absolutePoint();
