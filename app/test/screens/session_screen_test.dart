@@ -229,8 +229,9 @@ void main() {
       expect(find.text('WebRTC'), findsOneWidget);
       expect(find.text('H.264'), findsOneWidget);
       expect(find.text('Dropped'), findsOneWidget);
-      // The host sends no bitrate, so none is shown.
-      expect(find.text('Bitrate'), findsNothing);
+      // The client measures the bitrate itself; jitter and loss come with a WebRTC route.
+      expect(find.text('24.5 Mbps'), findsOneWidget);
+      expect(find.text('host->srflx'), findsOneWidget);
     });
 
     testWidgets('Quality shows the running preset and picking another sends SetQuality', (tester) async {
@@ -247,7 +248,7 @@ void main() {
 
     testWidgets('empty values read as a dash', (tester) async {
       await showMetrics(tester, contractState('session_placeholder'));
-      expect(find.text('-'), findsNWidgets(3));
+      expect(find.text('-'), findsNWidgets(4));
     });
   });
 
@@ -259,6 +260,7 @@ void main() {
           'Reconnecting': {'attempt': 3, 'secs': 6},
         };
         session['notice'] = null;
+        session['secure'] = null;
       });
       await pumpApp(tester, state);
       // The tab says it; there is no banner as well.
@@ -329,6 +331,7 @@ void main() {
         final session = snapshot['session']! as Map<String, Object?>;
         session['link'] = 'Live';
         session['notice'] = null;
+        session['secure'] = null;
       });
       await pumpApp(tester, state);
       expect(find.byType(NoticeBanner), findsNothing);
