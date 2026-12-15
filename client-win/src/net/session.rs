@@ -1699,8 +1699,9 @@ impl Session {
         let input_busy = self.drain_input(link).await?;
         self.flush_reset()?;
         self.send_pending_keyframe(link).await?;
-        // Lowest priority: only when this turn had no control, input or keyframe work.
-        if logs_may_drain(controls_sent, input_busy, self.pending_keyframe.is_some()) {
+        // Lowest priority: only when this turn had no control or input work. A pending keyframe
+        // request does not hold logs back: the log matters most while the video is failing.
+        if logs_may_drain(controls_sent, input_busy) {
             self.drain_logs(link).await?;
         }
 
@@ -2308,10 +2309,10 @@ fn is_monitor_transition(value: &Value) -> bool {
     )
 }
 
-/// Log and feedback messages go last: a loop turn that wrote or still holds control,
-/// input or keyframe work writes none.
-fn logs_may_drain(controls_sent: bool, input_busy: bool, keyframe_pending: bool) -> bool {
-    !(controls_sent || input_busy || keyframe_pending)
+/// Log and feedback messages go last: a loop turn that wrote or still holds control or input
+/// work writes none. Video recovery (a pending keyframe request) never silences the log.
+fn logs_may_drain(controls_sent: bool, input_busy: bool) -> bool {
+    !(controls_sent || input_busy)
 }
 
 #[cfg(test)]
@@ -2319,12 +2320,11 @@ mod log_priority_tests {
     use super::logs_may_drain;
 
     #[test]
-    fn any_control_input_or_keyframe_work_holds_logs_back() {
-        assert!(logs_may_drain(false, false, false));
-        assert!(!logs_may_drain(true, false, false));
-        assert!(!logs_may_drain(false, true, false));
-        assert!(!logs_may_drain(false, false, true));
-        assert!(!logs_may_drain(true, true, true));
+    fn control_and_input_work_hold_logs_back_but_video_recovery_does_not() {
+        assert!(logs_may_drain(false, false));
+        assert!(!logs_may_drain(true, false));
+        assert!(!logs_may_drain(false, true));
+        assert!(!logs_may_drain(true, true));
     }
 }
 

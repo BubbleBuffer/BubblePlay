@@ -323,6 +323,11 @@ impl StreamSession {
         *lock(&self.shared.front)
     }
 
+    /// The net log lines written since `seen` (see `TransportStats::new_log_lines`).
+    pub fn new_log_lines(&self, seen: &mut u64) -> Vec<String> {
+        self.stats.transport.new_log_lines(seen)
+    }
+
     /// The one-second media window and totals (decode-to-present percentiles, fps, counters).
     pub fn stats(&self) -> crate::media::StatsSnapshot {
         self.stats.snapshot()
