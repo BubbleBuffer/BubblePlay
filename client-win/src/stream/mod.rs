@@ -8,6 +8,7 @@ pub mod decode;
 pub mod file_drop;
 pub mod live_input;
 pub mod order;
+pub mod paste_image;
 pub mod player;
 mod session_view;
 pub mod stats;

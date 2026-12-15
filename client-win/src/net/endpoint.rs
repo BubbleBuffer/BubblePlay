@@ -59,7 +59,7 @@ pub(super) fn host_message(controls: &SessionControls, kind: &str, value: &Value
         "host-capabilities" => {
             controls.live().host_capabilities(&value["followWindow"]);
             let files = controls.live().files();
-            files.set_capable(&value["fileTransfer"], &value["fileDrop"]);
+            files.set_capable(&value["fileTransfer"], &value["fileDrop"], &value["fileDropPreview"]);
         }
         "media-view" => controls.sharp_media_view(value),
         "file-offer" => controls.live().files().on_offer(value),

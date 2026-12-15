@@ -327,25 +327,23 @@ mod imp {
     fn dispatch(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
         let mut guard = SESSION.try_lock().ok()?;
         let session = &mut guard.as_mut()?.0;
-        if session.take_paste(msg, wparam, lparam) {
-            return Some(LRESULT(0));
-        }
         session.on_message(hwnd, msg, wparam, lparam)
     }
 
     /// Takes files dropped on the Flutter view window: the PC gets them where they were let go.
     fn register_drop(child: isize) {
-        let ready: file_drop::Ready = Box::new(|_, _| {
-            SESSION.try_lock().is_ok_and(|g| g.as_ref().is_some_and(|s| s.0.files_ready()))
-        });
-        let dropped: file_drop::Dropped = Box::new(|paths, x, y| {
-            if let Ok(guard) = SESSION.try_lock() {
-                if let Some(slot) = guard.as_ref() {
-                    slot.0.drop_files(paths, x, y);
-                }
-            }
-        });
-        match file_drop::FileDropTarget::register(hwnd_of(child), ready, dropped) {
+        // The session is only tried for: a drag event during a session change is ignored.
+        fn with<T>(f: impl FnOnce(&StreamSession) -> T) -> Option<T> {
+            SESSION.try_lock().ok().and_then(|g| g.as_ref().map(|s| f(&s.0)))
+        }
+        let hooks = file_drop::DropHooks {
+            over: Box::new(|drag, x, y| with(|s| s.drag_over(drag, x, y)).unwrap_or(false)),
+            leave: Box::new(|| {
+                with(|s| s.drag_end());
+            }),
+            dropped: Box::new(|paths, x, y| with(|s| s.drop_files(paths, x, y)).unwrap_or(false)),
+        };
+        match file_drop::FileDropTarget::register(hwnd_of(child), hooks) {
             Ok(target) => *lock(&DROP_TARGET) = Some(Dropping(target)),
             Err(error) => applog::error(None, "stream::files", "File drop is not available", &error),
         }

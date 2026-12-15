@@ -56,6 +56,48 @@ pub struct FileRow {
     pub purpose: FilePurpose,
 }
 
+/// What the drop veil says while files are dragged over the window (the web viewer's
+/// `showDropHint`): saved in Downloads, dropped on this spot of the PC's screen, or not yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DragMode {
+    Save,
+    Drop,
+    Blocked,
+}
+
+/// Files dragged over the session window. `count` is every item dragged, folders included;
+/// `x` and `y` are where the pointer is, in physical pixels of the window.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DragVeil {
+    pub mode: DragMode,
+    pub count: u32,
+    pub x: f32,
+    pub y: f32,
+}
+
+/// Where a large drop stands (the web viewer's `largeDropStatus`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DropPhase {
+    Sending,
+    Attaching,
+    Done,
+    Failed,
+    Cancelled,
+}
+
+/// A drop of 10 MiB or more: sent bytes of its files, and how it ended.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DropProgress {
+    pub phase: DropPhase,
+    /// Every row of the drop has finished: the card offers Dismiss instead of Cancel.
+    pub terminal: bool,
+    pub count: u32,
+    pub bytes: u64,
+    pub total: u64,
+    /// The protocol's error code of the first failed file.
+    pub error: Option<String>,
+}
+
 /// The files the PC offers: "{count} files from PC · {size}".
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FileOffer {
@@ -80,6 +122,12 @@ pub struct FilesState {
     pub offer: Option<FileOffer>,
     #[serde(default)]
     pub rows: Vec<FileRow>,
+    /// Files are being dragged over the window.
+    #[serde(default)]
+    pub drag: Option<DragVeil>,
+    /// A large drop is on its way or just ended.
+    #[serde(default)]
+    pub drop_progress: Option<DropProgress>,
 }
 
 /// What the Files panel can ask for.
@@ -95,4 +143,8 @@ pub enum FileAction {
     Cancel { id: u64 },
     /// Remove a finished row.
     Dismiss { id: u64 },
+    /// Stop the large drop that is running.
+    CancelDrop,
+    /// Hide the card of the large drop that ended.
+    DismissDrop,
 }

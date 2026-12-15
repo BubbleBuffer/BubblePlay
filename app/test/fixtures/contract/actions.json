@@ -23,12 +23,18 @@
       }
     }
   },
+  "files_cancel_drop": {
+    "Files": "CancelDrop"
+  },
   "files_dismiss": {
     "Files": {
       "Dismiss": {
         "id": 2
       }
     }
+  },
+  "files_dismiss_drop": {
+    "Files": "DismissDrop"
   },
   "files_dismiss_offer": {
     "Files": "DismissOffer"

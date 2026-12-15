@@ -9,6 +9,7 @@ export 'action.dart';
 export 'app_state.dart';
 export 'common.dart';
 export 'files.dart';
+export 'files_drop.dart';
 export 'flow.dart';
 export 'host.dart';
 export 'json_util.dart';
