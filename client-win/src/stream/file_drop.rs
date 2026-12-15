@@ -4,7 +4,6 @@
 //! the person let go.
 
 use std::cell::Cell;
-use std::ffi::c_void;
 use std::path::PathBuf;
 
 use windows::core::{implement, Ref, Result};
@@ -176,7 +175,7 @@ pub fn clipboard_files() -> Vec<PathBuf> {
             return Vec::new();
         }
         let paths = match GetClipboardData(u32::from(CF_HDROP.0)) {
-            Ok(HANDLE(list)) if !list.is_null() => list_paths(HDROP(list as *mut c_void)),
+            Ok(HANDLE(list)) if !list.is_null() => list_paths(HDROP(list)),
             _ => Vec::new(),
         };
         let _closed = CloseClipboard();
