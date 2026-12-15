@@ -12,7 +12,6 @@ class PairConfirmView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
     final waiting = confirm.outcome is Waiting;
     // No number has arrived yet: the connection to the relay is still being made.
     final connecting = waiting && confirm.number == 0;
@@ -33,17 +32,6 @@ class PairConfirmView extends StatelessWidget {
           const Gap(Space.lg),
         ],
         _outcome(context),
-        if (waiting && !connecting) ...[
-          const Gap(Space.sm),
-          Text(
-            'The same number must show on the PC.',
-            style: ts(
-              context.type.uiSmall,
-              c.textTertiary,
-              weight: Weight.regular,
-            ),
-          ),
-        ],
       ],
     );
   }

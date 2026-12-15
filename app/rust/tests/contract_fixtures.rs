@@ -8,6 +8,8 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use bubbleplay_client::model::files::{FileDirection, FileOffer, FileRow, FileState, FilesState};
+use bubbleplay_client::model::session_parts::{CursorAt, SharpCrop};
 use bubbleplay_client::model::*;
 use serde_json::{json, Value};
 
@@ -372,12 +374,50 @@ fn states() -> BTreeMap<&'static str, AppState> {
         audio: true,
         audio_controls_available: true,
         clipboard_pending: false,
+        files: FilesState {
+            capable: false,
+            available: false,
+            status: None,
+            offer: Some(FileOffer {
+                count: 2,
+                bytes: 3_145_728,
+            }),
+            rows: vec![
+                FileRow {
+                    id: 1,
+                    direction: FileDirection::Up,
+                    name: "report.pdf".into(),
+                    size: 2_097_152,
+                    bytes: 1_048_576,
+                    state: FileState::Active,
+                    error: None,
+                },
+                FileRow {
+                    id: 2,
+                    direction: FileDirection::Down,
+                    name: "notes.txt".into(),
+                    size: 1_024,
+                    bytes: 0,
+                    state: FileState::Failed,
+                    error: Some("hash-mismatch".into()),
+                },
+            ],
+        },
         captured: true,
         link: Link::Reconnecting {
             attempt: 2,
             secs: 4,
         },
         notice: Some(SessionNotice::SecureDesktop),
+        crop: Some(SharpCrop {
+            x: 0.25,
+            y: 0.5,
+            w: 0.5,
+            h: 0.25,
+            desktop_w: 2560,
+            desktop_h: 1440,
+        }),
+        cursor: Some(CursorAt { x: 0.5, y: 0.75 }),
         secure: Some(SecureDesktop {
             kind: bubbleplay_client::model::secure::SecureKind::Uac,
             view: true,
@@ -422,6 +462,16 @@ fn actions() -> BTreeMap<&'static str, Action> {
     put("connect", Action::Connect { pc_id: id() });
     put("cancel_flow", Action::CancelFlow);
     put("deny_secure_prompt", Action::DenySecurePrompt);
+    put(
+        "set_zoom_view",
+        Action::SetZoomView {
+            zoom: 2.0,
+            x: 0.25,
+            y: 0.25,
+            w: 0.5,
+            h: 0.5,
+        },
+    );
     put("retry", Action::Retry);
     put("retry_web_socket", Action::RetryWebSocket);
     put("forget", Action::Forget { pc_id: id() });
@@ -532,7 +582,16 @@ fn actions() -> BTreeMap<&'static str, Action> {
     put("set_audio", Action::SetAudio(true));
     put("send_shortcut", Action::SendShortcut(Shortcut::TaskManager));
     put("copy_remote_clipboard", Action::CopyRemoteClipboard);
-    put("copy_remote_clipboard", Action::CopyRemoteClipboard);
+    put(
+        "files_send",
+        Action::Files(FileAction::Send {
+            paths: vec!["C:\\Users\\me\\report.pdf".into()],
+        }),
+    );
+    put("files_download", Action::Files(FileAction::Download));
+    put("files_dismiss_offer", Action::Files(FileAction::DismissOffer));
+    put("files_cancel", Action::Files(FileAction::Cancel { id: 1 }));
+    put("files_dismiss", Action::Files(FileAction::Dismiss { id: 2 }));
     put("disconnect", Action::Disconnect);
     map
 }

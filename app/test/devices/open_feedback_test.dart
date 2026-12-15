@@ -55,7 +55,7 @@ void main() {
       await pumpApp(tester, contractState('home'), devices: controller, feedback: services);
       expect(find.text('Report a problem'), findsNothing);
       channel.emit({'type': 'openFeedback'});
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
       expect(find.text('Report a problem'), findsOneWidget);
       expect(find.text('Send'), findsOneWidget);
       expect(controller.feedbackPending, isFalse);
@@ -67,9 +67,9 @@ void main() {
       addTearDown(controller.dispose);
       await pumpApp(tester, contractState('home'), devices: controller, feedback: services);
       channel.emit({'type': 'openFeedback'});
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
       channel.emit({'type': 'openFeedback'});
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
       expect(find.text('Report a problem'), findsOneWidget);
     });
 
@@ -80,7 +80,7 @@ void main() {
       channel.emit({'type': 'openFeedback'});
       expect(controller.feedbackPending, isTrue);
       await pumpApp(tester, contractState('home'), devices: controller, feedback: services);
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
       expect(find.text('Report a problem'), findsOneWidget);
       expect(controller.feedbackPending, isFalse);
     });

@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::files::FilesState;
 use super::{Monitor, Quality, SecureDesktop, StreamMode};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,6 +23,25 @@ pub enum SessionNotice {
     SecureDesktop,
     /// The PC's Admin mode helper is not answering.
     AdminUnavailable,
+}
+
+/// The part of the desktop the picture on screen is while the host sends a crop (sharp zoom):
+/// fractions of the desktop, and the desktop's size in pixels.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SharpCrop {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub desktop_w: u32,
+    pub desktop_h: u32,
+}
+
+/// Where the PC's cursor is, as fractions of the desktop.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CursorAt {
+    pub x: f32,
+    pub y: f32,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -79,6 +99,9 @@ pub struct Session {
     /// "Copy remote clipboard" button).
     #[serde(default)]
     pub clipboard_pending: bool,
+    /// File transfer with the PC: the offer, the transfers and whether they can start.
+    #[serde(default)]
+    pub files: FilesState,
     /// Input capture (driven by the input module later).
     pub captured: bool,
     pub link: Link,
@@ -86,5 +109,11 @@ pub struct Session {
     /// The secure desktop on screen and what this viewer may do there.
     #[serde(default)]
     pub secure: Option<SecureDesktop>,
+    /// The picture on screen is this part of the desktop (sharp zoom); `None` is the whole desktop.
+    #[serde(default)]
+    pub crop: Option<SharpCrop>,
+    /// The PC's cursor, when it shows one on the picture.
+    #[serde(default)]
+    pub cursor: Option<CursorAt>,
     pub stats: Stats,
 }

@@ -18,11 +18,11 @@ class DeviceList extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SectionHeader('Paired devices', large: false),
+        SectionHeader('Allowed devices', large: false),
         const Gap(Space.sm),
         if (list.isEmpty)
           Text(
-            'No devices are paired with this PC yet.',
+            'No devices yet',
             style: ts(context.type.ui, c.textSecondary, weight: Weight.regular),
           )
         else
@@ -39,6 +39,7 @@ class DeviceList extends StatelessWidget {
                   lastSeenText(device.lastSeen, devices.now),
               ],
               trailing: SecondaryButton(
+                key: ValueKey('this-pc.revoke.${device.id}'),
                 label: 'Revoke',
                 danger: true,
                 size: ControlSize.md,

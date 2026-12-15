@@ -6,13 +6,23 @@ use crate::net::live::{follow_message, quality_message};
 use super::*;
 
 impl Session {
+    /// A frame of `generation` passed the gate: input and the picture's crop follow it.
+    pub(super) fn accept_generation(&mut self, generation: u32) {
+        self.gate_generation = Some(generation);
+        self.config.controls.sharp_frame(generation);
+    }
+
     /// Write the user's queued mode, monitor, quality and follow commands on the `/ws` socket.
     /// Commands were already taken out of the shared state, so no lock is held here.
     pub(super) async fn drain_controls(&mut self, link: &mut Link) -> Result<bool, Halt> {
+        self.send_file_controls(link).await?;
         let outbound = self.config.controls.take_outbound(&link.epoch.wire);
         let live = self.config.controls.live().take();
         let deny = self.config.controls.take_secure_deny();
+        let sharp = self.config.controls.sharp_step(link.media.is_some());
         let sent = deny
+            || sharp.request.is_some()
+            || sharp.keyframe
             || outbound.mode.is_some()
             || outbound.pick.is_some()
             || live.quality.is_some()
@@ -62,8 +72,33 @@ impl Session {
         if deny {
             link.signal.send(deny_message()).await?;
         }
+        if let Some(request) = sharp.request {
+            link.signal.send(request.message(&link.epoch.wire)).await?;
+        }
+        if sharp.keyframe {
+            self.pending_keyframe = Some("viewport-transition-timeout".into());
+        }
         self.send_shortcuts(&live.shortcuts);
         Ok(sent)
+    }
+
+    /// File transfer: the file socket follows this epoch, and the sealed `file-batch`,
+    /// `file-batch-cancel` and `file-request` messages the transfers queued go out on `/ws`.
+    async fn send_file_controls(&mut self, link: &mut Link) -> Result<(), Halt> {
+        let files = self.config.controls.live().files().clone();
+        let pc = self.config.viewer.pc().map(|pc| pc.to_string());
+        let ready = self.config.input.as_ref().is_some_and(|input| input.snapshot().ready);
+        files.sync(crate::net::files::Link {
+            relay: &self.config.relay,
+            pc,
+            wire_epoch: &link.epoch.wire,
+            ticket: &link.epoch.ticket,
+            ready,
+        });
+        for message in files.take_outbound() {
+            link.signal.send(message).await?;
+        }
+        Ok(())
     }
 
     /// The Shortcuts menu's chords, as ordinary key packets on the input lane. Nothing is sent

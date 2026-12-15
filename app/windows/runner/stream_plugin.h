@@ -45,6 +45,9 @@ class StreamPlugin {
   // Registers the texture while a session runs, unregisters it when it ends.
   void Sync();
   static void OnFrame();
+  // Any thread: asks the platform thread to pass the PC's cursor on to Dart.
+  static void OnCursor();
+  void SendCursor();
 
   HWND window_;
   bool fullscreen_ = false;
@@ -59,6 +62,7 @@ class StreamPlugin {
   // The id the frame callback may mark, or -1. Written on the platform thread only.
   static std::atomic<int64_t> marked_id_;
   static std::atomic<flutter::TextureRegistrar*> marked_registrar_;
+  static std::atomic<HWND> cursor_window_;
 };
 
 #endif  // RUNNER_STREAM_PLUGIN_H_

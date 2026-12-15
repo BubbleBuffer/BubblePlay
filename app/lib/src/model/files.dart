@@ -1,0 +1,308 @@
+import 'json_util.dart';
+
+/// Which way a file goes.
+enum FileDirection {
+  up('Up'),
+  down('Down');
+
+  const FileDirection(this.wire);
+
+  factory FileDirection.fromJson(Object? json) {
+    final name = jsonString(json);
+    for (final value in values) {
+      if (value.wire == name) return value;
+    }
+    throw FormatException('Unknown FileDirection: $name');
+  }
+
+  final String wire;
+
+  Object? toJson() => wire;
+}
+
+/// The web viewer's row states.
+enum FileState {
+  queued('Queued'),
+  connecting('Connecting'),
+  active('Active'),
+  verifying('Verifying'),
+  done('Done'),
+  failed('Failed'),
+  cancelled('Cancelled');
+
+  const FileState(this.wire);
+
+  factory FileState.fromJson(Object? json) {
+    final name = jsonString(json);
+    for (final value in values) {
+      if (value.wire == name) return value;
+    }
+    throw FormatException('Unknown FileState: $name');
+  }
+
+  final String wire;
+
+  /// Done, failed or cancelled: the row only waits to be dismissed.
+  bool get finished =>
+      this == FileState.done ||
+      this == FileState.failed ||
+      this == FileState.cancelled;
+
+  Object? toJson() => wire;
+}
+
+/// One transfer row of the Files panel.
+class FileRow {
+  const FileRow({
+    required this.id,
+    required this.direction,
+    required this.name,
+    required this.size,
+    required this.bytes,
+    required this.state,
+    this.error,
+  });
+
+  factory FileRow.fromJson(Object? json) {
+    final map = jsonMap(json);
+    return FileRow(
+      id: jsonInt(jsonField(map, 'id')),
+      direction: FileDirection.fromJson(jsonField(map, 'direction')),
+      name: jsonString(jsonField(map, 'name')),
+      size: jsonInt(jsonField(map, 'size')),
+      bytes: jsonInt(jsonField(map, 'bytes')),
+      state: FileState.fromJson(jsonField(map, 'state')),
+      error: jsonStringOrNull(map['error']),
+    );
+  }
+
+  final int id;
+  final FileDirection direction;
+  final String name;
+  final int size;
+
+  /// Bytes the other side confirmed (upload) or this side received (download).
+  final int bytes;
+  final FileState state;
+
+  /// The protocol's error code of a failed row.
+  final String? error;
+
+  Object? toJson() => <String, Object?>{
+        'id': id,
+        'direction': direction.toJson(),
+        'name': name,
+        'size': size,
+        'bytes': bytes,
+        'state': state.toJson(),
+        'error': error,
+      };
+}
+
+/// The files the PC offers.
+class FileOffer {
+  const FileOffer({required this.count, required this.bytes});
+
+  factory FileOffer.fromJson(Object? json) {
+    final map = jsonMap(json);
+    return FileOffer(
+      count: jsonInt(jsonField(map, 'count')),
+      bytes: jsonInt(jsonField(map, 'bytes')),
+    );
+  }
+
+  final int count;
+  final int bytes;
+
+  Object? toJson() => <String, Object?>{'count': count, 'bytes': bytes};
+}
+
+/// What the Files button and panel show.
+class FilesState {
+  const FilesState({
+    this.capable = false,
+    this.available = false,
+    this.status,
+    this.offer,
+    this.rows = const <FileRow>[],
+  });
+
+  factory FilesState.fromJson(Object? json) {
+    if (json == null) return const FilesState();
+    final map = jsonMap(json);
+    final offer = map['offer'];
+    return FilesState(
+      capable: jsonBoolOr(map['capable'], false),
+      available: jsonBoolOr(map['available'], false),
+      status: jsonStringOrNull(map['status']),
+      offer: offer == null ? null : FileOffer.fromJson(offer),
+      rows: map['rows'] == null
+          ? const <FileRow>[]
+          : jsonListOf(map['rows'], FileRow.fromJson),
+    );
+  }
+
+  /// The host has file transfer: the strip has the Files button.
+  final bool capable;
+
+  /// Files can be sent and downloaded right now.
+  final bool available;
+
+  /// Why they cannot, as the web viewer words it.
+  final String? status;
+  final FileOffer? offer;
+  final List<FileRow> rows;
+
+  /// A transfer is running or the PC offers files: the button asks for attention.
+  bool get attention => offer != null || rows.any((row) => !row.state.finished);
+
+  Object? toJson() => <String, Object?>{
+        'capable': capable,
+        'available': available,
+        'status': status,
+        'offer': offer?.toJson(),
+        'rows': [for (final row in rows) row.toJson()],
+      };
+}
+
+/// What the Files panel can ask for.
+sealed class FileAction {
+  const FileAction();
+
+  factory FileAction.fromJson(Object? json) {
+    final variant = JsonVariant.parse(json);
+    switch (variant.name) {
+      case 'Send':
+        return SendFiles(
+          jsonListOf(jsonField(jsonMap(variant.value), 'paths'), jsonString),
+        );
+      case 'Download':
+        return const DownloadFiles();
+      case 'DismissOffer':
+        return const DismissOffer();
+      case 'Cancel':
+        return CancelFile(jsonInt(jsonField(jsonMap(variant.value), 'id')));
+      case 'Dismiss':
+        return DismissFile(jsonInt(jsonField(jsonMap(variant.value), 'id')));
+    }
+    throw FormatException('Unknown FileAction variant: ${variant.name}');
+  }
+
+  Object? toJson();
+}
+
+/// Send files (chosen in the system file picker) to the PC.
+class SendFiles extends FileAction {
+  const SendFiles(this.paths);
+
+  final List<String> paths;
+
+  @override
+  Object? toJson() => <String, Object?>{
+        'Send': <String, Object?>{'paths': paths},
+      };
+}
+
+/// Download everything the PC offers.
+class DownloadFiles extends FileAction {
+  const DownloadFiles();
+
+  @override
+  Object? toJson() => 'Download';
+}
+
+/// Hide the offer chip.
+class DismissOffer extends FileAction {
+  const DismissOffer();
+
+  @override
+  Object? toJson() => 'DismissOffer';
+}
+
+/// Stop a running transfer.
+class CancelFile extends FileAction {
+  const CancelFile(this.id);
+
+  final int id;
+
+  @override
+  Object? toJson() => <String, Object?>{
+        'Cancel': <String, Object?>{'id': id},
+      };
+}
+
+/// Remove a finished row.
+class DismissFile extends FileAction {
+  const DismissFile(this.id);
+
+  final int id;
+
+  @override
+  Object? toJson() => <String, Object?>{
+        'Dismiss': <String, Object?>{'id': id},
+      };
+}
+
+/// The panel's wording of a transfer's error code: the web viewer's `describeFileError`.
+String describeFileError(String? code) {
+  switch (code) {
+    case 'hash-mismatch':
+      return 'The file arrived damaged; nothing was kept.';
+    case 'size-mismatch':
+      return 'The file size changed during the transfer; nothing was kept.';
+    case 'seq-gap':
+    case 'unexpected':
+      return 'The transfer got out of step; nothing was kept.';
+    case 'too-large':
+      return 'Larger than 2 GB, the limit per file.';
+    case 'busy':
+      return 'The PC is busy with another file.';
+    case 'write-failed':
+      return 'The PC could not save the file.';
+    case 'save-failed':
+      return 'This computer could not save the file.';
+    case 'unreadable':
+      return 'The PC could not read the file.';
+    case 'unknown-offer':
+      return 'The PC no longer offers this file.';
+    case 'unannounced':
+    case 'duplicate-batch':
+      return 'The PC did not accept this transfer. Try again.';
+    case 'unauthorized':
+      return 'The PC did not authorize this download. Try again.';
+    case 'offer-replaced':
+      return 'The PC replaced these files. Try again.';
+    case 'window-exceeded':
+      return 'The PC sent more file data than this computer could save; the '
+          'transfer was stopped.';
+    case 'timeout':
+      return 'The transfer stalled.';
+    case 'no-peer':
+    case 'not-ready':
+      return 'The PC is not ready for files. Try again in a moment.';
+    case 'version-mismatch':
+      return 'The PC app and this app differ in version. Update the PC app or '
+          'this app.';
+    case 'disconnected':
+      return 'The connection dropped; the transfer was stopped.';
+    case 'too-many':
+      return 'More than 64 files in one go.';
+    case null:
+    case '':
+      return 'Stopped.';
+  }
+  return 'Stopped ($code).';
+}
+
+/// Sizes as the web viewer writes them: B, KB, MB, GB, one decimal below 100.
+String formatBytes(int bytes) {
+  const units = ['B', 'KB', 'MB', 'GB'];
+  var value = bytes.toDouble();
+  var unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  final digits = unit == 0 || value >= 100 ? 0 : 1;
+  return '${value.toStringAsFixed(digits)} ${units[unit]}';
+}

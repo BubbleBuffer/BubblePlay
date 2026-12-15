@@ -40,7 +40,8 @@ Map<String, Object?> listMsg() => {
 Map<String, Object?> pairWaitingMsg() => {
       'type': 'pairWaiting',
       'codeDisplay': '70Q1K-9MXR1',
-      'qrUri': 'bubbleplay://pair?pc=K7QX9M2PD4WH6R3T&code=70Q1K9MXR1',
+      'qrUri':
+          'bubbleplay://pair?relay=https%3A%2F%2Frelay.example&pc=K7QX9M2PD4WH6R3T&code=70Q1K9MXR1',
       'pcId': 'K7QX9M2PD4WH6R3T',
       'expiresAtMs': devicesNow.add(const Duration(seconds: 272)).millisecondsSinceEpoch,
     };
@@ -72,6 +73,7 @@ Future<DevicesApp> pumpThisPc(
   WidgetTester tester,
   List<Map<String, Object?>> messages, {
   Brightness brightness = Brightness.dark,
+  Size? size,
 }) async {
   final channel = FakeDevicesChannel();
   final controller = DevicesController(channel, now: () => devicesNow);
@@ -83,8 +85,12 @@ Future<DevicesApp> pumpThisPc(
     tester,
     contractState('home'),
     brightness: brightness,
+    size: size,
     devices: controller,
     section: 'this-pc',
   );
+  // A pairing opens its dialog in a post-frame callback; let it slide in.
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 500));
   return DevicesApp(app, channel, controller);
 }

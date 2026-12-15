@@ -11,6 +11,8 @@ namespace {
 
 constexpr UINT_PTR kTickTimer = 0x42505354;  // "BPST"
 constexpr UINT kTickMs = 8;
+// Posted to the window when the PC's cursor has a new position to read.
+constexpr UINT kCursorMessage = WM_APP + 0x42;
 
 using ActiveFn = bool (*)();
 using SetFrameCallbackFn = void (*)(void (*)());
@@ -21,6 +23,9 @@ using TickFn = void (*)(intptr_t);
 using AttachFn = bool (*)(intptr_t, intptr_t);
 using DetachFn = void (*)();
 using SetChromeFn = void (*)(const float*, size_t);
+using SetCursorCallbackFn = void (*)(void (*)());
+using FollowCursorFn = void (*)(bool);
+using CursorFn = bool (*)(float*, float*);
 
 double Number(const flutter::EncodableMap& map, const char* key) {
   auto it = map.find(flutter::EncodableValue(key));
@@ -44,15 +49,20 @@ struct StreamPlugin::Core {
   AttachFn attach = nullptr;
   DetachFn detach = nullptr;
   SetChromeFn set_chrome = nullptr;
+  SetCursorCallbackFn set_cursor_callback = nullptr;
+  FollowCursorFn follow_cursor = nullptr;
+  CursorFn cursor = nullptr;
 
   bool ok() const {
     return module && active && set_frame_callback && front && set_rect &&
-           message && tick && attach && detach && set_chrome;
+           message && tick && attach && detach && set_chrome &&
+           set_cursor_callback && follow_cursor && cursor;
   }
 };
 
 std::atomic<int64_t> StreamPlugin::marked_id_{-1};
 std::atomic<flutter::TextureRegistrar*> StreamPlugin::marked_registrar_{nullptr};
+std::atomic<HWND> StreamPlugin::cursor_window_{nullptr};
 
 StreamPlugin::StreamPlugin(flutter::FlutterEngine* engine, HWND window)
     : window_(window) {
@@ -74,6 +84,11 @@ StreamPlugin::StreamPlugin(flutter::FlutterEngine* engine, HWND window)
     core_->detach = reinterpret_cast<DetachFn>(get("bp_stream_detach"));
     core_->set_chrome =
         reinterpret_cast<SetChromeFn>(get("bp_stream_set_chrome"));
+    core_->set_cursor_callback = reinterpret_cast<SetCursorCallbackFn>(
+        get("bp_stream_set_cursor_callback"));
+    core_->follow_cursor =
+        reinterpret_cast<FollowCursorFn>(get("bp_stream_follow_cursor"));
+    core_->cursor = reinterpret_cast<CursorFn>(get("bp_stream_cursor"));
   }
 
   auto* registrar =
@@ -91,6 +106,8 @@ StreamPlugin::StreamPlugin(flutter::FlutterEngine* engine, HWND window)
   if (core_->ok()) {
     marked_registrar_.store(textures_);
     core_->set_frame_callback(&StreamPlugin::OnFrame);
+    cursor_window_.store(window_);
+    core_->set_cursor_callback(&StreamPlugin::OnCursor);
   }
 }
 
@@ -98,7 +115,9 @@ StreamPlugin::~StreamPlugin() {
   if (core_ && core_->ok()) {
     core_->detach();
     core_->set_frame_callback(nullptr);
+    core_->set_cursor_callback(nullptr);
   }
+  cursor_window_.store(nullptr);
   marked_id_.store(-1);
   marked_registrar_.store(nullptr);
   if (channel_) channel_->SetMethodCallHandler(nullptr);
@@ -114,6 +133,20 @@ void StreamPlugin::OnFrame() {
   const int64_t id = marked_id_.load();
   auto* textures = marked_registrar_.load();
   if (id >= 0 && textures) textures->MarkTextureFrameAvailable(id);
+}
+
+// Any thread: the PC's cursor moved. One message per burst; the platform thread reads the newest.
+void StreamPlugin::OnCursor() {
+  if (HWND window = cursor_window_.load()) PostMessage(window, kCursorMessage, 0, 0);
+}
+
+void StreamPlugin::SendCursor() {
+  float x = 0, y = 0;
+  if (!core_->cursor(&x, &y)) return;
+  channel_->InvokeMethod(
+      "cursor", std::make_unique<flutter::EncodableValue>(flutter::EncodableMap{
+                    {flutter::EncodableValue("x"), flutter::EncodableValue(static_cast<double>(x))},
+                    {flutter::EncodableValue("y"), flutter::EncodableValue(static_cast<double>(y))}}));
 }
 
 void StreamPlugin::Sync() {
@@ -193,6 +226,12 @@ void StreamPlugin::HandleCall(
       core_->set_chrome(rects.data(), rects.size() / 4);
     }
     result->Success();
+  } else if (method == "followCursor") {
+    // The zoomed view follows the PC's cursor: wake Dart for every new position.
+    if (core_->ok()) {
+      if (const auto* on = std::get_if<bool>(call.arguments())) core_->follow_cursor(*on);
+    }
+    result->Success();
   } else if (method == "fullscreen") {
     if (const auto* on = std::get_if<bool>(call.arguments())) SetFullscreen(*on);
     result->Success();
@@ -237,6 +276,10 @@ void StreamPlugin::AttachChild(HWND child) {
 bool StreamPlugin::OnMessage(HWND hwnd, UINT message, WPARAM wparam,
                              LPARAM lparam, LRESULT* result) {
   if (!core_ || !core_->ok()) return false;
+  if (message == kCursorMessage) {
+    SendCursor();
+    return true;
+  }
   if (message == WM_TIMER && wparam == kTickTimer) {
     Sync();
     core_->tick(reinterpret_cast<intptr_t>(hwnd));

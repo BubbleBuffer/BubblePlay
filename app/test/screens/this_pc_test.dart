@@ -1,6 +1,9 @@
 import 'package:bubbleplay_app/src/devices/devices_model.dart';
-import 'package:bubbleplay_app/src/devices/devices_controller.dart';
-import 'package:bubbleplay_app/src/devices/fake_devices_channel.dart';
+import 'package:bb_ui/bb_ui.dart';
+import 'package:bubbleplay_app/src/screens/this_pc_pairing.dart';
+import 'package:bubbleplay_app/src/screens/this_pc_pane.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show CustomPaint, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/devices_fixtures.dart';
@@ -11,28 +14,29 @@ void main() {
     testWidgets('says Not connected and offers nothing', (tester) async {
       await pumpApp(tester, contractState('home'));
       expect(find.text('Not connected'), findsOneWidget);
-      expect(find.text('Pair a device'), findsNothing);
-    });
-
-    testWidgets('a narrow Windows window shows the row and opens the detail as a page',
-        (tester) async {
-      await pumpApp(tester, contractState('home'), screen: Screen.phone, windows: true);
-      expect(find.text('This PC'), findsOneWidget);
+      expect(find.text('Let a device connect'), findsNothing);
     });
   });
 
   group('This PC connected', () {
-    testWidgets('shows the host header, PC ID and paired devices', (tester) async {
+    testWidgets('shows the PC ID, the relay and the allowed devices', (tester) async {
       await pumpThisPc(tester, connectedHost());
       expect(find.text('Atelier'), findsWidgets);
       expect(find.text('Relay online'), findsWidgets);
-      expect(find.text('K7QX9M2PD4WH6R3T'), findsOneWidget);
+      expect(find.text('K7QX-9M2P-D4WH-6R3T'), findsOneWidget);
+      expect(find.text('relay.example'), findsOneWidget);
+      expect(find.text('Allowed devices'), findsOneWidget);
       expect(find.text('Pixel 8'), findsOneWidget);
       expect(find.text('Connected'), findsOneWidget);
       expect(find.text('Last seen 3 h ago'), findsOneWidget);
       expect(find.text('Never seen'), findsOneWidget);
       expect(find.text('Revoke'), findsNWidgets(3));
-      expect(find.text('Pair a device'), findsOneWidget);
+      expect(find.text('Let a device connect'), findsOneWidget);
+      // One accent action on this side.
+      expect(
+        find.descendant(of: find.byType(ThisPcPane), matching: find.byType(PrimaryButton)),
+        findsOneWidget,
+      );
     });
 
     testWidgets('relay offline reads as such', (tester) async {
@@ -40,13 +44,14 @@ void main() {
       expect(find.text('Relay offline'), findsWidgets);
     });
 
-    testWidgets('Pair a device starts pairing', (tester) async {
+    testWidgets('Let a device connect starts pairing and opens the dialog', (tester) async {
       final app = await pumpThisPc(tester, connectedHost());
-      await tester.tap(find.text('Pair a device'));
-      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('this-pc.let-connect')));
+      await tester.pump(const Duration(milliseconds: 500));
       expect(app.sent, [
         {'type': 'startPairing'},
       ]);
+      expect(find.text('Getting a code'), findsOneWidget);
     });
 
     testWidgets('an empty list says so', (tester) async {
@@ -55,7 +60,7 @@ void main() {
         helloMsg(),
         {'type': 'list', 'devices': <Object?>[]},
       ]);
-      expect(find.text('No devices are paired with this PC yet.'), findsOneWidget);
+      expect(find.text('No devices yet'), findsOneWidget);
     });
 
     testWidgets('a save error shows as an error notice', (tester) async {
@@ -69,14 +74,45 @@ void main() {
   });
 
   group('This PC pairing', () {
-    testWidgets('open pairing shows the code, QR, countdown and Cancel', (tester) async {
+    testWidgets('open pairing shows the code, QR, countdown and Cancel in a dialog', (tester) async {
       final app = await pumpThisPc(tester, [...connectedHost(), pairWaitingMsg()]);
       expect(find.text('70Q1K-9MXR1'), findsOneWidget);
       expect(find.text('Expires in 4:32'), findsOneWidget);
-      expect(find.textContaining('PC ID K7QX9M2PD4WH6R3T'), findsOneWidget);
+      expect(find.text('Copy link'), findsOneWidget);
       await tester.tap(find.text('Cancel pairing'));
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
       expect(app.sent.single, {'type': 'cancelPairing'});
+      expect(find.text('70Q1K-9MXR1'), findsNothing);
+    });
+
+    testWidgets('Copy link copies the link the QR code carries', (tester) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (
+        call,
+      ) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String?;
+        }
+        return null;
+      });
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      await pumpThisPc(tester, [...connectedHost(), pairWaitingMsg()]);
+      await tester.tap(find.byKey(const ValueKey('this-pc.copy-link')));
+      await tester.pump();
+      final qr = tester
+          .widgetList<CustomPaint>(find.byType(CustomPaint))
+          .map((paint) => paint.painter)
+          .whereType<QrPainter>()
+          .single;
+      expect(copied, qr.data);
+      // The link names the relay as well as the PC and the code.
+      expect(copied, contains('relay=https%3A%2F%2Frelay.example'));
+      expect(copied, contains('code=70Q1K9MXR1'));
     });
 
     testWidgets('the countdown redraws every second', (tester) async {
@@ -95,7 +131,7 @@ void main() {
       await tester.tap(find.text('Allow'));
       await tester.pump();
       await tester.tap(find.text('Deny'));
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
       expect(app.sent, [
         {'type': 'allow', 'id': 'dev-new'},
         {'type': 'deny', 'id': 'dev-new'},
@@ -117,8 +153,10 @@ void main() {
       ]);
       expect(find.text('Paired with Galaxy Tab'), findsOneWidget);
       await tester.tap(find.text('Done'));
-      await tester.pump();
-      expect(find.text('Pair a device'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Paired with Galaxy Tab'), findsNothing);
+      expect(find.text('Let a device connect'), findsOneWidget);
       expect(app.sent, isEmpty);
     });
 
@@ -134,7 +172,7 @@ void main() {
           {'type': type},
         ]);
         expect(find.text(title), findsOneWidget);
-        await tester.tap(find.text('Pair a device'));
+        await tester.tap(find.text('Try again'));
         await tester.pump();
         expect(app.sent.single, {'type': 'startPairing'});
       });
@@ -178,7 +216,7 @@ void main() {
           {'type': 'disconnected', 'reason': reason.name},
         ]);
         expect(find.text(title), findsOneWidget);
-        expect(find.text('Pair a device'), findsNothing);
+        expect(find.text('Let a device connect'), findsNothing);
         expect(find.text('Revoke'), findsNothing);
         expect(app.sent, isEmpty);
       });
@@ -187,43 +225,6 @@ void main() {
     testWidgets('before the first line it says it is connecting', (tester) async {
       await pumpThisPc(tester, []);
       expect(find.text('Connecting to the BubblePlay host'), findsOneWidget);
-    });
-  });
-
-  group('selection', () {
-    testWidgets('on a narrow Windows window the row pushes the detail page', (tester) async {
-      final channel = FakeDevicesChannel();
-      final controller = DevicesController(channel, now: () => devicesNow);
-      addTearDown(controller.dispose);
-      for (final m in connectedHost()) {
-        channel.emit(m);
-      }
-      await pumpApp(tester, contractState('home'), screen: Screen.phone, devices: controller);
-      await tester.tap(find.text('3 paired devices'));
-      await tester.pumpAndSettle();
-      expect(find.text('Pair a device'), findsOneWidget);
-      await tester.tap(find.text('Pair a device'));
-      expect(channel.sent.single, {'type': 'startPairing'});
-    });
-
-    testWidgets('picking a PC leaves This PC; a show event returns to it', (tester) async {
-      final app = await pumpThisPc(tester, connectedHost());
-      expect(find.text('Pair a device'), findsOneWidget);
-      await tester.tap(find.text('Studio').first);
-      await tester.pump();
-      expect(find.text('Pair a device'), findsNothing);
-      app.channel.emit({'type': 'show'});
-      await tester.pump();
-      expect(find.text('Pair a device'), findsOneWidget);
-    });
-
-    testWidgets('the This PC row selects it again', (tester) async {
-      await pumpThisPc(tester, connectedHost());
-      await tester.tap(find.text('Studio').first);
-      await tester.pump();
-      await tester.tap(find.text('3 paired devices'));
-      await tester.pump();
-      expect(find.text('Pair a device'), findsOneWidget);
     });
   });
 }

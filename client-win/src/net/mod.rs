@@ -7,10 +7,12 @@
 mod clipboard;
 mod config;
 mod controls;
+mod cursor_feed;
 mod ctl_hook;
 mod endpoint;
 mod error;
 mod events;
+mod files;
 mod gate;
 mod guard;
 mod input;
@@ -38,11 +40,13 @@ mod session_tests;
 mod timing_contract_tests;
 
 pub use clipboard::RemoteClipboard;
+pub use files::FileHub;
 pub use config::{Codec, NetConfig, TransportChoice, ViewerAuth, AUTO_ICE_CHECKING_TIMEOUT};
 /// Only the session tests build a monitor error by name.
 #[cfg(test)]
 pub use controls::MonitorError;
 pub use controls::{ModeOutcome, MonitorEntry, PickOutcome, SessionControls};
+pub use cursor_feed::CursorFeed;
 pub use ctl_hook::{CtlLogEvent, CtlLogHook, CAP_CLIENT_LOGS};
 pub use error::NetError;
 pub use events::{DecoderFeedback, NetEvent, VideoFrame};

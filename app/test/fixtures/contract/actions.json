@@ -16,6 +16,35 @@
   "deny_secure_prompt": "DenySecurePrompt",
   "disconnect": "Disconnect",
   "export_key": "ExportKey",
+  "files_cancel": {
+    "Files": {
+      "Cancel": {
+        "id": 1
+      }
+    }
+  },
+  "files_dismiss": {
+    "Files": {
+      "Dismiss": {
+        "id": 2
+      }
+    }
+  },
+  "files_dismiss_offer": {
+    "Files": "DismissOffer"
+  },
+  "files_download": {
+    "Files": "Download"
+  },
+  "files_send": {
+    "Files": {
+      "Send": {
+        "paths": [
+          "C:\\Users\\me\\report.pdf"
+        ]
+      }
+    }
+  },
   "forget": {
     "Forget": {
       "pc_id": "77VH-7M56-8GJK-Y12J"
@@ -106,6 +135,15 @@
   },
   "set_scroll_speed": {
     "SetScrollSpeed": "Fast"
+  },
+  "set_zoom_view": {
+    "SetZoomView": {
+      "h": 0.5,
+      "w": 0.5,
+      "x": 0.25,
+      "y": 0.25,
+      "zoom": 2.0
+    }
   },
   "show_pair_device": "ShowPairDevice",
   "start_hosting": "StartHosting",

@@ -37,12 +37,16 @@
 
 use serde::{Deserialize, Serialize};
 
+#[path = "model/files.rs"]
+pub mod files;
+#[path = "model/host.rs"]
+mod host;
 #[path = "model/monitor.rs"]
 mod monitor;
 #[path = "model/secure.rs"]
 pub mod secure;
 #[path = "model/session_parts.rs"]
-mod session_parts;
+pub mod session_parts;
 #[path = "model/steps.rs"]
 mod steps;
 #[path = "model/settings.rs"]
@@ -50,6 +54,8 @@ mod settings;
 #[path = "model/shortcut.rs"]
 mod shortcut;
 
+pub use files::FileAction;
+pub use host::{BuildInfo, BuildState, ConnectedViewer, HostRun, HostSetting, HostSettings};
 pub use monitor::Monitor;
 pub use secure::SecureDesktop;
 pub use session_parts::{Link, Session, SessionNotice, Stats};
@@ -190,59 +196,6 @@ pub struct HostStatus {
     /// A request answered elsewhere (tray or another device); the card shows
     /// it briefly and then the backend clears it.
     pub answered: Option<AnsweredRequest>,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum HostRun {
-    Starting,
-    #[default]
-    Running,
-    Restarting {
-        in_secs: u32,
-    },
-    Stopped,
-    NotConfigured,
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct ConnectedViewer {
-    pub name: String,
-    /// Display text, e.g. "09:12".
-    pub since: String,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HostSettings {
-    pub stream_sound: bool,
-    pub admin_mode: bool,
-    pub start_at_login: bool,
-    /// Takes effect after a host restart.
-    pub cpu_mode: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum HostSetting {
-    StreamSound(bool),
-    AdminMode(bool),
-    StartAtLogin(bool),
-    CpuMode(bool),
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct BuildInfo {
-    pub hash: String,
-    pub state: BuildState,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum BuildState {
-    NoRecord,
-    Pending,
-    Probation,
-    #[default]
-    Good,
-    RolledBack,
-    Failed,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -395,6 +348,15 @@ pub enum Action {
     Retry,
     /// Deny: ask the host to close the prompt on the secure desktop.
     DenySecurePrompt,
+    /// How far the picture is zoomed (1 or more) and the part of the desktop in view, as fractions
+    /// of the desktop; the host sends just that part while it is zoomed in.
+    SetZoomView {
+        zoom: f32,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+    },
     RetryWebSocket,
     Forget {
         pc_id: String,
@@ -469,5 +431,7 @@ pub enum Action {
     SetAudio(bool),
     /// Put the PC's latest clipboard on this computer's clipboard.
     CopyRemoteClipboard,
+    /// The Files panel: send, download, cancel, dismiss.
+    Files(FileAction),
     Disconnect,
 }

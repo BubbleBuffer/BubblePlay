@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
 
+import '../model/view_parts.dart';
 import '../session/stream_channel.dart';
 import '../session/video_zoom.dart';
 
@@ -24,6 +25,9 @@ class StreamVideo extends StatefulWidget {
     required this.waiting,
     this.zoom,
     this.captured = false,
+    this.crop,
+    this.follow = false,
+    this.onView,
     this.pollInterval = const Duration(milliseconds: 500),
   });
 
@@ -45,6 +49,17 @@ class StreamVideo extends StatefulWidget {
   /// so a wheel turn that reaches the picture then is the zoom's even though the key is not seen.
   final bool captured;
 
+  /// The picture is this part of the desktop (the PC sends only what is in view); null is all of it.
+  final SharpCrop? crop;
+
+  /// The zoomed view follows the PC's cursor ([StreamChannel.cursor]) at the rate its samples
+  /// arrive, one move per display frame, without rebuilding anything but the picture.
+  final bool follow;
+
+  /// Told the zoom and the part of the desktop in view (fractions of the desktop) whenever they
+  /// change, so the PC can send just that part.
+  final void Function(double zoom, Rect visible)? onView;
+
   final Duration pollInterval;
 
   @override
@@ -58,10 +73,20 @@ class _StreamVideoState extends State<StreamVideo> {
   Rect? _reported;
   bool _frameQueued = false;
   double _ratio = 1;
+  (double, Rect)? _view;
+  Timer? _viewHold;
+  bool _viewDirty = false;
+  StreamSubscription<Offset>? _cursorSub;
+  bool _following = false;
+  Offset? _at;
+  bool _moveQueued = false;
 
   @override
   void initState() {
     super.initState();
+    _cursorSub = widget.stream.cursor.listen(_cursorAt);
+    widget.zoom?.addListener(_syncFollow);
+    _syncFollow();
     _ask();
     _poll = Timer.periodic(widget.pollInterval, (_) => _ask());
   }
@@ -69,6 +94,10 @@ class _StreamVideoState extends State<StreamVideo> {
   @override
   void dispose() {
     _poll?.cancel();
+    _viewHold?.cancel();
+    unawaited(_cursorSub?.cancel());
+    widget.zoom?.removeListener(_syncFollow);
+    if (_following) unawaited(widget.stream.followCursor(false).catchError((_) {}));
     // The picture is gone: let the platform stop clipping and mapping for it.
     unawaited(widget.stream.setVideoRect(0, 0, 0, 0, _ratio).catchError((_) {}));
     super.dispose();
@@ -85,8 +114,51 @@ class _StreamVideoState extends State<StreamVideo> {
     setState(() => _texture = id);
   }
 
-  /// Aspect ratio of the stream, or null while unknown.
+  @override
+  void didUpdateWidget(StreamVideo old) {
+    super.didUpdateWidget(old);
+    if (old.zoom != widget.zoom) {
+      old.zoom?.removeListener(_syncFollow);
+      widget.zoom?.addListener(_syncFollow);
+    }
+    _syncFollow();
+  }
+
+  /// The platform sends the cursor only while the view is zoomed and follows it.
+  void _syncFollow() {
+    final want = widget.follow && (widget.zoom?.zoomed ?? false);
+    if (want == _following) return;
+    _following = want;
+    unawaited(widget.stream.followCursor(want).catchError((_) {}));
+  }
+
+  /// A cursor sample: keeps the newest and moves the view once, at the start of the next frame.
+  void _cursorAt(Offset at) {
+    _at = at;
+    if (_moveQueued || !_following) return;
+    _moveQueued = true;
+    WidgetsBinding.instance.scheduleFrameCallback((_) {
+      _moveQueued = false;
+      _follow();
+    });
+  }
+
+  void _follow() {
+    final at = _at;
+    final zoom = widget.zoom;
+    final area = mounted ? context.size : null;
+    final picture = _box.currentContext?.size;
+    if (!_following || at == null || zoom == null || area == null || picture == null) return;
+    zoom.centerOn(at, area, picture);
+  }
+
+  /// Aspect ratio of the picture, or null while unknown: the whole desktop's while the PC sends a
+  /// crop, whose frames have another shape.
   double? get _aspect {
+    final crop = widget.crop;
+    if (crop != null && crop.desktopWidth > 0 && crop.desktopHeight > 0) {
+      return crop.desktopWidth / crop.desktopHeight;
+    }
     final match = RegExp(r'(\d+)\D+(\d+)').firstMatch(widget.resolution);
     if (match == null) return null;
     final w = int.parse(match.group(1)!);
@@ -111,6 +183,7 @@ class _StreamVideoState extends State<StreamVideo> {
       box.localToGlobal(Offset.zero) * ratio,
       box.localToGlobal(box.size.bottomRight(Offset.zero)) * ratio,
     );
+    _reportView(box);
     if (rect == _reported) return;
     _reported = rect;
     _ratio = ratio;
@@ -119,6 +192,37 @@ class _StreamVideoState extends State<StreamVideo> {
           .setVideoRect(rect.left, rect.top, rect.width, rect.height, ratio)
           .catchError((_) {}),
     );
+  }
+
+  static bool _near(Rect a, Rect b) =>
+      (a.left - b.left).abs() < 1e-4 &&
+      (a.top - b.top).abs() < 1e-4 &&
+      (a.right - b.right).abs() < 1e-4 &&
+      (a.bottom - b.bottom).abs() < 1e-4;
+
+  void _reportView(RenderBox picture) {
+    final zoom = widget.zoom;
+    final onView = widget.onView;
+    final area = context.size;
+    if (zoom == null || onView == null || area == null) return;
+    final visible = zoom.visible(area, picture.size);
+    if (visible.isEmpty) return;
+    final old = _view;
+    if (old != null && old.$1 == zoom.zoom && _near(old.$2, visible)) return;
+    // The PC needs the view about ten times a second, not at the cursor's rate.
+    if (_viewHold != null) {
+      _viewDirty = true;
+      return;
+    }
+    _view = (zoom.zoom, visible);
+    onView(zoom.zoom, visible);
+    _viewHold = Timer(const Duration(milliseconds: 100), () {
+      _viewHold = null;
+      if (!_viewDirty || !mounted) return;
+      _viewDirty = false;
+      _queueReport();
+      WidgetsBinding.instance.scheduleFrame();
+    });
   }
 
   /// Ctrl and the wheel zoom, as in the web viewer; the capture hands such a turn over unread.
@@ -175,6 +279,24 @@ class _StreamVideoState extends State<StreamVideo> {
       );
     }
     Widget video = Texture(textureId: texture, filterQuality: FilterQuality.medium);
+    final crop = widget.crop;
+    if (crop != null) {
+      // The PC sent only part of the desktop: put it where it belongs in the desktop's plane.
+      final frame = video;
+      video = LayoutBuilder(
+        builder: (context, box) => Stack(
+          children: [
+            Positioned(
+              left: crop.x * box.maxWidth,
+              top: crop.y * box.maxHeight,
+              width: crop.w * box.maxWidth,
+              height: crop.h * box.maxHeight,
+              child: frame,
+            ),
+          ],
+        ),
+      );
+    }
     if (widget.forwardPointer) {
       video = Listener(
         behavior: HitTestBehavior.opaque,

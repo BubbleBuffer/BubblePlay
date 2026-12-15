@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::{
     audio::AudioHandle,
-    model::{Action, AppState, Monitor, PcKind, RemotePc},
+    model::{Action, AppState, Monitor, PcKind, RemotePc, SessionNotice},
     net::{MonitorEntry, SessionControls},
 };
 
@@ -66,6 +66,7 @@ pub fn overlay_controls(state: &mut AppState, handles: &SessionHandles) {
             .unwrap_or(0);
         session.notice = controls.notice;
         session.secure = controls.secure;
+        session.crop = handles.controls.sharp_view();
         session.monitor_pending = controls.pending.is_some();
         session.monitor_error = controls.error.as_ref().map(|error| error.reason.clone());
         // Sound is the viewer's own mute, as in the browser.
@@ -75,6 +76,8 @@ pub fn overlay_controls(state: &mut AppState, handles: &SessionHandles) {
         session.follow_window_available = live.follow_available();
         session.follow_window = live.follow_shown();
         session.clipboard_pending = handles.controls.live().clipboard().pending();
+        let secure = controls.notice == Some(SessionNotice::SecureDesktop);
+        session.files = live.files().view(secure);
         session.audio_controls_available = handles.audio.is_some();
         if let Some(audio) = &handles.audio {
             session.audio = !audio.stats().muted;
@@ -146,11 +149,19 @@ pub fn act(handles: &SessionHandles, stop: &AtomicBool, action: Action) -> bool 
             handles.controls.live().clipboard().copy_now();
             true
         }
+        Action::Files(action) => {
+            handles.controls.live().files().act(action);
+            true
+        }
         Action::Retry => {
             handles.controls.live().request_retry();
             true
         }
         Action::DenySecurePrompt => handles.controls.deny_secure_prompt(),
+        Action::SetZoomView { zoom, x, y, w, h } => {
+            handles.controls.set_view(zoom, x, y, w, h);
+            false
+        }
         Action::SendShortcut(shortcut) => {
             handles.controls.live().send_shortcut(shortcut);
             true

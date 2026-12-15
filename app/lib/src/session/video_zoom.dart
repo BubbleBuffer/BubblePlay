@@ -42,6 +42,37 @@ class VideoZoom extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The part of a picture of size [picture], centred in [area], that is in view, as fractions of
+  /// the picture.
+  Rect visible(Size area, Size picture) {
+    final origin = _origin(area, picture);
+    final view = Rect.fromLTWH(-_offset.dx / _zoom, -_offset.dy / _zoom, area.width / _zoom, area.height / _zoom);
+    final shown = view.intersect(origin & picture);
+    if (shown.isEmpty || picture.isEmpty) return Rect.zero;
+    return Rect.fromLTRB(
+      (shown.left - origin.dx) / picture.width,
+      (shown.top - origin.dy) / picture.height,
+      (shown.right - origin.dx) / picture.width,
+      (shown.bottom - origin.dy) / picture.height,
+    );
+  }
+
+  /// Moves the view so the point [at] (fractions of the picture, centred in [area]) is in the
+  /// middle, as far as the picture covers the area: the web viewer's camera follows the PC's
+  /// cursor this way.
+  void centerOn(Offset at, Size area, Size picture) {
+    if (_zoom == 1) return;
+    final origin = _origin(area, picture);
+    final point = origin + Offset(at.dx * picture.width, at.dy * picture.height);
+    final next = _covering(Offset(area.width / 2, area.height / 2) - point * _zoom, area);
+    if (next == _offset) return;
+    _offset = next;
+    notifyListeners();
+  }
+
+  Offset _origin(Size area, Size picture) =>
+      Offset((area.width - picture.width) / 2, (area.height - picture.height) / 2);
+
   /// The offset moved so the zoomed content still covers [area].
   Offset _covering(Offset offset, Size area) => Offset(
         offset.dx.clamp(area.width * (1 - _zoom), 0).toDouble(),

@@ -41,9 +41,14 @@ class AppController extends ChangeNotifier {
   bool _disposed = false;
   String? _lastErrorText;
   String? _loggedPc;
+  String? _lastConnectedPcId;
 
   /// The latest snapshot; null only until the first one arrives.
   model.AppState? get state => _state;
+
+  /// The PC this device last asked to connect to since the app started; the core carries no
+  /// time of last use, so the list falls back to its own order without it.
+  String? get lastConnectedPcId => _lastConnectedPcId;
 
   /// Set when the core could not be reached or answered something unreadable.
   Object? get error => _error;
@@ -177,6 +182,7 @@ class AppController extends ChangeNotifier {
 
   /// Sends [action] to the core. Its effect arrives as a later snapshot.
   Future<void> act(model.Action action) async {
+    if (action is model.Connect) _lastConnectedPcId = action.pcId;
     try {
       await _channel.act(jsonEncode(action.toJson()));
     } catch (e) {

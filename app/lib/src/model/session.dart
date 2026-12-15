@@ -1,6 +1,8 @@
 import 'common.dart';
+import 'files.dart';
 import 'json_util.dart';
 import 'secure.dart';
+import 'view_parts.dart';
 
 /// The live session with a remote PC, when connected (or reconnecting).
 class Session {
@@ -20,10 +22,13 @@ class Session {
     required this.audio,
     this.audioControlsAvailable = false,
     this.clipboardPending = false,
+    this.files = const FilesState(),
     required this.captured,
     required this.link,
     this.notice,
     this.secure,
+    this.crop,
+    this.cursor,
     required this.stats,
   });
 
@@ -49,10 +54,13 @@ class Session {
       audioControlsAvailable:
           jsonBoolOr(map['audio_controls_available'], false),
       clipboardPending: jsonBoolOr(map['clipboard_pending'], false),
+      files: FilesState.fromJson(map['files']),
       captured: jsonBool(jsonField(map, 'captured')),
       link: Link.fromJson(jsonField(map, 'link')),
       notice: notice == null ? null : SessionNotice.fromJson(notice),
       secure: map['secure'] == null ? null : SecureDesktop.fromJson(map['secure']),
+      crop: map['crop'] == null ? null : SharpCrop.fromJson(map['crop']),
+      cursor: map['cursor'] == null ? null : CursorAt.fromJson(map['cursor']),
       stats: Stats.fromJson(jsonField(map, 'stats')),
     );
   }
@@ -90,6 +98,9 @@ class Session {
   /// clipboard" button).
   final bool clipboardPending;
 
+  /// File transfer with the PC: the offer, the transfers and whether they can start.
+  final FilesState files;
+
   /// Input capture is running.
   final bool captured;
   final Link link;
@@ -97,6 +108,12 @@ class Session {
 
   /// The secure desktop on screen and what this viewer may do there; null when none is.
   final SecureDesktop? secure;
+
+  /// The picture on screen is this part of the desktop (sharp zoom); null is the whole desktop.
+  final SharpCrop? crop;
+
+  /// The PC's cursor, when it shows one on the picture.
+  final CursorAt? cursor;
   final Stats stats;
 
   Object? toJson() => <String, Object?>{
@@ -115,10 +132,13 @@ class Session {
         'audio': audio,
         'audio_controls_available': audioControlsAvailable,
         'clipboard_pending': clipboardPending,
+        'files': files.toJson(),
         'captured': captured,
         'link': link.toJson(),
         'notice': notice?.toJson(),
         'secure': secure?.toJson(),
+        'crop': crop?.toJson(),
+        'cursor': cursor?.toJson(),
         'stats': stats.toJson(),
       };
 }
