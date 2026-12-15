@@ -407,6 +407,7 @@ jobs:
         run: cargo test --locked --offline --manifest-path client-win/Cargo.toml
       - name: Software decoder (test-machine feature)
         if: ${{ !cancelled() && !inputs.update_client_snapshots }}
+        shell: bash
         run: |
           status=0
           cargo test --locked --offline --manifest-path client-win/Cargo.toml --lib --features soft-decode soft:: || status=1
