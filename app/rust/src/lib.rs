@@ -12,5 +12,6 @@ pub mod ctl_log;
 pub mod devices_pipe;
 mod frb_generated;
 mod link;
+mod session_guard;
 mod settings;
 pub mod stream_host;

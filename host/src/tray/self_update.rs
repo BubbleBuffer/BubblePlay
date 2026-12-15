@@ -19,13 +19,16 @@ use std::process::Command;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use bp_update::{
-    check_newer, check_url, installer_url, next_hop, open_envelope, verify_installer, Hop,
-    Manifest, Refusal, TrustedKey, Version, MANIFEST_URL, MAX_ENVELOPE_BYTES, MAX_HOPS,
-};
+use bp_update::{verify_installer, TrustedKey, Version};
 use serde::{Deserialize, Serialize};
 
-use crate::logic::MenuEntry;
+#[path = "update_fetch.rs"]
+mod update_fetch;
+#[path = "update_menu.rs"]
+mod update_menu;
+
+use update_fetch::{check_and_download, load_ready};
+pub use update_menu::{decorate, UpdateMenu};
 
 pub const CMD_UPDATE_APPLY: usize = 17;
 pub const CMD_UPDATE_AUTO: usize = 18;
@@ -109,7 +112,7 @@ struct Request {
     action: String,
 }
 
-enum Outcome {
+pub(super) enum Outcome {
     UpToDate,
     Ready(String),
 }
@@ -126,15 +129,6 @@ pub struct Updater {
     #[allow(dead_code)] // only held: the open handle is the protection
     held: Option<File>,
     published: String,
-}
-
-/// What the tray menu needs from the updater.
-#[derive(Debug, Clone, Default)]
-pub struct UpdateMenu {
-    pub enabled: bool,
-    pub ready: Option<String>,
-    pub busy: bool,
-    pub auto_check: bool,
 }
 
 impl Updater {
@@ -372,259 +366,5 @@ impl Updater {
             Ok(()) => self.published = text,
             Err(error) => tracing::warn!("update state was not written: {error}"),
         }
-    }
-}
-
-/// The downloaded update, if its manifest still verifies, is newer than `running`, and its file is there.
-fn load_ready(
-    dir: &Path,
-    running: &Version,
-    keys: &[TrustedKey],
-) -> Result<(Manifest, PathBuf), String> {
-    let bytes = fs::read(dir.join("manifest.json"))
-        .map_err(|_| "no update has been downloaded".to_owned())?;
-    let manifest = open_envelope(&bytes, keys).map_err(|e| e.to_string())?;
-    check_newer(running, &manifest).map_err(|e| e.to_string())?;
-    let path = dir.join(&manifest.file);
-    let size = fs::metadata(&path)
-        .map_err(|_| "the update installer is missing".to_owned())?
-        .len();
-    if size != manifest.size {
-        return Err("the update installer has the wrong size".to_owned());
-    }
-    Ok((manifest, path))
-}
-
-/// Worker thread: fetch the manifest, and when it names a newer release, download and verify its installer.
-fn check_and_download(
-    dir: &Path,
-    running: &Version,
-    keys: &[TrustedKey],
-) -> Result<Outcome, String> {
-    fs::create_dir_all(dir).map_err(|e| format!("the update folder cannot be created: {e}"))?;
-    let envelope_path = dir.join("manifest.next");
-    fetch(MANIFEST_URL, &envelope_path, MAX_ENVELOPE_BYTES as u64, dir)?;
-    let bytes = fs::read(&envelope_path).map_err(|e| e.to_string())?;
-    let manifest = match open_envelope(&bytes, keys) {
-        Ok(manifest) => manifest,
-        Err(refusal) => return Err(refusal.to_string()),
-    };
-    match check_newer(running, &manifest) {
-        Ok(()) => {}
-        Err(Refusal::NotNewer { .. }) => {
-            remove_downloads(dir, None);
-            return Ok(Outcome::UpToDate);
-        }
-        Err(other) => return Err(other.to_string()),
-    }
-    let target = dir.join(&manifest.file);
-    let ready = fs::metadata(&target)
-        .map(|m| m.len() == manifest.size)
-        .unwrap_or(false);
-    if !ready {
-        remove_downloads(dir, None);
-        let part = dir.join(format!("{}.part", manifest.file));
-        fetch(&installer_url(&manifest), &part, manifest.size, dir)?;
-        let file = File::open(&part).map_err(|e| e.to_string())?;
-        verify_installer(file, &manifest).map_err(|e| e.to_string())?;
-        fs::rename(&part, &target).map_err(|e| e.to_string())?;
-    }
-    remove_downloads(dir, Some(&manifest.file));
-    fs::rename(&envelope_path, dir.join("manifest.json")).map_err(|e| e.to_string())?;
-    Ok(Outcome::Ready(manifest.version.as_str().to_owned()))
-}
-
-/// Deletes downloaded installers (and partial files) other than `keep`.
-fn remove_downloads(dir: &Path, keep: Option<&str>) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with("BubblePlay-Setup-") && Some(name.as_str()) != keep {
-            fs::remove_file(entry.path()).ok();
-        }
-    }
-}
-
-/// Download `url` to `out`, one hop at a time: every address, redirects included, is checked before curl
-/// connects to it. curl.exe ships with Windows; the manifest signature and the installer hash decide trust, not
-/// the transport.
-fn fetch(url: &str, out: &Path, cap: u64, dir: &Path) -> Result<(), String> {
-    let curl = Path::new(&std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()))
-        .join("System32")
-        .join("curl.exe");
-    let head_path = dir.join("response-head.txt");
-    let mut current = url.to_owned();
-    for _ in 0..=MAX_HOPS {
-        check_url(&current).map_err(|e| e.to_string())?;
-        let status = Command::new(&curl)
-            .args([
-                "-q",
-                "--silent",
-                "--show-error",
-                "--proto",
-                "=https",
-                "--max-redirs",
-                "0",
-            ])
-            .args([
-                "--connect-timeout",
-                "20",
-                "--max-time",
-                "900",
-                "--user-agent",
-                "BubblePlay-update",
-            ])
-            .arg("--max-filesize")
-            .arg(cap.to_string())
-            .arg("--dump-header")
-            .arg(&head_path)
-            .arg("--output")
-            .arg(out)
-            .args(["--", &current])
-            .creation_flags(CREATE_NO_WINDOW)
-            .status()
-            .map_err(|e| format!("curl could not be started: {e}"))?;
-        if !status.success() {
-            return Err("the update server could not be reached".to_owned());
-        }
-        let head = fs::read_to_string(&head_path).unwrap_or_default();
-        match next_hop(&current, &head).map_err(|e| e.to_string())? {
-            Hop::Done => {
-                let size = fs::metadata(out).map(|m| m.len()).unwrap_or(0);
-                return if size <= cap {
-                    Ok(())
-                } else {
-                    Err(Refusal::BadSize(size).to_string())
-                };
-            }
-            Hop::Redirect(next) => current = next,
-        }
-    }
-    Err(Refusal::TooManyRedirects.to_string())
-}
-
-/// The update lines of the tray menu: the offer on top, the settings first in More.
-pub fn decorate(mut entries: Vec<MenuEntry>, menu: &UpdateMenu) -> Vec<MenuEntry> {
-    if !menu.enabled {
-        return entries;
-    }
-    if let Some(version) = &menu.ready {
-        entries.insert(
-            1,
-            MenuEntry::Item {
-                id: CMD_UPDATE_APPLY,
-                text: format!("Update to {version} and restart..."),
-                enabled: true,
-                checked: false,
-                default: false,
-            },
-        );
-    }
-    let item = |id, text: &str, enabled, checked| MenuEntry::Item {
-        id,
-        text: text.to_owned(),
-        enabled,
-        checked,
-        default: false,
-    };
-    for entry in &mut entries {
-        if let MenuEntry::Submenu { text, entries } = entry {
-            if text == "More" {
-                let head = [
-                    item(
-                        CMD_UPDATE_AUTO,
-                        "Check for updates automatically",
-                        true,
-                        menu.auto_check,
-                    ),
-                    item(CMD_UPDATE_CHECK, "Check for updates now", !menu.busy, false),
-                    MenuEntry::Separator,
-                ];
-                entries.splice(0..0, head);
-            }
-        }
-    }
-    entries
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn base() -> Vec<MenuEntry> {
-        vec![
-            MenuEntry::Item {
-                id: 15,
-                text: "Open BubblePlay".into(),
-                enabled: true,
-                checked: false,
-                default: true,
-            },
-            MenuEntry::Separator,
-            MenuEntry::Submenu {
-                text: "More".into(),
-                entries: vec![MenuEntry::Separator],
-            },
-        ]
-    }
-
-    #[test]
-    fn the_menu_offers_a_ready_update_and_the_settings_only_when_updating_is_on() {
-        let off = decorate(base(), &UpdateMenu::default());
-        assert_eq!(off, base());
-        let menu = UpdateMenu {
-            enabled: true,
-            ready: Some("0.2.0".into()),
-            busy: false,
-            auto_check: true,
-        };
-        let on = decorate(base(), &menu);
-        assert!(
-            matches!(&on[1], MenuEntry::Item { id: CMD_UPDATE_APPLY, text, .. } if text.contains("0.2.0"))
-        );
-        let MenuEntry::Submenu { entries, .. } = &on[3] else {
-            panic!("More submenu")
-        };
-        assert!(matches!(
-            &entries[0],
-            MenuEntry::Item {
-                id: CMD_UPDATE_AUTO,
-                checked: true,
-                ..
-            }
-        ));
-        assert!(matches!(
-            &entries[1],
-            MenuEntry::Item {
-                id: CMD_UPDATE_CHECK,
-                enabled: true,
-                ..
-            }
-        ));
-        let idle = decorate(
-            base(),
-            &UpdateMenu {
-                enabled: true,
-                ..UpdateMenu::default()
-            },
-        );
-        assert!(idle.iter().all(|e| !matches!(
-            e,
-            MenuEntry::Item {
-                id: CMD_UPDATE_APPLY,
-                ..
-            }
-        )));
-    }
-
-    #[test]
-    fn a_missing_or_partial_config_means_checking_is_on() {
-        assert!(Config::default().auto_check);
-        assert!(serde_json::from_str::<Config>("{}").is_ok_and(|c| c.auto_check));
-        assert!(
-            serde_json::from_str::<Config>(r#"{"autoCheck":false}"#).is_ok_and(|c| !c.auto_check)
-        );
     }
 }

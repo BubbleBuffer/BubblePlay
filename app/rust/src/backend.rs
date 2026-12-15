@@ -215,6 +215,7 @@ impl Backend for AppBackend {
         let mut inner = lock(&self.inner);
         self.overlay_session(&mut inner);
         let mut state = inner.state.clone();
+        crate::session_guard::sync(state.session.is_some());
         if let Some(started) = inner.pair_started {
             let secs = started.elapsed().as_secs() as u32;
             match &mut state.flow {
