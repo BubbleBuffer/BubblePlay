@@ -1,9 +1,10 @@
 //! How a paired device connects: on its own, or only after the PC asked its owner.
 
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// Whether a paired device may connect on its own or the PC asks its owner first.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Access {
     /// Connects without asking. What every device did before the setting existed.
     #[default]

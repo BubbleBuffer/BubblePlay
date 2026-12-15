@@ -1120,7 +1120,7 @@ mod tests {
 
     #[test]
     fn every_client_command_decodes() {
-        let cases: [(&str, DevicesCommand); 6] = [
+        let cases: [(&str, DevicesCommand); 8] = [
             (r#"{"type":"open"}"#, DevicesCommand::Open),
             (
                 r#"{"type":"revoke","id":"ABCD"}"#,
