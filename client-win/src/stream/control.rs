@@ -5,6 +5,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::{
+    audio::AudioHandle,
     model::{Action, AppState, Monitor, PcKind, RemotePc},
     net::{MonitorEntry, SessionControls},
 };
@@ -21,6 +22,9 @@ pub struct SessionHandles {
     /// The PC being viewed. Its saved default monitor is shown on its entry in `pcs`.
     pub pc_id: String,
     pub pc_name: String,
+    /// The sound player, when the session plays the stream's sound and the person can mute it
+    /// (the Flutter app's session). The egui client has no sound control and passes None.
+    pub audio: Option<AudioHandle>,
 }
 
 /// Puts the network's view over the session's state: the mode, the monitor
@@ -64,9 +68,12 @@ pub fn overlay_controls(state: &mut AppState, handles: &SessionHandles) {
             .unwrap_or(0);
         session.monitor_pending = controls.pending.is_some();
         session.monitor_error = controls.error.as_ref().map(|error| error.reason.clone());
-        // Quality and stream sound have no live path yet.
+        // Quality has no live path yet. Sound is the viewer's own mute, as in the browser.
         session.quality_controls_available = false;
-        session.audio_controls_available = false;
+        session.audio_controls_available = handles.audio.is_some();
+        if let Some(audio) = &handles.audio {
+            session.audio = !audio.stats().muted;
+        }
     }
 }
 
@@ -86,8 +93,7 @@ fn monitor_view(entry: &MonitorEntry) -> Monitor {
     }
 }
 
-/// Applies one session action: leave, mode and display. Quality and stream sound have no live
-/// path yet. Returns true when the caller should tell the UI something changed.
+/// Applies one session action: leave, mode, display and sound. Quality has no live path yet. Returns true when the caller should tell the UI something changed.
 pub fn act(handles: &SessionHandles, stop: &AtomicBool, action: Action) -> bool {
     match action {
         Action::Disconnect => {
@@ -125,6 +131,14 @@ pub fn act(handles: &SessionHandles, stop: &AtomicBool, action: Action) -> bool 
                 return true;
             }
             handles.controls.pick_monitor(&entry.selector);
+            true
+        }
+        Action::SetAudio(on) => {
+            let Some(audio) = &handles.audio else {
+                return false;
+            };
+            // The stream keeps arriving; only what is played changes.
+            audio.set_muted(!on);
             true
         }
         _ => false,

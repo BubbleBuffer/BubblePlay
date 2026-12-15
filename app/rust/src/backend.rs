@@ -298,10 +298,9 @@ impl AppBackend {
                     session.quality = quality;
                 }
             }
+            // The viewer's own mute; the snapshot reads the state back from the player.
             Action::SetAudio(audio) => {
-                if let Some(session) = &mut inner.state.session {
-                    session.audio = audio;
-                }
+                stream_host::act(Action::SetAudio(audio));
             }
             Action::SetMonitor(index) => {
                 stream_host::act(Action::SetMonitor(index));
@@ -575,7 +574,6 @@ impl AppBackend {
         }
         let mut session = status.session;
         session.quality = current.quality;
-        session.audio = current.audio;
         inner.state.session = Some(session);
     }
 
