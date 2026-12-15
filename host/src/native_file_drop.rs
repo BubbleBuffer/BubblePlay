@@ -27,9 +27,9 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 mod input_monitor;
 mod preview;
 mod request;
-pub use request::NativeDropRequest;
 pub use input_monitor::{NativeDropInputGuard, NativeDropInputStatus};
 pub use preview::NativeDropPreview;
+pub use request::NativeDropRequest;
 
 /// Aggregate batches at this size are fully verified before the native drag.
 pub const PREPARE_NATIVE_DROP_BYTES: u64 = 10 * 1024 * 1024;

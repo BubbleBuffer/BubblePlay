@@ -34,7 +34,12 @@ impl NativeDropRequest {
     /// Nonblocking readiness: errors/idle limits are preserved, and every large
     /// batch slot must pass size/hash/flush verification before native startup.
     pub fn preparation_status(&self) -> std::result::Result<bool, String> {
-        let state = self.batch.0.state.lock().unwrap();
+        let state = self
+            .batch
+            .0
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(error) = &state.error {
             return Err(error.clone());
         }
@@ -55,7 +60,12 @@ impl NativeDropRequest {
     }
     fn start_with_target(self, point: POINT, target: Option<NativeDropTarget>) -> Result<()> {
         {
-            let mut state = self.batch.0.state.lock().unwrap();
+            let mut state = self
+                .batch
+                .0
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if state.started || state.error.is_some() {
                 bail!("drop already started or cancelled");
             }
