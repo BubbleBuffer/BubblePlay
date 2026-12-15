@@ -19,7 +19,9 @@ use windows::Win32::System::Ole::{
     RevokeDragDrop, CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_NONE,
 };
 use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT,
+};
 use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
 use windows::Win32::UI::WindowsAndMessaging::WM_KEYDOWN;
 use windows::Win32::Foundation::{LPARAM, WPARAM};
@@ -248,7 +250,7 @@ impl StreamSession {
     pub fn take_paste(&self, msg: u32, wparam: WPARAM, lparam: LPARAM) -> bool {
         let first_press = msg == WM_KEYDOWN && wparam.0 == 0x56 && lparam.0 & (1 << 30) == 0;
         // SAFETY: only reads the keyboard state of the calling thread.
-        let plain = |key| unsafe { GetKeyState(i32::from(key.0)) } < 0;
+        let plain = |key: VIRTUAL_KEY| unsafe { GetKeyState(i32::from(key.0)) } < 0;
         let chord = plain(VK_CONTROL) && !plain(VK_MENU) && !plain(VK_SHIFT);
         if !(first_press && chord && self.captured() && self.files_ready() && clipboard_has_files()) {
             return false;

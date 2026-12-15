@@ -312,6 +312,7 @@ dependencies = [
  "tokio-tungstenite",
  "url",
  "windows",
+ "windows-core",
  "zeroize",
 ]
 
