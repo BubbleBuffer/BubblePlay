@@ -77,17 +77,6 @@ impl DropStream<'_> {
             && point.viewport_revision == self.revision
     }
 
-    /// This stream as it was when a drop's first offer arrived (the current view if unknown).
-    pub fn at_offer(&self, log: &ViewLog, arrived: std::time::Instant) -> DropStream<'_> {
-        let (generation, revision) = log.at(arrived).unwrap_or((self.generation, self.revision));
-        DropStream {
-            ready: self.ready,
-            epoch: self.epoch,
-            generation,
-            revision,
-        }
-    }
-
     /// Why a drop already offered is stopped, or `None`. After an accepted offer only the session
     /// ending, the desktop or the monitor it was aimed at going away (`monitor_moved`) end it; the
     /// view, its first frame and the quality do not.
@@ -95,32 +84,24 @@ impl DropStream<'_> {
         &self,
         desktop: bool,
         epoch: &str,
-        point: DropPoint,
         monitor_moved: bool,
     ) -> Option<String> {
-        let reason = self.rejection(desktop, epoch, point, false);
+        let reason = self.rejection(desktop, epoch, true);
         reason
             .or(monitor_moved.then_some("drop-monitor-changed"))
             .map(String::from)
     }
 
-    /// Why a drop is refused, or `None`. The view the point was taken in is checked once, as the
-    /// drop is offered (`offered`): the point is a fixed place on the desktop from then on, so a
-    /// view that moves while the files are staged does not matter, however long that takes. Later
-    /// checks (`offered` false) only look at the stream and the desktop.
-    pub fn rejection(
-        &self,
-        desktop: bool,
-        epoch: &str,
-        point: DropPoint,
-        offered: bool,
-    ) -> Option<&'static str> {
-        let moved = (point.generation, point.viewport_revision) != (self.generation, self.revision);
+    /// Why a drop is refused, or `None`. The point is a fixed place on the desktop, so the view it
+    /// was taken in only has to be one this stream really had (`view_known`, from
+    /// `ViewLog::knows`): the view may have moved on while the files were staged, however long
+    /// that took. Later checks pass `true`; they only look at the stream and the desktop.
+    pub fn rejection(&self, desktop: bool, epoch: &str, view_known: bool) -> Option<&'static str> {
         if !desktop {
             Some("drop-desktop-unavailable")
         } else if !self.ready || self.epoch != Some(epoch) {
             Some("drop-not-ready")
-        } else if offered && moved {
+        } else if !view_known {
             Some("drop-stale-view")
         } else {
             None
@@ -128,29 +109,40 @@ impl DropStream<'_> {
     }
 }
 
-/// The media generation and viewport revision the PC was at, by time, for the last few changes:
-/// the view a drop was offered in is the one that held when its first offer arrived.
-#[derive(Default)]
-pub struct ViewLog(std::collections::VecDeque<(std::time::Instant, u32, u32)>);
+/// The views of this host run (media generation, viewport revision, monitor region) that held, the
+/// last `VIEW_LOG_LEN` of them. A drop's point names the view the user saw; the host accepts it
+/// while that view is in the log and the monitor is still the one it showed, and maps the point
+/// as the point says (a fixed place on that monitor), whatever view holds now. There is no age
+/// limit: hashing a large file takes minutes, and the number covers a long pan.
+pub struct ViewLog<R>(std::collections::VecDeque<(u32, u32, R)>);
 
-impl ViewLog {
-    pub fn record(&mut self, now: std::time::Instant, generation: u32, revision: u32) {
+const VIEW_LOG_LEN: usize = 512;
+
+impl<R> Default for ViewLog<R> {
+    fn default() -> Self {
+        Self(std::collections::VecDeque::new())
+    }
+}
+
+impl<R: Copy + PartialEq> ViewLog<R> {
+    pub fn record(&mut self, generation: u32, revision: u32, region: R) {
         if self
             .0
             .back()
-            .is_none_or(|&(_, g, r)| (g, r) != (generation, revision))
+            .is_none_or(|&(g, r, _)| (g, r) != (generation, revision))
         {
-            self.0.push_back((now, generation, revision));
-            if self.0.len() > 16 {
+            self.0.push_back((generation, revision, region));
+            if self.0.len() > VIEW_LOG_LEN {
                 self.0.pop_front();
             }
         }
     }
 
-    /// The view that held at `when`, or `None` before the log begins.
-    pub fn at(&self, when: std::time::Instant) -> Option<(u32, u32)> {
-        let last = self.0.iter().rev().find(|(since, ..)| *since <= when);
-        last.map(|&(_, generation, revision)| (generation, revision))
+    /// Whether `point`'s view is in the log and was on `region`, the monitor now.
+    pub fn knows(&self, point: DropPoint, region: R) -> bool {
+        self.0.iter().any(|&(g, r, shown)| {
+            (g, r) == (point.generation, point.viewport_revision) && shown == region
+        })
     }
 }
 
@@ -195,17 +187,11 @@ mod tests {
 
     #[test]
     fn after_an_accepted_offer_only_the_session_the_desktop_or_the_monitor_ends_a_drop() {
-        let offered_at = point(7, 5);
-        // Offered in the current view: accepted. Offered in an outdated one: refused.
+        // A view the stream had is accepted; one it never had is refused.
         let quiet = phase(|_| {});
-        assert_eq!(
-            stream(&quiet, 7, 5).rejection(true, EPOCH, offered_at, true),
-            None
-        );
-        for outdated in [point(7, 4), point(6, 5)] {
-            let refused = stream(&quiet, 7, 5).rejection(true, EPOCH, outdated, true);
-            assert_eq!(refused, Some("drop-stale-view"));
-        }
+        assert_eq!(stream(&quiet, 9, 8).rejection(true, EPOCH, true), None);
+        let refused = stream(&quiet, 9, 8).rejection(true, EPOCH, false);
+        assert_eq!(refused, Some("drop-stale-view"));
         // While the files are staged the view moves, its first frame is pending, the quality
         // changes: the drop goes on.
         let busy: [Tweak; 5] = [
@@ -220,7 +206,7 @@ mod tests {
         ];
         for tweak in busy {
             let phase = phase(tweak);
-            let later = stream(&phase, 9, 8).later_rejection(true, EPOCH, offered_at, false);
+            let later = stream(&phase, 9, 8).later_rejection(true, EPOCH, false);
             assert_eq!(later, None);
             assert!(
                 !phase.preview_ready(),
@@ -252,22 +238,33 @@ mod tests {
         ];
         for (tweak, desktop, moved, reason) in gone {
             let phase = phase(tweak);
-            let ended = stream(&phase, 9, 8).later_rejection(desktop, EPOCH, offered_at, moved);
+            let ended = stream(&phase, 9, 8).later_rejection(desktop, EPOCH, moved);
             assert_eq!(ended.as_deref(), Some(reason));
         }
-        let other = stream(&quiet, 9, 8).later_rejection(true, "another", offered_at, false);
+        let other = stream(&quiet, 9, 8).later_rejection(true, "another", false);
         assert_eq!(other.as_deref(), Some("drop-not-ready"));
     }
 
     #[test]
-    fn the_view_an_offer_arrived_in_is_the_one_in_force_then_though_the_files_came_later() {
-        use std::time::{Duration, Instant};
-        let start = Instant::now();
+    fn a_point_is_accepted_in_any_view_the_monitor_still_shows_and_refused_otherwise() {
         let mut log = ViewLog::default();
-        log.record(start, 7, 5);
-        log.record(start + Duration::from_millis(100), 9, 8);
-        assert_eq!(log.at(start + Duration::from_millis(50)), Some((7, 5)));
-        assert_eq!(log.at(start + Duration::from_millis(150)), Some((9, 8)));
+        log.record(7, 5, "left");
+        log.record(7, 5, "left");
+        log.record(9, 8, "left");
+        log.record(10, 9, "right");
+        // The view the user saw, though two later ones hold now: accepted.
+        assert!(log.knows(point(7, 5), "left"));
+        assert!(log.knows(point(9, 8), "left"));
+        // Never held, another generation, or another monitor than it showed: refused.
+        assert!(!log.knows(point(7, 6), "left"));
+        assert!(!log.knows(point(8, 5), "left"));
+        assert!(!log.knows(point(9, 8), "right"));
+        // A long pan does not push a recent view out; only a very long one the oldest.
+        for step in 0..VIEW_LOG_LEN as u32 {
+            log.record(100 + step, 0, "left");
+        }
+        assert!(!log.knows(point(7, 5), "left"));
+        assert!(log.knows(point(100, 0), "left"));
     }
 
     #[test]

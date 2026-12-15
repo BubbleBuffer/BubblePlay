@@ -3143,7 +3143,7 @@ const fileUi = installFileTransferUi({
   veil: document.getElementById("file-drop-veil"),
   resolveDrop: resolveNativeFileDrop,
   onDragPreview: (event, target) => { fileDragOver = true; fileDragPreview.update(event, target); },
-  onDragPreviewEnd: dropping => { const was = fileDragOver; fileDragOver = false; fileDragPreview.cancel(); if (dropping) fileDropHeld = true; else if (was) { centerCameraOnCursor(); renderViewport(); } }, onDropSent: answered => { answered.then(() => { fileDropHeld = false; centerCameraOnCursor(); renderViewport(); }); },
+  onDragPreviewEnd: () => { const was = fileDragOver; fileDragOver = false; fileDragPreview.cancel(); if (was) { centerCameraOnCursor(); renderViewport(); } },
   onError: error => viewerLog("warn", "file-download-target", { message: String(error?.message || error) }),
 });
 function fileSocketUrl() {
@@ -3477,7 +3477,7 @@ function streamArea() { const width = visual.offsetWidth || innerWidth, height =
 function containedContentRect() { const area = streamArea(), areaWidth = area.width, areaHeight = area.height, mediaWidth = activeVideo?.videoWidth || screenDims().width, mediaHeight = activeVideo?.videoHeight || screenDims().height; if (!mediaWidth || !mediaHeight) return {x:area.left,y:area.top,width:areaWidth,height:areaHeight}; const scale=Math.min(areaWidth/mediaWidth,areaHeight/mediaHeight), width=mediaWidth*scale, height=mediaHeight*scale; return {x:area.left+(areaWidth-width)/2,y:area.top+(areaHeight-height)/2,width,height}; }
 function syncViewport() { const area = streamArea(); viewport.resize(area.width, area.height, area.left, area.top); viewport.setContent(containedContentRect()); renderTouchCursor(); }
 function renderTouchCursor() { cursorAppearance.render({ pointerMode, inputReady: sessionState.inputReady, point: remoteCursor.screenPoint(viewport), overlayVisible: touchCursorVisible, mousePointerActive }); }
-let fileDragOver = false, fileDropHeld = false; function centerCameraOnCursor() { if (shouldCenterCameraOnCursor({ zoom: viewport.zoom, pointerMode, synced: cursorReconciler.synced, locallyAuthoritative: locallyAuthoritativeCursor, fileDrag: fileDragOver || fileDropHeld })) viewport.centerOnNormalized(remoteCursor.snapshot()); }
+let fileDragOver = false; function centerCameraOnCursor() { if (shouldCenterCameraOnCursor({ zoom: viewport.zoom, pointerMode, synced: cursorReconciler.synced, locallyAuthoritative: locallyAuthoritativeCursor, fileDrag: fileDragOver })) viewport.centerOnNormalized(remoteCursor.snapshot()); }
 function syncViewportAndFollow() { syncViewport(); centerCameraOnCursor(); renderViewport(); }
 function updateRemoteCursor(update) { update(remoteCursor); if (pointerMode === "desktop") locallyAuthoritativeCursor=true; centerCameraOnCursor(); renderViewport(); sharpSession.schedule("cursor-follow"); }
 function showTouchCursor() { touchCursorVisible=shouldShowCursorOverlay({pointerMode, ...cursorReconciler}); renderTouchCursor(); }

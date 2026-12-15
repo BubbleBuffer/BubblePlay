@@ -32,7 +32,7 @@ use crate::model::files::{FileAction, FileDirection, FileOffer, FilePurpose, Fil
 
 use super::config::RelayEndpoint;
 use dest::Dest;
-pub use dest::{DropPoint, ViewHold};
+pub use dest::DropPoint;
 use state::{Shared, Wake};
 
 const NOT_READY_STATUS: &str = "Files are available once remote input is ready.";
@@ -242,13 +242,7 @@ impl FileHub {
     /// Files dropped on the session window: on a spot of the PC's screen when `at` has one and
     /// the host takes drops, otherwise saved in its Downloads like picked files. Folders are left
     /// out. Does nothing while files cannot go.
-    pub fn drop_files(&self, paths: Vec<PathBuf>, at: Option<DropPoint>, hold: ViewHold) {
-        if !self.ready() {
-            return;
-        }
-        if at.is_some() && self.drop_capable() {
-            self.shared.lock().view_hold = Some(hold);
-        }
+    pub fn drop_files(&self, paths: Vec<PathBuf>, at: Option<DropPoint>) {
         let dest = match at {
             Some(point) if self.drop_capable() => Dest::Drop(point),
             _ => Dest::Save,
@@ -326,8 +320,6 @@ impl FileHub {
                 self.note_drop(seeds.iter().map(|seed| seed.row).collect());
             }
             self.send(Cmd::Upload(seeds, dest));
-        } else {
-            self.shared.lock().view_hold = None;
         }
     }
 

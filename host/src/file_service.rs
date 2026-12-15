@@ -999,7 +999,7 @@ impl Session {
                 return self.cancel_drop(ws, "viewer-changed", shared);
             }
             let request = NativeDropRequest::new(batch, point, self.bound.epoch.clone());
-            state.outbox.drops.push(request.arrived_at(drop.started));
+            state.outbox.drops.push(request);
             info!(
                 files = drop.offers.len(),
                 bytes = total,

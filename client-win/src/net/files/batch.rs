@@ -27,8 +27,6 @@ pub(super) struct Batch {
     pub(super) retry_at: Option<Instant>,
     pub(super) retried: bool,
     pub(super) cancel_sent: bool,
-    /// Let go (by dropping) at the PC's first ACCEPT, or when the batch goes.
-    pub(super) hold: Option<super::dest::ViewHold>,
 }
 
 impl Engine {

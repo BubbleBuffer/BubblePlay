@@ -34,8 +34,6 @@ pub(crate) struct State {
     pub(super) secure: bool,
     /// Remote input is ready (the web viewer's `inputReady`).
     pub(super) ready: bool,
-    /// The view stays still until the PC has answered the drop on its way.
-    pub(super) view_hold: Option<super::dest::ViewHold>,
     pub(super) offer: Option<wire::Offer>,
     /// The chip was dismissed (or the files were downloaded) for this offer.
     pub(super) offer_hidden: bool,

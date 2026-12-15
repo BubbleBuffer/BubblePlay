@@ -1030,7 +1030,7 @@ fn run_serve(
     let mut next_file_rate_update = Instant::now();
     let mut file_drag_preview = FileDragPreviewState::default();
     let mut pending_native_drop: Option<PendingNativeDrop> = None;
-    let mut view_log = bubbleplay_host::drop_binding::ViewLog::default();
+    let mut view_log = bubbleplay_host::drop_binding::ViewLog::<DesktopRegion>::default();
     signaling.send_host_capabilities(false, false, false, false);
     let pinned = match args.quality.as_str() {
         "480p24" => Some(Profile::Mobile),
@@ -2658,7 +2658,7 @@ fn run_serve(
             generation: media_generation,
             revision: viewport_revision,
         };
-        view_log.record(cursor_now, media_generation, viewport_revision);
+        view_log.record(media_generation, viewport_revision, capture.region());
         if file_drag_preview.desired.is_some() || file_drag_preview.active.is_some() {
             file_drag_preview.tick(
                 NativeDropView {
@@ -2699,9 +2699,9 @@ fn run_serve(
                     request.reject("busy");
                     continue;
                 }
-                let offered = view.at_offer(&view_log, request.arrived);
                 let (epoch, point) = (&request.epoch, request.point);
-                if let Some(reason) = offered.rejection(desktop, epoch, point, true) {
+                let known = view_log.knows(point, capture.region());
+                if let Some(reason) = view.rejection(desktop, epoch, known) {
                     request.reject(reason);
                     info!(reason, "native file drop rejected");
                     continue;
@@ -2736,9 +2736,9 @@ fn run_serve(
                 });
             }
             if let Some(mut pending) = pending_native_drop.take() {
-                let (epoch, point) = (&pending.request.epoch, pending.request.point);
+                let epoch = &pending.request.epoch;
                 let mut reason =
-                    view.later_rejection(desktop, epoch, point, pending.region != capture.region());
+                    view.later_rejection(desktop, epoch, pending.region != capture.region());
                 let preparation = pending.request.preparation_status();
                 if let Err(error) = &preparation {
                     reason.get_or_insert_with(|| error.clone());

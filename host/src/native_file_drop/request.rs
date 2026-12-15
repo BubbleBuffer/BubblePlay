@@ -5,8 +5,6 @@ use super::*;
 pub struct NativeDropRequest {
     pub point: DropPoint,
     pub epoch: String,
-    /// When the first offer of the drop arrived, not when its files were staged.
-    pub arrived: Instant,
     pub(super) batch: DropBatch,
 }
 impl NativeDropRequest {
@@ -14,13 +12,8 @@ impl NativeDropRequest {
         Self {
             point,
             epoch,
-            arrived: Instant::now(),
             batch,
         }
-    }
-    pub(crate) fn arrived_at(mut self, arrived: Instant) -> Self {
-        self.arrived = arrived;
-        self
     }
     pub fn reject(self, reason: &str) {
         self.batch.cancel(reason);
