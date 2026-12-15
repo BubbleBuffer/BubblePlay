@@ -46,25 +46,25 @@ class ConnectPane extends StatelessWidget {
   final bool compact;
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) {
+    // Beside the title when there is room, under it on a narrow window or at large text.
+    final stacked = compact || MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    final addPc = IntrinsicWidth(
+      child: SecondaryButton(
+        key: const ValueKey('home.add-pc'),
+        label: 'Add a PC',
+        icon: Ico.plus,
+        size: ControlSize.lg,
+        intent: const ActIntent(StartPairing()),
+      ),
+    );
+    return Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       const SectionLabel('Connect to another PC', icon: Ico.monitorPlay),
       const Gap(Space.sm),
-      SectionHeader(
-        'Your PCs',
-        trailing: pcs.isEmpty
-            ? null
-            : IntrinsicWidth(
-                child: SecondaryButton(
-                  key: const ValueKey('home.add-pc'),
-                  label: 'Add a PC',
-                  icon: Ico.plus,
-                  size: ControlSize.lg,
-                  intent: const ActIntent(StartPairing()),
-                ),
-              ),
-      ),
+      SectionHeader('Your PCs', trailing: stacked || pcs.isEmpty ? null : addPc),
+      if (stacked && pcs.isNotEmpty) ...[const Gap(Space.sm), addPc],
       const Gap(Space.md),
       if (pcs.isEmpty)
         EmptyState(
@@ -87,6 +87,7 @@ class ConnectPane extends StatelessWidget {
           ),
     ],
   );
+  }
 }
 
 /// One of Your PCs. Wide: a Connect button (accent on the last used PC) and the more menu.

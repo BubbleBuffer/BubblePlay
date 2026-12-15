@@ -125,6 +125,7 @@ class _HomeScreenState extends State<HomeScreen> {
               child: ColoredBox(
                 color: context.colors.bgSecondary,
                 child: ListView(
+                  primary: false,
                   padding: const EdgeInsets.fromLTRB(
                     Space.xl,
                     Space.xl,

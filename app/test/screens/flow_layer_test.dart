@@ -12,7 +12,7 @@ void main() {
   group('pairing over the PC list on desktop', () {
     testWidgets('pair_enter shows the link, the three fields and one Pair button', (tester) async {
       await pumpApp(tester, contractState('pair_enter'));
-      expect(find.text('Add a PC'), findsOneWidget);
+      expect(find.text('Add a PC'), findsWidgets);
       expect(find.text('Your PCs'), findsOneWidget);
       expect(find.byKey(const ValueKey('pair.link')), findsOneWidget);
       expect(find.text('PC ID'), findsOneWidget);

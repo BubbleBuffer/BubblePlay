@@ -27,7 +27,7 @@ class ThisPcPane extends StatelessWidget {
   Widget build(BuildContext context) {
     final devices = this.devices;
     if (devices == null) {
-      return const _Title(name: 'This PC', pill: StatusPill('Not connected'));
+      return const _Title(pill: StatusPill('Not connected'));
     }
     return _Live(devices: devices);
   }
@@ -205,7 +205,7 @@ class _Body extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _Title(
-          name: state.pcName ?? 'This PC',
+          name: state.pcName,
           pill: state.isConnected
               ? StatusPill(
                   state.relayOnline ? 'Relay online' : 'Relay offline',
@@ -252,9 +252,10 @@ class _Body extends StatelessWidget {
 
 /// "This PC", the host's name and its relay state.
 class _Title extends StatelessWidget {
-  const _Title({required this.name, required this.pill});
+  const _Title({this.name, required this.pill});
 
-  final String name;
+  /// The PC's own name, when the host has told it; the label above says This PC.
+  final String? name;
   final Widget pill;
 
   @override
@@ -268,14 +269,15 @@ class _Title extends StatelessWidget {
         runSpacing: Space.xs,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Text(
-            name,
-            style: tsDisplay(
-              context.type.h1,
-              context.colors.textPrimary,
-              weight: Weight.displayStrong,
+          if (name case final name?)
+            Text(
+              name,
+              style: tsDisplay(
+                context.type.h1,
+                context.colors.textPrimary,
+                weight: Weight.displayStrong,
+              ),
             ),
-          ),
           pill,
         ],
       ),

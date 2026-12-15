@@ -71,7 +71,8 @@ class PairingDialog extends StatelessWidget {
           ),
         ),
       };
-      return Padding(
+      return SingleChildScrollView(
+        primary: false,
         padding: const EdgeInsets.all(Space.xl),
         child: Column(
           mainAxisSize: MainAxisSize.min,

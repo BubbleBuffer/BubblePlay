@@ -154,6 +154,8 @@ void main() {
       expect(find.text('Paired with Galaxy Tab'), findsOneWidget);
       await tester.tap(find.text('Done'));
       await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Paired with Galaxy Tab'), findsNothing);
       expect(find.text('Let a device connect'), findsOneWidget);
       expect(app.sent, isEmpty);
     });
