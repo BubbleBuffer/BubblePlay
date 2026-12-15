@@ -48,6 +48,7 @@ pub(super) fn is_host_message(kind: &str) -> bool {
             | "clipboard-image"
             | "file-offer"
             | "file-batch-ack"
+            | "media-view"
     )
 }
 
@@ -139,6 +140,18 @@ pub(super) fn admitted_frame(value: &Value) -> Option<(Option<u32>, Option<u32>)
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// The host's answer to a viewport request is a `media-view`; when it was not routed here
+    /// every zoom transition timed out and a file drop could never settle on a view.
+    #[test]
+    fn every_message_host_message_reads_is_routed_to_it() {
+        for kind in [
+            "host-capabilities", "secure-action-result", "media-view", "file-offer",
+            "file-batch-ack", "clipboard", "clipboard-image",
+        ] {
+            assert!(is_host_message(kind), "{kind}");
+        }
+    }
 
     #[test]
     fn the_secure_desktop_and_the_admin_warning_reach_the_snapshot() {
