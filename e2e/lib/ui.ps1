@@ -39,3 +39,15 @@ function Tap-LabelLike([string]$Pattern) {
   if (-not $n) { throw "no control labelled like '$Pattern'" }
   $null = Invoke-Bb @('tap', "$($n.Id)")
 }
+
+# The text fields of the Add a PC form, in screen order. They carry no identifier, so they are told apart by position
+# (a bb-ui field note: text fields publish no identifier).
+$script:PairFields = @{ Link = 0; PcId = 1; Code = 2; Relay = 3 }
+function Set-PairField([string]$Field, [string]$Text) {
+  $fields = @(Get-BbNodes | Where-Object { $_.Role -eq 'textfield' })
+  if ($fields.Count -lt 4) { throw "the pairing form shows $($fields.Count) text fields, expected 4" }
+  $n = $fields[$script:PairFields[$Field]]
+  $null = Invoke-Bb @('tap', "$($n.Id)")
+  $null = Invoke-Bb @('type', $Text, '--replace')
+  $null = Wait-Until { Test-BbContains $Text } 10 "the $Field field shows its text"
+}

@@ -99,7 +99,7 @@ function Invoke-Suite-pairing {
     Stop-E2EApp 'viewer'
     $null = Start-E2EApp $Kit $RunDir $LogDir 'viewer' -NoHost
     Wait-BbId 'home.add-pc'
-    Assert-True ((Get-BbNodes | Where-Object { $_.Label -like 'Actions for *' }).Count -eq 1) 'the PC is still in the list'
+    Assert-True (@(Get-BbNodes | Where-Object { $_.Label -like 'Actions for *' }).Count -eq 1) 'the PC is still in the list'
   }
 
   Invoke-Test 'Revoke on the PC takes effect, Forget removes the PC' {
@@ -154,7 +154,7 @@ function Invoke-Suite-pairing {
     Enter-PairingByHand $w -Code $wrong
     Run-J 'submit-expect-error' @{ ERROR_TITLE = 'Pairing did not start' }
     Wait-BbContains 'The relay did not accept the code'
-    Run-J 'type-code' @{ CODE = $w.codeDisplay }
+    Set-PairField 'Code' $w.codeDisplay
     Complete-PairingAllow $mark
     Use-App 'viewer'
     Assert-True (Test-BbContains $w.pcId) 'the PC is listed after the correct code'
@@ -186,7 +186,7 @@ function Invoke-Suite-pairing {
     Enter-PairingByHand $w -RelayText $dead
     Run-J 'submit-expect-error' @{ ERROR_TITLE = 'Pairing did not start' }
     Wait-BbContains 'The relay could not be reached'
-    Run-J 'type-relay' @{ RELAY = $Relay.Origin }
+    Set-PairField 'Relay' $Relay.Origin
     Complete-PairingAllow $mark
   }
 }

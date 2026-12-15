@@ -1,6 +1,0 @@
-goal: Replace the one-time code
-steps:
-  - type:
-      find:
-        key: pair.code
-      text: "{{CODE}}"

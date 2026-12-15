@@ -1,7 +1,0 @@
-goal: Paste the pairing link from the clipboard
-steps:
-  - tap:
-      key: pair.paste
-  - expect:
-      find:
-        text: "{{PCID}}"

@@ -1,6 +1,0 @@
-goal: Replace the relay address
-steps:
-  - type:
-      find:
-        key: pair.relay
-      text: "{{RELAY}}"
