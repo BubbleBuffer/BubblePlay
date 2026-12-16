@@ -12,6 +12,8 @@ mod host_encode;
 use host_encode::*;
 mod host_session;
 use host_session::*;
+mod viewport;
+use viewport::*;
 mod host_benchmark;
 use host_benchmark::*;
 mod encode_retry;
@@ -1230,6 +1232,8 @@ fn run_serve(
     let mut viewport_crop: Option<ViewportCrop> = None;
     let mut active_viewport: Option<(u32, u32)> = None;
     let mut viewport_revision = 0u32;
+    // The scaler failed for a crop in force: the view must be corrected before a frame is made.
+    let mut viewport_fallback = false;
     let mut last_logged_bwe: Option<u32> = None;
     let mut producer_loop_iterations = 0u64;
     let mut stats_rollup = stats_window::Rollup::new(Instant::now(), stats_window::INFO_INTERVAL);
@@ -3709,6 +3713,12 @@ fn run_serve(
                             media_generation,
                             capture.width(),
                             capture.height(),
+                            mode_can_crop(
+                                &profiles
+                                    .staged
+                                    .map(|(staged, _)| staged)
+                                    .unwrap_or(profiles.active),
+                            ),
                         );
                         match plan {
                             ViewportPlan::Ignore => {
@@ -4813,10 +4823,52 @@ fn run_serve(
                     // texture for its exact dimensions, then recreate the encoder
                     // for that same mode, and only commit after its IDR is
                     // admitted by the transport.
+                    // What `media-view` says is what the frame shows: a crop in force with a
+                    // mode that cannot crop (native, or a scaler that just failed) is announced
+                    // as the full desktop, on a new generation, before any frame is made.
+                    if let Some(crop) = crop_to_drop(
+                        viewport_crop,
+                        mode_can_crop(&mode) && !viewport_fallback,
+                        capture.width(),
+                        capture.height(),
+                    ) {
+                        viewport_fallback = false;
+                        viewport_crop = None;
+                        media_generation = media_generation.wrapping_add(1).max(1);
+                        media_sequence = 0;
+                        pending_wss_idr = None;
+                        pending_viewport_idr = None;
+                        latest_idr = None;
+                        capture.request_idle_snapshot();
+                        if let Some(enc) = encoder.as_mut() {
+                            enc.force_idr();
+                        }
+                        next_idr = Instant::now();
+                        signaling.send_media_view(
+                            "full",
+                            crop.revision,
+                            media_generation,
+                            capture.width(),
+                            capture.height(),
+                            0,
+                            0,
+                            capture.width(),
+                            capture.height(),
+                            "viewport-native-fallback",
+                        );
+                        active_viewport = Some((crop.revision, media_generation));
+                        warn!(
+                            revision = crop.revision,
+                            generation = media_generation,
+                            "WSS viewport crop dropped: the mode cannot crop; announced the full desktop"
+                        );
+                        continue 'session;
+                    }
+                    viewport_fallback = false;
                     let mut fallback_reason = None;
                     let mut scaled = match if cpu_conversion && viewport_crop.is_none() {
                         Ok(cpu_mode_texture(&frame, mode))
-                    } else if viewport_crop.is_some() && mode.label != "native" {
+                    } else if viewport_crop.is_some() && mode_can_crop(&mode) {
                         prepare_profile_texture_with_crop(
                             &mut scaler,
                             frame.device(),
@@ -4846,6 +4898,14 @@ fn run_serve(
                                 target = mode.label,
                                 "target texture preparation failed; recovering native mode"
                             );
+                            if viewport_crop.is_some_and(|crop| {
+                                !crop_is_full(crop, capture.width(), capture.height())
+                            }) {
+                                viewport_fallback = true;
+                                latest_idr = None;
+                                next_idr = now;
+                                continue 'session;
+                            }
                             mode = fallback_mode(old_mode, frame.width(), frame.height(), false);
                             fallback_reason = Some("scaler-fallback");
                             match prepare_video_mode_texture(
@@ -7306,25 +7366,23 @@ mod tests {
         active_encoder_dimensions, advance_benchmark_profile_revision, advance_frame_deadline,
         benchmark_encoder_options, benchmark_mode_matches, benchmark_owned_encoder_bitrate,
         benchmark_status_retry_delay, cached_replay_transition, capture_admission_ready,
-        coalesce_quiescent_cache_round_trips, commit_matching_transition,
+        coalesce_quiescent_cache_round_trips, commit_matching_transition, crop_to_drop,
         encoder_benchmark_contract_changed, encoder_mode_for_capture, fallback_mode,
         frame_admission_due, full_profile_uses_native_texture, idle_snapshot_completion_order,
         input_ready_after_presentation, input_ready_on_offer, lab_quality_keyframe_request,
-        plan_viewport_request, producer_wait_duration, quiescent_damage_rects,
-        quiescent_immediate_damage_rects, quiescent_transition_followup_needed,
-        quiescent_transition_upsert_allowed, quiescent_validation_requests,
-        record_benchmark_encode_stages, record_benchmark_feedback_plan,
-        record_benchmark_feedback_submission, record_benchmark_hybrid_validation,
-        record_benchmark_roi_activity, record_benchmark_temporal_activity,
-        recover_quiescent_after_unsubmitted_frame, rejected_transition_requires_recovery,
-        remembered_monitor_attempt_exhausted, same_viewport_geometry, session_capture_selector,
-        should_forward_offer, should_replace_wss_media_session,
+        producer_wait_duration, quiescent_damage_rects, quiescent_immediate_damage_rects,
+        quiescent_transition_followup_needed, quiescent_transition_upsert_allowed,
+        quiescent_validation_requests, record_benchmark_encode_stages,
+        record_benchmark_feedback_plan, record_benchmark_feedback_submission,
+        record_benchmark_hybrid_validation, record_benchmark_roi_activity,
+        record_benchmark_temporal_activity, recover_quiescent_after_unsubmitted_frame,
+        rejected_transition_requires_recovery, remembered_monitor_attempt_exhausted,
+        session_capture_selector, should_forward_offer, should_replace_wss_media_session,
         should_reset_lab_encoder_for_keyframe, should_snapshot_idle_desktop,
         take_matching_transition, temporal_readback_policy, valid_lab_quality_request_id,
-        valid_monitor_refresh_control, viewport_from_q16, CachedIdr, CachedIdrReplay,
-        CaptureSelection, DesktopState, FirstFrameRecovery, IdleSnapshotCompletionOrder,
-        PendingFirstFrame, PendingSubmittedIdr, ProfileTransition, TemporalReadbackPolicy,
-        VideoMode, ViewportCrop, ViewportPlan, ViewportRequest, REMEMBERED_MONITOR_MAX_ATTEMPTS,
+        valid_monitor_refresh_control, CachedIdr, CachedIdrReplay, CaptureSelection, DesktopState,
+        FirstFrameRecovery, IdleSnapshotCompletionOrder, PendingFirstFrame, PendingSubmittedIdr,
+        ProfileTransition, TemporalReadbackPolicy, VideoMode, REMEMBERED_MONITOR_MAX_ATTEMPTS,
         STATIC_REPLAY_DELAY,
     };
     use crate::encode::{
@@ -8190,159 +8248,6 @@ mod tests {
         assert!(!super::foreground_sample_live(true, false, "default", true));
         assert!(!super::foreground_sample_live(true, true, "secure", true));
         assert!(!super::foreground_sample_live(true, true, "default", false));
-    }
-
-    #[test]
-    fn viewport_geometry_is_idempotent_across_revisions() {
-        let first = ViewportCrop {
-            revision: 1,
-            x: 320,
-            y: 180,
-            width: 960,
-            height: 540,
-        };
-        let retry = ViewportCrop {
-            revision: 9,
-            ..first
-        };
-        let moved = ViewportCrop {
-            revision: 10,
-            x: 336,
-            ..first
-        };
-        assert!(same_viewport_geometry(first, retry));
-        assert!(!same_viewport_geometry(first, moved));
-    }
-
-    #[test]
-    fn disabled_viewport_is_exact_full_frame_and_enabled_crop_is_even_and_bounded() {
-        assert_eq!(
-            viewport_from_q16(2, false, 1, 1, 1, 1, 1920, 1080),
-            Some(ViewportCrop {
-                revision: 2,
-                x: 0,
-                y: 0,
-                width: 1920,
-                height: 1080
-            })
-        );
-        let crop = viewport_from_q16(3, true, 60_000, 60_000, 40_000, 40_000, 1920, 1080).unwrap();
-        assert_eq!(crop.x % 2, 0);
-        assert_eq!(crop.y % 2, 0);
-        assert_eq!(crop.width % 2, 0);
-        assert_eq!(crop.height % 2, 0);
-        assert!(crop.x + crop.width <= 1920);
-        assert!(crop.y + crop.height <= 1080);
-    }
-
-    #[test]
-    fn v4_viewport_request_bumps_generation_and_forces_a_keyframe() {
-        let req = |revision, enabled| ViewportRequest {
-            revision: Some(revision),
-            enabled,
-            x_q16: 16_384,
-            y_q16: 16_384,
-            width_q16: 32_768,
-            height_q16: 32_768,
-        };
-        let plan = plan_viewport_request(true, true, req(1, true), 0, None, false, 5, 1920, 1080);
-        let ViewportPlan::Apply { crop, generation } = plan else {
-            panic!("v4 viewport request must be applied: {plan:?}");
-        };
-        assert_eq!(generation, 6);
-        assert_eq!((crop.width, crop.height), (960, 540));
-        // Same geometry, later revision: acknowledged without a new generation.
-        let again = plan_viewport_request(
-            true,
-            true,
-            req(2, true),
-            1,
-            Some(crop),
-            false,
-            6,
-            1920,
-            1080,
-        );
-        assert!(matches!(again, ViewportPlan::Unchanged(c) if c.revision == 2));
-        // Same geometry while its IDR is still pending: re-applied.
-        let pending =
-            plan_viewport_request(true, true, req(2, true), 1, Some(crop), true, 6, 1920, 1080);
-        assert!(matches!(pending, ViewportPlan::Apply { generation: 7, .. }));
-        // Reset to the full desktop is a new generation too.
-        let full = plan_viewport_request(
-            true,
-            true,
-            req(3, false),
-            2,
-            Some(crop),
-            false,
-            6,
-            1920,
-            1080,
-        );
-        match full {
-            ViewportPlan::Apply { crop, generation } => {
-                assert_eq!(generation, 7);
-                assert_eq!(
-                    (crop.x, crop.y, crop.width, crop.height),
-                    (0, 0, 1920, 1080)
-                );
-            }
-            other => panic!("reset must apply: {other:?}"),
-        }
-        // Resetting while already full is a no-op acknowledgement.
-        let noop = plan_viewport_request(true, true, req(1, false), 0, None, false, 5, 1920, 1080);
-        assert!(matches!(noop, ViewportPlan::Unchanged(_)));
-        // The generation counter never lands on zero.
-        let wrap = plan_viewport_request(
-            true,
-            true,
-            req(1, true),
-            0,
-            None,
-            false,
-            u32::MAX,
-            1920,
-            1080,
-        );
-        assert!(matches!(wrap, ViewportPlan::Apply { generation: 1, .. }));
-    }
-
-    #[test]
-    fn invalid_or_unsupported_viewport_requests_are_ignored() {
-        let good = ViewportRequest {
-            revision: Some(4),
-            enabled: true,
-            x_q16: 0,
-            y_q16: 0,
-            width_q16: 32_768,
-            height_q16: 32_768,
-        };
-        let plan = |v4, epoch, request, current| {
-            plan_viewport_request(v4, epoch, request, current, None, false, 1, 1920, 1080)
-        };
-        assert!(matches!(
-            plan(true, true, good, 3),
-            ViewportPlan::Apply { .. }
-        ));
-        assert_eq!(plan(false, true, good, 3), ViewportPlan::Ignore); // v2/v3/none
-        assert_eq!(plan(true, false, good, 3), ViewportPlan::Ignore); // no epoch
-        assert_eq!(plan(true, true, good, 4), ViewportPlan::Ignore); // stale revision
-        let no_rev = ViewportRequest {
-            revision: None,
-            ..good
-        };
-        assert_eq!(plan(true, true, no_rev, 3), ViewportPlan::Ignore);
-        let zero = ViewportRequest {
-            width_q16: 0,
-            ..good
-        };
-        assert_eq!(plan(true, true, zero, 3), ViewportPlan::Ignore);
-        // A desktop too small to crop never accepts one.
-        assert_eq!(
-            plan_viewport_request(true, true, good, 3, None, false, 1, 300, 170),
-            ViewportPlan::Ignore
-        );
     }
 
     #[test]
