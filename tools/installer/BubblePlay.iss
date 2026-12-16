@@ -95,10 +95,10 @@ begin
 end;
 
 { The payload is unpacked into a folder only this user, SYSTEM and Administrators can change. Setup refuses a package
-  folder other accounts can change, and files under %TEMP% inherit whatever that folder grants (some tools give their
-  sandbox accounts Modify on it). The folder is created with that access list in one step, inheritance off, so no file
-  ever lies there with inherited rights; no existing folder's permissions are touched. It sits under the user's own
-  BubblePlay data folder, which setup's own staging area uses too. An existing name is never reused. }
+  whose folders, or the folders above them, other accounts can replace; some tools give their sandbox accounts such
+  rights on %TEMP%. The folder is created with that access list in one step, inheritance off, so no file ever lies
+  there with inherited rights; no existing folder's permissions are touched. It sits under the user's own BubblePlay
+  data folder, which setup's own staging area uses too. An existing name is never reused. }
 function CreateStageDir(var Dir: String): Boolean;
 var
   Parent: String;

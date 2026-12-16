@@ -242,7 +242,7 @@ Remove-Item Env:\BUBBLEPLAY_SETUP_TOKEN
     Assert-Removed
     Done
 
-    Step 'S6 another local account may change %TEMP% (inheritable Modify): install and update still work, in both modes'
+    Step 'S6 another local account may change %TEMP% (inheritable Modify and delete-child): install and update still work, in both modes'
     # Some developer tools give their sandbox accounts Modify on the user's temp folder. Setup refuses a package folder
     # other accounts can change, and files below %TEMP% inherit that entry, so the installer must unpack elsewhere.
     $other = 'bpci-other'
@@ -251,11 +251,11 @@ Remove-Item Env:\BUBBLEPLAY_SETUP_TOKEN
     Assert ($LASTEXITCODE -eq 0) "The second local account could not be created: $netOut"
     $tempGranted = $false
     try {
-        & icacls.exe $env:TEMP /grant "${other}:(OI)(CI)M" *> $null
+        & icacls.exe $env:TEMP /grant "${other}:(OI)(CI)(M,DC)" *> $null
         Assert ($LASTEXITCODE -eq 0) 'The grant on %TEMP% failed.'
         $tempGranted = $true
-        $entry = @((Get-Acl -LiteralPath $env:TEMP).Access | Where-Object { $_.IdentityReference.Value -like "*\$other" -and $_.FileSystemRights -band [Security.AccessControl.FileSystemRights]::Modify -and $_.InheritanceFlags -eq 'ContainerInherit, ObjectInherit' })
-        Assert ($entry.Count -eq 1) 'The second account has no inheritable Modify entry on %TEMP%.'
+        $entry = @((Get-Acl -LiteralPath $env:TEMP).Access | Where-Object { $_.IdentityReference.Value -like "*\$other" -and ($_.FileSystemRights -band [Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles) -and ($_.FileSystemRights -band [Security.AccessControl.FileSystemRights]::Modify) -eq [Security.AccessControl.FileSystemRights]::Modify -and $_.InheritanceFlags -eq 'ContainerInherit, ObjectInherit' })
+        Assert ($entry.Count -eq 1) 'The second account has no inheritable Modify and delete-child entry on %TEMP%.'
         function Assert-NoStageLeft { Assert (@(Get-ChildItem -LiteralPath $data -Filter '*.stage' -Force -ErrorAction SilentlyContinue).Count -eq 0) 'The installer left its unpacked folder behind.' }
         # Admin mode: first install, then an update.
         Assert ((Invoke-Installer $InstallerV1 @("/RELAY=https://$relay") $token) -eq 0) 'Admin mode install failed with a writable %TEMP%.'
