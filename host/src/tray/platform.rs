@@ -36,6 +36,7 @@ pub use bubbleplay_host::admin_agent::trust::is_under_program_files;
 /// Owned by the tray; `--quit` opens and signals it without entering User32.
 pub const TRAY_QUIT_EVENT: &str = r"Local\BubblePlayTray.Quit";
 #[path = "agent_update.rs"]
+mod admin_log;
 mod agent_update;
 pub use agent_update::{agent_update_script, run_agent_update, validate_agent_update_script};
 /// On-demand task that starts the elevated admin input agent
@@ -366,6 +367,7 @@ pub fn end_agent_task() {
 /// Run `program params` elevated (one UAC prompt) and wait for it. Returns
 /// the exit code; an error when the prompt was declined or the start failed.
 pub fn run_elevated_and_wait(program: &Path, params: &str, dir: &Path) -> Result<u32> {
+    admin_log::log_request(program);
     use windows::Win32::System::Threading::{GetExitCodeProcess, INFINITE};
     use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
     use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
