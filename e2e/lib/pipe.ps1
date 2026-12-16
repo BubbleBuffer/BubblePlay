@@ -8,7 +8,7 @@ class DevicesPipe {
 
   DevicesPipe() {
     $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-    $this.Pipe = [System.IO.Pipes.NamedPipeClientStream]::new('.', "bubbleplay-devices-v1-$sid", [System.IO.Pipes.PipeDirection]::InOut, [System.IO.Pipes.PipeOptions]::Asynchronous)
+    $this.Pipe = [System.IO.Pipes.NamedPipeClientStream]::new('.', "bubbleplay-devices-v1-$sid-$($script:HostPipeSuffix)", [System.IO.Pipes.PipeDirection]::InOut, [System.IO.Pipes.PipeOptions]::Asynchronous)
     $this.Pipe.Connect(10000)
     $this.Reader = [System.IO.StreamReader]::new($this.Pipe, [System.Text.UTF8Encoding]::new($false))
     $this.Events = [System.Collections.Generic.List[object]]::new()

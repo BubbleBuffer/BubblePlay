@@ -415,6 +415,9 @@ impl Backend for Win32Backend {
     }
 
     fn focus(&mut self, id: u32) -> Result<Option<String>, FocusFailure> {
+        if crate::test_input_sink::active() {
+            return Err(FocusFailure::Gone); // a test host does not move the person's windows
+        }
         let hwnd = hwnd_of(id);
         // SAFETY: plain window calls on a handle that may have gone stale, which they tolerate.
         unsafe {

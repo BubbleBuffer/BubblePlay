@@ -79,7 +79,9 @@ pub fn acquire(dir: &Path, wait: Duration) -> Option<InstanceLock> {
 pub fn enter_serve() -> InstanceLock {
     match acquire(&default_dir(), HANDOVER_WAIT) {
         Some(lock) => {
-            crate::input::recover_headless_cursor_support();
+            if !crate::test_input_sink::active() {
+                crate::input::recover_headless_cursor_support();
+            }
             lock
         }
         None => {

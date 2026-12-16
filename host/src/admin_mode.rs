@@ -172,7 +172,7 @@ pub fn console_sid() -> Result<String> {
     Ok(result?)
 }
 pub fn effective_for_console() -> bool {
-    console_sid().is_ok_and(|sid| effective_for_sid(&sid))
+    !crate::test_input_sink::active() && console_sid().is_ok_and(|sid| effective_for_sid(&sid))
 }
 fn enabling_identity() -> Result<String> {
     let mut token = windows::Win32::Foundation::HANDLE::default();

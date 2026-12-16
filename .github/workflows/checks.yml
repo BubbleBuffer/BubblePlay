@@ -311,6 +311,13 @@ jobs:
       - name: Host tests and cargo check
         if: ${{ !cancelled() }}
         run: node tools/check.mjs host
+      - name: Test input sink isolation (the host beside an installed BubblePlay)
+        if: ${{ !cancelled() }}
+        # A host built with test-input-sink leaves the clipboard and cursor alone and has pipe names of its own.
+        shell: pwsh
+        run: |
+          cargo test --locked --offline --manifest-path host/Cargo.toml --features test-input-sink --test test_isolation
+          if ($LASTEXITCODE -ne 0) { throw 'test_isolation failed' }
       - name: Hung foreground input through the secure helper
         if: ${{ !cancelled() }}
         # Drives this runner's interactive desktop, from the protected copy of the test.

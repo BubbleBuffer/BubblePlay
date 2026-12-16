@@ -19,7 +19,7 @@ function Start-E2EApp([string]$KitDir, [string]$RunDir, [string]$LogDir, [string
   $exe = Join-Path $KitDir 'e2e-app\app\bubbleplay_app.exe'
   if (-not (Test-Path $exe)) { $exe = (Get-ChildItem (Join-Path $KitDir 'e2e-app\app') -Filter *.exe | Where-Object Name -notlike 'vc*' | Select-Object -First 1).FullName }
   $vars = @{ LOCALAPPDATA = $data; BUBBLEPLAY_SOFT_DECODE = '1' }
-  if ($NoHost) { $vars.BUBBLEPLAY_TEST_PIPE_SUFFIX = $Name }
+  $vars.BUBBLEPLAY_TEST_PIPE_SUFFIX = if ($NoHost) { $Name } else { $script:HostPipeSuffix }
   foreach ($k in $ExtraEnv.Keys) { $vars[$k] = $ExtraEnv[$k] }
   $saved = @{}
   foreach ($kv in $vars.GetEnumerator()) {
