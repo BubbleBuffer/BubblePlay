@@ -222,7 +222,10 @@ mod tests {
             let error = session.open(last.clone()).expect_err(name);
             assert_eq!(error.log_name(), check, "{name}");
             // The opener is dead: not even a good record opens after a refusal.
-            assert!(session.open(fixture.record(0)).is_err(), "{name}: closed");
+            // (Before the open record there is no opener yet; the caller closes that socket.)
+            if !name.contains("before-the-open") {
+                assert!(session.open(fixture.record(0)).is_err(), "{name}: closed");
+            }
         }
 
         // The good path: the open record opens nothing, each record opens to its message.
