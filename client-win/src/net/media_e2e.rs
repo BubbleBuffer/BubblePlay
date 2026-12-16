@@ -63,6 +63,10 @@ impl MediaE2e {
             return Ok(Some(message));
         }
         match &mut self.opener {
+            // A sealed video or audio record before the open record is left over from the
+            // previous socket of the host; without the salt it cannot be accepted, so it is
+            // dropped without counting as a refusal.
+            None if is_sealed_media_record(&message) => Ok(None),
             None => {
                 self.opener = Some(MediaOpener::open_socket(
                     &self.keys,
@@ -80,6 +84,11 @@ impl MediaE2e {
     pub fn new_socket(&mut self) {
         self.opener = None;
     }
+}
+
+/// A `BPE1` record of type 1 (video) or 2 (audio): not an open record, not plain.
+fn is_sealed_media_record(message: &[u8]) -> bool {
+    message.len() >= 16 && message.starts_with(b"BPE1") && matches!(message[4], 1 | 2)
 }
 
 #[cfg(test)]
@@ -217,7 +226,10 @@ mod tests {
         }
 
         // The good path: the open record opens nothing, each record opens to its message.
+        // Sealed records that arrive before the open record are dropped without a refusal.
         let mut session = fixture.session(&[CAP_MEDIA]);
+        assert_eq!(session.open(fixture.record(0)), Ok(None));
+        assert_eq!(session.open(fixture.record(1)), Ok(None));
         assert_eq!(session.open(open.clone()), Ok(None));
         for index in 0..3 {
             assert_eq!(
