@@ -1186,12 +1186,6 @@ mod tests {
     ) -> (HostProtocol, crate::devices_ui_api::UiEnds) {
         controller_at(path, true, SystemTime::now(), &[CAP_MEDIA])
     }
-    /// A host that lists `media-aead-v1` and `file-aead-v1`.
-    pub(super) fn controller_with_file_cap(
-        path: &Path,
-    ) -> (HostProtocol, crate::devices_ui_api::UiEnds) {
-        controller_at(path, true, SystemTime::now(), &[CAP_MEDIA, CAP_FILE])
-    }
     fn controller_at(
         path: &Path,
         paired: bool,
