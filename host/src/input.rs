@@ -50,7 +50,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Accessibility::MOUSEKEYS;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS,
+    INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS,
     KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, KEYEVENTF_UNICODE,
     MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
     MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN,
@@ -3917,7 +3917,7 @@ impl InputSink {
             None => {
                 self.diagnostics.route(InputRoute::Local);
                 unsafe { SetLastError(WIN32_ERROR(0)) };
-                let sent = unsafe { SendInput(inputs, std::mem::size_of::<INPUT>() as i32) };
+                let sent = crate::test_input_sink::send(inputs);
                 // SendInput does not reliably set a useful error for UIPI
                 // rejection, but capture it immediately: other desktop/session
                 // failures do.

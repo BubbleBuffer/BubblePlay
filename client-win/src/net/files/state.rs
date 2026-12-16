@@ -45,6 +45,8 @@ pub(crate) struct State {
     pub(super) drag: Option<DragVeil>,
     /// The rows of the last large drop, for its progress card.
     pub(super) drop_rows: Vec<u64>,
+    /// The rows of the same files sent to Downloads after the PC could not take the drop.
+    pub(super) drop_saved: Vec<u64>,
     /// The drag the host was told about.
     pub(super) preview: Option<Preview>,
     pub(super) next_preview: u32,

@@ -25,10 +25,6 @@ on:
       - "e2e/**"
       - ".github/workflows/e2e.yml"
   workflow_dispatch:
-    inputs:
-      suite:
-        description: Which suite to run (pairing, session or all)
-        default: all
 
 permissions:
   contents: read
@@ -134,7 +130,7 @@ jobs:
       - name: Build
         shell: pwsh
         run: |
-          cargo build --locked --release --manifest-path host/Cargo.toml --bin bubbleplay-host --features test-hooks
+          cargo build --locked --release --manifest-path host/Cargo.toml --bin bubbleplay-host --features test-hooks,test-input-sink
           if ($LASTEXITCODE -ne 0) { throw 'host build failed' }
       - name: Stage
         shell: pwsh
@@ -219,6 +215,11 @@ jobs:
     if: ${{ !cancelled() && (needs.relay.result == 'success' || needs.relay.result == 'skipped') && (needs.host.result == 'success' || needs.host.result == 'skipped') && (needs.app.result == 'success' || needs.app.result == 'skipped') }}
     runs-on: windows-latest
     timeout-minutes: 30
+    # One runner per suite: the suites run in parallel and each starts from a clean machine.
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [pairing, session]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -244,9 +245,7 @@ jobs:
       - name: Run
         shell: pwsh
         run: |
-          $suite = '${{ inputs.suite }}'
-          if (-not $suite) { $suite = 'all' }
-          ./e2e/run.ps1 -Kit "$PWD/kit" -Suite $suite -Out "$PWD/e2e-out"
+          ./e2e/run.ps1 -Kit "$PWD/kit" -Suite ${{ matrix.suite }} -Out "$PWD/e2e-out"
       - name: Redact and upload logs and screenshots
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -254,7 +253,7 @@ jobs:
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         if: ${{ !cancelled() }}
         with:
-          name: e2e-out
+          name: e2e-out-${{ matrix.suite }}
           path: e2e-out
           if-no-files-found: warn
           retention-days: 7

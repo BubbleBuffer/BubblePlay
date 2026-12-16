@@ -95,6 +95,8 @@ node tools/check.mjs syntax   # syntax only
 node tools/check.mjs lint     # lint gates: file length, suppressions, ESLint (shrink-only baselines in tools/lint/)
 ```
 
+In CI the file-length and suppression gates run on every pull request and master push (the `gates` job of the Checks workflow), not only when the files of a job's area changed.
+
 The checker uses the current Node executable directly. Missing dependencies fail the offline check rather than triggering installation.
 
 ## Relay deployment
