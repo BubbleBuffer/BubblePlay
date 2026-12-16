@@ -109,10 +109,10 @@ void main() {
       expect(theme.value, isNull);
     });
 
-    testWidgets('without a theme notifier there is no Theme row', (tester) async {
+    testWidgets('without a theme notifier there is no Appearance section', (tester) async {
       await pumpApp(tester, contractState('home'));
       await _openSettings(tester);
-      expect(find.text('Appearance'), findsOneWidget);
+      expect(find.text('Appearance'), findsNothing);
       expect(find.text('Theme'), findsNothing);
       expect(find.text('System'), findsNothing);
     });
