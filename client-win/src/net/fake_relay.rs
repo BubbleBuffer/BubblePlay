@@ -521,7 +521,7 @@ async fn serve_media(mut ws: ServerSocket, scenario: Scenario, log: Sender<Logge
                 let _ = ws.send(Message::Text(text.clone().into())).await;
             }
             Step::Sealed(make) => {
-                for bytes in scenario::sealed(make, &e2e) {
+                for bytes in scenario::sealed(&**make, &e2e) {
                     if ws.send(Message::Binary(bytes.into())).await.is_err() {
                         return;
                     }
