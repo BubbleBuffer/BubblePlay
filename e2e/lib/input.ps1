@@ -82,43 +82,52 @@ public static class E2eInput {
 '@
 }
 
+# Every real input below goes through Invoke-Input (lib/guard.ps1): on a person's PC the run first checks nobody else used the
+# keyboard or the mouse, and the key or click goes out only while the foreground window / the window under the point is the app's.
+function Get-InFront([int]$AppPid) {
+  $null = Wait-Until { $script:Fronted = $false; Invoke-Input { $script:Fronted = [E2eInput]::Focus([uint32]$AppPid) }; $script:Fronted } 15 'the app window comes to the front'
+}
+
 # Brings the app's window to the front, then sends Ctrl+V as a person would.
 function Send-CtrlV([int]$AppPid) {
-  $ok = Wait-Until { [E2eInput]::Focus([uint32]$AppPid) } 15 'the app window comes to the front'
-  [E2eInput]::Chord([uint16[]](0x11, 0x56))
+  Get-InFront $AppPid
+  Invoke-Input { Assert-InputGoesToApp $AppPid; [E2eInput]::Chord([uint16[]](0x11, 0x56)) }
 }
 
 # A real Escape press in the app window (the same key a person presses to close a dialog).
 function Send-Escape([int]$AppPid) {
-  $null = Wait-Until { [E2eInput]::Focus([uint32]$AppPid) } 15 'the app window comes to the front'
-  [E2eInput]::Chord([uint16[]](0x1B))
+  Get-InFront $AppPid
+  Invoke-Input { Assert-InputGoesToApp $AppPid; [E2eInput]::Chord([uint16[]](0x1B)) }
 }
 
 # Real pointer and key input on the app's window (the caller has put it in front). Coordinates are in the client area.
 function Get-AppClient([int]$AppPid) { $r = [E2eInput]::ClientRect([uint32]$AppPid); if (-not $r) { throw 'no app window' }; [pscustomobject]@{ X = $r[0]; Y = $r[1]; W = $r[2]; H = $r[3] } }
 function Send-Click([int]$AppPid, [double]$Fx, [double]$Fy) {
-  $null = Wait-Until { [E2eInput]::Focus([uint32]$AppPid) } 15 'the app window comes to the front'
   $c = Get-AppClient $AppPid
-  [E2eInput]::Click([int]($c.X + $c.W * $Fx), [int]($c.Y + $c.H * $Fy))
+  Send-ClickPx $AppPid ($c.W * $Fx) ($c.H * $Fy)
 }
 function Send-ClickPx([int]$AppPid, [double]$X, [double]$Y) {
-  $null = Wait-Until { [E2eInput]::Focus([uint32]$AppPid) } 15 'the app window comes to the front'
+  Get-InFront $AppPid
   $c = Get-AppClient $AppPid
-  [E2eInput]::Click([int]($c.X + $X), [int]($c.Y + $Y))
+  $pt = [pscustomobject]@{ X = [int]($c.X + $X); Y = [int]($c.Y + $Y) }
+  Invoke-Input { Assert-InputGoesToApp $AppPid $pt; [E2eInput]::Click($pt.X, $pt.Y) }
 }
-function Send-Wheel([int]$AppPid, [int]$Notches) { [E2eInput]::Wheel($Notches) }
+function Send-Wheel([int]$AppPid, [int]$Notches) {
+  Invoke-Input { Assert-InputGoesToApp $AppPid ([pscustomobject]@{ X = [E2eGuard]::Cursor()[0]; Y = [E2eGuard]::Cursor()[1] }); [E2eInput]::Wheel($Notches) }
+}
 # Ctrl + wheel over the picture at the pointer's place: zoom in (positive) or out, one tenth per notch.
 function Send-CtrlWheel([int]$AppPid, [int]$Notches) {
-  $null = Wait-Until { [E2eInput]::Focus([uint32]$AppPid) } 15 'the app window comes to the front'
-  [E2eInput]::CtrlWheel($Notches, 40)
+  Get-InFront $AppPid
+  Invoke-Input { Assert-InputGoesToApp $AppPid ([pscustomobject]@{ X = [E2eGuard]::Cursor()[0]; Y = [E2eGuard]::Cursor()[1] }); [E2eInput]::CtrlWheel($Notches, 40) }
 }
 # Moves the real pointer to a client pixel of the app window (no click).
 function Move-PointerPx([int]$AppPid, [double]$X, [double]$Y) {
-  $null = Wait-Until { [E2eInput]::Focus([uint32]$AppPid) } 15 'the app window comes to the front'
+  Get-InFront $AppPid
   $c = Get-AppClient $AppPid
-  [E2eInput]::MoveTo([int]($c.X + $X), [int]($c.Y + $Y))
+  $pt = [pscustomobject]@{ X = [int]($c.X + $X); Y = [int]($c.Y + $Y) }
+  Invoke-Input { Assert-InputGoesToApp $AppPid $pt; [E2eInput]::MoveTo($pt.X, $pt.Y) }
 }
 function Send-Keys([int]$AppPid, [uint16[]]$Vks, [int]$GapMs = 15) {
-  $null = Wait-Until { [E2eInput]::Focus([uint32]$AppPid) } 15 'the app window comes to the front'
-  foreach ($vk in $Vks) { [E2eInput]::Key($vk); Start-Sleep -Milliseconds $GapMs }
+  Get-InFront $AppPid
+  foreach ($vk in $Vks) { Invoke-Input { Assert-InputGoesToApp $AppPid; [E2eInput]::Key($vk) }; Start-Sleep -Milliseconds $GapMs }
 }

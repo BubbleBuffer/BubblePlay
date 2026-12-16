@@ -86,7 +86,7 @@ function Test-ClickInView([string]$Label, [double]$Fx, [double]$Fy, [int]$Settle
   Move-PointerPx $appPid $px $py
   Start-Sleep -Milliseconds $SettleMs
   $bmp = Get-AppPicture $appPid
-  $name = ($Label -replace '[^0-9A-Za-z]+', '-')
+  $name = ("p{0}-" -f $script:PassNo) + ($Label -replace '[^0-9A-Za-z]+', '-')
   New-Item -ItemType Directory -Force (Join-Path $Out 'state') | Out-Null
   $bmp.Save((Join-Path $Out "state\zoom-$name.png"), [Drawing.Imaging.ImageFormat]::Png)
   $shown = Read-PicturePoint $bmp $px $py
@@ -122,14 +122,74 @@ function Leave-Session {
   Wait-BbContains 'Your PCs' 20
 }
 
+# A quality smaller than the desktop, in a fresh session: with a desktop of 1280 or more Balanced (1280x720), below that only
+# Data Saver (960x540) is smaller; a host crops only when its mode is smaller than the desktop (never in "native" mode).
+function Set-ZoomQuality {
+  if ($script:QualitySet) { return }
+  $script:QualitySet = $true
+  $q = if ($script:Desktop.W -lt 1280) { 'Data Saver' } else { 'Balanced' }
+  Use-App 'viewer'
+  Ensure-Strip; Click-Node 'session-settings'; Wait-BbContains 'Stream metrics' 10
+  Click-Node 'session-quality'; Start-Sleep -Milliseconds 700; Tap-Label $q
+  Send-Escape (Get-ViewerPid); Leave-Session; Connect-Session
+  Write-Info "quality set to $q for a desktop of $($script:Desktop.W)x$($script:Desktop.H)"
+}
+
+# One pass of the zoom click case (Sharp zoom: Ctrl + wheel zooms around the pointer, the view then follows the PC's cursor, and
+# the host sends only the part in view, a crop). The PC shows a coded pattern (always on top, mouse passes through), so the
+# picture the viewer draws says which desktop place is under every pixel; that is read from the viewer's own pixels right before
+# each click and compared with the point the host recorded.
+function Invoke-ZoomClickPass {
+  Use-App 'viewer'
+  Set-ZoomQuality
+  $appPid = Get-ViewerPid
+  $script:ViewportMark = @(Get-HostLogLines 'WSS viewport').Count
+  $script:CropSkip = $null
+  Start-PatternWindow
+  try {
+    $client = Get-AppClient $appPid
+    # The pattern, the window's pixels and the reading are checked first on the whole picture, where nothing is zoomed.
+    Test-ClickInView '1x before the zoom at 0.4,0.5' 0.4 0.5 500
+    Move-PointerPx $appPid ($client.W * 0.5) ($client.H * 0.5)
+    Start-Sleep -Milliseconds 1500
+    $crops = Get-CropCount
+    Send-CtrlWheel $appPid 10
+    Wait-RealCrop $crops '2x'
+    foreach ($p in @(@(0.5, 0.5), @(0.15, 0.2), @(0.85, 0.8))) { Test-ClickInView ("2x at {0},{1}" -f $p[0], $p[1]) $p[0] $p[1] 1500 }
+    $crops = Get-CropCount
+    Send-CtrlWheel $appPid 20
+    Wait-RealCrop $crops '4x'
+    foreach ($p in @(@(0.5, 0.5), @(0.15, 0.2), @(0.85, 0.8))) { Test-ClickInView ("4x at {0},{1}" -f $p[0], $p[1]) $p[0] $p[1] 1500 }
+    # Out to 2x again; a click right after a pan: the pointer moves, the view follows, the new crop may not be there yet.
+    $crops = Get-CropCount
+    Send-CtrlWheel $appPid -20
+    Wait-RealCrop $crops '2x again'
+    Start-Sleep -Milliseconds 1500
+    $before = Get-CropCount
+    Test-ClickInView 'right after a pan, 2x at 0.8,0.25' 0.8 0.25 150
+    Write-Info ("crops sent since the pan: {0} (0 means the click was made before the new crop arrived)" -f ((Get-CropCount) - $before))
+    # Zoom out: the picture is the whole desktop again.
+    Send-CtrlWheel $appPid -10
+    Start-Sleep -Milliseconds 2000
+    Test-ClickInView '1x at 0.3,0.6' 0.3 0.6 500
+    if ($script:CropSkip) { throw "E2E-SKIP: the clicks on the enlarged picture and at 1x matched what the picture showed, but no crop was shown: $script:CropSkip" }
+  } finally {
+    try { Send-CtrlWheel $appPid -30 } catch { Write-Info "zoom reset skipped: $_" }
+    if (-not $script:RealPc) { Stop-PatternWindow }
+    Start-Sleep -Milliseconds 1000
+  }
+}
+
 function Invoke-Suite-session {
   # The desktop changes size after the host started, as a game or the user does: the host reads the size when it starts and
   # must map clicks by the size the picture has now (the click test below fails on the old size: 1024/1920 of the place).
-  $script:Desktop = Set-DesktopSize 1920 1080
+  $script:Desktop = if ($script:RealPc) { Get-DesktopSize } else { Set-DesktopSize 1920 1080 }
   $null = Start-E2EApp $Kit $RunDir $LogDir 'host-ui'
   $null = Start-E2EApp $Kit $RunDir $LogDir 'viewer' -NoHost
   foreach ($a in 'host-ui', 'viewer') { Use-App $a; Run-J 'first-run' }
   $null = Pair-ByHand
+  # On a person's PC the coded pattern covers the desktop from here on, so nothing of the PC is ever in the picture or in a screenshot.
+  if ($script:RealPc) { Start-PatternWindow }
 
   # The strip, the settings and the keys are tested in one session: it costs about a minute to reach the picture.
   $script:Mark = 0
@@ -156,6 +216,14 @@ function Invoke-Suite-session {
   }
 
   Invoke-Test 'a click lands where it was made, and the wheel arrives' {
+    if ($script:RealPc) {
+      # The desktop may have several monitors: the place is read from the picture's own pixels, not modelled.
+      Test-ClickInView '1x click at 0.25,0.7' 0.25 0.7 500
+      $mark = Get-HostInputCount
+      Send-Wheel (Get-ViewerPid) 3
+      $null = Wait-Until { @(Get-HostInputSince $mark | Where-Object { $_.kind -eq 'mouse' -and ($_.flags -band $MOUSE_WHEEL) }).Count -ge 1 } 15 'the host records the wheel'
+      return
+    }
     $client = Get-AppClient (Get-ViewerPid)
     $mark = Get-HostInputCount
     Send-Click (Get-ViewerPid) 0.25 0.7
@@ -178,55 +246,14 @@ function Invoke-Suite-session {
     Assert-True ($sum -gt 0) "the wheel turns the right way on the PC (sum $sum)"
   }
 
-  Invoke-Test 'clicks land where the picture shows them while it is zoomed and the host sends a crop, and after zooming out' {
-    # Sharp zoom: Ctrl + wheel zooms around the pointer, the view then follows the PC's cursor, and the host sends only the
-    # part in view (a crop). The PC shows a coded pattern (always on top, mouse passes through), so the picture the viewer
-    # draws says which desktop place is under every pixel; that is read from the viewer's own pixels right before each click
-    # and compared with the point the host recorded.
-    Use-App 'viewer'
-    if ($script:Desktop.W -lt 1280) {
-      # No desktop of at least 1280x720: only Data Saver (960x540) is smaller than the desktop. A fresh session takes it up.
-      Ensure-Strip; Click-Node 'session-settings'; Wait-BbContains 'Stream metrics' 10
-      Click-Node 'session-quality'; Start-Sleep -Milliseconds 700; Tap-Label 'Data Saver'
-      Send-Escape (Get-ViewerPid); Leave-Session; Connect-Session
-    }
-    $appPid = Get-ViewerPid
-    $script:ViewportMark = @(Get-HostLogLines 'WSS viewport').Count
-    $script:CropSkip = $null
-    Start-PatternWindow
-    try {
-      $client = Get-AppClient $appPid
-      # The pattern, the window's pixels and the reading are checked first on the whole picture, where nothing is zoomed.
-      Test-ClickInView '1x before the zoom at 0.4,0.5' 0.4 0.5 500
-      Move-PointerPx $appPid ($client.W * 0.5) ($client.H * 0.5)
-      Start-Sleep -Milliseconds 1500
-      $crops = Get-CropCount
-      Send-CtrlWheel $appPid 10
-      Wait-RealCrop $crops '2x'
-      foreach ($p in @(@(0.5, 0.5), @(0.15, 0.2), @(0.85, 0.8))) { Test-ClickInView ("2x at {0},{1}" -f $p[0], $p[1]) $p[0] $p[1] 1500 }
-      $crops = Get-CropCount
-      Send-CtrlWheel $appPid 20
-      Wait-RealCrop $crops '4x'
-      foreach ($p in @(@(0.5, 0.5), @(0.15, 0.2), @(0.85, 0.8))) { Test-ClickInView ("4x at {0},{1}" -f $p[0], $p[1]) $p[0] $p[1] 1500 }
-      # Out to 2x again; a click right after a pan: the pointer moves, the view follows, the new crop may not be there yet.
-      $crops = Get-CropCount
-      Send-CtrlWheel $appPid -20
-      Wait-RealCrop $crops '2x again'
-      Start-Sleep -Milliseconds 1500
-      $before = Get-CropCount
-      Test-ClickInView 'right after a pan, 2x at 0.8,0.25' 0.8 0.25 150
-      Write-Info ("crops sent since the pan: {0} (0 means the click was made before the new crop arrived)" -f ((Get-CropCount) - $before))
-      # Zoom out: the picture is the whole desktop again.
-      Send-CtrlWheel $appPid -10
-      Start-Sleep -Milliseconds 2000
-      Test-ClickInView '1x at 0.3,0.6' 0.3 0.6 500
-      if ($script:CropSkip) { throw "E2E-SKIP: the clicks on the enlarged picture and at 1x matched what the picture showed, but no crop was shown: $script:CropSkip" }
-    } finally {
-      Send-CtrlWheel $appPid -30
-      Stop-PatternWindow
-      Start-Sleep -Milliseconds 1000
-    }
+  $passes = if ($script:RealPc) { $script:Passes } else { 1 }
+  foreach ($pass in 1..$passes) {
+    $title = 'clicks land where the picture shows them while it is zoomed and the host sends a crop, and after zooming out'
+    if ($passes -gt 1) { $title += " (pass $pass of $passes)" }
+    $script:PassNo = $pass
+    Invoke-Test $title { Invoke-ZoomClickPass }
   }
+  if ($script:RealPc) { return }   # the rest of the suite is for the runners
 
   Invoke-Test 'Settings and its dropdown react to clicks and Escape, and nothing reaches the PC' {
     Use-App 'viewer'

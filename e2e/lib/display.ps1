@@ -46,3 +46,11 @@ function Set-DesktopSize([int]$Width, [int]$Height) {
   Write-Info ("the desktop is {0}x{1}" -f $b.Width, $b.Height)
   [pscustomobject]@{ W = $b.Width; H = $b.Height }
 }
+
+# The desktop's size as it is, no change (the run on a person's PC never changes display settings).
+function Get-DesktopSize {
+  Add-Type -AssemblyName System.Windows.Forms
+  $b = [Windows.Forms.SystemInformation]::VirtualScreen
+  Write-Info ("the desktop is {0}x{1} (not changed)" -f $b.Width, $b.Height)
+  [pscustomobject]@{ W = $b.Width; H = $b.Height }
+}
