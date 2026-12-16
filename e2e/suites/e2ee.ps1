@@ -155,17 +155,20 @@ function Assert-NoLeftovers([string]$Name, [string]$Where) {
 }
 # One refused transfer: the app's row says "Stopped (<check>)" once, the check is the expected one, nothing is left under the name.
 function Assert-RefusedTransfer($File, [string]$Mode, [string]$Check, [string]$Where) {
-  $null = Wait-Until { @(Get-BbNodes | Where-Object { $_.Label -and $_.Label -like '*Stopped (e2ee-*' }).Count -ge 1 } 60 "the transfer row says it stopped ($Mode)"
-  $rows = @(Get-BbNodes | Where-Object { $_.Label -and $_.Label -like '*Stopped (*' } | ForEach-Object { $_.Label })
+  $null = Wait-Until { @(Get-BbNodes | Where-Object { ($_.Label + ' ' + $_.Value) -like '*Stopped (e2ee-*' }).Count -ge 1 } 60 "the transfer row says it stopped ($Mode)"
+  $rows = @(Get-BbNodes | Where-Object { ($_.Label + ' ' + $_.Value) -like '*Stopped (*' } | ForEach-Object { ($_.Label + ' ' + $_.Value).Trim() })
   Write-Info "$Mode : rows: $($rows -join ' | ')"
   Assert-Equal $rows.Count 1 "error rows on screen ($Mode)"
-  Assert-True ($rows[0] -like "*Stopped ($Check)*") "the row names $Check: $($rows[0])"
+  Assert-True ($rows[0] -like "*Stopped ($Check)*") "the row names ${Check}: $($rows[0])"
   $st = Get-TapStatus
   Assert-True (@($st.injections | Where-Object { $_.mode -eq $Mode }).Count -ge 1) "the tap really changed the file traffic ($Mode)"
   Assert-NoLeftovers $File.Name $Where
   $log = @(Get-HostLogLines 'sealed file transfer refused')
   $last = $log | Select-Object -Last 1
-  Write-Info "host log: $($log.Count) line(s) 'sealed file transfer refused'; last: $last"
+  Write-Info "host log: $($log.Count) line(s) refused; last: $last"
+}
+
+function Invoke-Suite-e2ee {
   $script:Desktop = Set-DesktopSize 1920 1080
   $null = Start-E2EApp $Kit $RunDir $LogDir 'host-ui'
   $null = Start-E2EApp $Kit $RunDir $LogDir 'viewer' -NoHost
@@ -286,82 +289,5 @@ function Assert-RefusedTransfer($File, [string]$Mode, [string]$Check, [string]$W
   Invoke-Test 'the whole recording: no cleartext media on any socket, in any case' {
     Invoke-RecordingCheck 10 'all'
     Clear-TapArm
-  }
-}
-, '$1')"
-}
-
-function Invoke-Suite-e2ee {
-  $script:Desktop = Set-DesktopSize 1920 1080
-  $null = Start-E2EApp $Kit $RunDir $LogDir 'host-ui'
-  $null = Start-E2EApp $Kit $RunDir $LogDir 'viewer' -NoHost
-  foreach ($a in 'host-ui', 'viewer') { Use-App $a; Run-J 'first-run' }
-  $null = Pair-ByHand
-
-  Invoke-Test 'sealed media: a picture arrives, the session says Connected and the relay carried only sealed records' {
-    Connect-Session
-    Assert-True (Test-RelayPresence $Relay $HostInfo.PcId) 'the relay still reports the PC online'
-    # The host sends a picture continuously only while something changes; wait until enough records have crossed the relay.
-    $null = Wait-Until { $s = Get-TapStatus; @($s.conns | Where-Object { $_.path -eq '/media-ws' -and $_.s2cBinary -ge 10 }).Count -ge 1 } 60 'ten sealed records reached the viewer'
-    $st = Get-TapStatus
-    Assert-True (@($st.conns | Where-Object { $_.path -eq '/media-ws' }).Count -ge 1) 'the session uses the WSS media socket'
-    Invoke-RecordingCheck 10 'connect'
-  }
-
-  Invoke-Test '(a) one changed byte in a sealed record: e2ee-open, socket closed, recovery' { Invoke-RefusalCase 'flip' @('e2ee-open') }
-  Invoke-Test '(b) a replayed record: e2ee-counter, socket closed, recovery' { Invoke-RefusalCase 'replay' @('e2ee-counter') }
-  Invoke-Test '(c) two records swapped: e2ee-counter, socket closed, recovery' { Invoke-RefusalCase 'swap' @('e2ee-counter') }
-  Invoke-Test '(d) a sealed record replaced by an unsealed BPV4 message: e2ee-plain, socket closed, recovery' { Invoke-RefusalCase 'plain' @('e2ee-plain') }
-  Invoke-Test '(e) records of an earlier session injected into a new one: e2ee-open, socket closed, recovery' {
-    Assert-True ((Get-TapStatus).storeReady) 'the tap holds records of an earlier session'
-    Invoke-RefusalCase 'stale' @('e2ee-open')
-  }
-  Invoke-Test '(e2) the open record of the first socket reused on the next one, after a refusal: e2ee-open twice (every attempt has its own handshake keys, so e2ee-salt is not reachable on the wire)' {
-    $two = @(Get-ViewerLogLines 'media refused e2ee-open (2 of 3)').Count
-    $salt = @(Get-ViewerLogLines 'media refused e2ee-salt').Count
-    Invoke-RefusalCase 'salt' @('e2ee-open')
-    $null = Wait-Until { @(Get-ViewerLogLines 'media refused e2ee-open (2 of 3)').Count -gt $two } 30 "the app logs 'media refused e2ee-open (2 of 3)' for the reused open record"
-    Write-Info ('e2ee-salt lines meanwhile: ' + (@(Get-ViewerLogLines 'media refused e2ee-salt').Count - $salt))
-  }
-
-  Invoke-Test 'a third refusal ends the session with one plain error' {
-    Restart-Viewer
-    $before = @(Get-ViewerLogLines 'media refused e2ee-open').Count
-    $inj0 = @((Get-TapStatus).injections).Count
-    Set-TapArm 'flip' 3
-    Use-App 'viewer'
-    $connect = Get-BbNodes | Where-Object { $_.Ident -like 'home.pc.connect.*' } | Select-Object -First 1
-    Assert-True $connect 'the PC row has a Connect button'
-    Tap-Id $connect.Ident
-    Wait-BbContains $script:RefusedText 90
-    foreach ($n in 1..3) { Assert-True (@(Get-ViewerLogLines "media refused e2ee-open ($n of 3)").Count -ge 1) "the log has 'media refused e2ee-open ($n of 3)'" }
-    $st = Get-TapStatus
-    Assert-Equal (@($st.injections).Count - $inj0) 3 'media sockets the tap attacked'
-    Assert-True (-not (Test-BbContains 'Connected')) 'the session does not say Connected'
-    Write-Info ('plain error on screen: ' + (@(Get-BbNodes | Where-Object { $_.Label -and $_.Label.Contains($script:RefusedText) } | ForEach-Object { $_.Label }) -join ' | '))
-  }
-
-  Invoke-Test '(f) the plain auth-hello with its caps removed: no downgrade, no unsealed media' {
-    Restart-Viewer
-    $media0 = @((Get-TapStatus).conns | Where-Object { $_.path -eq '/media-ws' }).Count
-    $inj0 = @((Get-TapStatus).injections).Count
-    Set-TapArm 'caps' 1
-    Use-App 'viewer'
-    $connect = Get-BbNodes | Where-Object { $_.Ident -like 'home.pc.connect.*' } | Select-Object -First 1
-    Assert-True $connect 'the PC row has a Connect button'
-    Tap-Id $connect.Ident
-    $null = Wait-Until { @((Get-TapStatus).injections).Count -gt $inj0 } 60 'the tap rewrites the auth-hello'
-    # A bounded look: the session must not come up, and no media socket may open, while the rewritten hello is in play.
-    $up = $false
-    try { $null = Wait-Until { Test-BbContains 'Connected' } 40 'the session says Connected'; $up = $true } catch { }
-    Clear-TapArm
-    $media1 = @((Get-TapStatus).conns | Where-Object { $_.path -eq '/media-ws' }).Count
-    Write-Info ("caps rewrite: session up = $up; media sockets opened meanwhile = $($media1 - $media0)")
-    Assert-True (-not $up) 'the session did not come up with the rewritten hello (the hello is bound into the handshake)'
-    Assert-Equal ($media1 - $media0) 0 'media sockets opened while the hello was rewritten'
-  }
-
-  Invoke-Test 'the whole recording: no cleartext media on any socket, in any case' {
-    Invoke-RecordingCheck 10 'all'
   }
 }
