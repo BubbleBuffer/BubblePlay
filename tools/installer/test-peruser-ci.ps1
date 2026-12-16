@@ -156,6 +156,18 @@ try {
     $home1 = "C:\Users\$std"
     $data1 = Join-Path $home1 'AppData\Local\BubblePlay'
 
+    # Another local account may change this user's temp folder (some developer tools grant that to their sandbox accounts).
+    # A non-elevated Inno Setup does not give its unpack folder a protected access list, so the old installer's payload
+    # inherited that entry; the install and update below must unpack into a folder that carries no entry for it.
+    $otherName = 'bpother'
+    if (Get-LocalUser -Name $otherName -ErrorAction SilentlyContinue) { Remove-LocalUser -Name $otherName }
+    New-LocalUser -Name $otherName -Password $secret -PasswordNeverExpires | Out-Null
+    $userTemp = Join-Path $home1 'AppData\Local\Temp'
+    & icacls.exe $userTemp /grant "${otherName}:(OI)(CI)M" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'The grant on the standard user temp folder failed.' }
+    $probeAllowed = @('S-1-5-18', 'S-1-5-32-544', (Get-LocalUser -Name $std).SID.Value)
+    $probeRoots = @((Join-Path $data1 '*.stage'), (Join-Path $userTemp 'is-*.tmp\payload'))
+
     Step 'P0 Admin mode run as a user other than the desktop user is refused and changes nothing' @() {
     $code = Invoke-InstallerAsUser $v1 @('/ADMINMODE') @('BUBBLEPLAY_SETUP_TOKEN=CI-refusal-token-0123456789abcdef0123456789')
     Assert ($code -ne 0) 'Admin mode setup ran as a user other than the desktop user.'
@@ -164,7 +176,9 @@ try {
     Assert (-not (Test-Path -LiteralPath (Join-Path $home1 'AppData\Local\Programs\BubblePlay'))) 'The refused Admin mode setup left a per-user install.'
     }
     Step 'P1 fresh per-user install as a standard user, no elevation' @() {
+    $probe = Start-StageProbe $probeRoots $probeAllowed
     $code = Invoke-InstallerAsUser $v1 @() @('BUBBLEPLAY_SETUP_TOKEN=CI-per-user-token-0123456789abcdef0123456789')
+    Receive-StageProbe $probe 'Standard user install'
     Assert ($code -eq 0) 'Per-user install failed as a standard user.'
     Assert (Test-CleanPerUserRun $code) 'The setup log of the per-user install holds an administrator request.'
     $script:dir1 = Assert-UserLayout $home1 $VersionV1
@@ -199,7 +213,10 @@ try {
     }
     }
     Step 'P3 per-user update without a prompt keeps the mode, pairings and autostart' @('P1') {
-    Assert ((Invoke-InstallerAsUser $v2 @()) -eq 0) 'Per-user update failed as a standard user.'
+    $probe = Start-StageProbe $probeRoots $probeAllowed
+    $code = Invoke-InstallerAsUser $v2 @()
+    Receive-StageProbe $probe 'Standard user update'
+    Assert ($code -eq 0) 'Per-user update failed as a standard user.'
     $script:dir1 = Assert-UserLayout $home1 $VersionV2
     Assert ([IO.File]::ReadAllText((Join-Path $data1 'pairings.json')) -eq '{"synthetic":true}') 'Pairings changed.'
     $facts = Get-UserFacts
@@ -215,36 +232,6 @@ try {
     $facts = Get-UserFacts
     Assert (-not $facts.autostart -and $facts.entries -eq 0) 'Autostart or the Apps & Features entry is still there.'
     Assert (Test-Path -LiteralPath (Join-Path $data1 'pairings.json')) 'Uninstall removed the pairings.'
-    }
-
-    Step 'T1 another local account may change the temp folder of a standard user (inheritable Modify only): install and update work, the unpacked payload carries no entry for it' @('P4') {
-    # A non-elevated installer process, the temp folder of that user, and a second account with inheritable Modify on it.
-    $otherName = 'bpother'
-    if (Get-LocalUser -Name $otherName -ErrorAction SilentlyContinue) { Remove-LocalUser -Name $otherName }
-    New-LocalUser -Name $otherName -Password $secret -PasswordNeverExpires | Out-Null
-    $userTemp = Join-Path $home1 'AppData\Local\Temp'
-    try {
-        & icacls.exe $userTemp /grant "${otherName}:(OI)(CI)M" | Out-Null
-        Assert ($LASTEXITCODE -eq 0) 'The grant on the standard user temp folder failed.'
-        $allowed = @('S-1-5-18', 'S-1-5-32-544', (Get-LocalUser -Name $std).SID.Value)
-        $roots = @((Join-Path $data1 '*.stage'), (Join-Path $userTemp 'is-*.tmp\payload'))
-        $probe = Start-StageProbe $roots $allowed
-        $code = Invoke-InstallerAsUser $v1 @() @('BUBBLEPLAY_SETUP_TOKEN=CI-per-user-token-0123456789abcdef0123456789')
-        Receive-StageProbe $probe 'Standard user install'
-        if ($code -ne 0 -and (Test-Path -LiteralPath $setupLog)) { Get-Content -LiteralPath $setupLog -Tail 12 | ForEach-Object { Write-Host "  setup.log: $_" } }
-        Assert ($code -eq 0) 'Per-user install failed as a standard user with a writable temp folder.'
-        Assert (-not (Get-ChildItem -LiteralPath $data1 -Filter '*.stage' -Force -ErrorAction SilentlyContinue)) 'The installer left its unpacked folder behind.'
-        $script:dir1 = Assert-UserLayout $home1 $VersionV1
-        $probe = Start-StageProbe $roots $allowed
-        $code = Invoke-InstallerAsUser $v2 @()
-        Receive-StageProbe $probe 'Standard user update'
-        Assert ($code -eq 0) 'Per-user update failed as a standard user with a writable temp folder.'
-        $script:dir1 = Assert-UserLayout $home1 $VersionV2
-    }
-    finally {
-        & icacls.exe $userTemp /remove:g $otherName | Out-Null
-        Remove-LocalUser -Name $otherName -ErrorAction SilentlyContinue
-    }
     }
 
     # --- the runner account (an administrator, told by the CI seam that its parent process may be elevated) ---
@@ -332,6 +319,6 @@ catch {
     Get-ChildItem -LiteralPath $share -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "== $($_.Name)"; Get-Content $_.FullName -Tail 40 }
     throw
 }
-finally { if (Get-LocalUser -Name $std -ErrorAction SilentlyContinue) { Remove-LocalUser -Name $std } }
+finally { if (Get-LocalUser -Name 'bpother' -ErrorAction SilentlyContinue) { Remove-LocalUser -Name 'bpother' }; if (Get-LocalUser -Name $std -ErrorAction SilentlyContinue) { Remove-LocalUser -Name $std } }
 if ($script:failed) { exit 1 }
 exit 0
