@@ -50,6 +50,21 @@ jobs:
           BASE: ${{ github.event_name == 'pull_request' && github.base_ref || (github.event_name == 'push' && github.ref != 'refs/heads/master' && 'master') || '' }}
         run: node tools/ci-changes.mjs "$BASE"
 
+  # The shrink-only gates that need no toolchain or dependencies (file length, suppression counts) look at every
+  # source file, so they run on every pull request and master push, whatever the change filter says.
+  gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+      - name: Lint gates (shrink-only baselines)
+        run: node tools/lint/gates.mjs length suppress
+
   browser:
     runs-on: ubuntu-latest
     needs: changes
@@ -70,9 +85,9 @@ jobs:
           cache-dependency-path: worker/package-lock.json
       - run: npm --prefix worker ci --ignore-scripts
       - run: node tools/check.mjs client
-      - name: Lint gates (shrink-only baselines)
+      - name: ESLint gate (shrink-only baseline)
         if: matrix.node == 24
-        run: node tools/lint/gates.mjs
+        run: node tools/lint/gates.mjs eslint
       - run: node --test tools/tests/*.test.mjs
 
   windows-packaging:
