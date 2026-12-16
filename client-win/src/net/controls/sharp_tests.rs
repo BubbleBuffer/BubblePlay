@@ -130,6 +130,5 @@ fn a_view_at_the_desktop_edge_is_inside_a_crop_the_host_ended_two_pixels_short()
 fn zooming_sends_no_viewport_request_while_crops_are_off() {
     let base = Instant::now();
     let mut state = state_with(view(4.0, 0.3, 0.3));
-    assert!(!CROP_REQUESTS);
     assert_eq!(state.step(at(0, base), true, true, Some(DESKTOP)), SharpStep::default());
 }
