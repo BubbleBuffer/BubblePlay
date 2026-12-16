@@ -967,7 +967,7 @@ async function handleSignal(socket, generation, ev) {
       const current = () => sessionState.ws === socket && generation === sessionState.signalingGeneration;
       let logUploader = null;
       const session = createViewerSession({ identity: sessionState.sessionIdentity, pcId: sessionState.sessionPc, pinnedPublic: sessionState.sessionPinnedPublic,
-        relayOrigin: relayOrigin(location.href), epoch: msg.mediaEpoch, transport: sessionState.wssSelected ? "wss" : "webrtc", authTimeoutMs: recovery.authTimeoutMs(),
+        relayOrigin: relayOrigin(location.href), epoch: msg.mediaEpoch, transport: sessionState.wssSelected ? "wss" : "webrtc", authTimeoutMs: recovery.authTimeoutMs(), e2eeRefusals: sessionState.e2eeRefusals,
         resumeToken: approval.resume, onApproval: note => { if (current()) approval.handle(note); },
         send: message => current() && sendRelay(message),
         onAuthenticated: () => {
@@ -1250,7 +1250,7 @@ function stopWssMedia() {
 const wssSocket = createWssMediaSocket({
   active: () => sessionState.usingWssMedia, epoch: () => sessionState.mediaEpoch,
   ticket: () => (sessionState.authenticatedSession?.mediaReady ? sessionState.signalingTicket : null),
-  url: mediaSocketUrl, now: () => performance.now(), onPacket: data => onWssV4Packet(data),
+  url: mediaSocketUrl, now: () => performance.now(), onPacket: data => onWssV4Packet(data), packetHandler: options => sessionState.authenticatedSession?.mediaPacketHandler(options) ?? null,
   onOpen: ({ reconnect }) => {
     // Whatever was in flight on the old socket is gone: the decoder must
     // restart from the keyframe the host sends when it sees this peer.
@@ -1806,7 +1806,7 @@ export function startSession({ identity, pc, pinnedPublic, gate = null }) {
   { const remembered = pointerModeFor(settings, pc); if (remembered !== pointerMode) setPointerMode(remembered, false); }
   sessionState.sessionPinnedPublic = pin;
   sessionState.sessionGate = gate;
-  sessionState.terminalSignalingFailure = false;
+  sessionState.terminalSignalingFailure = false; sessionState.e2eeRefusals = { count: 0 }; // e2ee refusals count across automatic reconnects
   globalThis.BPLog?.setContext({ device: identity.id, pc, session: diagnosticAttemptId, build: clientBuild });
   viewerLog("info", "session-start", { pcKnown: true });
   reconnectSignaling("startup");
@@ -3775,7 +3775,7 @@ function diagnosticsReport() {
   return [
     "TRANSPORT",
     `state       ${connectionStatusDetail}`,
-    `route       ${hudState.route}`,
+    `route       ${hudState.route}`, `encryption  ${sessionState.authenticatedSession?.encryption ?? "Relay can read"}`,
     `rtt/jitter  ${hudState.rtt} / ${hudState.jit}`,
     `loss        ${hudState.loss}`,
     "",
