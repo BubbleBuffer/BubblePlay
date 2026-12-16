@@ -858,8 +858,7 @@ function Invoke-ElevatedMachinePhase([Collections.Generic.List[string]]$Work, [h
         if ($AgentOnly) {
             Assert-ProtectedFiles
             $agent = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $MachineDir 'setup-tray.ps1')`"", '-MachinePhase', '-AgentOnly') + $arguments
-            try { $exitCode = (Start-Process -FilePath $PowerShellExe -ArgumentList $agent -Verb RunAs -Wait -PassThru -WindowStyle Hidden).ExitCode }
-            catch { throw "The administrator prompt was declined or failed: $($_.Exception.Message)" }
+            $exitCode = (Start-ElevatedPowerShell $agent 'repair the protected helper').ExitCode
         }
         else {
             $stage = New-StagedPackage $Sources $PSScriptRoot $ExpectedManifestSha256

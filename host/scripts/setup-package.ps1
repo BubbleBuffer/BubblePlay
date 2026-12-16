@@ -376,3 +376,16 @@ function Remove-BubblePlayServices {
     }
     else { Add-Step 'qos' 'planned' "Remove: $($qos.Name -join ', ')." }
 }
+
+# Every request for administrator rights in setup goes through here, so that setup says so in its log first
+# (%LOCALAPPDATA%\BubblePlay\logs\setup.log) whatever the answer to the prompt turns out to be.
+function Start-ElevatedPowerShell([string[]]$Arguments, [string]$Reason) {
+    try {
+        $logDir = Join-Path $env:LOCALAPPDATA 'BubblePlay\logs'
+        [void](New-Item -ItemType Directory -Path $logDir -Force)
+        Add-Content -LiteralPath (Join-Path $logDir 'setup.log') -Value ('{0:yyyy-MM-dd HH:mm:ss}  Requesting administrator rights: {1}' -f (Get-Date), $Reason)
+    }
+    catch { Write-Verbose "could not write the setup log: $($_.Exception.Message)" }
+    try { return Start-Process -FilePath $PowerShellExe -ArgumentList $Arguments -Verb RunAs -Wait -PassThru -WindowStyle Hidden }
+    catch { throw "The administrator prompt was declined or failed: $($_.Exception.Message)" }
+}

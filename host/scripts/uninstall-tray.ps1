@@ -196,6 +196,12 @@ if ($machineWork -and $PSCmdlet.ShouldProcess($MachineDir, 'Elevate protected un
     Assert-ProtectedUninstaller
     $protected = Join-Path $MachineDir 'uninstall-tray.ps1'
     $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$protected`"", '-MachinePhase')
+    try {  # the same log line as setup's shared request (setup-package.ps1); this script runs on its own
+        $logDir = Join-Path $env:LOCALAPPDATA 'BubblePlay\logs'
+        [void](New-Item -ItemType Directory -Path $logDir -Force)
+        Add-Content -LiteralPath (Join-Path $logDir 'setup.log') -Value ('{0:yyyy-MM-dd HH:mm:ss}  Requesting administrator rights: remove the protected part' -f (Get-Date))
+    }
+    catch { Write-Verbose "could not write the setup log: $($_.Exception.Message)" }
     $child = Start-Process -FilePath $PowerShellExe -ArgumentList $arguments -Verb RunAs -Wait -PassThru -WindowStyle Hidden
     if ($child.ExitCode -ne 0) { throw "Machine uninstall failed with exit code $($child.ExitCode). User configuration was retained." }
 }

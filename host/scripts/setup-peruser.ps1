@@ -44,8 +44,7 @@ function Remove-MachinePart {
     }
     if (Test-Task $AdminModeOffTaskName) { [void](Invoke-Schtasks @('/run', '/tn', "$TaskPath$AdminModeOffTaskName")) }
     $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script`"", '-MachinePhase')
-    try { $child = Start-Process -FilePath $PowerShellExe -ArgumentList $arguments -Verb RunAs -Wait -PassThru -WindowStyle Hidden }
-    catch { throw "The administrator prompt was declined or failed: $($_.Exception.Message)" }
+    $child = Start-ElevatedPowerShell $arguments 'remove the protected install'
     if ($child.ExitCode -ne 0) { throw "Removing the protected install failed (exit code $($child.ExitCode)). Run the installer again." }
     Add-Step 'machine-part' 'done' "Removed $MachineDir and its tasks."
 }

@@ -30,8 +30,20 @@ $std = 'bpstd'
 $pf = Join-Path $env:ProgramFiles 'BubblePlay'
 $scenario = ''
 function Assert([bool]$Condition, [string]$Message) { if (-not $Condition) { throw "[$scenario] $Message" } }
-function Step([string]$Name) { $script:scenario = $Name; Write-Host "::group::$Name" }
-function Done { Write-Host '::endgroup::' }
+$results = [ordered]@{}
+$failures = [Collections.Generic.List[string]]::new()
+# Every scenario runs on its own: a failure is recorded and the next one still runs. A scenario that needs the state an
+# earlier one leaves is marked "not run" with the reason when that one did not pass. The suite reports all of them at the end.
+function Step([string]$Name, [string[]]$Needs, [scriptblock]$Body) {
+    $id = ($Name -split ' ')[0]
+    $script:scenario = $Name
+    Write-Host "::group::$Name"
+    $missing = @($Needs | Where-Object { $results[$_] -ne 'passed' })
+    if ($missing) { $results[$id] = 'not run'; Write-Host "NOT RUN: needs $($missing -join ', ') to pass first."; Write-Host '::endgroup::'; return }
+    try { . $Body; $results[$id] = 'passed' }
+    catch { $results[$id] = 'FAILED'; $failures.Add("[$Name] $($_.Exception.Message)"); Write-Host "::error::$($_.Exception.Message)"; Write-Host $_.ScriptStackTrace }
+    Write-Host '::endgroup::'
+}
 
 # --- the limited user ------------------------------------------------------------------------------------------
 New-Item -ItemType Directory -Force -Path $share | Out-Null
@@ -89,6 +101,7 @@ function Invoke-AsUser([string]$Script, [string[]]$ScriptArgs, [int]$Seconds = 2
 function Invoke-InstallerAsUser([string]$Installer, [string[]]$Switches, [string[]]$EnvPairs = @(), [int]$Seconds = 240) {
     $out = Join-Path $share 'exit.txt'; Remove-Item $out -ErrorAction SilentlyContinue
     $script:LastLog = Join-Path $share "install-$(Get-Random).log"
+    Remove-Item -LiteralPath $setupLog -Force -ErrorAction SilentlyContinue
     $args2 = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOLAUNCH', "/LOG=$script:LastLog", '/RELAY=https://relay.ci.invalid') + $Switches
     $code = Invoke-AsUser 'run-as.ps1' (@('-Exe', $Installer, '-Out', $out, '-Arguments', ($args2 -join ',')) + $(if ($EnvPairs) { '-EnvPairs', ($EnvPairs -join ',') })) $Seconds
     Write-Host "installer (standard user) exit code $code"
@@ -112,8 +125,11 @@ Write-Host "harness probe exit code $probeCode; output file $(Test-Path -Literal
 $tamperEnv = @('GITHUB_ACTIONS=true', 'RUNNER_ENVIRONMENT=github-hosted', 'BUBBLEPLAY_SETUP_CI_ELEVATED_PARENT=1')
 
 # What the check for "no elevation" looks at: the exit code and the setup log (the text the setup scripts write when an administrator prompt fails).
-function Get-ElevationLine([string]$Log) { Select-String -LiteralPath $Log -Pattern 'administrator prompt' | Select-Object -First 1 -ExpandProperty Line }
-function Test-CleanPerUserRun([int]$Code, [string]$Log) { ($Code -eq 0) -and -not (Get-ElevationLine $Log) }
+# Setup writes this line to its log right before it asks for administrator rights (setup-package.ps1, Start-ElevatedPowerShell),
+# whatever the answer to the prompt is: the test looks for the request, not for how it ended.
+$setupLog = "C:\Users\$std\AppData\Local\BubblePlay\logs\setup.log"
+function Get-ElevationLine { if (Test-Path -LiteralPath $setupLog) { Select-String -LiteralPath $setupLog -Pattern 'Requesting administrator rights' | Select-Object -First 1 -ExpandProperty Line } }
+function Test-CleanPerUserRun([int]$Code) { ($Code -eq 0) -and -not (Get-ElevationLine) }
 
 # --- helpers on the install --------------------------------------------------------------------------------------
 function Get-Tree([string]$Root) {
@@ -137,41 +153,38 @@ try {
     $home1 = "C:\Users\$std"
     $data1 = Join-Path $home1 'AppData\Local\BubblePlay'
 
-    Step 'P0 Admin mode run as a user other than the desktop user is refused and changes nothing'
+    Step 'P0 Admin mode run as a user other than the desktop user is refused and changes nothing' @() {
     $code = Invoke-InstallerAsUser $v1 @('/ADMINMODE') @('BUBBLEPLAY_SETUP_TOKEN=CI-refusal-token-0123456789abcdef0123456789')
     Assert ($code -ne 0) 'Admin mode setup ran as a user other than the desktop user.'
     Assert ([bool](Select-String -LiteralPath $script:LastLog -Pattern 'the desktop belongs to' -Quiet)) 'The refusal does not name the desktop user mismatch.'
     Assert (-not (Test-Path -LiteralPath $pf)) 'The refused Admin mode setup left files in Program Files.'
     Assert (-not (Test-Path -LiteralPath (Join-Path $home1 'AppData\Local\Programs\BubblePlay'))) 'The refused Admin mode setup left a per-user install.'
-    Done
-
-    Step 'P1 fresh per-user install as a standard user, no elevation'
+    }
+    Step 'P1 fresh per-user install as a standard user, no elevation' @() {
     $code = Invoke-InstallerAsUser $v1 @() @('BUBBLEPLAY_SETUP_TOKEN=CI-per-user-token-0123456789abcdef0123456789')
     Assert ($code -eq 0) 'Per-user install failed as a standard user.'
-    Assert (Test-CleanPerUserRun $code $script:LastLog) 'The setup log of the per-user install holds an administrator request.'
-    $dir1 = Assert-UserLayout $home1 $VersionV1
+    Assert (Test-CleanPerUserRun $code) 'The setup log of the per-user install holds an administrator request.'
+    $script:dir1 = Assert-UserLayout $home1 $VersionV1
     $facts = Get-UserFacts
     Assert ($facts.autostart -and $facts.entries -eq 1 -and $facts.version -eq $VersionV1) 'Autostart or the single Apps & Features entry is wrong.'
     [IO.File]::WriteAllText((Join-Path $data1 'pairings.json'), '{"synthetic":true}')
     [IO.File]::WriteAllText((Join-Path $data1 'device-key.bin'), 'synthetic key material')
-    Done
-
-    Step 'P1b negative control: the same check fails for a setup that asks for administrator rights'
+    }
+    Step 'P1b negative control: the same check fails for a setup that asks for administrator rights' @('P1') {
     if (-not $InstallerElevationVariant) { Write-Host 'NOT RUN: no elevation variant installer was given.' }
     else {
         $variant = Join-Path $share (Split-Path -Leaf $InstallerElevationVariant); Copy-Item -LiteralPath $InstallerElevationVariant -Destination $variant -Force
         $treeBefore = Get-Tree (Join-Path $home1 'AppData\Local\Programs\BubblePlay')
-        $code = Invoke-InstallerAsUser $variant @() @('BUBBLEPLAY_SETUP_TOKEN=CI-control-token-0123456789abcdef0123456789') 90
+        $code = Invoke-InstallerAsUser $variant @() @('BUBBLEPLAY_SETUP_TOKEN=CI-control-token-0123456789abcdef0123456789') 45
         Assert ($code -ne 0) 'The setup that asks for administrator rights succeeded as a standard user: this test cannot notice an elevation request.'
-        $line = Get-ElevationLine $script:LastLog
+        $line = Get-ElevationLine
         Write-Host "negative control decisive line: $line"
-        Assert ([bool]$line) 'The control failed, but its log holds no administrator request: it failed for another reason.'
-        Assert (-not (Test-CleanPerUserRun $code $script:LastLog)) 'The per-user check passed for a setup that asks for administrator rights.'
+        Assert ([bool]$line) 'The control failed, but the setup log holds no request for administrator rights: it failed for another reason.'
+        Assert (-not (Test-CleanPerUserRun $code)) 'The per-user check passed for a setup that asks for administrator rights.'
         Assert (Test-SameTree $treeBefore (Get-Tree (Join-Path $home1 'AppData\Local\Programs\BubblePlay'))) 'The failed control changed the existing install.'
     }
-    Done
-
-    Step 'P2 a swapped script or program is refused in the per-user mode'
+    }
+    Step 'P2 a swapped script or program is refused in the per-user mode' @('P1') {
     $before = Get-Tree $dir1
     $marker = Join-Path $env:ProgramData 'BubblePlay-ci-tamper-marker.txt'
     foreach ($tampered in 'setup-tray.ps1', 'setup-user.ps1', 'setup-peruser.ps1', 'bubbleplay-host.exe') {
@@ -181,17 +194,15 @@ try {
         Assert (-not (Test-Path -LiteralPath $marker)) "The swapped $tampered ran."
         Assert (Test-SameTree $before (Get-Tree $dir1)) "A changed staged $tampered still changed the installed files."
     }
-    Done
-
-    Step 'P3 per-user update without a prompt keeps the mode, pairings and autostart'
+    }
+    Step 'P3 per-user update without a prompt keeps the mode, pairings and autostart' @('P1') {
     Assert ((Invoke-InstallerAsUser $v2 @()) -eq 0) 'Per-user update failed as a standard user.'
-    $dir1 = Assert-UserLayout $home1 $VersionV2
+    $script:dir1 = Assert-UserLayout $home1 $VersionV2
     Assert ([IO.File]::ReadAllText((Join-Path $data1 'pairings.json')) -eq '{"synthetic":true}') 'Pairings changed.'
     $facts = Get-UserFacts
     Assert ($facts.autostart -and $facts.entries -eq 1 -and $facts.version -eq $VersionV2) 'Autostart or the Apps & Features entry changed in the update.'
-    Done
-
-    Step 'P4 per-user uninstall as a standard user keeps the data'
+    }
+    Step 'P4 per-user uninstall as a standard user keeps the data' @('P1') {
     $unins = Join-Path $home1 'AppData\Local\Programs\BubblePlay Setup\unins000.exe'
     Assert (Test-Path -LiteralPath $unins) 'The uninstaller is missing.'
     $out = Join-Path $share 'exit.txt'
@@ -201,8 +212,7 @@ try {
     $facts = Get-UserFacts
     Assert (-not $facts.autostart -and $facts.entries -eq 0) 'Autostart or the Apps & Features entry is still there.'
     Assert (Test-Path -LiteralPath (Join-Path $data1 'pairings.json')) 'Uninstall removed the pairings.'
-    Done
-    Remove-LocalUser -Name $std
+    }
 
     # --- the runner account (an administrator, told by the CI seam that its parent process may be elevated) ---
     $env:BUBBLEPLAY_SETUP_CI_ELEVATED_PARENT = '1'
@@ -224,9 +234,16 @@ try {
         Assert (-not (Test-Path -LiteralPath $userDir)) 'The per-user folder is still there next to the protected install.'
         Assert-OneEntry $Version
     }
+    # Every runner scenario starts from nothing: whatever an earlier one left is uninstalled first.
+    function Reset-Runner {
+        $u = Join-Path $env:LOCALAPPDATA 'Programs\BubblePlay Setup\unins000.exe'
+        if (Test-Path -LiteralPath $u) { [void](Start-Process -FilePath $u -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/REMOVEDATA' -Wait -PassThru) }
+        for ($i = 0; $i -lt 60 -and ((Test-Path -LiteralPath $userDir) -or (Test-Path -LiteralPath $pf)); $i++) { Start-Sleep -Seconds 1 }
+    }
     function Assert-Kept { Assert ([IO.File]::ReadAllText((Join-Path $data 'pairings.json')) -eq '{"synthetic":true}' -and [IO.File]::ReadAllText((Join-Path $data 'device-key.bin')) -eq 'synthetic key material') 'Pairings or the device key changed.' }
 
-    Step 'M1 per-user install, then switch Admin mode on (one prompt, a move to Program Files)'
+    Step 'M1 per-user install, then switch Admin mode on (one prompt, a move to Program Files)' @() {
+    Reset-Runner
     $env:BUBBLEPLAY_SETUP_TOKEN = 'CI-switch-token-0123456789abcdef0123456789'
     try { Assert ((Install $v1 @()) -eq 0) 'Per-user install failed.' } finally { Remove-Item Env:\BUBBLEPLAY_SETUP_TOKEN -ErrorAction SilentlyContinue }
     [void](Assert-UserLayout $env:USERPROFILE $VersionV1)
@@ -234,32 +251,35 @@ try {
     [IO.File]::WriteAllText((Join-Path $data 'device-key.bin'), 'synthetic key material')
     Assert ((Install $v2 @('/ADMINMODE')) -eq 0) 'Switching Admin mode on failed.'
     Assert-Machine $VersionV2; Assert-Kept
-    Done
-
-    Step 'M2 switch Admin mode off (one prompt, a move to the user folder)'
+    }
+    Step 'M2 switch Admin mode off (one prompt, a move to the user folder)' @('M1') {
     Assert ((Install $v2 @('/NOADMINMODE')) -eq 0) 'Switching Admin mode off failed.'
     [void](Assert-UserLayout $env:USERPROFILE $VersionV2)
     Assert-OneEntry $VersionV2; Assert-Kept
-    Done
-
-    Step 'M3 an Admin mode install updates in place and keeps its mode'
-    Assert ((Install $v1 @('/ADMINMODE')) -eq 0) 'Switching on again failed.'
+    }
+    Step 'M3 an Admin mode install updates in place and keeps its mode' @() {
+    Reset-Runner
+    Assert ((Install $v1 @('/ADMINMODE')) -eq 0) 'The Admin mode install failed.'
     Assert-Machine $VersionV1
     Assert ((Install $v2 @()) -eq 0) 'The update of an Admin mode install failed.'
     Assert-Machine $VersionV2; Assert-Kept
-    Done
-
-    Step 'M4 uninstall removes both parts'
+    }
+    Step 'M4 uninstall removes both parts' @() {
+    Reset-Runner
+    Assert ((Install $v2 @('/ADMINMODE')) -eq 0) 'The Admin mode install failed.'
     $unins = Join-Path $env:LOCALAPPDATA 'Programs\BubblePlay Setup\unins000.exe'
     Assert ((Start-Process -FilePath $unins -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/REMOVEDATA' -Wait -PassThru).ExitCode -eq 0) 'Uninstall failed.'
     Assert (-not (Test-Path -LiteralPath $pf) -and -not (Test-Path -LiteralPath $userDir) -and -not (Test-Path -LiteralPath $data)) 'Files are left after the uninstall.'
     foreach ($task in 'AdminAgent', 'SecureDesktop', 'AdminModeOff', 'TrayAtLogon') { Assert (-not (Test-TaskExists $task)) "Scheduled task $task is still registered." }
-    Done
-    Write-Host 'All per-user scenarios passed.'
+    }
+    Write-Host '--- per-user scenarios ---'
+    foreach ($k in $results.Keys) { Write-Host ("{0,-4} {1}" -f $k, $results[$k]) }
+    if ($failures.Count) { $failures | ForEach-Object { Write-Host "::error::$_" }; $script:failed = $true } else { Write-Host 'All per-user scenarios passed.' }
 }
 catch {
     Get-ChildItem -LiteralPath $share -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "== $($_.Name)"; Get-Content $_.FullName -Tail 40 }
     throw
 }
 finally { if (Get-LocalUser -Name $std -ErrorAction SilentlyContinue) { Remove-LocalUser -Name $std } }
+if ($script:failed) { exit 1 }
 exit 0

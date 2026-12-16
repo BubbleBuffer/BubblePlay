@@ -182,8 +182,7 @@ function Start-ElevatedStagedSetup([string]$Stage, [string]$ManifestSha256, [str
     $bootstrap = Get-ElevationBootstrap $Stage $ManifestSha256 $noteName $SetupArguments
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($bootstrap))
     $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded)
-    try { $child = Start-Process -FilePath $PowerShellExe -ArgumentList $arguments -Verb RunAs -Wait -PassThru -WindowStyle Hidden }
-    catch { throw "The administrator prompt was declined or failed: $($_.Exception.Message)" }
+    $child = Start-ElevatedPowerShell $arguments 'install or update the protected part'
     $notePath = Join-Path (Get-StageRoot) ($noteName + '.txt')
     $reason = $null
     if (Test-Path -LiteralPath $notePath -PathType Leaf) { $reason = (Get-Content -LiteralPath $notePath -Raw).Trim() }

@@ -74,10 +74,7 @@ function Invoke-CiStageTamper([string]$Stage) {
 if ($ElevationRequest) {
     Add-After 'setup-peruser.ps1' '^function Invoke-UserModeSetup \{\r?\n' @(
         '    # BUBBLEPLAY_ELEVATION_TEST_VARIANT: CI negative control, asks for administrator rights.',
-        '    # With no desktop to show the prompt on, the request never returns: it runs in a child process that is given up after 15 seconds.',
-        '    $request = Start-Process -FilePath (Join-Path $env:SystemRoot ''System32\WindowsPowerShell\v1.0\powershell.exe'') -ArgumentList ''-NoProfile'', ''-Command'', ''Start-Process cmd.exe -ArgumentList /c,exit -Verb RunAs -Wait'' -PassThru -WindowStyle Hidden',
-        '    if (-not $request.WaitForExit(15000)) { try { $request.Kill() } catch { }; throw "The administrator prompt was declined or failed: it was not answered" }',
-        '    if ($request.ExitCode -ne 0) { throw "The administrator prompt was declined or failed: exit code $($request.ExitCode)" }')
+        '    [void](Start-ElevatedPowerShell @(''-NoProfile'', ''-Command'', ''exit 0'') ''CI control'')  # the same shared request the real setup uses')
 }
 
 # What the scenarios run against, as a difference to the shipped scripts. Added lines only.
