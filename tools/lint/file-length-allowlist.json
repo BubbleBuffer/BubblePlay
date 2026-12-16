@@ -63,7 +63,7 @@
   "host/src/desktop_session.rs": 690,
   "host/src/devices_pipe.rs": 1924,
   "host/src/devices_window.rs": 2725,
-  "host/src/dk_host.rs": 2319,
+  "host/src/dk_host.rs": 2313,
   "host/src/dk_session.rs": 2002,
   "host/src/encode.rs": 1858,
   "host/src/feedback_roi.rs": 567,
