@@ -19,6 +19,7 @@ use crate::wss_v4::{
 use anyhow::{bail, Context, Result};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
+use bp_device_key::phase2::E2eKeys;
 use serde::Deserialize;
 use tungstenite::client::IntoClientRequest;
 use tungstenite::http::Request;
@@ -178,6 +179,11 @@ impl WssMediaEgress {
         self.link.set_activity(activity);
     }
 
+    /// Whether this egress seals its frames and packets.
+    pub fn is_sealed(&self) -> bool {
+        self.link.is_sealed()
+    }
+
     /// Submit from the capture thread, independently of video producer work.
     pub fn audio_sink(&self) -> Arc<dyn Fn(crate::audio::AudioFrame) + Send + Sync> {
         let link = self.link.clone();
@@ -190,12 +196,16 @@ impl WssMediaEgress {
     /// ticket, is kept for every reconnect the link makes, so it must be the signaling connection's
     /// current route when the link starts. A relay that keeps refusing it ends the link with
     /// [`V4LinkEnd::Refused`](crate::wss_v4::V4LinkEnd) instead of looping.
+    ///
+    /// With `keys` (the session agreed `media-aead-v1`) every frame and packet is sealed; with
+    /// `None` the frames go out as they are. The choice is fixed for the link.
     pub fn connect_routed(
         worker_url: &str,
         epoch: &str,
         bitrate_bps: u64,
         max_bitrate_bps: u64,
         route: &RelayRoute,
+        keys: Option<Arc<E2eKeys>>,
     ) -> Result<Self> {
         if !valid_epoch(epoch) {
             bail!("invalid WSS media epoch");
@@ -204,11 +214,12 @@ impl WssMediaEgress {
         media_request(worker_url, epoch, route)?;
         let (url, epoch_label) = (worker_url.to_owned(), epoch.to_owned());
         let route = route.clone();
-        let link = V4Link::spawn_for_epoch(
+        let link = V4Link::spawn_sealed(
             Box::new(move || connect_media_socket(&url, &epoch_label, &route)),
             epoch,
             bitrate_bps,
             max_bitrate_bps,
+            keys,
         )?;
         Ok(Self {
             link: Arc::new(link),
@@ -467,32 +478,5 @@ mod tests {
         }
     }
 
-    #[test]
-    fn host_sockets_refuse_cleartext_except_to_a_loopback_relay() {
-        for kind in [HostSocket::Media, HostSocket::File] {
-            for url in [
-                "ws://192.168.1.20:8787/host-ws",
-                "http://worker.example/host-ws",
-            ] {
-                let error = socket_request(url, EPOCH, kind, &keyed_route())
-                    .unwrap_err()
-                    .to_string();
-                assert!(error.contains("loopback"), "{error}");
-                assert!(!error.contains(TICKET), "{error}");
-            }
-        }
-        let request =
-            media_request("http://127.0.0.1:8787/host-ws", EPOCH, &keyed_route()).unwrap();
-        assert_eq!(
-            request.uri().to_string(),
-            format!("ws://127.0.0.1:8787/host-media-ws?epoch={EPOCH}&pc={PC}")
-        );
-    }
-
-    #[test]
-    fn rejects_non_canonical_epochs() {
-        assert!(valid_epoch(EPOCH));
-        assert!(!valid_epoch("0123456789ABCDEF0123456789abcdef"));
-        assert!(!valid_epoch("0123"));
-    }
+    mod more_tests;
 }

@@ -42,6 +42,7 @@ use super::protocol::{
     parse_relay_control, ping_message, register_proof, sanitize_reason, start_message, valid_epoch,
     validate_host_control, viewer_hello, viewer_hello_pairing, RelayControl, V4_HEADER_BYTES,
 };
+use super::media_e2e::MediaE2e;
 use super::stats::{count, NetState, TransportStats};
 use super::{
     webrtc::{auto::Action, Peer},
@@ -54,6 +55,7 @@ use str0m::{Event as RtcEvent, IceConnectionState};
 mod approval;
 mod drain;
 mod inbound;
+mod media;
 use drain::logs_may_drain;
 use inbound::{classify, relay_error};
 
@@ -253,6 +255,8 @@ struct Link {
     binder: Option<Binder>,
     /// Our `auth-bind`, sent on the next tick.
     pending_bind: Option<String>,
+    /// The relay end-to-end state of this handshake: the media mode and the media opener.
+    e2e: MediaE2e,
 }
 
 impl Link {
@@ -296,6 +300,8 @@ struct Session {
     rtp_ingress: super::webrtc::ingress::Ingress,
     /// Ask-first access: the resume token of this run and whether the PC asks (memory only).
     ask: super::approval::Ask,
+    /// Media records refused so far in this run; the third ends it.
+    e2ee_refusals: u32,
 }
 
 impl Session {
@@ -332,6 +338,7 @@ impl Session {
             remembered_rtc_failure: false,
             rtp_ingress: super::webrtc::ingress::Ingress::new(Instant::now()),
             ask: Default::default(),
+            e2ee_refusals: 0,
         }
     }
 
@@ -383,7 +390,7 @@ impl Session {
         origin: &str,
         epoch: &str,
         webrtc: bool,
-    ) -> Result<([u8; 32], [u8; 32], Vec<String>), Halt> {
+    ) -> Result<([u8; 32], [u8; 32], Vec<String>, MediaE2e), Halt> {
         // `client-logs-v1` is advertised only when a log hook is configured,
         // `monitor-previews-v1` only when a preview store is.
         let base = [CAP_CONTROL_AEAD, CAP_DTLS_BIND];
@@ -428,7 +435,7 @@ impl Session {
         signal.send_plain(finish).await?;
         signal.ctl = Some(established.ctl);
         // The PC may ask its owner first; `auth-hello` keeps its own list.
-        let ctl_caps: Vec<&str> = caps.iter().copied().chain([super::approval::CAP_APPROVAL]).collect();
+        let ctl_caps = self.ctl_caps(caps);
         signal
             .send(self.ask.caps_message(p2::viewer_caps(&ctl_caps, &p2::computer_name())))
             .await?;
@@ -437,7 +444,9 @@ impl Session {
             .await?;
         let peer_caps = p2::check_caps(&first, webrtc).map_err(device_keys)?;
         self.await_approval(signal, signal_rx, &peer_caps).await?;
-        Ok((established.h, established.pc_public, peer_caps))
+        // The media mode is decided here, once, from the host's first caps.
+        let e2e = MediaE2e::new(established.e2e, &ctl_caps, &peer_caps);
+        Ok((established.h, established.pc_public, peer_caps, e2e))
     }
 
     /// The `auth-host` wait and the error its expiry gives. For a recycled session: 3 s, then
@@ -606,7 +615,7 @@ impl Session {
         let rtc_selected = self.config.transport != TransportChoice::Wss
             && !(self.config.transport == TransportChoice::Auto && self.remembered_rtc_failure);
         // The transcript epoch is the `hello-ok` mediaEpoch, byte for byte.
-        let (h, pc_public, peer_caps) = self
+        let (h, pc_public, peer_caps, e2e) = self
             .device_handshake(
                 &mut signal,
                 &mut signal_rx,
@@ -617,6 +626,11 @@ impl Session {
             )
             .await?;
         self.config.controls.epoch_registered(&wire);
+        self.stats.media_sealed.store(e2e.sealed(), Relaxed);
+        self.stats.log_info(format!(
+            "media {} for this session",
+            if e2e.sealed() { "sealed end to end" } else { "not sealed" }
+        ));
         // Established again: the retry budget starts over at the next loss.
         self.lost_at = None;
         self.auth_timeouts.store(0, Relaxed);
@@ -662,6 +676,7 @@ impl Session {
             },
             binder: None,
             pending_bind: None,
+            e2e,
         };
         let mut media_rx = None;
         if rtc_selected {
@@ -897,8 +912,9 @@ impl Session {
                     item = media_rx.next() => {
                         match item {
                             Some(Ok(Message::Binary(data))) => {
+                                let data = match link.e2e.open(Vec::from(data)) { Ok(Some(data)) => data, Ok(None) => continue, Err(_) => break };
                                 let valid = !is_audio_packet(&data) && parse_frame(&data).is_ok();
-                                if self.on_media_packet(link, Vec::from(data), false).await.is_err() {
+                                if self.on_media_packet(link, data, false).await.is_err() {
                                     break;
                                 }
                                 if valid {
@@ -926,30 +942,13 @@ impl Session {
                 self.on_media_text(link, &text);
                 Ok(())
             }
-            Inbound::Binary(data) => self.on_media_packet(link, data, true).await,
+            // Sealed: nothing reaches the parsers unopened; the open record carries no media.
+            Inbound::Binary(data) => match link.e2e.open(data) {
+                Ok(Some(data)) => self.on_media_packet(link, data, true).await,
+                Ok(None) => Ok(()),
+                Err(error) => Err(self.refuse_media(error)),
+            },
             Inbound::Other => Ok(()),
-        }
-    }
-
-    /// Relay controls on the media socket. Host text is only accepted in the
-    /// shapes `validate_host_control` allows.
-    fn on_media_text(&mut self, link: &mut Link, text: &str) {
-        match parse_relay_control(text) {
-            Some(RelayControl::MediaPeer { present }) => {
-                if present != link.epoch.host_present {
-                    if let Some(audio) = &self.config.audio {
-                        audio.reset_epoch(self.local_epoch);
-                    }
-                }
-                if present && !link.epoch.host_present {
-                    // Same as the browser: the host sends a keyframe once it sees the peer.
-                    self.reset_gate("host-joined");
-                }
-                link.epoch.host_present = present;
-            }
-            Some(RelayControl::Pong) | Some(RelayControl::HelloOk { .. }) => {}
-            None if validate_host_control(text) => {}
-            None => count(&self.stats.rejected_controls),
         }
     }
 
@@ -1135,6 +1134,11 @@ impl Session {
                     }
                     return Ok(());
                 }
+                // A later `caps` cannot change what the first one fixed.
+                Some("caps") => {
+                    link.e2e.later_caps(&media::caps_list(&value));
+                    return Ok(());
+                }
                 Some("first-frame") if value["requestId"] == link.epoch.request_id => {
                     if let Some((timestamp, generation)) = admitted_frame(&value) {
                         if let Some(peer) = &mut link.rtc {
@@ -1182,62 +1186,6 @@ impl Session {
         }
         count(&self.stats.rejected_controls);
         Ok(())
-    }
-
-    fn input_control(&mut self, text: &str) -> bool {
-        if self.config.input.is_none() || text.len() > 16384 {
-            return false;
-        }
-        let Ok(value) = serde_json::from_str::<Value>(text) else {
-            return false;
-        };
-        match value["type"].as_str() {
-            Some("input-capabilities") => {
-                input_capabilities(&self.config.controls, self.config.input.as_ref(), &value);
-                true
-            }
-            Some("input-status") => input_status(&self.config.controls, &value),
-            _ => false,
-        }
-    }
-
-    /// `desktop-state` regates the first frame whether or not native input is configured.
-    /// A switch to `unavailable` and back reopens the RTP admission gate on the same peer.
-    fn desktop_state(&mut self, link: &mut Link, value: &Value) {
-        link.epoch.desktop_available = value["state"] == "active";
-        desktop_kind(&self.config.controls, value);
-        if let Some(input) = value["input"].as_str() {
-            if matches!(input, "enabled" | "suspended" | "read-only") {
-                link.epoch.desktop_enabled = input == "enabled";
-            }
-        }
-        if link
-            .epoch
-            .regate_desktop(value["generation"].as_u64(), self.timing.first_frame)
-        {
-            // Close the producer gate now: unavailable and active can arrive
-            // before the next tick, and a fast decode must not preserve input
-            // queued for the old desktop through that transition.
-            if let Some(input) = &self.config.input {
-                // A monitor switch keeps held input (browser inputTransitionHold);
-                // the transport gate still closes now. Other changes release.
-                if is_monitor_transition(value) {
-                    input.hold_for_monitor();
-                } else {
-                    input.set_ready(false);
-                }
-            }
-            self.reset_gate("desktop-state");
-            if let Some(peer) = &mut link.rtc {
-                peer.startup.ready = false;
-                peer.startup.request_sent(Instant::now());
-                // A new desktop generation requires the host's RTP
-                // admission boundary; buffered old desktop media must
-                // never reopen native input on the new desktop.
-                link.epoch.rtc_require_admission = link.epoch.desktop_generation.is_some();
-                link.epoch.rtc_admitted_timestamp = None;
-            }
-        }
     }
 
     /// True when input was written this turn or is still waiting (logs then yield).

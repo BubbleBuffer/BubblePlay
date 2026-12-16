@@ -10,7 +10,8 @@ pub const FRAME_LEN: usize = FRAME_SAMPLES as usize * 2;
 const FRAME_LEN_20MS: usize = FRAME_SAMPLES_20MS as usize * 2;
 const BITRATE_BPS: i32 = 128_000;
 
-/// Application Audio, 128 kbps VBR, stereo, no in-band FEC, no DTX.
+/// Application Audio, 128 kbps, stereo, no in-band FEC, no DTX. Variable bit rate, or constant
+/// on a sealed WSS stream (see [`OpusEncoder::new_constant_rate`]).
 pub struct OpusEncoder {
     inner: opus::Encoder,
     scratch: Vec<u8>,
@@ -18,6 +19,16 @@ pub struct OpusEncoder {
 
 impl OpusEncoder {
     pub fn new() -> Result<Self> {
+        Self::with_rate_mode(false)
+    }
+
+    /// The encoder of a sealed WSS stream at today's 128 kbps, but constant: the relay sees every
+    /// packet's size, and a variable rate would leak speech patterns through them.
+    pub fn new_constant_rate() -> Result<Self> {
+        Self::with_rate_mode(true)
+    }
+
+    fn with_rate_mode(constant: bool) -> Result<Self> {
         let mut inner = opus::Encoder::new(
             SAMPLE_RATE,
             opus::Channels::Stereo,
@@ -27,7 +38,7 @@ impl OpusEncoder {
         inner
             .set_bitrate(opus::Bitrate::Bits(BITRATE_BPS))
             .context("set opus bitrate")?;
-        inner.set_vbr(true).context("set opus vbr")?;
+        inner.set_vbr(!constant).context("set opus vbr")?;
         inner.set_inband_fec(false).context("disable opus fec")?;
         inner.set_dtx(false).context("disable opus dtx")?;
         Ok(Self {
@@ -122,6 +133,31 @@ mod tests {
             let samples = opus::packet::get_nb_samples(&packet, SAMPLE_RATE).expect("packet");
             assert_eq!(samples, FRAME_SAMPLES as usize);
         }
+    }
+
+    /// The constant-rate encoder of a sealed stream sends packets of one size whatever the audio
+    /// is (the relay sees sizes); the default encoder's sizes follow the audio.
+    #[test]
+    fn constant_rate_encoder_hides_the_audio_in_the_packet_sizes() {
+        let mut phase = 0.0f32;
+        let tone = sine_frame(&mut phase);
+        let hush = vec![0.000_1f32; FRAME_LEN];
+        let noise: Vec<f32> = (0..FRAME_LEN)
+            .map(|i| (((i * 7919) % 2003) as f32 / 2003.0 - 0.5) * 1.2)
+            .collect();
+        let sizes = |mut enc: OpusEncoder| -> Vec<usize> {
+            let mut out = Vec::new();
+            for _ in 0..20 {
+                for frame in [&tone, &hush, &noise] {
+                    out.push(enc.encode(frame).expect("encode").len());
+                }
+            }
+            out
+        };
+        let constant = sizes(OpusEncoder::new_constant_rate().expect("encoder"));
+        assert!(constant.iter().skip(3).all(|size| *size == constant[3]));
+        let variable = sizes(OpusEncoder::new().expect("encoder"));
+        assert!(variable.iter().skip(3).any(|size| *size != variable[3]));
     }
 
     #[test]

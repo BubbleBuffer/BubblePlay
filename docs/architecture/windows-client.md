@@ -86,6 +86,10 @@ End-to-end against the real Rust relay: `src/session/relay_e2e_tests.rs` starts 
 - `send(json)` queues `logs-batch`, `feedback-begin` or `feedback-chunk` (64 messages, 1 MiB, 128 KiB each; false when full, not connected or another kind). The session writes at most one per loop turn, last in `tick`, and none in a turn that wrote or still holds mode, monitor, input or keyframe work. They are sealed as ctl kinds like other endpoint messages.
 - `buffered_bytes()` is the hook queue (the WebSocket layer exposes no socket queue size); `since_last_input()` is stamped where `send_input_packet` writes (WebRTC lanes and the binary ctl `input` path), `Duration::MAX` before the first.
 
+### Sealed media on WSS (relay end-to-end, 2026-12-16)
+
+`net::media_e2e` (`client-win/src/net/media_e2e.rs`) opens the media socket's records as [relay-e2ee.md](relay-e2ee.md) says. The mode is decided once at the handshake from both sides' caps (`NetConfig::media_aead`, default `ANNOUNCE_MEDIA_AEAD = false`, so the app does not list `media-aead-v1` yet); sealed, the first binary message must be the open record and nothing reaches the BPV4 or BPA1 parsers unopened. A refused record closes the media socket and the usual reconnect follows; the third refusal in a run ends it with one plain error. The log names the check (`e2ee-open`, `e2ee-counter`, `e2ee-salt`, `e2ee-plain`), never content. The stream stats panel has an "Encryption" row: "End to end" (WebRTC, or WSS with the media sealed) or "Relay can read".
+
 ### Session controls, notices and retry (Flutter session screen)
 
 The session screen (`app/lib/src/screens/session_screen.dart`) answers every control through intents and one `Actions` map; each intent becomes an `Action` JSON value that `app/rust/src/backend.rs` routes to `stream_host::act` (`client-win/src/stream/control.rs`). The Rust side keeps the state in `SessionControls` (`net/controls.rs`): `Session` snapshots carry it back to Dart about four times a second.
