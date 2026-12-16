@@ -23,6 +23,7 @@ public class PatternForm : Form {
   }
 }
 '@
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
 $b = [Windows.Forms.SystemInformation]::VirtualScreen
 $f = New-Object PatternForm
