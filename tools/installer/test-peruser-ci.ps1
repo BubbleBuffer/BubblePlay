@@ -265,6 +265,9 @@ try {
     Reset-Runner
     Assert ((Install $v1 @('/ADMINMODE')) -eq 0) 'The Admin mode install failed.'
     Assert-Machine $VersionV1
+    New-Item -ItemType Directory -Force -Path $data | Out-Null
+    [IO.File]::WriteAllText((Join-Path $data 'pairings.json'), '{"synthetic":true}')
+    [IO.File]::WriteAllText((Join-Path $data 'device-key.bin'), 'synthetic key material')
     Assert ((Install $v2 @()) -eq 0) 'The update of an Admin mode install failed.'
     Assert-Machine $VersionV2; Assert-Kept
     }
