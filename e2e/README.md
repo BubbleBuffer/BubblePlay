@@ -26,7 +26,7 @@ Build flags: host `--features test-hooks,test-input-sink`, app cargokit `--featu
 | pairing | first run, pair by link or typed code, Deny, wrong or expired code, unreachable relay, restart, Revoke, Forget, Rename, Online/Offline, ask-first access, Escape, reopen | the main screen and pairing work against a real host and relay; reopening the app finds the running host again |
 | session | connect | a picture arrives and the session says Connected |
 | session | keys | 30 real key presses arrive on the host once each and in order |
-| session | click and wheel | a click lands at the same relative place on the PC; the wheel arrives |
+| session | click and wheel | the desktop is set to 1920x1080 after the host started (the host must follow a size change); a click lands at the same relative place on the PC; the wheel arrives |
 | session | Settings | Settings, its dropdown, close and Escape react locally; nothing reaches the PC |
 | session | Leave | back to the main screen, the PC is remembered |
 | session | recovery | keys still arrive once and in order while the decoder fails every 40th access unit |

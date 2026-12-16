@@ -62,6 +62,9 @@ function Leave-Session {
 }
 
 function Invoke-Suite-session {
+  # The desktop changes size after the host started, as a game or the user does: the host reads the size when it starts and
+  # must map clicks by the size the picture has now (the click test below fails on the old size: 1024/1920 of the place).
+  $null = Set-DesktopSize 1920 1080
   $null = Start-E2EApp $Kit $RunDir $LogDir 'host-ui'
   $null = Start-E2EApp $Kit $RunDir $LogDir 'viewer' -NoHost
   foreach ($a in 'host-ui', 'viewer') { Use-App $a; Run-J 'first-run' }
