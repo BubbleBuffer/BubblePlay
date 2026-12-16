@@ -40,7 +40,8 @@ function Step([string]$Name, [string[]]$Needs, [scriptblock]$Body) {
     Write-Host "::group::$Name"
     $missing = @($Needs | Where-Object { $results[$_] -ne 'passed' })
     if ($missing) { $results[$id] = 'not run'; Write-Host "NOT RUN: needs $($missing -join ', ') to pass first."; Write-Host '::endgroup::'; return }
-    try { . $Body; $results[$id] = 'passed' }
+    $script:notRun = $false
+    try { . $Body; $results[$id] = $(if ($script:notRun) { 'not run' } else { 'passed' }) }
     catch { $results[$id] = 'FAILED'; $failures.Add("[$Name] $($_.Exception.Message)"); Write-Host "::error::$($_.Exception.Message)"; Write-Host $_.ScriptStackTrace }
     Write-Host '::endgroup::'
 }
@@ -171,7 +172,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $data1 'device-key.bin'), 'synthetic key material')
     }
     Step 'P1b negative control: the same check fails for a setup that asks for administrator rights' @('P1') {
-    if (-not $InstallerElevationVariant) { Write-Host 'NOT RUN: no elevation variant installer was given.' }
+    if (-not $InstallerElevationVariant) { Write-Host 'NOT RUN: no elevation variant installer was given.'; $script:notRun = $true }
     else {
         $variant = Join-Path $share (Split-Path -Leaf $InstallerElevationVariant); Copy-Item -LiteralPath $InstallerElevationVariant -Destination $variant -Force
         $treeBefore = Get-Tree (Join-Path $home1 'AppData\Local\Programs\BubblePlay')
@@ -220,7 +221,10 @@ try {
     $userDir = Join-Path $env:LOCALAPPDATA 'Programs\BubblePlay'
     $unRoot = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
     function Install([string]$Path, [string[]]$Switches) {
+        $ownToken = $false
+        if (-not $env:BUBBLEPLAY_SETUP_TOKEN) { $env:BUBBLEPLAY_SETUP_TOKEN = 'CI-runner-token-0123456789abcdef0123456789'; $ownToken = $true }  # a first install needs one; the installer removes it from its own environment
         $p = Start-Process -FilePath $Path -ArgumentList (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOLAUNCH', "/LOG=$(Join-Path $share "admin-$(Get-Random).log")", '/RELAY=https://relay.ci.invalid') + $Switches) -Wait -PassThru
+        if ($ownToken) { Remove-Item Env:\BUBBLEPLAY_SETUP_TOKEN -ErrorAction SilentlyContinue }
         return $p.ExitCode
     }
     function Assert-OneEntry([string]$Version) {
