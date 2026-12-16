@@ -166,11 +166,11 @@ fn a_device_revoked_while_the_relay_was_away_is_not_let_back_in() {
     pc.host.poll().unwrap();
     pc.drain();
     let f = fixture();
-    let _ = pc.host.peer_joined(&joined(false));
+    pc.host.peer_joined(&joined(false)).ok();
     for name in ["authHello", "authFinish"] {
-        let _ = pc
-            .host
-            .receive(&f["handshake"]["messages"][name].to_string());
+        pc.host
+            .receive(&f["handshake"]["messages"][name].to_string())
+            .ok();
     }
     assert!(!pc.host.gate.admitted() && pc.nothing_started());
 }
