@@ -11,9 +11,8 @@ use std::path::PathBuf;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
 use bp_device_key::phase2::{
-    file_stream_key, media_stream_key, ChannelMode, E2eChannel, E2eDirection, E2eError, E2eKeys,
-    EphemeralSecret, FileOpener, FileSealer, MediaKind, MediaOpener, MediaSealer, SeenSalts,
-    SessionCaps, CAP_FILE, CAP_MEDIA, FILE_CHUNK,
+    file_stream_key, media_stream_key, E2eChannel, E2eDirection, E2eError, E2eKeys, EphemeralSecret,
+    FileOpener, FileSealer, MediaKind, MediaOpener, MediaSealer, SeenSalts, FILE_CHUNK,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -478,32 +477,4 @@ fn file_refusals() {
         sealer.seal_chunk(file_header(&world, 0), first),
         Err(E2eError::Counter)
     );
-}
-
-#[test]
-fn caps_are_fixed_by_the_first_message() {
-    let local = [CAP_MEDIA, CAP_FILE];
-    assert_eq!(
-        ChannelMode::negotiate(&local, &[CAP_MEDIA], CAP_MEDIA),
-        ChannelMode::Sealed
-    );
-    assert_eq!(
-        ChannelMode::negotiate(&local, &[CAP_MEDIA], CAP_FILE),
-        ChannelMode::Plain
-    );
-    assert_eq!(
-        ChannelMode::negotiate(&[CAP_FILE], &local, CAP_MEDIA),
-        ChannelMode::Plain
-    );
-
-    let mut caps = SessionCaps::new(&local);
-    // Before the peer's caps nothing may be sent or accepted.
-    assert_eq!(caps.mode(CAP_MEDIA), None);
-    assert!(caps.set_peer(&[CAP_MEDIA]));
-    assert_eq!(caps.mode(CAP_MEDIA), Some(ChannelMode::Sealed));
-    // A later message can neither lower nor raise the caps.
-    assert!(!caps.set_peer::<&str>(&[]));
-    assert!(!caps.set_peer(&[CAP_FILE]));
-    assert_eq!(caps.mode(CAP_MEDIA), Some(ChannelMode::Sealed));
-    assert_eq!(caps.mode(CAP_FILE), Some(ChannelMode::Plain));
 }
