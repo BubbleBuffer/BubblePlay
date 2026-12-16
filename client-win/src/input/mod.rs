@@ -621,9 +621,8 @@ impl InputCapture for SessionInput {
                     self.absolute = None;
                     self.motion[0] = 0;
                     self.motion[1] = 0;
-                    let (px, py) = point.unwrap();
                     let mask = self.buttons;
-                    self.filter.pressed(x, y);
+                    let (px, py) = self.filter.press(x, y, down, point.unwrap());
                     self.link.cursor_feed().note_click(px, py);
                     self.sequenced(|seq| protocol::buttons_at(seq, px, py, mask).to_vec());
                 } else {
