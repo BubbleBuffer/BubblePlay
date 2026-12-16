@@ -1688,6 +1688,7 @@
           "count": 2,
           "error": null,
           "phase": "Sending",
+          "saved": 0,
           "terminal": false,
           "total": 12582912
         },

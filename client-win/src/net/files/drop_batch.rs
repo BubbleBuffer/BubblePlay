@@ -140,21 +140,29 @@ impl Engine {
             .chain(self.settling.iter())
             .map(|active| &active.job)
             .chain(self.ups.iter());
-        let seeds: Vec<Seed> = jobs
-            .filter(|job| job.batch == batch)
-            .map(|job| Seed {
-                row: self.shared.add_row(
-                    FileDirection::Up,
-                    job.name.clone(),
-                    job.size,
-                    FilePurpose::Save,
-                ),
+        // The card of the drop follows these rows, so it can say they were saved.
+        let tracked = self.shared.lock().drop_rows.clone();
+        let mut seeds: Vec<Seed> = Vec::new();
+        let mut saved: Vec<u64> = Vec::new();
+        for job in jobs.filter(|job| job.batch == batch) {
+            let row = self.shared.add_row(
+                FileDirection::Up,
+                job.name.clone(),
+                job.size,
+                FilePurpose::Save,
+            );
+            if tracked.contains(&job.row) {
+                saved.push(row);
+            }
+            seeds.push(Seed {
+                row,
                 path: job.path.clone(),
                 name: job.name.clone(),
                 size: job.size,
                 mtime_ms: job.mtime_ms,
-            })
-            .collect();
+            });
+        }
+        self.shared.lock().drop_saved.extend(saved);
         if !seeds.is_empty() {
             self.start_hashing(seeds, Dest::Save);
         }
@@ -388,6 +396,8 @@ mod tests {
     fn a_drop_the_pc_cannot_take_is_sent_to_its_downloads_instead() {
         run(async {
             let mut engine = engine_with_drop(3);
+            // The rows of the drop, which the card follows.
+            engine.shared.lock().drop_rows = vec![1, 2, 3];
             engine.next_upload().await;
             let first = engine.up.as_ref().unwrap().tid;
             engine
@@ -402,6 +412,9 @@ mod tests {
                 3,
                 "a Downloads row for each file of the drop"
             );
+            let saved = engine.shared.lock().drop_saved.clone();
+            assert_eq!(saved.len(), 3, "the card follows the Downloads rows");
+            assert!(engine.shared.rows().iter().all(|row| saved.contains(&row.id)));
             // What the user stopped, or what is too large for any spot, is not sent anywhere.
             let mut engine = engine_with_drop(2);
             engine.next_upload().await;

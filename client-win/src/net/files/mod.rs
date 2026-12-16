@@ -198,6 +198,7 @@ impl FileHub {
     pub(crate) fn view(&self, secure: bool) -> FilesState {
         let rows = self.shared.rows();
         let drop_progress = self.drop_card(&rows);
+        let rows = self.listed(rows);
         let state = self.shared.lock();
         let available = state.capable && state.ready && !secure;
         let status = match (state.capable, available, secure) {

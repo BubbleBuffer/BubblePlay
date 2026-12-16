@@ -80,6 +80,10 @@ pub struct DragVeil {
 pub enum DropPhase {
     Sending,
     Attaching,
+    /// The PC could not take the drop; the files are being saved in its Downloads instead.
+    Saving,
+    /// Every file of the drop was saved in the PC's Downloads instead.
+    Saved,
     Done,
     Failed,
     Cancelled,
@@ -96,6 +100,8 @@ pub struct DropProgress {
     pub total: u64,
     /// The protocol's error code of the first failed file.
     pub error: Option<String>,
+    /// Files saved in the PC's Downloads after the PC could not take the drop.
+    pub saved: u32,
 }
 
 /// The files the PC offers: "{count} files from PC · {size}".
