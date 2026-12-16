@@ -158,7 +158,7 @@ export async function deriveE2eRoots(shared, hash, channels = [["video", "pc-to-
   return roots;
 }
 
-/** The stats row: "End to end" on WebRTC or with media sealed on WSS, otherwise "Relay can read". */
-export function encryptionLabel({ wss, sealed }) {
-  return !wss || sealed ? "End to end" : "Relay can read";
+/** The stats row: "End to end" when media is protected (WebRTC, or sealed on WSS) and file sealing is agreed, otherwise "Relay can read". */
+export function encryptionLabel({ wss, sealed, files }) {
+  return (!wss || sealed) && files ? "End to end" : "Relay can read";
 }

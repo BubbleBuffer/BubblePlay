@@ -251,8 +251,8 @@ export function createViewerSession({ identity, pcId, pinnedPublic, relayOrigin,
         sender: (batchId, index) => createFileSender({ root: e2eRoots["file viewer-to-pc"], claimSalt, batchId, index }),
         receiver: (batchId, index, size) => createFileReceiver({ root: e2eRoots["file pc-to-viewer"], claimSalt, batchId, index, size }) };
     },
-    /** The stats row "Encryption": "End to end" on WebRTC or with sealed media on WSS, otherwise "Relay can read". */
-    get encryption() { return encryptionLabel({ wss: transport === "wss", sealed: mediaE2e?.sealed === true }); },
+    /** The stats row "Encryption": "End to end" with protected media (WebRTC, or sealed on WSS) and sealed files, otherwise "Relay can read". */
+    get encryption() { return encryptionLabel({ wss: transport === "wss", sealed: mediaE2e?.sealed === true, files: fileSealed }); },
     /** The handler for one new media socket, in the mode the first caps fixed; null before them. */
     mediaPacketHandler(options) { return mediaE2e && !ended ? mediaE2e.packetHandler(options) : null; },
     get rtcReady() { return !ended && capsReceived && localBindSent && remoteBindVerified; },

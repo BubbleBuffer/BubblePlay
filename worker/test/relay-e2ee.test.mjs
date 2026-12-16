@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createViewerSession, VIEWER_HELLO_CAPS } from "../public/dk-session.js";
 import { createCtlChannel } from "../public/dk-crypto.js";
-import { createMediaE2e, deriveE2eRoots } from "../public/e2ee-media.js";
+import { createMediaE2e, deriveE2eRoots, encryptionLabel } from "../public/e2ee-media.js";
 import { createWssMediaSocket } from "../public/wss-media-socket.js";
 
 // The browser side of relay end-to-end media sealing (docs/architecture/relay-e2ee.md), driven by
@@ -77,7 +77,7 @@ test("the sealed media socket opens the contract's records in order and refuses 
 });
 
 // A session whose handshake used the fixture keys, with the PC's first caps already received.
-async function sessionWith(pcCaps, { announceMediaAead = true, onFailure = () => {}, e2eeRefusals } = {}) {
+async function sessionWith(pcCaps, { announceMediaAead = true, announceFileAead = false, onFailure = () => {}, e2eeRefusals } = {}) {
   const sent = [];
   const key = text => crypto.subtle.importKey("raw", hex(text), "AES-GCM", false, ["encrypt", "decrypt"]);
   const pcCtl = createCtlChannel({ sendKey: await key(hs.controlKeys.pcToViewerHex), recvKey: await key(hs.controlKeys.viewerToPcHex) });
@@ -86,7 +86,7 @@ async function sessionWith(pcCaps, { announceMediaAead = true, onFailure = () =>
     identity: { id: hs.viewer.id, publicRaw: new Uint8Array(Buffer.from(hs.viewer.public, "base64url")), privateKey },
     pcId: hs.pc.id, pinnedPublic: new Uint8Array(Buffer.from(hs.pc.public, "base64url")), relayOrigin: hs.relayOrigin, epoch: hs.sessionEpoch,
     transport: "wss", helloOptions: { nonce: new Uint8Array(Buffer.from(hs.viewer.nonce, "base64url")), ephemeralSeed: hex(hs.viewer.ephemeralPrivateHex) },
-    send: message => { sent.push(message); return true; }, onFailure, announceMediaAead, e2eeRefusals, schedule: () => 0, cancel() {},
+    send: message => { sent.push(message); return true; }, onFailure, announceMediaAead, announceFileAead, e2eeRefusals, schedule: () => 0, cancel() {},
   });
   await session.start();
   await session.receive(hs.messages.authHost);
@@ -136,7 +136,16 @@ test("the first caps fix the media mode for the session; an old host still plays
     assert.equal(old.session.mediaSealed, false);
   }
   assert.deepEqual(delivered, [plain(0), plain(0)]);
-  assert.equal(sealed.session.encryption, "End to end");
+});
+
+test("the Encryption row says End to end only with protected media and sealed files", async () => {
+  const both = ["control-aead-v1", "media-aead-v1", "file-aead-v1"];
+  for (const [pcCaps, files, expected] of [[both, true, "End to end"], [both, false, "Relay can read"], [["control-aead-v1", "media-aead-v1"], true, "Relay can read"], [["control-aead-v1", "file-aead-v1"], true, "Relay can read"]]) {
+    assert.equal((await sessionWith(pcCaps, { announceFileAead: files })).session.encryption, expected, `${pcCaps} files ${files}`);
+  }
+  // WebRTC media is protected by itself; the files still have to be sealed.
+  assert.equal(encryptionLabel({ wss: false, sealed: false, files: true }), "End to end");
+  assert.equal(encryptionLabel({ wss: false, sealed: false, files: false }), "Relay can read");
 });
 
 test("three refusals end the session, counted across automatic reconnects; the log names the check only", async () => {
