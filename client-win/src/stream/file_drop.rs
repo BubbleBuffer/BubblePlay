@@ -40,11 +40,21 @@ pub type Over = Box<dyn Fn(&Drag, f64, f64) -> bool>;
 /// Files were let go at a client point: whether they were taken.
 pub type Dropped = Box<dyn Fn(Vec<PathBuf>, f64, f64) -> bool>;
 
+/// How a drag over the window ended.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DragEnd {
+    /// It left the window.
+    Left,
+    /// It is ending in a drop that is about to be handled: the veil goes, the view stays.
+    Dropping,
+    /// The drop was sent: the PC checks the view once, on the offer, and keeps the point.
+    Dropped,
+}
+
 /// What the window does with files dragged over it. Platform thread only.
 pub struct DropHooks {
     pub over: Over,
-    /// The drag left the window, or ended in a drop.
-    pub leave: Box<dyn Fn()>,
+    pub leave: Box<dyn Fn(DragEnd)>,
     pub dropped: Dropped,
 }
 
@@ -107,7 +117,7 @@ impl IDropTarget_Impl for Target_Impl {
 
     fn DragLeave(&self) -> Result<()> {
         *self.drag.borrow_mut() = None;
-        (self.hooks.leave)();
+        (self.hooks.leave)(DragEnd::Left);
         Ok(())
     }
 
@@ -121,8 +131,9 @@ impl IDropTarget_Impl for Target_Impl {
         let paths = pdataobj.as_ref().map(dropped_paths).unwrap_or_default();
         let (x, y) = self.client(pt);
         *self.drag.borrow_mut() = None;
-        (self.hooks.leave)();
+        (self.hooks.leave)(DragEnd::Dropping);
         let taken = !paths.is_empty() && (self.hooks.dropped)(paths, x, y);
+        (self.hooks.leave)(DragEnd::Dropped);
         if !effect.is_null() {
             // SAFETY: OLE passes a valid effect pointer.
             unsafe { *effect = if taken { DROPEFFECT_COPY } else { DROPEFFECT_NONE } };
@@ -284,6 +295,32 @@ impl StreamSession {
         }
     }
 
+    /// The numbers behind a drop at a client point, for the log: the cursor, the video area and
+    /// the picture in the window, the view of the frame on screen and the one asked for, and the
+    /// point sent.
+    pub fn drop_report(&self, x: f64, y: f64) -> serde_json::Value {
+        let size = self.input_link.snapshot();
+        let generation = self.presented_generation();
+        let rect = |r: Option<crate::surface::Rect>| r.map(|r| serde_json::json!([r.x, r.y, r.w, r.h]));
+        let picture = self
+            .video_rect
+            .and_then(|viewport| video_content(viewport, size.width, size.height))
+            .map(|p| serde_json::json!([p.x, p.y, p.w, p.h]));
+        let point = match self.drop_spot(x, y) {
+            DropSpot::Drop(at) => serde_json::json!([at.x, at.y, at.generation, at.viewport_revision]),
+            _ => serde_json::Value::Null,
+        };
+        serde_json::json!({
+            "cursor": [x, y],
+            "videoRect": rect(self.video_rect),
+            "picture": picture,
+            "inputSize": [size.width, size.height],
+            "generation": generation,
+            "view": self.handles.controls.view_report(generation),
+            "point": point,
+        })
+    }
+
     /// Files are dragged over a client point: shows the veil the web viewer shows and tells the
     /// host where, and whether a drop would be taken. Without file transfer nothing shows.
     pub fn drag_over(&self, drag: &Drag, x: f64, y: f64) -> bool {
@@ -299,13 +336,19 @@ impl StreamSession {
             _ => (DragMode::Save, None),
         };
         files.hover(spot.map(|at| (at, drag.types.as_slice())));
+        // The view stands still while files are over it, so the spot shown is the spot dropped on.
+        self.input_link.cursor_feed().hold_drag(true);
         let veil = DragVeil { mode, count: drag.count, x: x as f32, y: y as f32 };
         files.set_drag(Some(veil));
         mode != DragMode::Blocked
     }
 
     /// The drag left or ended: the veil goes and the host is told to stop showing the spot.
-    pub fn drag_end(&self) {
+    pub fn drag_end(&self, end: DragEnd) {
+        match end {
+            DragEnd::Left | DragEnd::Dropped => self.input_link.cursor_feed().hold_drag(false),
+            DragEnd::Dropping => {}
+        }
         let files = self.handles.controls.live().files();
         files.set_drag(None);
         files.hover(None);

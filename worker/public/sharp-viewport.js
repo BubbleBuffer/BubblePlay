@@ -8,6 +8,9 @@ export const SHARP_VIEW = Object.freeze({
   minAreaReduction: 0.05,
   quantizePx: 16,
   edgeMarginPx: 32,
+  // A crop ending this close to the desktop's right or bottom edge counts as touching it: the host
+  // rounds a crop to even pixels, so it can end a pixel or two short.
+  edgeSlackPx: 4,
   minPaddingPx: 48,
   maxPaddingPx: 128,
   dimensionChangeRatio: 0.08,
@@ -88,8 +91,8 @@ export function cropNeedsUpdate(active, desired, desktopWidth, desktopHeight) {
   const topSafe = active.y === 0 ? 0 : active.y + SHARP_VIEW.edgeMarginPx;
   const rightEdge = active.x + active.width;
   const bottomEdge = active.y + active.height;
-  const rightSafe = rightEdge >= desktopWidth ? desktopWidth : rightEdge - SHARP_VIEW.edgeMarginPx;
-  const bottomSafe = bottomEdge >= desktopHeight ? desktopHeight : bottomEdge - SHARP_VIEW.edgeMarginPx;
+  const rightSafe = rightEdge >= desktopWidth - SHARP_VIEW.edgeSlackPx ? desktopWidth : rightEdge - SHARP_VIEW.edgeMarginPx;
+  const bottomSafe = bottomEdge >= desktopHeight - SHARP_VIEW.edgeSlackPx ? desktopHeight : bottomEdge - SHARP_VIEW.edgeMarginPx;
   return visible.x < leftSafe || visible.y < topSafe ||
     visible.x + visible.width > rightSafe || visible.y + visible.height > bottomSafe;
 }

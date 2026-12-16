@@ -15,7 +15,9 @@ use host_session::*;
 mod host_benchmark;
 use host_benchmark::*;
 mod encode_retry;
+mod pending_drop;
 mod producer_wait;
+use pending_drop::*;
 mod session_support;
 mod session_watchdog;
 mod viewer_display;
@@ -374,20 +376,7 @@ fn native_drop_pixel(x: u16, y: u16, region: DesktopRegion) -> POINT {
     }
 }
 
-struct NativeDropView<'a> {
-    ready: bool,
-    epoch: Option<&'a str>,
-    generation: u32,
-    revision: u32,
-}
-impl NativeDropView<'_> {
-    fn accepts(&self, epoch: &str, point: bubbleplay_host::file_transfer::DropPoint) -> bool {
-        self.ready
-            && self.epoch == Some(epoch)
-            && point.generation == self.generation
-            && point.viewport_revision == self.revision
-    }
-}
+use bubbleplay_host::drop_binding::DropStream as NativeDropView;
 struct ActiveFileDragPreview {
     drag_id: u32,
     epoch: String,
@@ -520,63 +509,6 @@ fn reconcile_carried_input(
 ) {
     if carried_input.take_resume_release(capture_available, remote_input_ready) {
         input_sink.release_all();
-    }
-}
-
-struct PendingNativeDrop {
-    request: bubbleplay_host::native_file_drop::NativeDropRequest,
-    since: Instant,
-    target: Option<bubbleplay_host::native_file_drop::NativeDropTarget>,
-    input: Option<bubbleplay_host::native_file_drop::NativeDropInputGuard>,
-}
-impl PendingNativeDrop {
-    fn note_input(&mut self, data: &[u8]) -> bool {
-        if self.target.is_none() {
-            return false;
-        }
-        prepared_drop_input_invalidates(data)
-    }
-}
-fn prepared_drop_input_invalidates(data: &[u8]) -> bool {
-    match data.first().copied() {
-        Some(0) => data.len() == 3, // key press
-        Some(4) => data.len() == 2 && data[1] != 0,
-        Some(5) => data.len() == 3 && (data[1] != 0 || data[2] != 0),
-        Some(7) => data.len() == 11 && data[7..11].iter().any(|value| *value != 0),
-        Some(9) => data.len() == 8 && data[7] != 0,
-        Some(11) => data.len() > 1,
-        Some(12) => data.len() >= 8 && data[1] & 1 != 0, // paste, not clipboard synchronization
-        Some(13) => data.len() == 6 && data[1] & 1 == 0,
-        _ => false, // motion, releases and cursor feedback cannot change the binding
-    }
-}
-fn invalidate_pending_drop_input(pending: &mut Option<PendingNativeDrop>, data: &[u8]) {
-    if pending
-        .as_mut()
-        .is_some_and(|pending| pending.note_input(data))
-    {
-        pending.take().unwrap().request.reject("drop-interrupted");
-        info!(
-            reason = "drop-interrupted",
-            "prepared native file drop cancelled"
-        );
-    }
-}
-fn native_drop_view_rejection(
-    view: &NativeDropView<'_>,
-    desktop: bool,
-    request: &bubbleplay_host::native_file_drop::NativeDropRequest,
-) -> Option<&'static str> {
-    if !desktop {
-        Some("drop-desktop-unavailable")
-    } else if !view.ready || view.epoch != Some(request.epoch.as_str()) {
-        Some("drop-not-ready")
-    } else if request.point.generation != view.generation
-        || request.point.viewport_revision != view.revision
-    {
-        Some("drop-stale-view")
-    } else {
-        None
     }
 }
 
@@ -1098,6 +1030,7 @@ fn run_serve(
     let mut next_file_rate_update = Instant::now();
     let mut file_drag_preview = FileDragPreviewState::default();
     let mut pending_native_drop: Option<PendingNativeDrop> = None;
+    let mut view_log = bubbleplay_host::drop_binding::ViewLog::<DesktopRegion>::default();
     signaling.send_host_capabilities(false, false, false, false);
     let pinned = match args.quality.as_str() {
         "480p24" => Some(Profile::Mobile),
@@ -2710,22 +2643,26 @@ fn run_serve(
             ice_connected,
             viewer_epoch.as_deref(),
         );
+        let phase = bubbleplay_host::drop_binding::StreamPhase {
+            application_ready: signaling.application_ready(),
+            media_ready: drop_media.ready,
+            capture_available,
+            remote_input_ready,
+            first_frame_pending: pending_first_frame.is_some(),
+            transition_idr_pending: pending_transition_idr.is_some(),
+            viewport_idr_pending: pending_viewport_idr.is_some(),
+        };
         let view = NativeDropView {
-            ready: signaling.application_ready()
-                && remote_input_ready
-                && capture_available
-                && drop_media.ready
-                && pending_first_frame.is_none()
-                && pending_transition_idr.is_none()
-                && pending_viewport_idr.is_none(),
+            ready: phase.drop_ready(),
             epoch: drop_media.epoch,
             generation: media_generation,
             revision: viewport_revision,
         };
+        view_log.record(media_generation, capture.region());
         if file_drag_preview.desired.is_some() || file_drag_preview.active.is_some() {
             file_drag_preview.tick(
                 NativeDropView {
-                    ready: view.ready
+                    ready: phase.preview_ready()
                         && file_service.is_some()
                         && bubbleplay_host::clipboard::input_desktop_is_default(),
                     ..view
@@ -2762,7 +2699,9 @@ fn run_serve(
                     request.reject("busy");
                     continue;
                 }
-                if let Some(reason) = native_drop_view_rejection(&view, desktop, &request) {
+                let (epoch, point) = (&request.epoch, request.point);
+                let known = view_log.knows(point, capture.region());
+                if let Some(reason) = view.rejection(desktop, epoch, known) {
                     request.reject(reason);
                     info!(reason, "native file drop rejected");
                     continue;
@@ -2792,11 +2731,14 @@ fn run_serve(
                     since: Instant::now(),
                     target,
                     input: None,
+                    point,
+                    region: capture.region(),
                 });
             }
             if let Some(mut pending) = pending_native_drop.take() {
+                let epoch = &pending.request.epoch;
                 let mut reason =
-                    native_drop_view_rejection(&view, desktop, &pending.request).map(str::to_owned);
+                    view.later_rejection(desktop, epoch, pending.region != capture.region());
                 let preparation = pending.request.preparation_status();
                 if let Err(error) = &preparation {
                     reason.get_or_insert_with(|| error.clone());
@@ -2837,11 +2779,7 @@ fn run_serve(
                     pending.request.reject(&reason);
                     info!(%reason, "prepared native file drop cancelled");
                 } else if preview_finished && input_ready && preparation == Ok(true) {
-                    let point = native_drop_pixel(
-                        pending.request.point.x,
-                        pending.request.point.y,
-                        capture.region(),
-                    );
+                    let point = pending.point;
                     let started = if let Some(target) = pending.target {
                         info!(
                             elapsed_ms = pending.since.elapsed().as_millis() as u64,

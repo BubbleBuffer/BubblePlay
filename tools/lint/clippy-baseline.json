@@ -403,7 +403,7 @@
   "host/src/main.rs": {
     "clippy::too_many_lines": 3,
     "clippy::cognitive_complexity": 4,
-    "clippy::unwrap_used": 16,
+    "clippy::unwrap_used": 15,
     "clippy::expect_used": 14,
     "clippy::let_underscore_must_use": 1
   },
@@ -426,7 +426,7 @@
   },
   "host/src/native_file_drop.rs": {
     "clippy::let_underscore_must_use": 13,
-    "clippy::unwrap_used": 28,
+    "clippy::unwrap_used": 26,
     "clippy::cognitive_complexity": 3,
     "clippy::too_many_lines": 2
   },
