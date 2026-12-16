@@ -3,7 +3,7 @@
 # The window is always on top, opaque and lets the mouse through, so the host captures the pattern (not the viewer) and the
 # viewer window underneath still gets the clicks. It writes the ready file when it is shown and runs until it is killed.
 param([Parameter(Mandatory)][string]$ReadyFile)
-Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing, System.Drawing.Primitives, System.ComponentModel.Primitives, System.Windows.Forms.Primitives, System.Runtime, System.Collections -TypeDefinition @'
+Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing, System.Drawing.Primitives, System.ComponentModel.Primitives, System.Windows.Forms.Primitives, System.Runtime, System.Collections, System.Drawing.Common, System.Runtime.InteropServices, System.Memory, System.Threading -TypeDefinition @'
 using System; using System.Drawing; using System.Windows.Forms; using System.Runtime.InteropServices;
 public class PatternForm : Form {
   [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
