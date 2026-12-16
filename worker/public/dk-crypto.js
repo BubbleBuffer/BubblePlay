@@ -6,7 +6,7 @@
 // Injection points marked TEST ONLY replay fixed inputs for the fixture vectors. Production
 // callers never pass them.
 import { canonicalId, deriveId } from "./devicekey.js";
-
+import { deriveE2eRoots } from "./e2ee-media.js";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
 const B64URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -308,7 +308,7 @@ export async function deriveCtlKeys(ephemeralPrivateKey, peerEphemeralPublic, ha
       base, { name: "AES-GCM", length: 256 }, extractable, ["encrypt", "decrypt"]);
     return {
       send: await derive("bubbleplay-ctl-v1 viewer-to-pc"),
-      recv: await derive("bubbleplay-ctl-v1 pc-to-viewer"),
+      recv: await derive("bubbleplay-ctl-v1 pc-to-viewer"), e2e: await deriveE2eRoots(shared, hash),
     };
   } finally {
     shared.fill(0);
