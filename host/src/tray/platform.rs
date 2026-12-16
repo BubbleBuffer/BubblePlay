@@ -35,8 +35,9 @@ pub use bubbleplay_host::admin_agent::protocol::{AGENT_MUTEX, AGENT_STOP_EVENT, 
 pub use bubbleplay_host::admin_agent::trust::is_under_program_files;
 /// Owned by the tray; `--quit` opens and signals it without entering User32.
 pub const TRAY_QUIT_EVENT: &str = r"Local\BubblePlayTray.Quit";
-#[path = "agent_update.rs"]
+#[path = "admin_log.rs"]
 mod admin_log;
+#[path = "agent_update.rs"]
 mod agent_update;
 pub use agent_update::{agent_update_script, run_agent_update, validate_agent_update_script};
 /// On-demand task that starts the elevated admin input agent
