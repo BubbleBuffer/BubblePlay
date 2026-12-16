@@ -45,3 +45,4 @@ foreach ($script in 'uninstall-tray.ps1', 'setup-tray.ps1') {
 $u = Invoke-Script 'uninstall-tray.ps1' $withHooks
 if ($u.Text -notmatch 'normal desktop PowerShell') { throw "The uninstaller did not refuse the elevated start with the CI variables set: $($u.Text)" }
 Write-Host 'An elevated start behaves the same with and without the CI variables, and is refused.'
+exit 0
