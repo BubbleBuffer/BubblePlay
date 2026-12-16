@@ -15,15 +15,8 @@ on:
       - "crates/**"
       - "e2e/**"
       - ".github/workflows/e2e.yml"
+  # No path filter on pull requests: the `changes` job decides, so that `E2E result` always reports.
   pull_request:
-    paths:
-      - "app/**"
-      - "client-win/**"
-      - "host/**"
-      - "relay-rs/**"
-      - "crates/**"
-      - "e2e/**"
-      - ".github/workflows/e2e.yml"
   workflow_dispatch:
 
 permissions:
@@ -39,8 +32,31 @@ env:
   RUST_TOOLCHAIN: "1.97.1"
 
 jobs:
+  # Which parts a change needs (tools/ci-changes.mjs, the same logic as Checks). Pushes to master are filtered by the
+  # trigger above; manual runs run everything.
+  changes:
+    name: Does the change need the end-to-end tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      needed: ${{ steps.filter.outputs.winE2e }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+      - id: filter
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.base_ref || '' }}
+        run: node tools/ci-changes.mjs "$BASE"
+
   plan:
     name: Find an earlier build of these sources
+    needs: changes
+    if: needs.changes.outputs.needed == 'true'
     # The relay, host and app are built once per state of their sources: the artifacts carry the hash of the
     # sources in their name, and a run that finds them skips the build (a change under e2e/ alone costs no build).
     runs-on: ubuntu-latest
@@ -210,9 +226,9 @@ jobs:
 
   run:
     name: Run the end-to-end tests
-    needs: [plan, relay, host, app]
+    needs: [changes, plan, relay, host, app]
     # The build jobs are skipped when an earlier build of the same sources is reused.
-    if: ${{ !cancelled() && (needs.relay.result == 'success' || needs.relay.result == 'skipped') && (needs.host.result == 'success' || needs.host.result == 'skipped') && (needs.app.result == 'success' || needs.app.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.changes.outputs.needed == 'true' && needs.plan.result == 'success' && (needs.relay.result == 'success' || needs.relay.result == 'skipped') && (needs.host.result == 'success' || needs.host.result == 'skipped') && (needs.app.result == 'success' || needs.app.result == 'skipped') }}
     runs-on: windows-latest
     timeout-minutes: 30
     # One runner per suite: the suites run in parallel and each starts from a clean machine.
@@ -257,3 +273,50 @@ jobs:
           path: e2e-out
           if-no-files-found: warn
           retention-days: 7
+
+  # The one check to require: it always runs and always reports. Green when both suites passed or the change needs
+  # none; red on a failed or cancelled suite, a failed or skipped change detection, or a build or suite that was
+  # skipped without a reason. (A matrix job that is skipped as a whole reports no per-suite names, so the two suite
+  # names cannot be required themselves.)
+  result:
+    name: E2E result
+    needs: [changes, plan, relay, host, app, run]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Decide
+        shell: bash
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          NEEDED: ${{ needs.changes.outputs.needed }}
+          PLAN: ${{ needs.plan.result }}
+          RELAY: ${{ needs.relay.result }}
+          HOST: ${{ needs.host.result }}
+          APP: ${{ needs.app.result }}
+          RUN: ${{ needs.run.result }}
+          FOUND_RELAY: ${{ needs.plan.outputs.relay }}
+          FOUND_HOST: ${{ needs.plan.outputs.host }}
+          FOUND_APP: ${{ needs.plan.outputs.app }}
+        run: |
+          fail() { echo "::error::E2E result: $1"; exit 1; }
+          [ "$CHANGES" = success ] || fail "the change detection did not succeed ($CHANGES)"
+          if [ "$NEEDED" = false ]; then
+            echo "The change needs no end-to-end tests."
+            exit 0
+          fi
+          [ "$NEEDED" = true ] || fail "the change detection gave no answer ('$NEEDED')"
+          [ "$PLAN" = success ] || fail "the search for an earlier build did not succeed ($PLAN)"
+          # A build is skipped only when the plan found an earlier build of the same sources.
+          check_build() { # name result found
+            case "$2" in
+              success) ;;
+              skipped) [ -n "$3" ] || fail "the $1 build was skipped, but no earlier build exists" ;;
+              *) fail "the $1 build ended $2" ;;
+            esac
+          }
+          check_build relay "$RELAY" "$FOUND_RELAY"
+          check_build host "$HOST" "$FOUND_HOST"
+          check_build app "$APP" "$FOUND_APP"
+          [ "$RUN" = success ] || fail "the end-to-end tests ended $RUN"
+          echo "Both suites passed."
