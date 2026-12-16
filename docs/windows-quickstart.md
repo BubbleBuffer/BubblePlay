@@ -15,7 +15,7 @@ Use infrastructure you trust: TLS protects each WebSocket connection, but the re
 
 ## Install with the installer
 
-When a release offers `BubblePlay-Setup-<version>.exe`, run it instead of the steps below: see [Installer and updates](installer-and-updates.md). The ZIP route stays supported.
+When a release offers `BubblePlay-Setup-<version>.exe`, run it instead of the steps below: see [Installer and updates](installer-and-updates.md). The installer installs for the current user with no administrator prompt; its "Admin mode" choice is the protected install the steps below describe. The ZIP route stays supported and is the protected install unless you pass `-PerUser` to `setup-tray.ps1`.
 
 ## Install the candidate ZIP
 

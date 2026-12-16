@@ -63,7 +63,50 @@ pub struct Gate {
     cooldown: Option<Cooldown>,
 }
 
+/// What outlives one `HostProtocol`: the PC's own relay connection can drop (a relay restart)
+/// and a new `HostProtocol` is made for the next one. It travels in the shared `HostEnds`, in
+/// memory only, and holds the resume token and the cool-down, nothing the relay can influence.
+#[derive(Debug, Default)]
+pub struct Carry {
+    resume: Option<Resume>,
+    cooldown: Option<Cooldown>,
+}
+
+fn lock(ui: &SharedDevicesUi) -> std::sync::MutexGuard<'_, HostEnds> {
+    ui.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 impl Gate {
+    /// The gate of a new connection to the relay: the carried token and cool-down, as far as
+    /// they still hold. The 60 seconds keep counting from the first cut, and the device must
+    /// still be paired, still set to ask and still have the same key.
+    pub(super) fn restored(ui: &SharedDevicesUi, trusted: &TrustedDevices) -> Self {
+        let now = Instant::now();
+        let carry = std::mem::take(&mut lock(ui).access_carry);
+        let resume = carry.resume.filter(|resume| {
+            resume
+                .dropped
+                .is_some_and(|at| now.saturating_duration_since(at) <= RESUME_WINDOW)
+                && trusted
+                    .get_matching(&resume.id, &resume.public)
+                    .is_some_and(|device| matches!(device.access, Access::Ask))
+        });
+        let cooldown = carry.cooldown.filter(|cool| now < cool.until);
+        Self {
+            resume,
+            cooldown,
+            ..Self::default()
+        }
+    }
+
+    /// Test helper: the resume token's clock ran `by` longer.
+    #[cfg(test)]
+    pub(super) fn age_resume(&mut self, by: Duration) {
+        if let Some(at) = self.resume.as_mut().and_then(|r| r.dropped.as_mut()) {
+            *at -= by;
+        }
+    }
+
     pub fn admitted(&self) -> bool {
         self.phase == Phase::Admitted
     }
@@ -355,5 +398,21 @@ impl HostProtocol {
                 self.terminate();
             }
         }
+    }
+}
+
+impl Drop for HostProtocol {
+    /// The connection to the relay ended. An unanswered request ends with it (the popup closes
+    /// and the device is asked again); the resume token and the cool-down go to the next one.
+    fn drop(&mut self) {
+        if let Phase::Waiting { id, .. } = &self.gate.phase {
+            self.show(DevicesEvent::AccessEnded { id: id.clone() });
+        }
+        self.access_reset(Instant::now());
+        let carry = Carry {
+            resume: self.gate.resume.take(),
+            cooldown: self.gate.cooldown.take(),
+        };
+        lock(&self.ui).access_carry = carry;
     }
 }

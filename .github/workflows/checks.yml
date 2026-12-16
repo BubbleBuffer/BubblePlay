@@ -303,8 +303,19 @@ jobs:
         env:
           BUBBLEPLAY_FOREGROUND_TESTS: "1"
         run: |
-          & $env:HUNG_FOREGROUND_TEST_EXE --nocapture
-          if ($LASTEXITCODE -ne 0) { throw 'hung_foreground_input failed' }
+          # The runner sometimes delivers no input at all to the test windows; the test then says INCONCLUSIVE and
+          # nothing was tested. Try again (up to 3 times), then report it as skipped. A real hang still fails.
+          $ErrorActionPreference = 'Continue'
+          $conclusive = $false
+          for ($try = 1; $try -le 3 -and -not $conclusive; $try++) {
+            $out = & $env:HUNG_FOREGROUND_TEST_EXE --nocapture 2>&1 | ForEach-Object { "$_" }
+            $code = $LASTEXITCODE
+            $out | Write-Host
+            if ($code -ne 0) { throw 'hung_foreground_input failed' }
+            $conclusive = -not (($out -join "`n") -match 'INCONCLUSIVE')
+            if (-not $conclusive) { Write-Host "::warning::hung_foreground_input was inconclusive on try $try (the runner delivered no interactive input)." }
+          }
+          if (-not $conclusive) { Write-Host '::warning::hung_foreground_input SKIPPED: the runner delivered no interactive input in 3 tries, so the hang repro did not run.' }
       - name: Admin agent e2e (basic-user token)
         if: ${{ !cancelled() }}
         # Creates a local user: runs on the hosted runner only.
@@ -314,7 +325,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $built = cargo test --locked --offline --manifest-path host/Cargo.toml --test admin_agent_e2e --no-run --message-format=json
+          $built = cargo test --locked --offline --manifest-path host/Cargo.toml --features admin-agent-dev --test admin_agent_e2e --no-run --message-format=json
           if ($LASTEXITCODE -ne 0) { throw 'building admin_agent_e2e failed' }
           $exe = ($built | ForEach-Object { try { $_ | ConvertFrom-Json } catch { } } |
             Where-Object { $_.executable -and $_.target.name -eq 'admin_agent_e2e' } | Select-Object -Last 1).executable
@@ -353,7 +364,7 @@ jobs:
           exit 0
       - name: Clippy (warnings are errors)
         if: ${{ !cancelled() }}
-        run: cargo clippy --locked --offline --manifest-path host/Cargo.toml --all-targets -- -D warnings
+        run: cargo clippy --locked --offline --manifest-path host/Cargo.toml --all-targets --features admin-agent-dev -- -D warnings
       - name: Clippy with the update test feature (warnings are errors)
         run: cargo clippy --locked --offline --manifest-path host/Cargo.toml --features update-test --bin bubbleplay_tray -- -D warnings
       - name: Rustfmt

@@ -19,7 +19,7 @@ abstract final class AppSizes {
   static const double flowPaneHeight = .86;
 
   /// The settings panel on a wider window.
-  static const double settingsWidth = 560, settingsHeight = 520;
+  static const double settingsWidth = 560, settingsMaxHeight = 900;
 
   /// The value column of a settings row (the device ID) on a wider window.
   static const double settingsValue = 240;

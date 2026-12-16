@@ -1,8 +1,10 @@
 ; BubblePlay one-file installer (Inno Setup 6). A thin shell around the tested setup scripts:
 ; the release ZIP rides inside as one payload, is unpacked to a temporary folder and
-; host\scripts\setup-tray.ps1 does the real work (one UAC prompt, ACLs, tasks, verification,
-; rollback). This file only asks the first-install questions, hands them over, and removes
-; BubblePlay on uninstall through the protected uninstall script.
+; host\scripts\setup-tray.ps1 does the real work. Default: an install for the current user, no administrator prompt.
+; "Admin mode" (checkbox, /ADMINMODE) is the protected install in Program Files (one UAC prompt, ACLs, tasks,
+; verification, rollback), /NOADMINMODE the per-user one; without either an installed layout is kept.
+; This file only asks the questions, hands them over, and removes BubblePlay on uninstall through the
+; uninstall script of the installed layout.
 ;
 ; Build: tools\build-installer.ps1 (passes AppVersion, PayloadZip, RelayCheck, OutputDir).
 #ifndef AppVersion
@@ -39,8 +41,8 @@ DisableReadyMemo=yes
 DisableFinishedPage=no
 CreateUninstallRegKey=no
 Uninstallable=yes
-; The setup script asks for administrator rights itself, once, so the wizard stays unelevated: the per-user
-; configuration, shortcuts and the tray belong to the signed-in user.
+; The setup script asks for administrator rights itself, once, and only for the Admin mode layout, so the wizard
+; stays unelevated: the per-user configuration, shortcuts and the tray belong to the signed-in user.
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -51,6 +53,9 @@ OutputBaseFilename=BubblePlay-Setup-{#AppVersion}
 Compression=none
 SolidCompression=no
 WizardStyle=modern
+; The product's own icon (branding/out) for the installer and uninstaller. There is no wizard picture in a format Inno takes, so none is shown
+; (the code below hides Inno's default box) rather than drawing a new one.
+SetupIconFile=..\..\branding\out\bubbleplay.ico
 SetupMutex=BubblePlaySetupMutex
 CloseApplications=no
 RestartApplications=no
@@ -71,6 +76,7 @@ function UnsetEnv(Name: String; Value: Cardinal): Boolean;
   external 'SetEnvironmentVariableW@kernel32.dll stdcall';
 
 var
+  ModePage: TInputOptionWizardPage;
   RelayPage: TWizardPage;
   RelayEdit: TNewEdit;
   TokenEdit: TPasswordEdit;
@@ -89,6 +95,12 @@ end;
 function HostConfigured: Boolean;
 begin
   Result := FileExists(ExpandConstant('{localappdata}\BubblePlay\host.json'));
+end;
+
+{ The protected layout is installed (Program Files), as opposed to the per-user one. }
+function MachineInstalled: Boolean;
+begin
+  Result := FileExists(ExpandConstant('{commonpf64}\BubblePlay\bubbleplay_tray.exe'));
 end;
 
 function SwitchPresent(Name: String): Boolean;
@@ -178,6 +190,13 @@ begin
   SkipBox.Caption := 'Skip: install the viewer only (no PC to reach from other devices)';
   SkipBox.Top := L2.Top + L2.Height + ScaleY(20);
   SkipBox.Width := RelayPage.SurfaceWidth;
+  { Created last: a page made after wpWelcome goes in right behind it, so the Admin mode choice is the first page. }
+  ModePage := CreateInputOptionPage(wpWelcome, 'Options', '', '', False, False);
+  ModePage.Add('Admin mode: control admin windows and prompts');
+  ModePage.Values[0] := MachineInstalled;
+  WizardForm.WizardSmallBitmapImage.Visible := False;
+  WizardForm.WizardBitmapImage.Visible := False;
+  WizardForm.WizardBitmapImage2.Visible := False;
 end;
 
 { The relay questions are for a first install on a PC without a relay configuration, and never for a silent run. }
@@ -238,6 +257,18 @@ begin
   ViewerOnly := False;
   Args := '-NoProfile -ExecutionPolicy Bypass -File "' + Payload + '\setup-tray.ps1" -SourceDir "' + Payload + '"' +
     ' -ExpectedManifestSha256 {#ManifestSha256} -StatusFile "' + Status + '" -UninstallCommand "' + ExpandConstant('{app}\unins000.exe') + '"';
+  { The layout: an installed one is kept unless the person chose otherwise; a first install is per-user. }
+  if SwitchPresent('ADMINMODE') then Args := Args + ' -AdminMode'
+  else if SwitchPresent('NOADMINMODE') then Args := Args + ' -PerUser'
+  else if WizardSilent then
+  begin
+    if not MachineInstalled then Args := Args + ' -PerUser';
+  end
+  else if ModePage.Values[0] then
+  begin
+    if not MachineInstalled then Args := Args + ' -AdminMode';
+  end
+  else Args := Args + ' -PerUser';
   if not HostConfigured then
   begin
     if WizardSilent then
@@ -285,6 +316,7 @@ var
 begin
   Result := True;
   Script := ExpandConstant('{commonpf64}\BubblePlay\uninstall-tray.ps1');
+  if not FileExists(Script) then Script := ExpandConstant('{localappdata}\Programs\BubblePlay\uninstall-tray.ps1');
   if UninstallSilent then
     RemoveData := SwitchPresent('REMOVEDATA')
   else

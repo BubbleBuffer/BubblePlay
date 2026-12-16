@@ -64,7 +64,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use bubbleplay_host::admin_agent::client::{probe, ProbeResult, AGENT_EXE};
 use bubbleplay_host::admin_agent::demand::{active_from_env, publish_failure_in, StartRetry};
 use bubbleplay_host::admin_agent::protocol::{
-    pipe_name, scoped_name, ENV_ALLOW_DEV_AGENT, ENV_PIPE, PROTOCOL_MAX, PROTOCOL_MIN,
+    pipe_name, scoped_name, ENV_PIPE, PROTOCOL_MAX, PROTOCOL_MIN,
 };
 use bubbleplay_host::secure_helper::client::{probe as probe_secure_helper, LinkError};
 use bubbleplay_host::secure_helper::protocol::{
@@ -191,10 +191,10 @@ fn supervisor_config(
             logs_dir(data).to_string_lossy().into_owned(),
         ),
     ];
-    if test_mode {
-        // Isolated test instance: its agent is an unelevated --dev build.
-        extra_env.push((ENV_ALLOW_DEV_AGENT.to_string(), "1".to_string()));
-    }
+    // Test builds only: the isolated test instance's agent is an unelevated --dev build.
+    extra_env.extend(bubbleplay_host::admin_agent::dev_agent::child_env(
+        test_mode,
+    ));
     Ok(SupervisorConfig {
         host_exe: host_exe_beside(&exe),
         host_config: data.join(platform::HOST_CONFIG_FILE),
@@ -227,8 +227,7 @@ impl TrayIcon {
     }
 
     fn load(size: (i32, i32), resource: u16) -> Result<Self> {
-        // SAFETY: module is our executable; PCWSTR(resource) is MAKEINTRESOURCEW(resource).
-        // Omitting LR_SHARED gives this object ownership of the loaded icon.
+        // SAFETY: module is our executable; PCWSTR(resource) is MAKEINTRESOURCEW(resource); no LR_SHARED: we own the icon.
         let handle = unsafe {
             let module = GetModuleHandleW(PCWSTR::null()).context("GetModuleHandleW")?;
             LoadImageW(
@@ -434,8 +433,7 @@ impl App {
             tracing::debug!(trigger, "test mode: secure helper task launch skipped");
             return;
         }
-        // Do not pre-probe or gate on the previous helper status: each new
-        // viewer must attempt the installed task even after a prior failure.
+        // No pre-probe or gate on the previous helper status: each viewer attempts the installed task.
         let result = start_secure_helper_for_viewer(
             &mut self.secure_helper,
             self.agent_update_running,
@@ -707,10 +705,9 @@ impl App {
         let Some(ticket) = self.probe_gate.try_start(Instant::now(), force_probe) else {
             return;
         };
-        // The pipe probe can wait seconds on a stalled agent, so it runs off
-        // the UI thread. The status stays as last known until the result lands.
+        // The pipe probe can wait seconds on a stalled agent: off the UI thread; the status stays as it was meanwhile.
         let pipe = self.agent_pipe.clone();
-        let test_mode = self.test_mode;
+        let test_mode = bubbleplay_host::admin_agent::dev_agent::probe_allowed(self.test_mode);
         let tx = self.probe_tx.clone();
         let spawned = std::thread::Builder::new()
             .name("agent-probe".into())
@@ -931,10 +928,11 @@ impl App {
             tracing::warn!("admin mode helper path unavailable");
             return;
         };
-        // The elevated command must always use the protected installed image.
+        // The elevated command must always use the protected installed image; a per-user install gets one from setup.
         if turn_on {
             if let Err(error) = bubbleplay_host::secure_helper::trust::protected_image(&helper) {
-                tracing::warn!(%error, "admin mode helper unavailable");
+                tracing::info!(%error, "no protected install, Admin mode comes with the setup");
+                self.updater.begin_admin_on(self.session_active());
                 return;
             }
         }
@@ -1229,6 +1227,9 @@ impl App {
         self.watch_update();
         let session_active = self.session_active();
         self.updater.tick(session_active);
+        if self.updater.take_admin_request() == Some(!self.admin_on) {
+            self.change_admin_mode();
+        }
         self.gate_agent();
         self.check_agent(false);
         self.check_secure_helper(false);
@@ -1727,8 +1728,7 @@ fn run_tray() -> Result<i32> {
     };
     // Publish the quit endpoint before icon, logging or child initialization.
     let quit_event = create_manual_event(&scoped(TRAY_QUIT_EVENT))?;
-    // SAFETY: opt this tray process into system DPI before creating any windows,
-    // so small-icon metrics select the matching embedded frame (16/20/24/32/40/48 px).
+    // SAFETY: opt into system DPI before any window, so small-icon metrics pick the matching embedded frame.
     let _ = unsafe { SetProcessDPIAware() };
     let icon = TrayIcon::load(TrayIcon::small_size(), TrayIcon::themed_resource())?;
     let data = data_dir();
@@ -1736,8 +1736,7 @@ fn run_tray() -> Result<i32> {
     let logs = logs_dir(&data);
     let _log_guard = init_tracing(&logs);
     tracing::info!(pid = std::process::id(), data = %data.display(), "tray starting");
-    // Signaled to ask the admin agent to exit; the agent also exits when
-    // this tray's mutex disappears.
+    // Signaled to ask the admin agent to exit; it also exits when this tray's mutex disappears.
     let stop_event = create_manual_event(&scoped(AGENT_STOP_EVENT))?;
     let _ = std::fs::remove_file(data.join(STALE_HEARTBEAT_FILE));
 

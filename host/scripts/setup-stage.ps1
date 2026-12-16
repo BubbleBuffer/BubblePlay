@@ -70,7 +70,7 @@ function New-StagedPackage([hashtable]$Sources, [string]$ScriptsDir, [string]$Ex
     Set-Acl -LiteralPath $stage -AclObject $acl
     $files = @{}
     foreach ($relative in $Sources.Keys) { $files[$relative] = $Sources[$relative] }
-    foreach ($name in 'setup-tray.ps1', 'setup-package.ps1', 'setup-user.ps1', 'setup-stage.ps1', 'setup-relay.ps1') {
+    foreach ($name in 'setup-tray.ps1', 'setup-package.ps1', 'setup-user.ps1', 'setup-peruser.ps1', 'setup-stage.ps1', 'setup-relay.ps1') {
         if (-not $files.ContainsKey($name)) { $files[$name] = Join-Path $ScriptsDir $name }
     }
     $copied = @{}
@@ -182,27 +182,9 @@ function Start-ElevatedStagedSetup([string]$Stage, [string]$ManifestSha256, [str
     $bootstrap = Get-ElevationBootstrap $Stage $ManifestSha256 $noteName $SetupArguments
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($bootstrap))
     $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded)
-    try { $child = Start-Process -FilePath $PowerShellExe -ArgumentList $arguments -Verb RunAs -Wait -PassThru -WindowStyle Hidden }
-    catch { throw "The administrator prompt was declined or failed: $($_.Exception.Message)" }
+    $child = Start-ElevatedPowerShell $arguments 'install or update the protected part'
     $notePath = Join-Path (Get-StageRoot) ($noteName + '.txt')
     $reason = $null
     if (Test-Path -LiteralPath $notePath -PathType Leaf) { $reason = (Get-Content -LiteralPath $notePath -Raw).Trim() }
     return @{ ExitCode = $child.ExitCode; Reason = $reason }
-}
-
-# CI only (never on a real PC: Test-CiElevatedParent needs the hosted runner and the workflow's switch): the
-# installer test changes one staged file between the copy and the prompt, to prove the check refuses it. A script is
-# swapped for one whose first action is to write a marker file (so the test can tell "refused" from "ran elevated");
-# any other file gets a changed tail.
-function Invoke-CiStageTamper([string]$Stage) {
-    $spec = $env:BUBBLEPLAY_SETUP_CI_TAMPER
-    if (-not $spec -or -not (Test-CiElevatedParent)) { return }
-    foreach ($relative in $spec.Split(';')) {
-        $path = Join-Path $Stage $relative
-        if ($relative -like '*.ps1') {
-            $marker = Join-Path $env:ProgramData 'BubblePlay-ci-tamper-marker.txt'
-            Set-Content -LiteralPath $path -Value "Set-Content -LiteralPath '$marker' -Value 'a swapped script ran'`nexit 0"
-        }
-        else { Add-Content -LiteralPath $path -Value "`n# changed after staging" }
-    }
 }

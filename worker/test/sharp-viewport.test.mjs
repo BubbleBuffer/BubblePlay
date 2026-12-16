@@ -49,3 +49,13 @@ test("active overscan suppresses jitter but recenters near its safe edge", () =>
   assert.equal(cropNeedsUpdate(active, centered, 1920, 1080), false);
   assert.equal(cropNeedsUpdate(active, edge, 1920, 1080), true);
 });
+
+test("a crop ending a pixel or two short of the desktop edge counts as touching it, one short in the middle does not", () => {
+  const crop = (x, y, width, height, visible) => ({ enabled: true, x, y, width, height, visible });
+  const atEdge = { x: 1440, y: 270, width: 480, height: 270 };
+  assert.equal(cropNeedsUpdate(crop(1342, 220, 576, 368), crop(1344, 220, 576, 368, atEdge), 1920, 1080), false);
+  const atBottom = { x: 500, y: 810, width: 480, height: 270 };
+  assert.equal(cropNeedsUpdate(crop(450, 712, 576, 366), crop(450, 712, 576, 368, atBottom), 1920, 1080), false);
+  const nearMiddleEdge = { x: 960, y: 270, width: 480, height: 270 };
+  assert.equal(cropNeedsUpdate(crop(900, 220, 538, 368), crop(900, 220, 538, 368, nearMiddleEdge), 1920, 1080), true);
+});

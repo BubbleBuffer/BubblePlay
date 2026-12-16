@@ -9,16 +9,14 @@
     Links at every depth are refused. -WhatIf changes nothing.
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
-param([string]$InstallDir, [switch]$RemoveData, [switch]$MachinePhase)
+param([string]$InstallDir, [switch]$RemoveData, [switch]$MachinePhase, [switch]$RefuseIfSessionActive)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if (-not [Environment]::Is64BitProcess) { throw 'Use 64-bit PowerShell for the Windows x64 BubblePlay package.' }
 $SystemDirectory = [Environment]::GetFolderPath('System')
 $SystemModuleRoot = [IO.Path]::Combine($PSHOME, 'Modules')
 $WindowsModuleRoot = [IO.Path]::Combine($SystemDirectory, 'WindowsPowerShell\v1.0\Modules')
-# CI only (a hosted runner has no unelevated session): see Test-CiElevatedParent in setup-package.ps1. Never true for the machine phase.
-$CiElevatedParent = (-not $MachinePhase) -and ($env:GITHUB_ACTIONS -eq 'true') -and ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') -and ($env:BUBBLEPLAY_SETUP_CI_ELEVATED_PARENT -eq '1')
-$IsElevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -and -not $CiElevatedParent
+$IsElevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if ($IsElevated -or $MachinePhase) {
     $env:PSModulePath = $SystemModuleRoot + ';' + $WindowsModuleRoot
     $PSModuleAutoLoadingPreference = 'None'
@@ -44,7 +42,7 @@ if (-not $MachinePhase -and -not $IsElevated) {
 }
 $PowerShellExe = Join-Path $SystemDirectory 'WindowsPowerShell\v1.0\powershell.exe'
 $IsWhatIf = [bool]$WhatIfPreference
-$IsElevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -and -not $CiElevatedParent
+$IsElevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $TrustedSids = @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
 $WriteRights = [int64]([Security.AccessControl.FileSystemRights]::WriteData -bor [Security.AccessControl.FileSystemRights]::AppendData -bor
     [Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor [Security.AccessControl.FileSystemRights]::WriteAttributes -bor
@@ -137,6 +135,15 @@ function Assert-ProtectedUninstaller {
         if ($findings.Count) { throw "Unsafe protected uninstaller: $($findings -join '; ')" }
     }
 }
+# Same rule as setup's Test-SessionActive: a running session holds one of these mutexes; an unreadable one counts.
+function Test-SessionActive {
+    foreach ($name in 'Local\BubblePlay.App.ViewerSession', 'Local\BubblePlay.Tray.HostSession') {
+        $mutex = $null
+        try { if ([Threading.Mutex]::TryOpenExisting($name, [ref]$mutex)) { $mutex.Dispose(); return $true } }
+        catch [UnauthorizedAccessException] { return $true }
+    }
+    return $false
+}
 function Stop-InstallProcesses([string]$Root) {
     Get-Process bubbleplay_tray, bubbleplay-host, bubbleplay_app, bubbleplay_admin_agent, bubbleplay_secure_helper -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -and $_.Path.StartsWith($Root.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) } |
@@ -177,6 +184,9 @@ function Invoke-MachineSteps {
 if ($MachinePhase) {
     if (-not $IsElevated -and -not $IsWhatIf) { throw '-MachinePhase must run elevated.' }
     if ([IO.Path]::GetFullPath($PSCommandPath) -ine (Join-Path $MachineDir 'uninstall-tray.ps1')) { throw 'Machine uninstall must execute the protected Program Files script.' }
+    # Switching to the per-user layout passes -RefuseIfSessionActive: the prompt can stay open for minutes, so the
+    # session is asked again here, before any task, policy or file is removed (exit code 12). A plain uninstall goes on.
+    if ($RefuseIfSessionActive -and -not $IsWhatIf -and (Test-SessionActive)) { exit 12 }
     Invoke-MachineSteps
     return
 }
@@ -198,6 +208,12 @@ if ($machineWork -and $PSCmdlet.ShouldProcess($MachineDir, 'Elevate protected un
     Assert-ProtectedUninstaller
     $protected = Join-Path $MachineDir 'uninstall-tray.ps1'
     $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$protected`"", '-MachinePhase')
+    try {  # the same log line as setup's shared request (setup-package.ps1); this script runs on its own
+        $logDir = Join-Path $env:LOCALAPPDATA 'BubblePlay\logs'
+        [void](New-Item -ItemType Directory -Path $logDir -Force)
+        Add-Content -LiteralPath (Join-Path $logDir 'setup.log') -Value ('{0:yyyy-MM-dd HH:mm:ss}  Requesting administrator rights: remove the protected part' -f (Get-Date))
+    }
+    catch { Write-Verbose "could not write the setup log: $($_.Exception.Message)" }
     $child = Start-Process -FilePath $PowerShellExe -ArgumentList $arguments -Verb RunAs -Wait -PassThru -WindowStyle Hidden
     if ($child.ExitCode -ne 0) { throw "Machine uninstall failed with exit code $($child.ExitCode). User configuration was retained." }
 }

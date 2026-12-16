@@ -245,6 +245,14 @@ fn only_strictly_newer_versions_are_updates() -> Check {
             "{offered} must be refused"
         );
     }
+    // The same version only passes the check Admin mode uses; an older one never does.
+    let same = open_good("0.1.0-alpha.2")?;
+    assert_eq!(check_not_older(&running, &same), Ok(()));
+    assert_eq!(
+        check_not_older(&running, &open_good("0.1.0-alpha.3")?),
+        Ok(())
+    );
+    assert!(check_not_older(&running, &open_good("0.1.0-alpha.1")?).is_err());
     // Release ordering: pre-release before release, numeric parts numerically, numbers before text.
     let order = [
         "0.1.0-1",

@@ -341,10 +341,16 @@ mod imp {
         }
         let hooks = file_drop::DropHooks {
             over: Box::new(|drag, x, y| with(|s| s.drag_over(drag, x, y)).unwrap_or(false)),
-            leave: Box::new(|| {
-                with(|s| s.drag_end());
+            leave: Box::new(|end| {
+                with(|s| s.drag_end(end));
             }),
-            dropped: Box::new(|paths, x, y| with(|s| s.drop_files(paths, x, y)).unwrap_or(false)),
+            dropped: Box::new(|paths, x, y| {
+                with(|s| {
+                    applog::info("stream::files", "Drop point", s.drop_report(x, y));
+                    s.drop_files(paths, x, y)
+                })
+                .unwrap_or(false)
+            }),
         };
         match file_drop::FileDropTarget::register(hwnd_of(child), hooks) {
             Ok(target) => *lock(&DROP_TARGET) = Some(Dropping(target)),

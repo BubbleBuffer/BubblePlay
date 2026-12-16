@@ -147,6 +147,8 @@ impl fmt::Debug for DevicesEvent {
 pub struct HostEnds {
     pub events: Sender<DevicesEvent>,
     pub commands: Receiver<DevicesCommand>,
+    /// Kept for the next `HostProtocol` when the relay connection drops (in memory only).
+    pub access_carry: crate::dk_host::AccessCarry,
 }
 
 /// UI end of the channels: receives events, sends commands. Clone `commands`
@@ -163,6 +165,7 @@ pub fn channel() -> (HostEnds, UiEnds) {
         HostEnds {
             events: event_tx,
             commands: command_rx,
+            access_carry: Default::default(),
         },
         UiEnds {
             events: event_rx,

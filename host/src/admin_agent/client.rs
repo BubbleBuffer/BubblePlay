@@ -20,9 +20,8 @@ use windows::Win32::System::Pipes::{GetNamedPipeServerProcessId, WaitNamedPipeW}
 use crate::deadline_pipe::BoundedPipe;
 
 use super::protocol::{
-    read_frame, write_client, AgentMessage, ClientMessage, Record, RefuseCode, Role,
-    ENV_ALLOW_DEV_AGENT, ENV_PIPE, HEADER_LEN, MAGIC, MAX_PAYLOAD, MAX_RECORDS_PER_FRAME,
-    PROTOCOL_MAX, PROTOCOL_MIN,
+    read_frame, write_client, AgentMessage, ClientMessage, Record, RefuseCode, Role, ENV_PIPE,
+    HEADER_LEN, MAGIC, MAX_PAYLOAD, MAX_RECORDS_PER_FRAME, PROTOCOL_MAX, PROTOCOL_MIN,
 };
 use super::trust;
 
@@ -382,8 +381,7 @@ impl AdminAgentLink {
     /// Configured by the tray through `BUBBLEPLAY_ADMIN_AGENT_PIPE`.
     pub fn from_env() -> Option<Self> {
         let pipe = std::env::var(ENV_PIPE).ok().filter(|p| !p.is_empty())?;
-        let allow_dev = std::env::var_os(ENV_ALLOW_DEV_AGENT).is_some_and(|v| v == "1");
-        Some(Self::new(pipe, allow_dev))
+        Some(Self::new(pipe, super::dev_agent::requested()))
     }
 
     pub fn state(&self) -> &LinkState {

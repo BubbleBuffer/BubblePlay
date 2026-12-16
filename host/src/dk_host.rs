@@ -19,7 +19,7 @@ mod access;
 #[cfg(test)]
 mod access_tests;
 mod uploads;
-pub use access::CAP_APPROVAL;
+pub use access::{Carry as AccessCarry, CAP_APPROVAL};
 
 pub type SharedDevicesUi = Arc<Mutex<HostEnds>>;
 
@@ -187,6 +187,7 @@ impl HostProtocol {
             session,
             pc_id,
             origin: origin.to_owned(),
+            gate: access::Gate::restored(&ui, &trusted),
             trusted,
             ui,
             pairing: None,
@@ -206,7 +207,6 @@ impl HostProtocol {
             park_cause: "none",
             upload,
             viewer_caps: Vec::new(),
-            gate: access::Gate::default(),
         })
     }
 

@@ -46,7 +46,7 @@ if (["full", "lint"].includes(profile)) run(process.execPath, ["tools/lint/gates
 if (["full", "host"].includes(profile)) {
   const env = { ...process.env, NVIDIA_VIDEO_CODEC_SDK_PATH:
     process.env.NVIDIA_VIDEO_CODEC_SDK_PATH || join(root, "host/sdk-stub/") };
-  run("cargo", ["test", "--locked", "--offline", "--manifest-path", "host/Cargo.toml", "--all-targets"], { env });
+  run("cargo", ["test", "--locked", "--offline", "--manifest-path", "host/Cargo.toml", "--all-targets", "--features", "admin-agent-dev"], { env });
   run("cargo", ["check", "--locked", "--offline", "--manifest-path", "host/Cargo.toml", "--all-targets"], { env });
 }
 if (profile === "full") {

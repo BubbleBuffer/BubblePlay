@@ -11,8 +11,9 @@ use std::process::Command;
 use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
 
 use bp_update::{
-    check_newer, check_url, installer_url, next_hop, open_envelope, verify_installer, Hop,
-    Manifest, Refusal, TrustedKey, Version, MANIFEST_URL, MAX_ENVELOPE_BYTES, MAX_HOPS,
+    check_newer, check_not_older, check_url, installer_url, next_hop, open_envelope,
+    verify_installer, Hop, Manifest, Refusal, TrustedKey, Version, MANIFEST_URL,
+    MAX_ENVELOPE_BYTES, MAX_HOPS,
 };
 
 #[cfg(feature = "update-test")]
@@ -57,18 +58,28 @@ pub(super) fn open_verified(dir: &Path, manifest: &Manifest) -> Result<(PathBuf,
     Ok((path, file))
 }
 
+/// Newer is an update; `same_ok` (Admin mode from a per-user install) also takes the running version.
+fn check(running: &Version, manifest: &Manifest, same_ok: bool) -> Result<(), Refusal> {
+    if same_ok {
+        check_not_older(running, manifest)
+    } else {
+        check_newer(running, manifest)
+    }
+}
+
 /// The downloaded update, if its manifest still verifies, is newer than `running`, and its installer matches the
 /// manifest by size and hash. Anything else deletes the download: a bad file is not kept to be offered later.
 pub(super) fn load_ready(
     dir: &Path,
     running: &Version,
     keys: &[TrustedKey],
+    same_ok: bool,
 ) -> Result<(Manifest, PathBuf, File), String> {
     let result = fs::read(dir.join("manifest.json"))
         .map_err(|_| "no update has been downloaded".to_owned())
         .and_then(|bytes| open_envelope(&bytes, keys).map_err(|e| e.to_string()))
         .and_then(|manifest| {
-            check_newer(running, &manifest).map_err(|e| e.to_string())?;
+            check(running, &manifest, same_ok).map_err(|e| e.to_string())?;
             let (path, file) = open_verified(dir, &manifest)?;
             Ok((manifest, path, file))
         });
@@ -83,6 +94,7 @@ pub(super) fn check_and_download(
     dir: &Path,
     running: &Version,
     keys: &[TrustedKey],
+    same_ok: bool,
 ) -> Result<Outcome, String> {
     fs::create_dir_all(dir).map_err(|e| format!("the update folder cannot be created: {e}"))?;
     let envelope_path = dir.join("manifest.next");
@@ -97,7 +109,7 @@ pub(super) fn check_and_download(
         Ok(manifest) => manifest,
         Err(refusal) => return Err(refusal.to_string()),
     };
-    match check_newer(running, &manifest) {
+    match check(running, &manifest, same_ok) {
         Ok(()) => {}
         Err(Refusal::NotNewer { .. }) => {
             remove_downloads(dir, None);
@@ -281,7 +293,7 @@ mod tests {
         download(&dir, &other);
         let running = Version::parse("0.1.0").expect("version");
         let keys = [trusted_key("t", 7)];
-        assert!(load_ready(&dir, &running, &keys).is_err());
+        assert!(load_ready(&dir, &running, &keys, false).is_err());
         assert!(!dir.join("BubblePlay-Setup-9.0.0.exe").exists());
         assert!(!dir.join("manifest.json").exists());
         fs::remove_dir_all(dir).ok();
@@ -292,7 +304,8 @@ mod tests {
         let dir = folder("held");
         download(&dir, INSTALLER);
         let running = Version::parse("0.1.0").expect("version");
-        let (_, path, held) = load_ready(&dir, &running, &[trusted_key("t", 7)]).expect("ready");
+        let (_, path, held) =
+            load_ready(&dir, &running, &[trusted_key("t", 7)], false).expect("ready");
         assert!(OpenOptions::new().write(true).open(&path).is_err());
         assert!(fs::remove_file(&path).is_err());
         assert!(fs::rename(&path, dir.join("moved.exe")).is_err());

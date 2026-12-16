@@ -523,8 +523,6 @@ pub const AGENT_STOP_EVENT: &str = r"Local\BubblePlayTray.AgentStop";
 pub const TRAY_MUTEX: &str = r"Local\BubblePlayTray.SingleInstance";
 /// Environment variables the tray hands to the host.
 pub const ENV_PIPE: &str = "BUBBLEPLAY_ADMIN_AGENT_PIPE";
-/// Test mode only: accept an agent that is not running from Program Files.
-pub const ENV_ALLOW_DEV_AGENT: &str = "BUBBLEPLAY_ADMIN_AGENT_ALLOW_DEV";
 
 #[cfg(test)]
 mod tests {
