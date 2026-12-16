@@ -88,7 +88,13 @@ function Invoke-Suite-e2ee {
     Assert-True ((Get-TapStatus).storeReady) 'the tap holds records of an earlier session'
     Invoke-RefusalCase 'stale' @('e2ee-open')
   }
-  Invoke-Test '(e2) the open record of an earlier socket of the same session reused: e2ee-salt' { Invoke-RefusalCase 'salt' @('e2ee-open', 'e2ee-salt') }
+  Invoke-Test '(e2) the open record of the first socket reused on the next one, after a refusal: e2ee-open twice (every attempt has its own handshake keys, so e2ee-salt is not reachable on the wire)' {
+    $two = @(Get-ViewerLogLines 'media refused e2ee-open (2 of 3)').Count
+    $salt = @(Get-ViewerLogLines 'media refused e2ee-salt').Count
+    Invoke-RefusalCase 'salt' @('e2ee-open')
+    $null = Wait-Until { @(Get-ViewerLogLines 'media refused e2ee-open (2 of 3)').Count -gt $two } 30 "the app logs 'media refused e2ee-open (2 of 3)' for the reused open record"
+    Write-Info ('e2ee-salt lines meanwhile: ' + (@(Get-ViewerLogLines 'media refused e2ee-salt').Count - $salt))
+  }
 
   Invoke-Test 'a third refusal ends the session with one plain error' {
     Restart-Viewer
