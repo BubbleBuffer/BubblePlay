@@ -167,6 +167,9 @@ class _StreamVideoState extends State<StreamVideo> {
     return w > 0 && h > 0 ? w / h : null;
   }
 
+  /// The size of a laid-out box (the one of the last layout while building), or null.
+  static Size? _sizeOf(RenderObject? box) => box is RenderBox && box.hasSize ? box.size : null;
+
   void _queueReport() {
     if (_frameQueued) return;
     _frameQueued = true;
@@ -340,8 +343,18 @@ class _StreamVideoState extends State<StreamVideo> {
           builder: (context, child) {
             // The rectangle the platform maps the pointer through moves with the picture.
             _queueReport();
+            final area = _sizeOf(this.context.findRenderObject());
+            final picture = _sizeOf(_box.currentContext?.findRenderObject());
+            final crop = widget.crop;
+            // While the PC sends a crop, only what the crop covers can be drawn (see VideoZoom.shown).
+            final drawn = area == null || picture == null || crop == null
+                ? null
+                : zoom.shown(area, picture, Rect.fromLTWH(crop.x, crop.y, crop.w, crop.h));
             return Transform(
-              transform: zoom.matrix,
+              transform: drawn == null
+                  ? zoom.matrix
+                  : (Matrix4.translationValues(drawn.offset.dx, drawn.offset.dy, 0)
+                    ..scaleByDouble(drawn.zoom, drawn.zoom, 1, 1)),
               alignment: Alignment.topLeft,
               child: child,
             );

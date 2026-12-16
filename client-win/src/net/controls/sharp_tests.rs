@@ -88,16 +88,27 @@ fn a_frame_is_placed_by_its_generation_and_input_keeps_the_desktop_size() {
     // Frames of the crop's generation sit in the desktop at the crop; older ones are the whole
     // desktop. Input maps the pointer over the desktop either way.
     controls.sharp_frame(7);
-    let crop = controls.sharp_view().expect("the crop is shown");
+    let crop = controls.sharp_view(None).expect("the crop is shown");
     let near = |a: f32, b: f64| (f64::from(a) - b).abs() < 1e-6;
     assert!(near(crop.x, 0.2) && near(crop.y, 208.0 / 1080.0) && near(crop.w, 0.6) && near(crop.h, 656.0 / 1080.0));
     assert_eq!((crop.desktop_w, crop.desktop_h), (1920, 1080));
     controls.dimensions(&input, 7, 1152, 656);
     assert_eq!((input.snapshot().width, input.snapshot().height), (1920, 1080));
     controls.sharp_frame(6);
-    assert!(controls.sharp_view().is_none());
+    assert!(controls.sharp_view(None).is_none());
     controls.dimensions(&input, 6, 1920, 1080);
     assert_eq!((input.snapshot().width, input.snapshot().height), (1920, 1080));
+}
+
+#[test]
+fn the_crop_laid_over_the_picture_is_the_one_of_the_frame_on_screen_not_the_last_one_received() {
+    let controls = SessionControls::new();
+    controls.sharp_media_view(&media_view(1, "active", 7));
+    // Generation 7 is accepted, but the picture still shown is generation 6: no crop over it.
+    controls.sharp_frame(7);
+    assert!(controls.sharp_view(Some(6)).is_none());
+    let crop = controls.sharp_view(Some(7)).expect("the crop of the frame on screen");
+    assert!((crop.x - 0.2).abs() < 1e-6 && (crop.w - 0.6).abs() < 1e-6);
 }
 
 #[test]

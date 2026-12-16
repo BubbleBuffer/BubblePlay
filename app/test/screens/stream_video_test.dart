@@ -179,17 +179,17 @@ void main() {
       contractState('session', (state) {
         final session = (state['session'] as Map).cast<String, Object?>();
         (session['stats'] as Map)['resolution'] = '800x450';
-        session['crop'] = {'desktop_h': 900, 'desktop_w': 1600, 'h': 0.5, 'w': 0.5, 'x': 0.25, 'y': 0.25};
+        session['crop'] = {'desktop_h': 900, 'desktop_w': 1600, 'h': 0.8, 'w': 0.6, 'x': 0.2, 'y': 0.1};
       }),
       stream: stream,
     );
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump();
-    // The desktop is 1000x562.5 in the 1000x720 window; the crop is its middle quarter.
+    // The desktop is 1000x562.5 in the 1000x720 window; the crop is its middle 60% by 80%.
     final shown = tester.getRect(find.byType(Texture));
-    expect(shown.left, closeTo(250, 0.5));
-    expect(shown.top, closeTo(78.75 + 140.625, 0.5));
-    expect(shown.size, within(distance: 0.5, from: const Size(500, 281.25)));
+    expect(shown.left, closeTo(200, 0.5));
+    expect(shown.top, closeTo(78.75 + 56.25, 0.5));
+    expect(shown.size, within(distance: 0.5, from: const Size(600, 450)));
 
     final wheel = TestPointer(1, PointerDeviceKind.mouse);
     await tester.sendEventToBinding(wheel.hover(const Offset(500, 360)));

@@ -33,7 +33,7 @@ pub struct SessionHandles {
 ///
 /// The viewed PC is updated in place: only `last_mode` changes, and the other
 /// PCs are kept. A PC missing from `state` is appended.
-pub fn overlay_controls(state: &mut AppState, handles: &SessionHandles) {
+pub fn overlay_controls(state: &mut AppState, handles: &SessionHandles, presented: Option<u32>) {
     let controls = handles.controls.snapshot();
     match state.pcs.iter_mut().find(|pc| pc.id == handles.pc_id) {
         Some(pc) => {
@@ -70,7 +70,8 @@ pub fn overlay_controls(state: &mut AppState, handles: &SessionHandles) {
             .unwrap_or(0);
         session.notice = controls.notice;
         session.secure = controls.secure;
-        session.crop = handles.controls.sharp_view();
+        // The crop of the frame on screen when that is known, else of the last frame received.
+        session.crop = handles.controls.sharp_view(presented);
         session.monitor_pending = controls.pending.is_some();
         session.monitor_error = controls.error.as_ref().map(|error| error.reason.clone());
         // Sound is the viewer's own mute, as in the browser.

@@ -65,6 +65,8 @@ pub struct StreamParams {
     pub on_frame: Arc<dyn Fn() + Send + Sync>,
     /// Runs on an internal thread whenever the session state may have changed.
     pub on_change: Arc<dyn Fn() + Send + Sync>,
+    /// Runs when the frame on screen is of another generation (its crop changes), not delayed; None: `on_change`.
+    pub on_view: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Log and feedback upload over the ctl channel; `Some` makes the session advertise
     /// `client-logs-v1`.
     pub log_hook: Option<net::CtlLogHook>,
@@ -196,6 +198,7 @@ impl StreamSession {
                 let transport = transport.clone();
                 let on_frame = params.on_frame.clone();
                 let on_change = on_change.clone();
+                let on_view = params.on_view.clone().unwrap_or_else(|| on_change.clone());
                 let audio_slot = audio_handle.clone();
                 move || {
                     let result = owner_thread(
@@ -208,6 +211,7 @@ impl StreamSession {
                         feedback_tx,
                         on_frame,
                         on_change,
+                        on_view,
                         &ready_tx,
                         &audio_tx,
                         &audio_slot,
@@ -345,7 +349,7 @@ impl StreamSession {
             session: Some(media_session(&self.stats, &self.input_link)),
             ..Default::default()
         };
-        control::overlay_controls(&mut state, &self.handles);
+        control::overlay_controls(&mut state, &self.handles, Some(self.presented_generation()));
         state.session.unwrap_or_default()
     }
 
@@ -426,6 +430,7 @@ fn owner_thread(
     feedback: mpsc::Sender<DecoderFeedback>,
     on_frame: Arc<dyn Fn() + Send + Sync>,
     on_change: Arc<dyn Fn() + Send + Sync>,
+    on_view: Arc<dyn Fn() + Send + Sync>,
     ready: &mpsc::Sender<Result<Ready>>,
     audio_out: &mpsc::Sender<crate::audio::AudioHandle>,
     _audio_slot: &Arc<Mutex<Option<crate::audio::AudioHandle>>>,
@@ -443,27 +448,16 @@ fn owner_thread(
     };
     let mut video = VideoRenderer::new(&device, media_stats.clone(), Some(wake.clone()))?;
     let metadata: Arc<Mutex<BTreeMap<i64, FrameMeta>>> = Arc::new(Mutex::new(BTreeMap::new()));
-    video.set_presented_callback(Arc::new({
-        let metadata = metadata.clone();
-        let feedback = feedback.clone();
+    let store = {
         let shared = shared.clone();
-        move |pts, _at| {
-            let meta = {
-                let mut entries = lock(&metadata);
-                let meta = entries.remove(&pts);
-                entries.retain(|key, _| *key > pts);
-                meta
-            };
-            if let Some(meta) = meta {
-                shared.generation.store(meta.generation, Ordering::Release);
-                let _ = feedback.send(DecoderFeedback::Presented {
-                    local_epoch: meta.local_epoch,
-                    generation: meta.generation,
-                    seq: meta.seq,
-                });
-            }
-        }
-    }));
+        move |generation| shared.generation.swap(generation, Ordering::AcqRel) != generation
+    };
+    video.set_presented_callback(super::presented::callback(
+        metadata.clone(),
+        feedback.clone(),
+        store,
+        on_view,
+    ));
     let sink = video.sink();
 
     // The decode worker.
