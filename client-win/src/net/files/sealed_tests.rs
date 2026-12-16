@@ -93,7 +93,7 @@ fn file_chunks_follow_the_contract_and_every_refusal_ends_the_transfer() {
     let plain: Vec<Vec<u8>> = bytes.chunks(FILE_CHUNK).map(<[u8]>::to_vec).collect();
     // (name, payloads delivered with their seq, transfer item, salt seen on a media socket,
     // the check that must refuse the last one; `None` = all open and the transfer finishes)
-    let cases: Vec<(&str, Vec<(u32, Vec<u8>)>, u32, bool, Option<&str>)> = vec![
+    let cases: Vec<Case> = vec![
         ("opens", vec![(0, good[0].clone()), (1, good[1].clone())], ITEM, false, None),
         ("tampered", vec![(0, good[0].clone()), (1, tampered[1].clone())], ITEM, false, Some("e2ee-open")),
         ("replayed", vec![(0, good[0].clone()), (0, good[0].clone())], ITEM, false, Some("e2ee-counter")),
@@ -135,6 +135,10 @@ fn file_chunks_follow_the_contract_and_every_refusal_ends_the_transfer() {
     let mut again = DownSeal::new(&sealed, OFFER, ITEM, size as u64).unwrap();
     assert_eq!(again.open(TID, 0, &good[0]).map_err(sealed_check), Err("e2ee-salt"));
 }
+
+/// (name, payloads delivered with their seq, transfer item, salt seen on a media socket, the
+/// check that must refuse the last one; `None` = all open and the transfer finishes)
+type Case<'a> = (&'a str, Vec<(u32, Vec<u8>)>, u32, bool, Option<&'a str>);
 
 fn sealed_check(error: bp_device_key::phase2::E2eError) -> &'static str {
     check(error)

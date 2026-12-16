@@ -95,7 +95,7 @@ impl UpSeal {
 /// How an upload's chunks go out, fixed when its OFFER is made.
 pub(super) enum Sealing {
     Plain,
-    Sealed(UpSeal),
+    Sealed(Box<UpSeal>),
     /// The sealer could not be made (the check is named): the transfer ends, nothing goes plain.
     Broken(&'static str),
 }
@@ -106,7 +106,7 @@ impl Sealing {
         match seal {
             None => Self::Plain,
             Some(seal) => match UpSeal::new(seal, batch, index, size) {
-                Ok(sealer) => Self::Sealed(sealer),
+                Ok(sealer) => Self::Sealed(Box::new(sealer)),
                 Err(error) => Self::Broken(check(error)),
             },
         }

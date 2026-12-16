@@ -269,7 +269,7 @@ impl Engine {
         let (chunk, done) = match &active.sealing {
             Sealing::Plain => (wire::MAX_CHUNK as u64, remaining == 0),
             Sealing::Sealed(up) => (FILE_CHUNK as u64, u64::from(active.seq) >= up.chunk_count()),
-            Sealing::Broken(code) => return Step::Abort(*code),
+            Sealing::Broken(code) => return Step::Abort(code),
         };
         // A sealed chunk is always sent whole, whatever bytes it holds.
         let needs = if matches!(active.sealing, Sealing::Plain) { remaining } else { u64::MAX };
