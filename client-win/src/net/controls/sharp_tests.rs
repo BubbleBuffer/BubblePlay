@@ -127,6 +127,23 @@ fn a_view_at_the_desktop_edge_is_inside_a_crop_the_host_ended_two_pixels_short()
 }
 
 #[test]
+fn a_host_that_cannot_crop_is_not_asked_again_until_the_stream_restarts() {
+    let base = Instant::now();
+    let mut state = state_with(view(2.0, 0.25, 0.25));
+    let asked = state.step_with(true, at(0, base), true, true, Some(DESKTOP)).request.unwrap();
+    let answer = json!({"type": "media-view", "state": "full", "revision": asked.revision, "generation": 1,
+        "reason": CROP_UNAVAILABLE, "desktopWidth": 1920, "desktopHeight": 1080,
+        "sourceX": 0, "sourceY": 0, "sourceWidth": 1920, "sourceHeight": 1080});
+    state.media_view(&answer, Some(DESKTOP));
+    assert!(state.pending.is_none());
+    assert_eq!(state.step_with(true, at(5_000, base), true, true, Some(DESKTOP)), SharpStep::default());
+    // A new stream may start scaled again: one request per reset.
+    state.reset();
+    state.view = Some(view(2.0, 0.25, 0.25));
+    assert!(state.step_with(true, at(10_000, base), true, true, Some(DESKTOP)).request.is_some());
+}
+
+#[test]
 fn zooming_sends_no_viewport_request_while_crops_are_off() {
     let base = Instant::now();
     let mut state = state_with(view(4.0, 0.3, 0.3));
