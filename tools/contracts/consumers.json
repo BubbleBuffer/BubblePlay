@@ -117,7 +117,6 @@
       ],
       "gaps": {
         "worker": "relay e2ee is built in steps (docs/architecture/relay-e2ee.md); the browser receiver follows the shared Rust code",
-        "android": "relay e2ee is built in steps (docs/architecture/relay-e2ee.md); Android follows the browser receiver",
         "client-win": "relay e2ee is built in steps (docs/architecture/relay-e2ee.md); the Windows app follows the shared Rust code",
         "host": "relay e2ee is built in steps (docs/architecture/relay-e2ee.md); the host follows the shared Rust code"
       }

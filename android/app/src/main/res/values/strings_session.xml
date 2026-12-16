@@ -10,4 +10,5 @@
     <string name="session_approval_timeout">Nobody at the PC answered in time.</string>
     <string name="session_auth_failed">The PC\'s device-key authentication failed. Pair again at the PC to reconnect.</string>
     <string name="session_relay_error">The relay refused the connection: %1$s</string>
+    <string name="session_e2ee_refused">The media from the relay failed its encryption checks</string>
 </resources>
