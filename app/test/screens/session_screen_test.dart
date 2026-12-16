@@ -279,7 +279,7 @@ void main() {
     });
 
     testWidgets('a large drop shows the web viewer card with Cancel, then Dismiss', (tester) async {
-      Object? drop(String phase, bool terminal, {int bytes = 1048576}) => contractState('session', (snapshot) {
+      Object? drop(String phase, bool terminal, {int bytes = 1048576, int saved = 0, String? error}) => contractState('session', (snapshot) {
             final session = snapshot['session']! as Map<String, Object?>;
             session['secure'] = null;
             session['notice'] = null;
@@ -291,7 +291,8 @@ void main() {
                 'count': 2,
                 'bytes': bytes,
                 'total': 12582912,
-                'error': null,
+                'saved': saved,
+                'error': error,
               };
           });
       final running = await pumpApp(tester, drop('Sending', false));
@@ -312,12 +313,46 @@ void main() {
       ]);
     });
 
+    testWidgets('a drop the PC app did not take says where the files were saved, not that the drop failed', (tester) async {
+      Object? drop(String phase, bool terminal, {int bytes = 12582912, int saved = 0, String? error}) => contractState('session', (snapshot) {
+            final session = snapshot['session']! as Map<String, Object?>;
+            session['secure'] = null;
+            session['notice'] = null;
+            (session['files']! as Map<String, Object?>)
+              ..['drag'] = null
+              ..['drop_progress'] = {
+                'phase': phase,
+                'terminal': terminal,
+                'count': 2,
+                'bytes': bytes,
+                'total': 12582912,
+                'saved': saved,
+                'error': error,
+              };
+          });
+      await pumpApp(tester, drop('Saving', false, bytes: 6291456));
+      expect(find.text('Saving on the PC\u2026 50%'), findsOneWidget);
+      expect(find.textContaining("Couldn't"), findsNothing);
+      await pumpApp(tester, drop('Saved', true, saved: 2));
+      expect(find.text(r'Saved in Downloads\BubblePlay'), findsOneWidget);
+      expect(find.text('The PC app did not take these files where you dropped them.'), findsOneWidget);
+      expect(find.textContaining("Couldn't"), findsNothing);
+      expect(find.textContaining('Try again'), findsNothing);
+      // Some saved, some not: the reason of the ones that were not.
+      await pumpApp(tester, drop('Failed', true, saved: 1, error: 'unreadable'));
+      expect(find.text('Saved 1 of 2 files'), findsOneWidget);
+      expect(find.text('The PC could not read the file.'), findsOneWidget);
+      // None saved: the error stays.
+      await pumpApp(tester, drop('Failed', true, error: 'unreadable'));
+      expect(find.text("Couldn't drop files on PC"), findsOneWidget);
+    });
+
     testWidgets('files dragged over the window show the veil in the web viewer words, and hide the card', (tester) async {
       Object? drag(String mode, int count) => contractState('session_dragging', (snapshot) {
             final files = (snapshot['session']! as Map<String, Object?>)['files']! as Map<String, Object?>;
             files['drag'] = {'mode': mode, 'count': count, 'x': 200.0, 'y': 100.0};
             // A large drop is on its way too; its card waits until the veil is gone.
-            files['drop_progress'] = {'phase': 'Sending', 'terminal': false, 'count': 2, 'bytes': 1, 'total': 12582912, 'error': null};
+            files['drop_progress'] = {'phase': 'Sending', 'terminal': false, 'count': 2, 'bytes': 1, 'total': 12582912, 'saved': 0, 'error': null};
           });
       await pumpApp(tester, drag('Save', 3));
       expect(find.text('Drop to send to the PC'), findsOneWidget);

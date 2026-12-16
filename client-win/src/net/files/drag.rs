@@ -25,19 +25,26 @@ impl FileHub {
     pub(super) fn drop_card(&self, rows: &[FileRow]) -> Option<DropProgress> {
         let mut guard = self.shared.lock();
         let state = &mut *guard;
-        let mine: Vec<FileRow> = rows
-            .iter()
-            .filter(|row| state.drop_rows.contains(&row.id))
-            .cloned()
-            .collect();
+        let pick = |ids: &[u64]| -> Vec<FileRow> {
+            rows.iter().filter(|row| ids.contains(&row.id)).cloned().collect()
+        };
+        let mine = pick(&state.drop_rows);
+        let saved = pick(&state.drop_saved);
         let lost = mine.iter().any(|row| row.error.as_deref() == Some("disconnected"));
-        if state.drop_rows.is_empty() || mine.len() != state.drop_rows.len() || lost {
+        if state.drop_rows.is_empty()
+            || mine.len() != state.drop_rows.len()
+            || saved.len() != state.drop_saved.len()
+            || lost
+        {
             state.drop_rows.clear();
+            state.drop_saved.clear();
             return None;
         }
-        let shown = progress(&mine);
-        // A small drop that went well needs no card; one that failed always shows why.
-        if shown.total < LARGE_DROP && shown.phase != DropPhase::Failed {
+        let shown = progress(&mine, &saved);
+        // A small drop that went well needs no card; one that failed, or that was saved in
+        // Downloads instead, always says so.
+        if shown.total < LARGE_DROP && !matches!(shown.phase, DropPhase::Failed | DropPhase::Saved)
+        {
             if shown.terminal {
                 state.drop_rows.clear();
             }
@@ -49,22 +56,45 @@ impl FileHub {
     /// Remember the rows of a drop: a large one gets a card, any one gets it when it fails.
     pub(super) fn note_drop(&self, rows: Vec<u64>) {
         if !rows.is_empty() {
-            self.shared.lock().drop_rows = rows;
+            let mut state = self.shared.lock();
+            state.drop_rows = rows;
+            state.drop_saved.clear();
         }
     }
 
     /// Stops what is left of the large drop; the PC drops the batch.
     pub(super) fn cancel_drop(&self) {
         let rows = self.shared.rows();
-        let ids = self.shared.lock().drop_rows.clone();
+        let ids = self.drop_ids();
         for row in rows.iter().filter(|row| ids.contains(&row.id) && !row.state.finished()) {
             self.send(Cmd::Cancel(row.id));
         }
     }
 
+    /// The rows of the drop and, when the PC could not take it, of its copies in Downloads.
+    fn drop_ids(&self) -> Vec<u64> {
+        let state = self.shared.lock();
+        state.drop_rows.iter().chain(&state.drop_saved).copied().collect()
+    }
+
+    /// The rows the panel lists: the files of a drop that was saved in Downloads instead are
+    /// there once, under their saved rows, not also as failed drop rows.
+    pub(super) fn listed(&self, mut rows: Vec<FileRow>) -> Vec<FileRow> {
+        let state = self.shared.lock();
+        if !state.drop_saved.is_empty() {
+            rows.retain(|row| !state.drop_rows.contains(&row.id));
+        }
+        rows
+    }
+
     /// Hides the card of the large drop that ended.
     pub(super) fn dismiss_drop(&self) {
-        let ids = std::mem::take(&mut self.shared.lock().drop_rows);
+        let ids = {
+            let mut state = self.shared.lock();
+            let mut ids = std::mem::take(&mut state.drop_rows);
+            ids.append(&mut state.drop_saved);
+            ids
+        };
         for id in ids {
             self.shared.dismiss(id);
         }

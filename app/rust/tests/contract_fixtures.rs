@@ -457,6 +457,7 @@ fn states() -> BTreeMap<&'static str, AppState> {
                 bytes: 1_048_576,
                 total: 12_582_912,
                 error: None,
+                saved: 0,
             }),
         },
         captured: true,
