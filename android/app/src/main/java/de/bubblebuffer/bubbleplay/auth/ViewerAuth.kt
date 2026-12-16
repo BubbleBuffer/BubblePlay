@@ -6,7 +6,7 @@ import java.security.MessageDigest
 /** What [ViewerAuth] reports. */
 sealed class AuthEvent {
     /** Normal mode done. Route every later endpoint message through [channel] (decisions item 15). */
-    class Authenticated(val channel: CtlChannel, val pcId: String, pcPublic: ByteArray) : AuthEvent() {
+    class Authenticated(val channel: CtlChannel, val pcId: String, pcPublic: ByteArray, val e2eRoots: E2eRoots) : AuthEvent() {
         private val key = pcPublic.copyOf()
         val pcPublic: ByteArray get() = key.copyOf()
     }
@@ -100,10 +100,11 @@ class ViewerAuth(private val handshake: Handshake) {
         result = done
         log("auth-host verified")
         if (!handshake.isPairing) {
-            return finish(AuthStep(listOf(done.authFinish), AuthEvent.Authenticated(done.controlKeys.viewerChannel(), done.pcId, done.pcPublic)))
+            return finish(AuthStep(listOf(done.authFinish), AuthEvent.Authenticated(done.controlKeys.viewerChannel(), done.pcId, done.pcPublic, done.e2eRoots)))
                 .also { done.controlKeys.wipe() }
         }
         done.controlKeys.wipe()
+        done.e2eRoots.wipe() // a pairing session never reaches the media socket
         val code = (handshake.mode as Handshake.Mode.Pairing).code
         val k = Pairing.pairKey(code)
         pairKey = k

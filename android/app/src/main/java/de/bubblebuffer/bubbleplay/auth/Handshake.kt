@@ -37,6 +37,8 @@ class HandshakeResult(
     pcPublic: ByteArray,
     transcriptHash: ByteArray,
     val controlKeys: ControlKeys,
+    /** The end-to-end media root keys, derived beside the control keys. The caller owns and wipes them. */
+    val e2eRoots: E2eRoots,
 ) {
     private val pcPublicBytes = pcPublic.copyOf()
     private val hash = transcriptHash.copyOf()
@@ -164,7 +166,7 @@ class Handshake private constructor(
             }
             val viewerSignature = key.sign(viewerSignedBytes(transcriptHash, host.signature))
             val finish = AuthJson.write(linkedMapOf("type" to "auth-finish", "signature" to AuthCrypto.b64(viewerSignature)))
-            return HandshakeResult(finish, host.id, host.public, transcriptHash, ControlKeys.derive(shared, transcriptHash))
+            return HandshakeResult(finish, host.id, host.public, transcriptHash, ControlKeys.derive(shared, transcriptHash), E2eRoots.derive(shared, transcriptHash))
         } finally {
             shared.fill(0)
         }

@@ -289,7 +289,7 @@ class PairingClient(
                 emit { onDenied() }
             }
             is AuthEvent.Failed -> fail(authFailure(event.reason), "authentication failed: ${event.reason.name}")
-            is AuthEvent.Authenticated -> fail(PairingFailure.ConnectionLost, "unexpected normal-mode authentication")
+            is AuthEvent.Authenticated -> { event.e2eRoots.wipe(); event.channel.close(); fail(PairingFailure.ConnectionLost, "unexpected normal-mode authentication") }
         }
     }
 
