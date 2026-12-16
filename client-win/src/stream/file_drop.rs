@@ -261,7 +261,7 @@ fn drag_of(paths: &[PathBuf]) -> Drag {
 
 /// Where files let go at a client point end up.
 pub enum DropSpot {
-    /// The PC's Downloads: outside the picture, in Game mode, in a zoomed view, or when the host takes no drops.
+    /// The PC's Downloads: outside the picture, in Game mode, or when the host takes no drops.
     Save,
     Drop(DropPoint),
     /// Over the picture while it is changing (no frame yet, a new monitor, a view settling).
@@ -287,9 +287,6 @@ impl StreamSession {
             return DropSpot::NotReady;
         };
         let generation = self.presented_generation();
-        if self.handles.controls.drop_zoomed(generation) {
-            return DropSpot::Save;
-        }
         match self.handles.controls.drop_view(generation) {
             Some(viewport_revision) if generation > 0 => {
                 DropSpot::Drop(DropPoint { x: px, y: py, generation, viewport_revision })

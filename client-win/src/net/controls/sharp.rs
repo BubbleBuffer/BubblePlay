@@ -482,13 +482,6 @@ impl SessionControls {
         self.update(|state| (state.sharp.drop_revision(generation), false))
     }
 
-    /// Whether the frame of `generation` is a zoomed crop. A drop there is not placed on the PC's
-    /// screen (the picture and the logged rectangle part ways at zoom, cause still open): the files
-    /// go to the received folder instead.
-    pub fn drop_zoomed(&self, generation: u32) -> bool {
-        self.update(|state| (state.sharp.crop_of(Some(generation)).is_some(), false))
-    }
-
     /// Tells input the size the pointer maps over for a frame of `generation`: the whole desktop
     /// while the frame is a crop, since the picture is placed in the desktop and the pointer is the
     /// desktop's.

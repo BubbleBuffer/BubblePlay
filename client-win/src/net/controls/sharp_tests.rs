@@ -101,15 +101,6 @@ fn a_frame_is_placed_by_its_generation_and_input_keeps_the_desktop_size() {
 }
 
 #[test]
-fn a_frame_that_is_a_zoomed_crop_is_not_a_drop_target() {
-    let controls = SessionControls::new();
-    assert!(!controls.drop_zoomed(7));
-    controls.sharp_media_view(&media_view(1, "active", 7));
-    assert!(controls.drop_zoomed(7));
-    assert!(!controls.drop_zoomed(6));
-}
-
-#[test]
 fn a_view_at_the_desktop_edge_is_inside_a_crop_the_host_ended_two_pixels_short() {
     let base = Instant::now();
     let mut state = state_with(view(4.0, 0.75, 0.25));
