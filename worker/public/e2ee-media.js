@@ -43,16 +43,17 @@ const isRecord = bytes => bytes.length >= PREFIX_BYTES && MAGIC.every((value, in
 /**
  * The state of one handshake session. `roots` are the non-extractable HKDF root keys the handshake
  * derived ("video pc-to-viewer", "audio pc-to-viewer"); `sealed` is fixed here, once.
- * `onRefused(check, count)` is told of every refusal (count is the session's running total).
+ * `refusals` is a `{ count }` the caller owns: it outlives this handshake, so automatic reconnects
+ * (new handshakes) keep counting and only a connect the user starts resets it. `onRefused(check,
+ * count)` is told of every refusal with the running total.
  */
-export function createMediaE2e({ roots, sealed, onRefused = () => {} }) {
+export function createMediaE2e({ roots, sealed, refusals = { count: 0 }, onRefused = () => {} }) {
   const seenSalts = new Set();
-  let refusals = 0;
   if (sealed && !(roots?.["video pc-to-viewer"] && roots["audio pc-to-viewer"])) throw new TypeError("sealed media needs the video and audio root keys");
 
   function noteRefusal(check) {
-    refusals += 1;
-    onRefused(check, refusals);
+    refusals.count += 1;
+    onRefused(check, refusals.count);
   }
 
   function sealedHandler({ deliver, refuse: closeSocket }) {
@@ -121,7 +122,7 @@ export function createMediaE2e({ roots, sealed, onRefused = () => {} }) {
 
   return {
     get sealed() { return sealed; },
-    get refusals() { return refusals; },
+    get refusals() { return refusals.count; },
     /** A handler for one media socket; deliver(arrayBuffer) gets each BPV4 or BPA1 message. */
     packetHandler({ deliver, refuse: closeSocket }) {
       return sealed ? sealedHandler({ deliver, refuse: closeSocket }) : { sealed: false, whenIdle: () => Promise.resolve(), receive: data => deliver(data) };

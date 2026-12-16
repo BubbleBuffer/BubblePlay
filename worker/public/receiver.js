@@ -967,7 +967,7 @@ async function handleSignal(socket, generation, ev) {
       const current = () => sessionState.ws === socket && generation === sessionState.signalingGeneration;
       let logUploader = null;
       const session = createViewerSession({ identity: sessionState.sessionIdentity, pcId: sessionState.sessionPc, pinnedPublic: sessionState.sessionPinnedPublic,
-        relayOrigin: relayOrigin(location.href), epoch: msg.mediaEpoch, transport: sessionState.wssSelected ? "wss" : "webrtc", authTimeoutMs: recovery.authTimeoutMs(),
+        relayOrigin: relayOrigin(location.href), epoch: msg.mediaEpoch, transport: sessionState.wssSelected ? "wss" : "webrtc", authTimeoutMs: recovery.authTimeoutMs(), e2eeRefusals: sessionState.e2eeRefusals,
         resumeToken: approval.resume, onApproval: note => { if (current()) approval.handle(note); },
         send: message => current() && sendRelay(message),
         onAuthenticated: () => {
@@ -1806,7 +1806,7 @@ export function startSession({ identity, pc, pinnedPublic, gate = null }) {
   { const remembered = pointerModeFor(settings, pc); if (remembered !== pointerMode) setPointerMode(remembered, false); }
   sessionState.sessionPinnedPublic = pin;
   sessionState.sessionGate = gate;
-  sessionState.terminalSignalingFailure = false;
+  sessionState.terminalSignalingFailure = false; sessionState.e2eeRefusals = { count: 0 }; // e2ee refusals count across automatic reconnects
   globalThis.BPLog?.setContext({ device: identity.id, pc, session: diagnosticAttemptId, build: clientBuild });
   viewerLog("info", "session-start", { pcKnown: true });
   reconnectSignaling("startup");

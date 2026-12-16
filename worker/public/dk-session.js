@@ -75,7 +75,7 @@ export function createViewerSession({ identity, pcId, pinnedPublic, relayOrigin,
   transport = "webrtc", name = browserDeviceName(), send, onAuthenticated = () => {},
   resumeToken = () => null, onApproval = () => {},
   onMessage = () => {}, onLogMessage = () => {}, onPreviewMessage = () => {}, onBinary = () => {}, onMediaReady = () => {}, onFailure = () => {},
-  schedule = setTimeout, cancel = clearTimeout, helloOptions, authTimeoutMs = AUTH_TIMEOUT_MS, announceMediaAead = ANNOUNCE_MEDIA_AEAD }) {
+  schedule = setTimeout, cancel = clearTimeout, helloOptions, authTimeoutMs = AUTH_TIMEOUT_MS, announceMediaAead = ANNOUNCE_MEDIA_AEAD, e2eeRefusals }) {
   let ended = false, started = false, authenticated = false, capsReceived = false;
   // approved: the PC let this viewer in (always true when the PC does not ask first).
   let approved = false, approvalOffered = false, approvalTimer = null, approvalRefused = false;
@@ -193,7 +193,7 @@ export function createViewerSession({ identity, pcId, pinnedPublic, relayOrigin,
         const required = transport === "wss" ? ["control-aead-v1"] : VIEWER_CAPS;
         const missing = required.find(cap => !inner.caps.includes(cap));
         if (missing) return fail(`missing-cap:${missing}`);
-        mediaE2e = createMediaE2e({ roots: e2eRoots, sealed: announceMediaAead && inner.caps.includes(MEDIA_AEAD_CAP),
+        mediaE2e = createMediaE2e({ roots: e2eRoots, sealed: announceMediaAead && inner.caps.includes(MEDIA_AEAD_CAP), refusals: e2eeRefusals,
           onRefused: (check, count) => {
             blog("warn", "media refused", { check });
             if (count >= MAX_E2EE_REFUSALS) queueMicrotask(() => fail("e2ee-refused"));

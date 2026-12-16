@@ -77,7 +77,7 @@ test("the sealed media socket opens the contract's records in order and refuses 
 });
 
 // A session whose handshake used the fixture keys, with the PC's first caps already received.
-async function sessionWith(pcCaps, { announceMediaAead = true, onFailure = () => {} } = {}) {
+async function sessionWith(pcCaps, { announceMediaAead = true, onFailure = () => {}, e2eeRefusals } = {}) {
   const sent = [];
   const key = text => crypto.subtle.importKey("raw", hex(text), "AES-GCM", false, ["encrypt", "decrypt"]);
   const pcCtl = createCtlChannel({ sendKey: await key(hs.controlKeys.pcToViewerHex), recvKey: await key(hs.controlKeys.viewerToPcHex) });
@@ -86,7 +86,7 @@ async function sessionWith(pcCaps, { announceMediaAead = true, onFailure = () =>
     identity: { id: hs.viewer.id, publicRaw: new Uint8Array(Buffer.from(hs.viewer.public, "base64url")), privateKey },
     pcId: hs.pc.id, pinnedPublic: new Uint8Array(Buffer.from(hs.pc.public, "base64url")), relayOrigin: hs.relayOrigin, epoch: hs.sessionEpoch,
     transport: "wss", helloOptions: { nonce: new Uint8Array(Buffer.from(hs.viewer.nonce, "base64url")), ephemeralSeed: hex(hs.viewer.ephemeralPrivateHex) },
-    send: message => { sent.push(message); return true; }, onFailure, announceMediaAead, schedule: () => 0, cancel() {},
+    send: message => { sent.push(message); return true; }, onFailure, announceMediaAead, e2eeRefusals, schedule: () => 0, cancel() {},
   });
   await session.start();
   await session.receive(hs.messages.authHost);
@@ -139,48 +139,55 @@ test("the first caps fix the media mode for the session; an old host still plays
   assert.equal(sealed.session.encryption, "End to end");
 });
 
-test("three refusals end the session with one plain error; each earlier one closes the media socket, and the log names the check only", async () => {
+test("three refusals end the session, counted across automatic reconnects; the log names the check only", async () => {
   const logs = [];
   globalThis.BPLog = { log: (...args) => logs.push(JSON.stringify(args)) };
   try {
-    const failures = [];
-    const { session } = await sessionWith(hostCaps, { onFailure: (refusal, reason) => failures.push({ refusal, reason }) });
-    const sockets = [], acks = [];
+    const failures = [], acks = [];
     class FakeSocket {
-      constructor() { this.readyState = 1; this.sent = []; this.closed = null; sockets.push(this); }
-      send(text) { this.sent.push(text); }
-      close(code, reason) { this.closed = [code, reason]; this.readyState = 3; }
+      constructor() { this.closed = null; }
+      send() {}
+      close(code, reason) { this.closed = [code, reason]; }
     }
-    const wss = createWssMediaSocket({
-      active: () => true, epoch: () => "e", ticket: () => (session.mediaReady ? "t" : null), url: () => "wss://relay.test/media-ws",
-      now: () => 1, packetHandler: options => session.mediaPacketHandler(options), onPacket: data => acks.push(data.byteLength),
-      onOpen() {}, onPeer() {}, onClosed() {}, log() {}, trace() {}, makeSocket: () => new FakeSocket(),
-      setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {}, random: () => 0.5,
-    });
-    const settle = () => new Promise(resolve => setTimeout(resolve, 20));
-    for (let round = 1; round <= 3; round++) {
+    // One media socket of `session`: opens with the fixture salt, then sends `afterOpen`. Returns the socket.
+    async function mediaSocket(session, afterOpen) {
+      let socket;
+      const wss = createWssMediaSocket({
+        active: () => true, epoch: () => "e", ticket: () => (session.mediaReady ? "t" : null), url: () => "wss://relay.test/media-ws",
+        now: () => 1, packetHandler: options => session.mediaPacketHandler(options), onPacket: data => acks.push(data.byteLength),
+        onOpen() {}, onPeer() {}, onClosed() {}, log() {}, trace() {}, makeSocket: () => (socket = new FakeSocket()),
+        setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {}, random: () => 0.5,
+      });
       wss.open();
-      const socket = sockets.at(-1);
       socket.onmessage({ data: JSON.stringify({ type: "hello-ok" }) });
       socket.onmessage({ data: open });
-      // The fixture has one salt: the first socket takes it, and opening with it again is refused.
-      if (round === 1) {
-        socket.onmessage({ data: record(0) }); // opens: reaches onPacket
-        socket.onmessage({ data: buf(plain(0)) }); // unsealed on a sealed socket: refused
-      }
-      await settle();
-      assert.deepEqual(socket.closed, [1000, "e2ee"], `socket ${round} closed`);
-      assert.equal(failures.length, round === 3 ? 1 : 0, `round ${round}`);
+      for (const data of afterOpen) socket.onmessage({ data });
+      await new Promise(resolve => setTimeout(resolve, 20));
+      return socket;
     }
-    assert.equal(acks.length, 1, "the good record before the first refusal was delivered");
+    const onFailure = (refusal, reason) => failures.push({ refusal, reason });
+    // The count belongs to the connect the user started, not to one handshake.
+    const budget = { count: 0 };
+    const first = await sessionWith(hostCaps, { onFailure, e2eeRefusals: budget });
+    assert.deepEqual((await mediaSocket(first.session, [record(0), buf(plain(0))])).closed, [1000, "e2ee"]); // opens one frame, then plain: refused
+    assert.deepEqual((await mediaSocket(first.session, [])).closed, [1000, "e2ee"]); // the fixture salt again: refused
+    assert.equal(failures.length, 0);
+    // An automatic reconnect is a new handshake with a fresh salt set; the budget carries over.
+    const second = await sessionWith(hostCaps, { onFailure, e2eeRefusals: budget });
+    assert.deepEqual((await mediaSocket(second.session, [buf(plain(0))])).closed, [1000, "e2ee"]);
+    assert.equal(failures.length, 1);
     assert.equal(failures[0].reason, "e2ee-refused");
     assert.equal(failures[0].refusal.title, "Session ended");
+    assert.equal(second.session.mediaPacketHandler({ deliver() {}, refuse() {} }), null, "the ended session gets no more media");
+    // A connect the user starts has its own budget.
+    const fresh = await sessionWith(hostCaps, { onFailure, e2eeRefusals: { count: 0 } });
+    await mediaSocket(fresh.session, [buf(plain(0))]);
+    assert.equal(failures.length, 1);
+
+    assert.equal(acks.length, 1, "the good record before the first refusal was delivered");
     const refusedLogs = logs.filter(line => line.includes("media refused"));
-    assert.equal(refusedLogs.length, 3);
-    assert.deepEqual(refusedLogs.map(line => /e2ee-[a-z]+/.exec(line)[0]), ["e2ee-plain", "e2ee-salt", "e2ee-salt"]);
+    assert.deepEqual(refusedLogs.map(line => /e2ee-[a-z]+/.exec(line)[0]), ["e2ee-plain", "e2ee-salt", "e2ee-plain", "e2ee-plain"]);
     assert.ok(!logs.some(line => line.includes(plain(0).slice(0, 16)) || line.includes(media.saltHex)), "the log has no content");
-    // Once the session ended, a new media socket gets no handler: its bytes are dropped.
-    assert.equal(session.mediaPacketHandler({ deliver() {}, refuse() {} }), null);
   } finally {
     delete globalThis.BPLog;
   }
