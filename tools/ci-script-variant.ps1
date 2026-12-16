@@ -74,8 +74,10 @@ function Invoke-CiStageTamper([string]$Stage) {
 if ($ElevationRequest) {
     Add-After 'setup-peruser.ps1' '^function Invoke-UserModeSetup \{\r?\n' @(
         '    # BUBBLEPLAY_ELEVATION_TEST_VARIANT: CI negative control, asks for administrator rights.',
-        '    try { Start-Process -FilePath (Join-Path $env:SystemRoot ''System32\cmd.exe'') -ArgumentList ''/c'', ''exit 0'' -Verb RunAs -Wait -WindowStyle Hidden }',
-        '    catch { throw "The administrator prompt was declined or failed: $($_.Exception.Message)" }')
+        '    # With no desktop to show the prompt on, the request never returns: it runs in a job that is given up after 20 seconds.',
+        '    $request = Start-Job { Start-Process -FilePath (Join-Path $env:SystemRoot ''System32\cmd.exe'') -ArgumentList ''/c'', ''exit 0'' -Verb RunAs -Wait -WindowStyle Hidden }',
+        '    if (-not (Wait-Job $request -Timeout 20)) { Stop-Job $request; throw "The administrator prompt was declined or failed: it was not answered" }',
+        '    try { Receive-Job $request -ErrorAction Stop | Out-Null } catch { throw "The administrator prompt was declined or failed: $($_.Exception.Message)" }')
 }
 
 # What the scenarios run against, as a difference to the shipped scripts. Added lines only.
