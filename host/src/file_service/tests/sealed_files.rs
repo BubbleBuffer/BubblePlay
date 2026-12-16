@@ -147,15 +147,22 @@ fn session_with(
     (session, ws, client, shared, dir)
 }
 
-#[test]
-fn sealed_uploads_open_and_every_refusal_ends_the_transfer() {
+struct Contract {
+    batch: String,
+    tid: u32,
+    salt: [u8; 32],
+    keys: Arc<E2eKeys>,
+    good: Vec<Vec<u8>>,
+}
+
+fn contract() -> Contract {
     let contract: Value = serde_json::from_str(CONTRACT).unwrap();
     let file = &contract["file"];
-    let batch = file["batchId"].as_str().unwrap();
+    let batch = file["batchId"].as_str().unwrap().to_string();
     let tid = file["transferId"].as_u64().unwrap() as u32;
     let salt = hex32(file["saltHex"].as_str().unwrap());
     let keys = keys();
-    let good = upload_chunks(&keys, batch, 1, salt, tid);
+    let good = upload_chunks(&keys, &batch, 1, salt, tid);
     for (seq, expected) in file["chunks"].as_array().unwrap().iter().enumerate() {
         let packet = data(tid, seq as u32, &good[seq]);
         assert_eq!(
@@ -171,6 +178,25 @@ fn sealed_uploads_open_and_every_refusal_ends_the_transfer() {
             expected["payloadSha256Hex"].as_str().unwrap()
         );
     }
+    Contract {
+        batch,
+        tid,
+        salt,
+        keys,
+        good,
+    }
+}
+
+#[test]
+fn sealed_uploads_open_and_every_refusal_ends_the_transfer() {
+    let Contract {
+        batch,
+        tid,
+        keys,
+        good,
+        ..
+    } = contract();
+    let batch = batch.as_str();
     let mut flipped = good.clone();
     *flipped[1].last_mut().unwrap() ^= 1;
     let plain = content(SIZE)[..65_536].to_vec();
@@ -253,7 +279,18 @@ fn sealed_uploads_open_and_every_refusal_ends_the_transfer() {
         }
         fs::remove_dir_all(dir).unwrap();
     }
+}
 
+#[test]
+fn a_reused_salt_and_a_missing_caps_exchange_are_refused() {
+    let Contract {
+        batch,
+        tid,
+        salt,
+        keys,
+        good,
+    } = contract();
+    let batch = batch.as_str();
     // A salt used before, in this session's file channel or on a media socket, is refused.
     for (name, on_media_socket) in [
         ("file-salt-reused", false),
