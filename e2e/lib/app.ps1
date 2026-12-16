@@ -24,7 +24,11 @@ function Start-E2EApp([string]$KitDir, [string]$RunDir, [string]$LogDir, [string
     [Environment]::SetEnvironmentVariable($kv.Key, $kv.Value, 'Process')
   }
   try { $procId = & (Join-Path $tools 'launch_windows.ps1') -Exe $exe -Info $info -Mode $Mode }
-  finally { foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k], 'Process') } }
+  finally {
+    # A variable the test did not have before is removed. (Setting it to $null left an empty one behind, which a later
+    # app instance read as a pipe suffix and so looked for a pipe that does not exist.)
+    foreach ($k in $saved.Keys) { if ($null -eq $saved[$k]) { Remove-Item "Env:$k" -ErrorAction SilentlyContinue } else { [Environment]::SetEnvironmentVariable($k, $saved[$k], 'Process') } }
+  }
   $procId = [int](@($procId)[-1])
   Track-Pid $Name $procId
   Write-Info "started $Name (pid $procId)"
@@ -38,6 +42,13 @@ function Start-E2EApp([string]$KitDir, [string]$RunDir, [string]$LogDir, [string
 function Use-App([string]$Name) { $script:BbInfo = $script:Apps[$Name].Info }
 
 function Stop-E2EApp([string]$Name) { Stop-Tracked $Name }
+
+# Closes the app's window the way a user does (not by ending the process); the app must exit by itself.
+function Close-E2EApp([string]$Name) {
+  $p = Get-Process -Id $script:Apps[$Name].Pid -ErrorAction SilentlyContinue
+  if ($p) { $null = $p.CloseMainWindow(); if (-not $p.WaitForExit(15000)) { throw "$Name did not exit after its window was closed" } }
+  Stop-Tracked $Name
+}
 
 # Runs one bb command. Returns @{ Code; Text }; throws on a non-zero exit unless -AllowFail.
 function Invoke-Bb([string[]]$BbArgs, [switch]$AllowFail) {

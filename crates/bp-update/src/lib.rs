@@ -18,8 +18,8 @@ pub use manifest::{
     SIGNING_DOMAIN,
 };
 pub use policy::{
-    check_newer, check_url, installer_url, verify_installer, DOWNLOAD_HOSTS, MANIFEST_URL,
-    MAX_INSTALLER_BYTES,
+    check_newer, check_not_older, check_url, installer_url, verify_installer, DOWNLOAD_HOSTS,
+    MANIFEST_URL, MAX_INSTALLER_BYTES,
 };
 pub use version::Version;
 

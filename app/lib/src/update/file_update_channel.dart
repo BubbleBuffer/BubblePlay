@@ -72,8 +72,13 @@ class FileUpdateChannel implements UpdateChannel {
   @override
   Future<void> setAutoCheck(bool on) async {
     _ask(on ? 'auto-on' : 'auto-off');
-    final now = _state.value;
-    _state.value = UpdateState(phase: now.phase, available: now.available, autoCheck: on);
+    _state.value = _state.value.copyWith(autoCheck: on);
+  }
+
+  @override
+  Future<void> setAdminMode(bool on) async {
+    _ask(on ? 'admin-on' : 'admin-off');
+    _state.value = _state.value.copyWith(adminPending: true, adminFailed: false);
   }
 
   @override

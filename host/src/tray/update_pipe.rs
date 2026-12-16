@@ -65,6 +65,7 @@ pub enum PipeCommand {
     Apply,
     Check,
     AutoCheck(bool),
+    AdminMode(bool),
 }
 
 /// Parses one command line; anything else is ignored.
@@ -74,18 +75,20 @@ pub fn parse_command(text: &str) -> Option<PipeCommand> {
         "check" => Some(PipeCommand::Check),
         "auto-on" => Some(PipeCommand::AutoCheck(true)),
         "auto-off" => Some(PipeCommand::AutoCheck(false)),
+        "admin-on" => Some(PipeCommand::AdminMode(true)),
+        "admin-off" => Some(PipeCommand::AdminMode(false)),
         _ => None,
     }
 }
 
 #[cfg(not(feature = "update-test"))]
 /// Whether the process image `client` is the installed app: `bubbleplay_app.exe` beside the tray `own`, and the
-/// folder is the protected Program Files one. Pure, so the table test can try the refusals.
-pub fn client_is_installed_app(client: &Path, own: &Path, under_program_files: bool) -> bool {
+/// folder is the protected Program Files one or the user's own install folder (nothing elevated runs from there). Pure, so the table test can try the refusals.
+pub fn client_is_installed_app(client: &Path, own: &Path, trusted_folder: bool) -> bool {
     let Some(folder) = own.parent() else {
         return false;
     };
-    under_program_files
+    trusted_folder
         && client
             .to_string_lossy()
             .eq_ignore_ascii_case(&folder.join("bubbleplay_app.exe").to_string_lossy())
@@ -198,7 +201,8 @@ fn client_allowed(pipe: HANDLE, own: &Path) -> bool {
     let Some(image) = process_image_path(pid) else {
         return false;
     };
-    client_is_installed_app(&image, own, is_under_program_files(own))
+    let folder = is_under_program_files(own) || super::update_mode::is_user_install(own);
+    client_is_installed_app(&image, own, folder)
 }
 
 fn read_command(pipe: HANDLE) -> Option<PipeCommand> {
@@ -249,6 +253,14 @@ mod tests {
         assert_eq!(
             parse_command("auto-off\r\n"),
             Some(PipeCommand::AutoCheck(false))
+        );
+        assert_eq!(
+            parse_command("admin-on"),
+            Some(PipeCommand::AdminMode(true))
+        );
+        assert_eq!(
+            parse_command("admin-off"),
+            Some(PipeCommand::AdminMode(false))
         );
         assert_eq!(parse_command("install"), None);
         assert_eq!(parse_command(""), None);

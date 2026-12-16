@@ -154,17 +154,38 @@ jobs:
           # scenarios have an older and a newer release to move between.
           $quick = Get-Content docs/windows-quickstart.md -Raw
           Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'quickstart-ci2.md') -Value ($quick + "`nCI upgrade marker.`n") -NoNewline
+          # The scenario packages run on a hosted runner (an elevated administrator account), so their copy of the setup
+          # scripts gets the test hooks inserted; the release package above does not. The difference is printed.
+          ./tools/ci-script-variant.ps1 -Out (Join-Path $env:RUNNER_TEMP 'scripts-ci')
           foreach ($ci in @(@{ v = '0.1.0-ci.1'; q = 'docs/windows-quickstart.md' }, @{ v = '0.1.0-ci.2'; q = (Join-Path $env:RUNNER_TEMP 'quickstart-ci2.md') })) {
             ./tools/package-release.ps1 -Version $ci.v -SourceRevision $env:GITHUB_SHA -SourceState clean `
-              -AppDir "$PWD/app/build/windows/x64/runner/Release" `
+              -AppDir "$PWD/app/build/windows/x64/runner/Release" -ScriptDir (Join-Path $env:RUNNER_TEMP 'scripts-ci') `
               -QuickstartPath $ci.q -DependencyNoticesPath docs/THIRD-PARTY-NOTICES.md `
               -OutputDir "$PWD/package-ci" | Out-Null
           }
           Get-ChildItem package-ci | Format-Table Name, Length
-      - name: Check the release ZIP holds no update test code
-        # The update-test feature (a test key and a loopback source) is built only below, for the update end-to-end job.
+      - name: Package the elevation test variant (negative control, CI only, never released)
+        # The same package, except that the per-user setup script asks for administrator rights once at its start. The
+        # per-user scenarios must fail on exactly that. The package script computes the hashes of this variant itself.
         shell: pwsh
-        run: ./tools/check-release-binaries.ps1 -Path (Get-ChildItem package-out -Filter *.zip | Select-Object -First 1).FullName
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $scripts = Join-Path $env:RUNNER_TEMP 'scripts-elevation-variant'
+          ./tools/ci-script-variant.ps1 -Out $scripts -ElevationRequest
+          ./tools/package-release.ps1 -Version 0.1.0-ci.1 -SourceRevision $env:GITHUB_SHA -SourceState clean `
+            -AppDir "$PWD/app/build/windows/x64/runner/Release" -ScriptDir $scripts `
+            -QuickstartPath docs/windows-quickstart.md -DependencyNoticesPath docs/THIRD-PARTY-NOTICES.md `
+            -OutputDir "$PWD/package-elevation-variant" | Out-Null
+          ./tools/check-release-binaries.ps1 -ExpectMarker -Path "$PWD/package-elevation-variant/BubblePlay-0.1.0-ci.1-windows-x64.zip"
+      - name: Check the release ZIP and the CI packages hold no test code
+        # The update-test feature (a test key and a loopback source) is built only below, for the update end-to-end job; the
+        # elevation variant above is kept apart. No test marker may be in the release ZIP (no update-test build, no test
+        # hook in a script, no elevation variant). The scenario packages are test builds and must hold them, so the
+        # check is known to find them.
+        shell: pwsh
+        run: |
+          ./tools/check-release-binaries.ps1 -Path (Get-ChildItem package-out -Filter *.zip | Select-Object -First 1).FullName
+          foreach ($zip in Get-ChildItem package-ci -Filter *.zip) { ./tools/check-release-binaries.ps1 -ExpectMarker -Path $zip.FullName }
       - name: Check packaged executables do not need the VC++ runtime
         # A clean Windows has no VCRUNTIME140.dll / MSVCP140.dll: the host would exit 0xC0000135.
         shell: pwsh
@@ -215,7 +236,7 @@ jobs:
           $root = (Resolve-Path '..').Path
           foreach ($v in '0.1.0-ci.1', '0.1.0-ci.2') {
             & "$root/tools/package-release.ps1" -Version $v -SourceRevision $env:GITHUB_SHA -SourceState clean `
-              -AppDir "$root/app/build/windows/x64/runner/Release" `
+              -AppDir "$root/app/build/windows/x64/runner/Release" -ScriptDir (Join-Path $env:RUNNER_TEMP 'scripts-ci') `
               -QuickstartPath "$root/docs/windows-quickstart.md" -DependencyNoticesPath "$root/docs/THIRD-PARTY-NOTICES.md" `
               -OutputDir "$root/package-update-test" | Out-Null
             # The check finds the marker here, so a pass on the release ZIP above means something.
@@ -233,6 +254,12 @@ jobs:
         with:
           name: bubbleplay-ci-packages
           path: package-ci/*.zip
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: bubbleplay-elevation-variant
+          path: package-elevation-variant/*.zip
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
@@ -262,6 +289,10 @@ jobs:
         with:
           name: bubbleplay-update-test-packages
           path: package-update-test
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: bubbleplay-elevation-variant
+          path: package-elevation-variant
       - name: Build the installers
         shell: pwsh
         env:
@@ -288,13 +319,36 @@ jobs:
           foreach ($v in '0.1.0-ci.1', '0.1.0-ci.2') {
             ./tools/build-installer.ps1 -Version $v -PackageZip "package-update-test/BubblePlay-$v-windows-x64.zip" -OutputDir installer-update-test
           }
+          ./tools/build-installer.ps1 -Version 0.1.0-ci.1 -PackageZip package-elevation-variant/BubblePlay-0.1.0-ci.1-windows-x64.zip -OutputDir installer-elevation-variant
           Get-ChildItem installer-out, installer-ci, installer-update-test | Format-Table Name, Length
+      - name: Picture of the real setup page (the Admin mode choice)
+        continue-on-error: true
+        shell: pwsh
+        run: ./tools/installer/capture-setup-page.ps1 -Installer "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.2.exe" -OutFile "$PWD/setup-page/setup-page-admin-mode.png"
+      - name: Upload the setup page picture
+        continue-on-error: true
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: setup-page-picture
+          path: setup-page/*.png
+          if-no-files-found: warn
+          retention-days: 14
+      - name: The shipped scripts take the elevated check from the process token alone
+        shell: pwsh
+        run: ./tools/installer/test-elevation-env.ps1
       - name: Installer scenarios (real install on this disposable runner)
         shell: pwsh
         run: |
           ./tools/installer/test-installer-ci.ps1 `
             -InstallerV1 "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.1.exe" -InstallerV2 "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.2.exe" `
             -PackageV1 "$PWD/package-ci/BubblePlay-0.1.0-ci.1-windows-x64.zip" -VersionV1 '0.1.0-ci.1' -VersionV2 '0.1.0-ci.2'
+      - name: Per-user scenarios (a standard user installs, updates and uninstalls without elevation; Admin mode on and off)
+        shell: pwsh
+        run: |
+          ./tools/installer/test-peruser-ci.ps1 `
+            -InstallerV1 "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.1.exe" -InstallerV2 "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.2.exe" `
+            -VersionV1 '0.1.0-ci.1' -VersionV2 '0.1.0-ci.2' `
+            -InstallerElevationVariant "$PWD/installer-elevation-variant/BubblePlay-Setup-0.1.0-ci.1.exe"
       - name: Install pinned Rust toolchain
         shell: pwsh
         run: |

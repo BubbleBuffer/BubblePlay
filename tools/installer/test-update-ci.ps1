@@ -116,7 +116,7 @@ try {
     $tokenBytes = New-Object byte[] 30; $rng.GetBytes($tokenBytes)
     $env:BUBBLEPLAY_SETUP_TOKEN = 'CI' + [Convert]::ToBase64String($tokenBytes).Replace('+', 'a').Replace('/', 'b').Replace('=', 'c')
     try {
-        $p = Start-Process -FilePath $InstallerA -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOLAUNCH', '/RELAY=https://relay.ci.invalid', "/LOG=$(Join-Path $logDir 'install-a.log')" -Wait -PassThru
+        $p = Start-Process -FilePath $InstallerA -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOLAUNCH', '/ADMINMODE', '/RELAY=https://relay.ci.invalid', "/LOG=$(Join-Path $logDir 'install-a.log')" -Wait -PassThru
     }
     finally { Remove-Item Env:\BUBBLEPLAY_SETUP_TOKEN -ErrorAction SilentlyContinue }
     Assert ($p.ExitCode -eq 0) "The older version did not install (exit code $($p.ExitCode))."

@@ -113,6 +113,30 @@ function Assert-TrustedPackageSources([hashtable]$Sources, [string[]]$Roots) {
     if ($findings.Count) { throw "The package folder $folder can be changed by other users ($($findings[0])). $advice" }
 }
 
+# Which layout this run installs: per-user (LOCALAPPDATA\Programs\BubblePlay, nothing elevated) or the protected
+# Program Files one. Explicit -PerUser / -AdminMode win; otherwise an existing install keeps its layout (protected
+# first, so an old script install is never moved by an update) and a first script install stays protected, as before.
+# Only the unelevated parent decides; the elevated child always works on the protected layout.
+function Test-UserMode {
+    if ($MachinePhase -or $IsElevated) { return $false }
+    if ($PerUser -and ($AdminMode -or $AgentOnly -or $AppOnly)) { throw '-PerUser cannot be combined with -AdminMode, -AgentOnly or -AppOnly.' }
+    if ($PerUser) { return $true }
+    if ($AdminMode -or $AgentOnly -or $AppOnly) { return $false }
+    $machine = Test-Path -LiteralPath (Join-Path $MachineDir 'bubbleplay_tray.exe')
+    return (-not $machine) -and (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\BubblePlay\bubbleplay_tray.exe'))
+}
+
+# Elevated step of -AdminMode: Admin mode on, through the protected secure helper (the same command the tray runs).
+# It needs the console user's own elevated session; where that is not given (a service session) it stays off with a
+# warning and Settings turns it on.
+function Enable-AdminMode {
+    if (-not $AdminMode -or $SkipAgent) { return }
+    if (-not $PSCmdlet.ShouldProcess($AdminModeKey, 'Switch Admin mode on')) { Add-Step 'admin-mode' 'planned' 'Switch Admin mode on.'; return }
+    $child = Start-Process -FilePath $HelperExe -ArgumentList '--set-admin-mode on' -WorkingDirectory $AgentDir -Wait -PassThru -WindowStyle Hidden
+    if ($child.ExitCode -eq 0) { Add-Step 'admin-mode' 'done' 'Admin mode is on.' }
+    else { Add-Step 'admin-mode' 'warning' "Admin mode stays off (the helper returned $($child.ExitCode)); turn it on in Settings." }
+}
+
 # A running session (the app as viewer, or the tray hosting) holds one of these mutexes. Setup asks again after the
 # administrator prompt, right before it stops any process; an unreadable mutex counts as a session.
 function Test-SessionActive {
@@ -353,10 +377,15 @@ function Remove-BubblePlayServices {
     else { Add-Step 'qos' 'planned' "Remove: $($qos.Name -join ', ')." }
 }
 
-# CI only. The account of a GitHub-hosted runner is always an elevated administrator, so there is no unelevated
-# desktop session to run the real installer from. On such a runner, and only when the workflow asks for it, the
-# parent phase behaves as if it were unelevated. The elevated machine phase is never affected, and it still
-# starts through a real RunAs. Nothing about the package, ACL or task checks changes.
-function Test-CiElevatedParent {
-    return ($env:GITHUB_ACTIONS -eq 'true') -and ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') -and ($env:BUBBLEPLAY_SETUP_CI_ELEVATED_PARENT -eq '1')
+# Every request for administrator rights in setup goes through here, so that setup says so in its log first
+# (%LOCALAPPDATA%\BubblePlay\logs\setup.log) whatever the answer to the prompt turns out to be.
+function Start-ElevatedPowerShell([string[]]$Arguments, [string]$Reason) {
+    try {
+        $logDir = Join-Path $env:LOCALAPPDATA 'BubblePlay\logs'
+        [void](New-Item -ItemType Directory -Path $logDir -Force)
+        Add-Content -LiteralPath (Join-Path $logDir 'setup.log') -Value ('{0:yyyy-MM-dd HH:mm:ss}  Requesting administrator rights: {1}' -f (Get-Date), $Reason)
+    }
+    catch { Write-Verbose "could not write the setup log: $($_.Exception.Message)" }
+    try { return Start-Process -FilePath $PowerShellExe -ArgumentList $Arguments -Verb RunAs -Wait -PassThru -WindowStyle Hidden }
+    catch { throw "The administrator prompt was declined or failed: $($_.Exception.Message)" }
 }

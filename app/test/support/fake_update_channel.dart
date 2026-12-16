@@ -8,6 +8,7 @@ class FakeUpdateChannel implements UpdateChannel {
   final ValueNotifier<UpdateState> _state;
   int applied = 0;
   final autoCheckAsks = <bool>[];
+  final adminModeAsks = <bool>[];
 
   @override
   ValueListenable<UpdateState> get state => _state;
@@ -20,7 +21,13 @@ class FakeUpdateChannel implements UpdateChannel {
   @override
   Future<void> setAutoCheck(bool on) async {
     autoCheckAsks.add(on);
-    _state.value = UpdateState(phase: _state.value.phase, available: _state.value.available, autoCheck: on);
+    _state.value = _state.value.copyWith(autoCheck: on);
+  }
+
+  @override
+  Future<void> setAdminMode(bool on) async {
+    adminModeAsks.add(on);
+    _state.value = _state.value.copyWith(adminPending: true, adminFailed: false);
   }
 
   @override

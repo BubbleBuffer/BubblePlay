@@ -1,27 +1,24 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-    Install BubblePlay program files in Program Files with one UAC prompt.
+    Install BubblePlay for the current user (no administrator prompt) or protected in Program Files (-AdminMode).
 .DESCRIPTION
-    Run from a normal desktop PowerShell. The selected package is the initial
-    trust root. Its elevated bootstrap copies/verifies all program files into
-    Program Files\BubblePlay with inherited Program Files ACLs, then executes
-    only the protected setup copy to register helpers, tasks and machine policy.
-    The admin agent and secure helper run from the protected agent subdirectory.
+    Run from a normal desktop PowerShell. The selected package is the initial trust root.
+    -PerUser (the installer's default) puts the program files in LOCALAPPDATA\Programs\BubblePlay and elevates nothing
+    (setup-peruser.ps1); switching from a protected install removes that with one prompt. -AdminMode is the protected
+    install: an elevated bootstrap copies/verifies all program files into Program Files\BubblePlay with inherited
+    Program Files ACLs, then runs only the protected setup copy to register helpers, tasks and machine policy, and
+    switches Admin mode on. The admin agent and secure helper run from the protected agent subdirectory.
+    Without either switch an existing install keeps its mode and a first script install is protected.
 
-    The unelevated parent owns HKCU, shortcuts, autostart, DPAPI host.json,
-    tray.json and receipts under LOCALAPPDATA\BubblePlay. It verifies protected
-    replacement files before deleting the legacy LOCALAPPDATA\Programs\BubblePlay
-    program tree. Existing user data is retained. Unreadable legacy service
-    credentials require explicit -WorkerUrl and -Token; elevation never reads
-    or writes config, data or receipts.
+    The unelevated parent owns HKCU, shortcuts, autostart, DPAPI host.json, tray.json and receipts under
+    LOCALAPPDATA\BubblePlay. It verifies protected replacement files before deleting the legacy per-user program tree.
+    Existing user data is retained. Unreadable legacy service credentials require explicit -WorkerUrl and -Token;
+    elevation never reads or writes config, data or receipts.
 
-    -AgentOnly repairs tasks/helpers exclusively from protected Program Files
-    copies. -SkipAgent removes helper tasks/policy and the agent directory.
-    -AppDir includes the optional Flutter executable, root DLLs and data assets;
-    -AppOnly updates that app in an existing machine install. Source checkouts
-    can keep scripts separate from build output; flat packages include all three
-    setup/update/uninstall scripts. -WhatIf never elevates or writes files.
+    -AgentOnly repairs tasks/helpers exclusively from protected Program Files copies. -SkipAgent removes helper
+    tasks/policy and the agent directory. -AppDir includes the optional Flutter executable, root DLLs and data assets;
+    -AppOnly updates that app in an existing machine install. -WhatIf never elevates or writes files.
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
@@ -38,6 +35,8 @@ param(
     [switch]$SkipAgent,
     # Explicit spelling for the default full install (also used by update-tray).
     [switch]$IncludeAgent,
+    # Install mode: -PerUser = user folder, no prompt; -AdminMode = protected install with the helper, Admin mode on.
+    [switch]$PerUser, [switch]$AdminMode,
     [Alias('ElevatedBinariesOnly')]
     [switch]$AgentOnly,
     # Internal: the elevated half, started by this script through one UAC prompt.
@@ -65,7 +64,7 @@ $SystemDirectory = [Environment]::GetFolderPath('System')
 $WindowsDirectory = [Environment]::GetFolderPath('Windows')
 $SystemModuleRoot = [IO.Path]::Combine($PSHOME, 'Modules')
 $WindowsModuleRoot = [IO.Path]::Combine($SystemDirectory, 'WindowsPowerShell\v1.0\Modules')
-$IsElevated = (-not ((-not $MachinePhase) -and (Test-CiElevatedParent))) -and ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+$IsElevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if ($IsElevated -or $MachinePhase) {
     # Prevent inherited PSModulePath/autoload from executing a user-owned module
     # before the selected package has reached the protected install directory.
@@ -102,7 +101,7 @@ $TransportServiceName = 'BubblePlayTransport'
 $ServiceProcessNames = @('bubbleplay_broker', 'bubbleplay_transport', 'bubbleplay_agent',
     'bubbleplay_input_proxy', 'bubbleplay_lab_helper', 'bubbleplay_lab_activity_guard', 'bubbleplay-host')
 $UserBinaries = @('bubbleplay-host.exe', 'bubbleplay_tray.exe') + $PrivilegedBinaries
-$UserScripts = @('setup-tray.ps1', 'setup-package.ps1', 'setup-user.ps1', 'setup-stage.ps1', 'setup-relay.ps1', 'update-tray.ps1', 'uninstall-tray.ps1')
+$UserScripts = @('setup-tray.ps1', 'setup-package.ps1', 'setup-user.ps1', 'setup-peruser.ps1', 'setup-stage.ps1', 'setup-relay.ps1', 'update-tray.ps1', 'uninstall-tray.ps1')
 $TaskPath = '\BubblePlay\'
 $AgentTaskName = 'AdminAgent'
 $HelperTaskName = 'SecureDesktop'
@@ -123,7 +122,8 @@ if (-not $SourceDir) {
 }
 $SourceDir = [IO.Path]::GetFullPath($SourceDir)
 if (-not $ServiceDataDir) { $ServiceDataDir = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'BubblePlay' }
-if (-not $InstallDir) { $InstallDir = $MachineDir }
+$UserMode = Test-UserMode
+if (-not $InstallDir) { $InstallDir = if ($UserMode) { Join-Path $env:LOCALAPPDATA 'Programs\BubblePlay' } else { $MachineDir } }
 $InstallDir = [IO.Path]::GetFullPath($InstallDir)
 $LegacyUserDir = $null
 if (-not $MachinePhase -and -not $IsElevated) { $LegacyUserDir = Join-Path $env:LOCALAPPDATA 'Programs\BubblePlay' }
@@ -137,17 +137,13 @@ $TrayExe = Join-Path $InstallDir 'bubbleplay_tray.exe'
 $PowerShellExe = Join-Path $SystemDirectory 'WindowsPowerShell\v1.0\powershell.exe'
 $IsWhatIf = [bool]$WhatIfPreference
 # The unelevated half (user config, HKCU, tray stop/start, receipt) lives beside this script; the elevated phase never loads it.
-if (-not $MachinePhase -and -not $IsElevated) { . (Join-Path $PSScriptRoot 'setup-user.ps1'); . (Join-Path $PSScriptRoot 'setup-stage.ps1') }
+if (-not $MachinePhase -and -not $IsElevated) { foreach ($part in 'setup-user.ps1', 'setup-peruser.ps1', 'setup-stage.ps1') { . (Join-Path $PSScriptRoot $part) } }
 
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-$IsElevated = (-not ((-not $MachinePhase) -and (Test-CiElevatedParent))) -and ([Security.Principal.WindowsPrincipal]$identity).IsInRole(
-    [Security.Principal.WindowsBuiltInRole]::Administrator)
 $UserSid = $identity.User.Value
 $UserName = $identity.Name
-
 $phase = if ($MachinePhase) { 'machine' } elseif ($AgentOnly) { 'agent-only' } else { 'full' }
-$refused = $false
-$configCreated = $false
+$refused = $false; $configCreated = $false
 $trayWasRunning = $false
 $receipt = [ordered]@{
     schema      = 'bubbleplay.setup-tray.v2'
@@ -209,11 +205,10 @@ function Invoke-Schtasks([string[]]$Arguments) {
     return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Output = ($output | Out-String).Trim() }
 }
 
-function Test-Task([string]$Name) {
-    [bool](Get-ScheduledTask -TaskPath $TaskPath -TaskName $Name -ErrorAction SilentlyContinue)
-}
+function Test-Task([string]$Name) { [bool](Get-ScheduledTask -TaskPath $TaskPath -TaskName $Name -ErrorAction SilentlyContinue) }
 
 function Assert-InteractiveUserMatches {
+    if ($UserMode -and -not (Test-Path -LiteralPath $MachineDir)) { return }  # per-user: nothing elevated, nothing to mismatch
     $owners = @(Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" -ErrorAction SilentlyContinue |
             ForEach-Object { $r = Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid -WhatIf:$false -ErrorAction SilentlyContinue; if ($r -and $r.PSObject.Properties['Sid']) { $r.Sid } } |
             Where-Object { $_ } | Sort-Object -Unique)
@@ -269,6 +264,7 @@ function Remove-SafeTree([string]$Path) {
 }
 
 function Assert-FixedInstallPath {
+    if ($UserMode) { Assert-NoReparse $InstallDir; return }
     if (-not (Test-SamePath $InstallDir $MachineDir)) {
         $script:refused = $true
         throw "InstallDir must be the protected machine path $MachineDir."
@@ -839,6 +835,7 @@ function Invoke-MachineSteps([bool]$ConfigNeedsMachine) {
     Register-AgentTask
     Register-SecureTask
     Install-AdminModeKey
+    Enable-AdminMode
     Register-AdminModeOffTask
     if (-not $AgentOnly) { Register-LogonTask }
     Remove-LegacyElevated
@@ -855,18 +852,16 @@ function Invoke-ElevatedMachinePhase([Collections.Generic.List[string]]$Work, [h
     }
     # Agent repair runs the protected script; all else goes through a hashed copy checked and run elevated (setup-stage.ps1).
     $stage = $null; $reason = $null
-    $arguments = @(if ($AppOnly) { '-AppOnly' }; if ($SkipAgent) { '-SkipAgent' }; if ($KeepServices) { '-KeepServices' })
+    $arguments = @(if ($AppOnly) { '-AppOnly' }; if ($SkipAgent) { '-SkipAgent' }; if ($KeepServices) { '-KeepServices' }; if ($AdminMode) { '-AdminMode' })
     Add-Step 'elevate' 'running' $summary
     try {
         if ($AgentOnly) {
             Assert-ProtectedFiles
             $agent = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $MachineDir 'setup-tray.ps1')`"", '-MachinePhase', '-AgentOnly') + $arguments
-            try { $exitCode = (Start-Process -FilePath $PowerShellExe -ArgumentList $agent -Verb RunAs -Wait -PassThru -WindowStyle Hidden).ExitCode }
-            catch { throw "The administrator prompt was declined or failed: $($_.Exception.Message)" }
+            $exitCode = (Start-ElevatedPowerShell $agent 'repair the protected helper').ExitCode
         }
         else {
             $stage = New-StagedPackage $Sources $PSScriptRoot $ExpectedManifestSha256
-            Invoke-CiStageTamper $stage.Dir
             $result = Start-ElevatedStagedSetup $stage.Dir $stage.ManifestSha256 ($arguments -join ' ')
             $exitCode = $result.ExitCode; $reason = $result.Reason
         }
@@ -910,6 +905,7 @@ try {
                 if ($SkipAgent) { $parameters.SkipAgent = $true }
                 if ($KeepServices) { $parameters.KeepServices = $true }
                 if ($AppOnly) { $parameters.AppOnly = $true }
+                if ($AdminMode) { $parameters.AdminMode = $true }
                 & $protected @parameters
                 Clear-InstallIncomplete; Remove-InstallLeftovers; Remove-ObsoleteBinaries @($sources.Keys)
             }
@@ -921,7 +917,8 @@ try {
             throw 'Run setup from a normal desktop PowerShell. Only the machine child may run elevated.'
         }
         Assert-InteractiveUserMatches
-        if ($AgentOnly) {
+        if ($UserMode) { Invoke-UserModeSetup }
+        elseif ($AgentOnly) {
             $SourceDir = $MachineDir
             Assert-ProtectedFiles
             $work = Get-MachineWork $false

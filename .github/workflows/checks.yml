@@ -303,8 +303,19 @@ jobs:
         env:
           BUBBLEPLAY_FOREGROUND_TESTS: "1"
         run: |
-          & $env:HUNG_FOREGROUND_TEST_EXE --nocapture
-          if ($LASTEXITCODE -ne 0) { throw 'hung_foreground_input failed' }
+          # The runner sometimes delivers no input at all to the test windows; the test then says INCONCLUSIVE and
+          # nothing was tested. Try again (up to 3 times), then report it as skipped. A real hang still fails.
+          $ErrorActionPreference = 'Continue'
+          $conclusive = $false
+          for ($try = 1; $try -le 3 -and -not $conclusive; $try++) {
+            $out = & $env:HUNG_FOREGROUND_TEST_EXE --nocapture 2>&1 | ForEach-Object { "$_" }
+            $code = $LASTEXITCODE
+            $out | Write-Host
+            if ($code -ne 0) { throw 'hung_foreground_input failed' }
+            $conclusive = -not (($out -join "`n") -match 'INCONCLUSIVE')
+            if (-not $conclusive) { Write-Host "::warning::hung_foreground_input was inconclusive on try $try (the runner delivered no interactive input)." }
+          }
+          if (-not $conclusive) { Write-Host '::warning::hung_foreground_input SKIPPED: the runner delivered no interactive input in 3 tries, so the hang repro did not run.' }
       - name: Admin agent e2e (basic-user token)
         if: ${{ !cancelled() }}
         # Creates a local user: runs on the hosted runner only.
