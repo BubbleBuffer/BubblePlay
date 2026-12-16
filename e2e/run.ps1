@@ -3,38 +3,63 @@ End-to-end tests on one Windows machine: our own relay on 127.0.0.1, the real ho
   ./e2e/run.ps1 -Kit <dir> [-Suite pairing|session|all] [-Out <dir>]
 <dir> holds e2e-relay, e2e-host and e2e-app, as the E2E workflow builds them (docs: e2e/README.md).
 Only for a GitHub runner or a test machine (E2E_TEST_MACHINE=1); it refuses to run next to an installed BubblePlay.
+-RealPc is for a person's PC with BubblePlay installed and running (night run, e2e/night/start.ps1, which also puts everything back):
+it changes no display setting, shows a pattern over the desktop, takes screenshots of the test app's window only, runs only the
+session cases listed in e2e/README.md, and stops at once when a person uses the PC.
 #>
 param(
   [Parameter(Mandatory)][string]$Kit,
   [string]$Suite = 'all',
-  [string]$Out = (Join-Path $PWD 'e2e-out')
+  [string]$Out = (Join-Path $PWD 'e2e-out'),
+  [switch]$RealPc,
+  [int]$Passes = 1,
+  [double]$IdleMinutes = 10,
+  [string]$InstalledPipeSuffix = '',
+  [string]$PidFile = '',
+  [string]$AbortFile = '',
+  [string]$RunBase = ''
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 . "$here/lib/common.ps1"
+. "$here/lib/guard.ps1"
 . "$here/lib/relay.ps1"
 . "$here/lib/host.ps1"
 . "$here/lib/pipe.ps1"
 . "$here/lib/app.ps1"
 . "$here/lib/input.ps1"
+. "$here/lib/picture.ps1"
 . "$here/lib/display.ps1"
 . "$here/lib/ui.ps1"
 . "$here/lib/tests.ps1"
 
+$script:RealPc = [bool]$RealPc
+$script:Aborted = $null
+$script:Passes = $Passes
+$script:PassNo = 0
+$script:QualitySet = $false
+if ($PidFile) { $script:PidList = $PidFile }
 $Kit = (Resolve-Path $Kit).Path
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 $LogDir = Join-Path $Out 'logs'
-$base = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
+$base = if ($RunBase) { $RunBase } elseif ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
 $RunDir = Join-Path $base ("bp-e2e-" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 New-Item -ItemType Directory -Force $RunDir | Out-Null
 
 Write-Step 'Preflight'
-Assert-TestMachine
+if (-not $RealPc) { Assert-TestMachine }
 $suites = if ($Suite -eq 'all') { @('session', 'pairing' | Where-Object { Test-Path (Join-Path $here "suites/$_.ps1") }) } else { @($Suite) }
 
 try {
+  if ($RealPc) {
+    # A person's PC: an installed BubblePlay is expected; the run stops unless nobody is using the PC (no input for
+    # $IdleMinutes minutes, no viewer connected to the installed host).
+    Write-Info "run folder: $RunDir"
+    $script:SessionSuffix = $InstalledPipeSuffix
+    Start-Guard $IdleMinutes { Get-RemoteSessionReason $script:SessionSuffix } $AbortFile
+  }
   Write-Step 'Relay'
   $Relay = Start-E2ERelay $Kit $RunDir $LogDir
   Write-Step 'Host'
@@ -44,6 +69,7 @@ try {
   $Pipe = Open-DevicesPipe
   $hello = $null
   $null = Wait-Until { $Pipe.Pump(300); $script:hello = $Pipe.Last('hello'); $script:hello } 60 'the host says hello on its Devices pipe'
+  Assert-IsolationLive $RunDir
   Write-Info "host hello: pcName=$($hello.pcName) pcId=$($hello.pcId) relayOnline=$($hello.relayOnline)"
   $null = Wait-Until { $Pipe.Pump(300); $r = $Pipe.Last('relay'); ($r -and $r.online) -or ($Pipe.Last('hello').relayOnline) } 60 'the host is online at the relay'
   $null = Wait-Until { Test-RelayPresence $Relay $HostInfo.PcId } 30 'the relay reports the PC online'
@@ -53,13 +79,17 @@ try {
   }
 }
 catch {
+  if ("$_" -like '*E2E-ABORT:*') { $script:Aborted = ("$_" -replace '^.*E2E-ABORT:\s*', ''); Write-Host "ABORTED: $script:Aborted"; $script:Failures += "aborted: $script:Aborted" }
+  else {
   Write-Host "FATAL: $_"
   Write-Host $_.ScriptStackTrace
   $script:Failures += "setup: $_"
+  }
 }
 finally {
   try { if ($script:BbInfo -and (Test-Path $script:BbInfo)) { Save-AppState 'final' $Out } } catch { }
-  try { Save-Screen (Join-Path $Out 'state\final-screen.png') } catch { }
+  try { if (-not $script:Aborted) { Save-Screen (Join-Path $Out 'state\final-screen.png') } } catch { }
+  Stop-Guard
   Stop-AllTracked
   Get-ChildItem $RunDir -Recurse -Filter *.jsonl -ErrorAction SilentlyContinue | ForEach-Object {
     $rel = $_.FullName.Substring($RunDir.Length).TrimStart('\') -replace '[\\:]', '_'
@@ -68,5 +98,6 @@ finally {
   Write-Results $Out
   [IO.File]::WriteAllLines((Join-Path $Out 'secrets.txt'), $script:Secrets)
 }
+if ($script:Aborted) { Write-Host "E2E ABORTED: $script:Aborted"; exit 3 }
 if ($script:Failures.Count -gt 0) { Write-Host "E2E FAILED: $($script:Failures.Count) failure(s)"; exit 1 }
 Write-Host 'E2E passed'

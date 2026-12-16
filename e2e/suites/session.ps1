@@ -26,9 +26,10 @@ function Get-ViewerPid { $script:Apps['viewer'].Pid }
 
 # The strip with Settings and Leave is hidden until the tab on the screen edge is tapped.
 function Ensure-Strip {
-  if (Test-BbId 'session-settings') { return }
+  # The strip may be on its way in or out after the mouse moved: look for a moment before the toggle flips it the wrong way.
+  for ($i = 0; $i -lt 6; $i++) { if (Test-BbId 'session-settings') { return }; Start-Sleep -Milliseconds 500 }
   Tap-Id 'ToggleStripIntent'
-  Wait-BbId 'session-settings' 10
+  try { Wait-BbId 'session-settings' 4 } catch { Tap-Id 'ToggleStripIntent'; Wait-BbId 'session-settings' 8 }
 }
 function Click-Node([string]$Ident) {
   $n = Find-BbNode -Ident $Ident | Select-Object -First 1
@@ -46,6 +47,73 @@ function Get-ExpectedHostPoint($Client, [double]$Fx, [double]$Fy) {
   [pscustomobject]@{ ScreenW = $b.Width; ScreenH = $b.Height; X = [Math]::Min(1.0, [Math]::Max(0.0, ($Client.W * $Fx - $px) / $pw)); Y = [Math]::Min(1.0, [Math]::Max(0.0, ($Client.H * $Fy - $py) / $ph)) }
 }
 
+# The lines of the host's log (JSON lines in the run's log folder) that contain $Text.
+function Get-HostLogLines([string]$Text) {
+  $dir = Join-Path $LogDir 'host-jsonl'
+  if (-not (Test-Path $dir)) { return @() }
+  @(Get-ChildItem $dir -Filter 'host-*.jsonl' -ErrorAction SilentlyContinue | ForEach-Object {
+      $fs = [IO.File]::Open($_.FullName, 'Open', 'Read', 'ReadWrite')
+      try { (New-Object IO.StreamReader($fs)).ReadToEnd() -split "`n" } finally { $fs.Dispose() }
+    } | Where-Object { $_.Contains($Text) })
+}
+# How many times the host has started sending a crop (its media-view crop is active after the IDR frame).
+function Get-CropCount { @(Get-HostLogLines 'viewport activated after IDR').Count }
+# Waits until the host sends a crop newer than $Mark. A host that cannot crop (its scaler fails, as on a machine with no
+# video device) or a viewer that sends no crop request cannot show a crop: that is noted in $script:CropSkip with the host's
+# own words and the test ends as skipped, never as passed. A crop that fails for any other reason fails the test.
+function Wait-RealCrop([int]$Mark, [string]$What) {
+  $wait = if ($script:CropSkip) { 3 } else { 25 }
+  try { $null = Wait-Until { (Get-CropCount) -gt $Mark -or @(Get-HostLogLines 'cannot crop').Count -gt 0 -or @(Get-HostLogLines 'target texture preparation failed').Count -gt 0 } $wait "the host sends a crop ($What)" } catch { Write-Info "no crop yet ($What)" }
+  $refused = @(Get-HostLogLines 'cannot crop') + @(Get-HostLogLines 'target texture preparation failed') + @(Get-HostLogLines 'scaler-fallback')
+  if ((Get-CropCount) -le $Mark -and $refused.Count -eq 0 -and @(Get-HostLogLines 'WSS viewport').Count -le $script:ViewportMark) {
+    if (-not $script:CropSkip) { $script:CropSkip = "the viewer sent the host no crop request after the zoom ($What): crop requests are off in this build (CROP_REQUESTS in client-win/src/net/controls/sharp.rs)" }
+    return
+  }
+  if ($refused.Count -gt 0 -and (Get-CropCount) -le $Mark) {
+    if (-not $script:CropSkip) { $script:CropSkip = ("the host cannot crop on this machine ($What; desktop {0}x{1}): {2}" -f $script:Desktop.W, $script:Desktop.H, (($refused | ForEach-Object { $_.Substring([Math]::Max(0, $_.IndexOf('"msg"'))) }) -join ' | ')) }
+    return
+  }
+  $last = @(Get-HostLogLines 'WSS viewport') | Select-Object -Last 1
+  if ((Get-CropCount) -le $Mark -and $last -match '"crop_width":(\d+)' -and [int]$Matches[1] -ge $script:Desktop.W) {
+    # The host keeps the whole desktop in view: its mode is the desktop's own size ("native"), so it never crops here.
+    if (-not $script:CropSkip) { $script:CropSkip = "the host shows the whole desktop at this zoom ($What; desktop {0}x{1}, its mode is not smaller): it does not crop on this machine" -f $script:Desktop.W, $script:Desktop.H }
+    return
+  }
+  $viewport = @(Get-HostLogLines 'viewport') | Select-Object -Last 6
+  Assert-True ($refused.Count -eq 0) ("the host answers it cannot crop ($What): " + ($refused -join ' | '))
+  Assert-True ((Get-CropCount) -gt $Mark) ("the host sends a crop ($What); its viewport log: " + ($viewport -join ' | '))
+}
+
+# Puts the pointer on a client pixel, lets the view follow it, reads what the picture shows there (the window's own pixels,
+# taken right before the click), clicks at that pixel and checks the host got the click at that place of the desktop.
+function Test-ClickInView([string]$Label, [double]$Fx, [double]$Fy, [int]$SettleMs) {
+  $appPid = Get-ViewerPid
+  $client = Get-AppClient $appPid
+  $px = [int][Math]::Round($client.W * $Fx); $py = [int][Math]::Round($client.H * $Fy)
+  Move-PointerPx $appPid $px $py
+  Start-Sleep -Milliseconds $SettleMs
+  $bmp = Get-AppPicture $appPid
+  $name = ("p{0}-" -f $script:PassNo) + ($Label -replace '[^0-9A-Za-z]+', '-')
+  New-Item -ItemType Directory -Force (Join-Path $Out 'state') | Out-Null
+  $bmp.Save((Join-Path $Out "state\zoom-$name.png"), [Drawing.Imaging.ImageFormat]::Png)
+  $shown = Read-PicturePoint $bmp $px $py
+  $bmp.Dispose()
+  Assert-True $shown "the picture can be read at the pixel to click ($Label; see state\zoom-$name.png)"
+  $mark = Get-HostInputCount
+  Send-ClickPx $appPid $px $py
+  $null = Wait-Until { @(Get-HostInputSince $mark | Where-Object { $_.kind -eq 'mouse' -and ($_.flags -band $MOUSE_LEFTUP) }).Count -ge 1 } 15 "the host records the click ($Label)"
+  $rec = @(Get-HostInputSince $mark)
+  $down = $rec | Where-Object { $_.kind -eq 'mouse' -and ($_.flags -band $MOUSE_LEFTDOWN) } | Select-Object -First 1
+  Assert-True $down "the host records a button press ($Label)"
+  $idx = [Array]::IndexOf($rec, $down)
+  $move = $rec[0..$idx] | Where-Object { $_.kind -eq 'mouse' -and ($_.flags -band $MOUSE_ABSOLUTE) } | Select-Object -Last 1
+  Assert-True $move "the press has an absolute position ($Label)"
+  $detail = ('{0}: host got {1:N3},{2:N3}, the picture showed {3:N3},{4:N3} there (cell {5}, client {6}x{7})' -f $Label, ($move.dx / 65535), ($move.dy / 65535), $shown.X, $shown.Y, $shown.Cell, $client.W, $client.H)
+  Write-Info $detail
+  Assert-True ([Math]::Abs($move.dx / 65535 - $shown.X) -lt 0.008) "the click is at the place the picture showed (horizontal): $detail"
+  Assert-True ([Math]::Abs($move.dy / 65535 - $shown.Y) -lt 0.008) "the click is at the place the picture showed (vertical): $detail"
+}
+
 function Connect-Session {
   Use-App 'viewer'
   $connect = Get-BbNodes | Where-Object { $_.Ident -like 'home.pc.connect.*' } | Select-Object -First 1
@@ -61,14 +129,74 @@ function Leave-Session {
   Wait-BbContains 'Your PCs' 20
 }
 
+# A quality smaller than the desktop, in a fresh session: with a desktop of 1280 or more Balanced (1280x720), below that only
+# Data Saver (960x540) is smaller; a host crops only when its mode is smaller than the desktop (never in "native" mode).
+function Set-ZoomQuality {
+  if ($script:QualitySet) { return }
+  $script:QualitySet = $true
+  $q = if ($script:Desktop.W -lt 1280) { 'Data Saver' } else { 'Balanced' }
+  Use-App 'viewer'
+  Ensure-Strip; Click-Node 'session-settings'; Wait-BbContains 'Stream metrics' 10
+  Click-Node 'session-quality'; Start-Sleep -Milliseconds 700; Tap-Label $q
+  Send-Escape (Get-ViewerPid); Leave-Session; Connect-Session
+  Write-Info "quality set to $q for a desktop of $($script:Desktop.W)x$($script:Desktop.H)"
+}
+
+# One pass of the zoom click case (Sharp zoom: Ctrl + wheel zooms around the pointer, the view then follows the PC's cursor, and
+# the host sends only the part in view, a crop). The PC shows a coded pattern (always on top, mouse passes through), so the
+# picture the viewer draws says which desktop place is under every pixel; that is read from the viewer's own pixels right before
+# each click and compared with the point the host recorded.
+function Invoke-ZoomClickPass {
+  Use-App 'viewer'
+  Set-ZoomQuality
+  $appPid = Get-ViewerPid
+  $script:ViewportMark = @(Get-HostLogLines 'WSS viewport').Count
+  $script:CropSkip = $null
+  Start-PatternWindow
+  try {
+    $client = Get-AppClient $appPid
+    # The pattern, the window's pixels and the reading are checked first on the whole picture, where nothing is zoomed.
+    Test-ClickInView '1x before the zoom at 0.4,0.5' 0.4 0.5 500
+    Move-PointerPx $appPid ($client.W * 0.5) ($client.H * 0.5)
+    Start-Sleep -Milliseconds 1500
+    $crops = Get-CropCount
+    Send-CtrlWheel $appPid 10
+    Wait-RealCrop $crops '2x'
+    foreach ($p in @(@(0.5, 0.5), @(0.15, 0.2), @(0.85, 0.8))) { Test-ClickInView ("2x at {0},{1}" -f $p[0], $p[1]) $p[0] $p[1] 1500 }
+    $crops = Get-CropCount
+    Send-CtrlWheel $appPid 20
+    Wait-RealCrop $crops '4x'
+    foreach ($p in @(@(0.5, 0.5), @(0.15, 0.2), @(0.85, 0.8))) { Test-ClickInView ("4x at {0},{1}" -f $p[0], $p[1]) $p[0] $p[1] 1500 }
+    # Out to 2x again; a click right after a pan: the pointer moves, the view follows, the new crop may not be there yet.
+    $crops = Get-CropCount
+    Send-CtrlWheel $appPid -20
+    Wait-RealCrop $crops '2x again'
+    Start-Sleep -Milliseconds 1500
+    $before = Get-CropCount
+    Test-ClickInView 'right after a pan, 2x at 0.8,0.25' 0.8 0.25 150
+    Write-Info ("crops sent since the pan: {0} (0 means the click was made before the new crop arrived)" -f ((Get-CropCount) - $before))
+    # Zoom out: the picture is the whole desktop again.
+    Send-CtrlWheel $appPid -10
+    Start-Sleep -Milliseconds 2000
+    Test-ClickInView '1x at 0.3,0.6' 0.3 0.6 500
+    if ($script:CropSkip) { throw "E2E-SKIP: the clicks on the enlarged picture and at 1x matched what the picture showed, but no crop was shown: $script:CropSkip" }
+  } finally {
+    try { Send-CtrlWheel $appPid -30 } catch { Write-Info "zoom reset skipped: $_" }
+    if (-not $script:RealPc) { Stop-PatternWindow }
+    Start-Sleep -Milliseconds 1000
+  }
+}
+
 function Invoke-Suite-session {
   # The desktop changes size after the host started, as a game or the user does: the host reads the size when it starts and
   # must map clicks by the size the picture has now (the click test below fails on the old size: 1024/1920 of the place).
-  $null = Set-DesktopSize 1920 1080
+  $script:Desktop = if ($script:RealPc) { Get-DesktopSize } else { Set-DesktopSize 1920 1080 }
   $null = Start-E2EApp $Kit $RunDir $LogDir 'host-ui'
   $null = Start-E2EApp $Kit $RunDir $LogDir 'viewer' -NoHost
   foreach ($a in 'host-ui', 'viewer') { Use-App $a; Run-J 'first-run' }
   $null = Pair-ByHand
+  # On a person's PC the coded pattern covers the desktop from here on, so nothing of the PC is ever in the picture or in a screenshot.
+  if ($script:RealPc) { Start-PatternWindow }
 
   # The strip, the settings and the keys are tested in one session: it costs about a minute to reach the picture.
   $script:Mark = 0
@@ -95,6 +223,14 @@ function Invoke-Suite-session {
   }
 
   Invoke-Test 'a click lands where it was made, and the wheel arrives' {
+    if ($script:RealPc) {
+      # The desktop may have several monitors: the place is read from the picture's own pixels, not modelled.
+      Test-ClickInView '1x click at 0.25,0.7' 0.25 0.7 500
+      $mark = Get-HostInputCount
+      Send-Wheel (Get-ViewerPid) 3
+      $null = Wait-Until { @(Get-HostInputSince $mark | Where-Object { $_.kind -eq 'mouse' -and ($_.flags -band $MOUSE_WHEEL) }).Count -ge 1 } 15 'the host records the wheel'
+      return
+    }
     $client = Get-AppClient (Get-ViewerPid)
     $mark = Get-HostInputCount
     Send-Click (Get-ViewerPid) 0.25 0.7
@@ -116,6 +252,15 @@ function Invoke-Suite-session {
     $sum = (@(Get-HostInputSince $mark | Where-Object { $_.kind -eq 'mouse' -and ($_.flags -band $MOUSE_WHEEL) }) | Measure-Object data -Sum).Sum
     Assert-True ($sum -gt 0) "the wheel turns the right way on the PC (sum $sum)"
   }
+
+  $passes = if ($script:RealPc) { $script:Passes } else { 1 }
+  foreach ($pass in 1..$passes) {
+    $title = 'clicks land where the picture shows them while it is zoomed and the host sends a crop, and after zooming out'
+    if ($passes -gt 1) { $title += " (pass $pass of $passes)" }
+    $script:PassNo = $pass
+    Invoke-Test $title { Invoke-ZoomClickPass }
+  }
+  if ($script:RealPc) { return }   # the rest of the suite is for the runners
 
   Invoke-Test 'Settings and its dropdown react to clicks and Escape, and nothing reaches the PC' {
     Use-App 'viewer'

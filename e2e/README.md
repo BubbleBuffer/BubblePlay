@@ -27,6 +27,7 @@ Build flags: host `--features test-hooks,test-input-sink`, app cargokit `--featu
 | session | connect | a picture arrives and the session says Connected |
 | session | keys | 30 real key presses arrive on the host once each and in order |
 | session | click and wheel | the desktop is set to 1920x1080 after the host started (the host must follow a size change); a click lands at the same relative place on the PC; the wheel arrives |
+| session | clicks while zoomed | the PC shows a coded pattern (`tools/pattern-window.ps1`); with Ctrl and the wheel the picture zooms to 2x and 4x and the host sends a crop; at the centre, near two opposite corners and right after a pan the click's point on the PC is compared with the place the viewer's own pixels showed under the pointer (`lib/picture.ps1`); a click at 1x after zooming out too. The case ends as skipped, never as passed, when no crop is shown (see the night run below) |
 | session | Settings | Settings, its dropdown, close and Escape react locally; nothing reaches the PC |
 | session | Leave | back to the main screen, the PC is remembered |
 | session | recovery | keys still arrive once and in order while the decoder fails every 40th access unit |
@@ -44,6 +45,23 @@ The host built with `test-input-sink` can run on a PC where a normal BubblePlay 
 - keeps its data in the folders the harness gives it: `LOCALAPPDATA`, `PROGRAMDATA`, `BUBBLEPLAY_DOWNLOADS_DIR` and `BUBBLEPLAY_SENDTO_DIR` (set in `e2e/lib/host.ps1`).
 
 `host/tests/test_isolation.rs` holds one test per guarantee (clipboard untouched, cursor not moved, two hosts with separate pipe names); the Checks workflow runs it with `--features test-input-sink`. Not covered by the switch: the owner's pairing popup windows, which the host still shows on that desktop.
+
+### The night run (a real PC with a GPU)
+
+The runners have no GPU, so the host cannot crop there and the zoom case ends as skipped. `e2e/night/start.ps1` runs the session cases on a real PC next to an installed, running BubblePlay, from the builds of a green master E2E run (nothing is built there; `e2e/night/get-kit.ps1` downloads them with `gh`):
+
+    git pull; pwsh -NoProfile -File e2e/night/start.ps1            # downloads the kit of the latest green master run, runs, cleans up
+    pwsh -NoProfile -File e2e/night/start.ps1 -Kit <dir> -Out <dir> -Passes 5 -IdleMinutes 10 -LimitMinutes 15
+
+What it guarantees (`lib/guard.ps1`, `night/start.ps1`; `night/prove.ps1` proves each on a runner, started by a manual E2E run with `night` set):
+
+- It starts only when no keyboard or mouse input happened for `-IdleMinutes` (GetLastInputInfo) and no viewer is connected to the installed host (the `connected` flag of its Devices pipe).
+- Before every step that takes focus or moves the pointer, and every 250 ms while it waits, it checks that nobody but itself used the keyboard or the mouse (the tick of its own last input, and the pointer where it left it) and that no remote session began. It stops at once, and the launcher ends everything.
+- Real clicks and keys go only to the test app: the window under the point, and the foreground window, must belong to its process. The host side goes to the sink file.
+- It changes no display, monitor, power, audio or firewall setting (`-RealPc` skips the resize; the pattern window covers the whole virtual desktop, so a screenshot of the app shows only the pattern). Screenshots are of the app's window only, in the out folder; nothing is uploaded.
+- The isolation settings of "Beside an installed BubblePlay" are set by the script and checked before the host starts and before any app connects; a missing one stops the run.
+- Hard limit `-LimitMinutes`. Whatever ends the run, the launcher stops every process it started (by id and start time), puts the mouse and the foreground window back (not when a person is using the PC), deletes the working folder with the host key and the tokens, and writes `result.json` and `summary.txt`. Exit codes: 0 passed, 1 failed, 2 refused to start, 3 aborted, 4 time limit, 5 ran, but a case could not show what it checks (no crop: not a pass).
+- Cases: connect, keys and clicks at 1x with real focus, and the zoom click case `-Passes` times (2x and 4x at the centre and two corners, one click right after a pan, one at 1x), each click compared with the place the picture shows.
 
 ### What it cannot cover
 

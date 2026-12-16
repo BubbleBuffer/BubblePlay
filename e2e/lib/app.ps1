@@ -21,12 +21,15 @@ function Start-E2EApp([string]$KitDir, [string]$RunDir, [string]$LogDir, [string
   $vars = @{ LOCALAPPDATA = $data; BUBBLEPLAY_SOFT_DECODE = '1' }
   $vars.BUBBLEPLAY_TEST_PIPE_SUFFIX = if ($NoHost) { $Name } else { $script:HostPipeSuffix }
   foreach ($k in $ExtraEnv.Keys) { $vars[$k] = $ExtraEnv[$k] }
+  Resolve-IsolationFault $vars
+  if ($script:RealPc) { Assert-Isolation $vars @('LOCALAPPDATA') $RunDir "test app '$Name'" }
   $saved = @{}
   foreach ($kv in $vars.GetEnumerator()) {
     $saved[$kv.Key] = [Environment]::GetEnvironmentVariable($kv.Key, 'Process')
     [Environment]::SetEnvironmentVariable($kv.Key, $kv.Value, 'Process')
   }
-  try { $procId = & (Join-Path $tools 'launch_windows.ps1') -Exe $exe -Info $info -Mode $Mode }
+  # (Starting a window may move focus or the pointer by itself: that is the run's own doing, not a person's.)
+  try { Invoke-Input { $script:Launched = & (Join-Path $tools 'launch_windows.ps1') -Exe $exe -Info $info -Mode $Mode }; $procId = $script:Launched }
   finally {
     # A variable the test did not have before is removed. (Setting it to $null left an empty one behind, which a later
     # app instance read as a pipe suffix and so looked for a pipe that does not exist.)

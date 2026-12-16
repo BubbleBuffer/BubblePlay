@@ -40,6 +40,7 @@ $scenario = ''
 function Assert([bool]$Condition, [string]$Message) { if (-not $Condition) { throw "[$scenario] $Message" } }
 function Step([string]$Name) { $script:scenario = $Name; Write-Host "::group::$Name" }
 function Done { Write-Host '::endgroup::' }
+. (Join-Path $PSScriptRoot 'stage-probe.ps1')
 
 function Invoke-Installer([string]$Path, [string[]]$Arguments, [string]$Token) {
     $log = Join-Path $logDir ("{0}-{1}.log" -f $script:scenario.Split(' ')[0], (Get-Date -Format 'HHmmss'))
@@ -125,6 +126,69 @@ function Show-Diagnostics {
     Get-ChildItem -LiteralPath $logDir -File -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "== $($_.Name)"; Get-Content $_.FullName -Tail 40 }
     $receipts = Join-Path $data 'receipts'
     if (Test-Path $receipts) { Get-ChildItem $receipts -File | Select-Object -Last 2 | ForEach-Object { Write-Host "== $($_.Name)"; Get-Content $_.FullName -Raw | ForEach-Object { $_ -replace [regex]::Escape($token), '<token>' } } }
+}
+
+# Some developer tools give their sandbox accounts write access on the user's temp folder. Setup refuses a package whose
+# folders, or the folders above them, other accounts can replace, so the installer unpacks into a private folder instead
+# of below %TEMP%. Both grants are run: Modify with delete-child (the rights the check names for a folder above the
+# package) and Modify alone (what a file inherits); the unpacked payload must carry no entry besides the user, SYSTEM and
+# Administrators, in either case.
+function Test-WritableTemp([string]$Name, [string]$Grant, [bool]$DeleteChild) {
+    Step $Name
+    $other = 'bpci-other'
+    $pw = 'Aa1!' + $token.Substring(2, 10)  # 14 characters: longer ones make net.exe ask a question
+    $netOut = (& net.exe user $other $pw /add 2>&1 | Out-String).Trim()
+    Assert ($LASTEXITCODE -eq 0) "The second local account could not be created: $netOut"
+    $tempGranted = $false
+    try {
+        & icacls.exe $env:TEMP /grant "${other}:$Grant" *> $null
+        Assert ($LASTEXITCODE -eq 0) 'The grant on %TEMP% failed.'
+        $tempGranted = $true
+        $r = [Security.AccessControl.FileSystemRights]
+        $entry = @((Get-Acl -LiteralPath $env:TEMP).Access | Where-Object { $_.IdentityReference.Value -like "*\$other" -and (($_.FileSystemRights -band $r::Modify) -eq $r::Modify) -and ((($_.FileSystemRights -band $r::DeleteSubdirectoriesAndFiles) -ne 0) -eq $DeleteChild) -and $_.InheritanceFlags -eq 'ContainerInherit, ObjectInherit' })
+        Assert ($entry.Count -eq 1) 'The second account does not have the intended inheritable entry on %TEMP%.'
+        $allowed = @('S-1-5-18', 'S-1-5-32-544', [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+        $roots = @((Join-Path $data '*.stage'), (Join-Path $env:TEMP 'is-*.tmp\payload'))
+        function Assert-NoStageLeft { Assert (@(Get-ChildItem -LiteralPath $data -Filter '*.stage' -Force -ErrorAction SilentlyContinue).Count -eq 0) 'The installer left its unpacked folder behind.' }
+        # Admin mode: first install, then an update.
+        $probe = Start-StageProbe $roots $allowed
+        $code = Invoke-Installer $InstallerV1 @("/RELAY=https://$relay") $token
+        Receive-StageProbe $probe 'Admin mode install'
+        Assert ($code -eq 0) 'Admin mode install failed with a writable %TEMP%.'
+        Assert-Installed $VersionV1 'installer'; Assert-NoStageLeft
+        Assert ((Invoke-Installer $InstallerV2 @() '') -eq 0) 'Admin mode update failed with a writable %TEMP%.'
+        Assert-Installed $VersionV2 'installer'; Assert-NoStageLeft
+        Assert ((Start-Process -FilePath (Join-Path $setupDir 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/REMOVEDATA' -Wait -PassThru).ExitCode -eq 0) 'Uninstall failed.'
+        Assert-Removed
+        # Per-user mode: first install, then an update.
+        $userManifest = Join-Path $env:LOCALAPPDATA 'Programs\BubblePlay\release-manifest.json'
+        $probe = Start-StageProbe $roots $allowed
+        $code = Invoke-Installer $InstallerV1 @('/NOADMINMODE', "/RELAY=https://$relay") $token
+        Receive-StageProbe $probe 'Per-user install'
+        Assert ($code -eq 0) 'Per-user install failed with a writable %TEMP%.'
+        Assert (([string](Get-Content -LiteralPath $userManifest -Raw | ConvertFrom-Json).version) -eq $VersionV1) 'Per-user install is not V1.'; Assert-NoStageLeft
+        Assert ((Invoke-Installer $InstallerV2 @('/NOADMINMODE') '') -eq 0) 'Per-user update failed with a writable %TEMP%.'
+        Assert (([string](Get-Content -LiteralPath $userManifest -Raw | ConvertFrom-Json).version) -eq $VersionV2) 'Per-user update is not V2.'; Assert-NoStageLeft
+        Assert-TokenNowhere
+        Assert ((Start-Process -FilePath (Join-Path $setupDir 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/REMOVEDATA' -Wait -PassThru).ExitCode -eq 0) 'Per-user uninstall failed.'
+        Assert (-not (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\BubblePlay'))) 'The per-user install was not removed.'
+        if ($DeleteChild) {
+            # The check itself stays as strict: a package folder another account can change is still refused.
+            $bad = Join-Path $env:USERPROFILE 'Downloads\writable-package'
+            Expand-Archive -LiteralPath $PackageV1 -DestinationPath $bad -Force
+            & icacls.exe $bad /grant "${other}:(OI)(CI)M" *> $null
+            Assert ($LASTEXITCODE -eq 0) 'The grant on the package folder failed.'
+            $out = & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $bad 'setup-tray.ps1') -SourceDir $bad -NoLaunch -ViewerOnly 2>&1 | Out-String
+            Assert ($LASTEXITCODE -ne 0) 'Setup accepted a package folder another account can change.'
+            Assert ($out -like '*can be changed by other users*') 'The refusal did not name the writable package folder.'
+            Assert (-not (Test-Path -LiteralPath $bp)) 'A refused package folder still installed something.'
+        }
+    }
+    finally {
+        if ($tempGranted) { & icacls.exe $env:TEMP /remove:g $other *> $null }
+        & net.exe user $other /delete *> $null
+    }
+    Done
 }
 
 try {
@@ -242,52 +306,8 @@ Remove-Item Env:\BUBBLEPLAY_SETUP_TOKEN
     Assert-Removed
     Done
 
-    Step 'S6 another local account may change %TEMP% (inheritable Modify and delete-child): install and update still work, in both modes'
-    # Some developer tools give their sandbox accounts Modify on the user's temp folder. Setup refuses a package folder
-    # other accounts can change, and files below %TEMP% inherit that entry, so the installer must unpack elsewhere.
-    $other = 'bpci-other'
-    $pw = 'Aa1!' + $token.Substring(2, 10)  # 14 characters: longer ones make net.exe ask a question
-    $netOut = (& net.exe user $other $pw /add 2>&1 | Out-String).Trim()
-    Assert ($LASTEXITCODE -eq 0) "The second local account could not be created: $netOut"
-    $tempGranted = $false
-    try {
-        & icacls.exe $env:TEMP /grant "${other}:(OI)(CI)(M,DC)" *> $null
-        Assert ($LASTEXITCODE -eq 0) 'The grant on %TEMP% failed.'
-        $tempGranted = $true
-        $entry = @((Get-Acl -LiteralPath $env:TEMP).Access | Where-Object { $_.IdentityReference.Value -like "*\$other" -and ($_.FileSystemRights -band [Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles) -and ($_.FileSystemRights -band [Security.AccessControl.FileSystemRights]::Modify) -eq [Security.AccessControl.FileSystemRights]::Modify -and $_.InheritanceFlags -eq 'ContainerInherit, ObjectInherit' })
-        Assert ($entry.Count -eq 1) 'The second account has no inheritable Modify and delete-child entry on %TEMP%.'
-        function Assert-NoStageLeft { Assert (@(Get-ChildItem -LiteralPath $data -Filter '*.stage' -Force -ErrorAction SilentlyContinue).Count -eq 0) 'The installer left its unpacked folder behind.' }
-        # Admin mode: first install, then an update.
-        Assert ((Invoke-Installer $InstallerV1 @("/RELAY=https://$relay") $token) -eq 0) 'Admin mode install failed with a writable %TEMP%.'
-        Assert-Installed $VersionV1 'installer'; Assert-NoStageLeft
-        Assert ((Invoke-Installer $InstallerV2 @() '') -eq 0) 'Admin mode update failed with a writable %TEMP%.'
-        Assert-Installed $VersionV2 'installer'; Assert-NoStageLeft
-        Assert ((Start-Process -FilePath (Join-Path $setupDir 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/REMOVEDATA' -Wait -PassThru).ExitCode -eq 0) 'Uninstall failed.'
-        Assert-Removed
-        # Per-user mode: first install, then an update.
-        $userManifest = Join-Path $env:LOCALAPPDATA 'Programs\BubblePlay\release-manifest.json'
-        Assert ((Invoke-Installer $InstallerV1 @('/NOADMINMODE', "/RELAY=https://$relay") $token) -eq 0) 'Per-user install failed with a writable %TEMP%.'
-        Assert (([string](Get-Content -LiteralPath $userManifest -Raw | ConvertFrom-Json).version) -eq $VersionV1) 'Per-user install is not V1.'; Assert-NoStageLeft
-        Assert ((Invoke-Installer $InstallerV2 @('/NOADMINMODE') '') -eq 0) 'Per-user update failed with a writable %TEMP%.'
-        Assert (([string](Get-Content -LiteralPath $userManifest -Raw | ConvertFrom-Json).version) -eq $VersionV2) 'Per-user update is not V2.'; Assert-NoStageLeft
-        Assert-TokenNowhere
-        Assert ((Start-Process -FilePath (Join-Path $setupDir 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/REMOVEDATA' -Wait -PassThru).ExitCode -eq 0) 'Per-user uninstall failed.'
-        Assert (-not (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\BubblePlay'))) 'The per-user install was not removed.'
-        # The check itself stays as strict: a package folder another account can change is still refused.
-        $bad = Join-Path $env:USERPROFILE 'Downloads\writable-package'
-        Expand-Archive -LiteralPath $PackageV1 -DestinationPath $bad -Force
-        & icacls.exe $bad /grant "${other}:(OI)(CI)M" *> $null
-        Assert ($LASTEXITCODE -eq 0) 'The grant on the package folder failed.'
-        $out = & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $bad 'setup-tray.ps1') -SourceDir $bad -NoLaunch -ViewerOnly 2>&1 | Out-String
-        Assert ($LASTEXITCODE -ne 0) 'Setup accepted a package folder another account can change.'
-        Assert ($out -like '*can be changed by other users*') 'The refusal did not name the writable package folder.'
-        Assert (-not (Test-Path -LiteralPath $bp)) 'A refused package folder still installed something.'
-    }
-    finally {
-        if ($tempGranted) { & icacls.exe $env:TEMP /remove:g $other *> $null }
-        & net.exe user $other /delete *> $null
-    }
-    Done
+    Test-WritableTemp 'S6b the same with inheritable Modify only, no delete-child' '(OI)(CI)M' $false
+    Test-WritableTemp 'S6 another local account may change %TEMP% (inheritable Modify and delete-child): install and update still work, in both modes' '(OI)(CI)(M,DC)' $true
     Write-Host 'All installer scenarios passed.'
 }
 catch {
