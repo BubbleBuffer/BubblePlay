@@ -231,6 +231,7 @@ try {
         $probe = Start-StageProbe $roots $allowed
         $code = Invoke-InstallerAsUser $v1 @() @('BUBBLEPLAY_SETUP_TOKEN=CI-per-user-token-0123456789abcdef0123456789')
         Receive-StageProbe $probe 'Standard user install'
+        if ($code -ne 0 -and (Test-Path -LiteralPath $setupLog)) { Get-Content -LiteralPath $setupLog -Tail 12 | ForEach-Object { Write-Host "  setup.log: $_" } }
         Assert ($code -eq 0) 'Per-user install failed as a standard user with a writable temp folder.'
         Assert (-not (Get-ChildItem -LiteralPath $data1 -Filter '*.stage' -Force -ErrorAction SilentlyContinue)) 'The installer left its unpacked folder behind.'
         $script:dir1 = Assert-UserLayout $home1 $VersionV1
