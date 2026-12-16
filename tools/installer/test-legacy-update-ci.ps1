@@ -91,3 +91,5 @@ catch {
     if (Test-Path $setupLog) { Write-Host '== setup.log'; Get-Content $setupLog -Tail 20 }
     throw
 }
+
+exit 0
