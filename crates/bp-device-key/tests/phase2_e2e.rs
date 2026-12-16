@@ -11,8 +11,9 @@ use std::path::PathBuf;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
 use bp_device_key::phase2::{
-    file_stream_key, media_stream_key, E2eChannel, E2eDirection, E2eError, E2eKeys, EphemeralSecret,
-    FileOpener, FileSealer, MediaKind, MediaOpener, MediaSealer, SeenSalts, FILE_CHUNK,
+    file_stream_key, media_stream_key, E2eChannel, E2eDirection, E2eError, E2eKeys,
+    EphemeralSecret, FileOpener, FileSealer, MediaKind, MediaOpener, MediaSealer, SeenSalts,
+    FILE_CHUNK,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
