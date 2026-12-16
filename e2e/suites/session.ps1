@@ -70,6 +70,8 @@ function Invoke-Suite-session {
   # The strip, the settings and the keys are tested in one session: it costs about a minute to reach the picture.
   $script:Mark = 0
 
+  Invoke-Test 'deliberate failure for the proof run' { throw 'deliberate failure' }
+
   Invoke-Test 'connect: a picture arrives and the session says Connected' {
     Connect-Session
     Assert-True (Test-RelayPresence $Relay $HostInfo.PcId) 'the relay still reports the PC online'
