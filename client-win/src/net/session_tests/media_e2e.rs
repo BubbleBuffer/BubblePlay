@@ -5,6 +5,7 @@
 use bp_device_key::phase2::{E2eKeys, MediaKind, MediaSealer, CAP_MEDIA};
 
 use super::*;
+use crate::net::media_e2e::REFUSED_TEXT;
 
 const SALT: [u8; 32] = [0x42; 32];
 

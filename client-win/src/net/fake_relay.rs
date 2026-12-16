@@ -15,7 +15,6 @@ use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
-use bp_device_key::phase2::E2eKeys;
 use bp_device_key::{verify_relay_proof, Role};
 
 use super::phase2::{test_pc, Opened};
@@ -40,25 +39,7 @@ pub(crate) const FAKE_NONCE: [u8; 32] = [0x5a; 32];
 pub(crate) const FAKE_TICKET: &str = "4OHi4-Tl5ufo6err7O3u7_Dx8vP09fb3-Pn6-_z9_v8";
 
 mod scenario;
-pub(crate) use scenario::{Scenario, Step};
-
-/// What the relay saw from the client.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Logged {
-    /// A WebSocket upgrade request (accepted or refused).
-    Connect {
-        path: String,
-        query: String,
-        origin: Option<String>,
-        cookie: Option<String>,
-    },
-    /// A text message from the client on `path`: plaintext, or the opened body of a `ctl`.
-    Text { path: String, text: String },
-    /// A device-key message from the client: auth-*, pair-*, and the viewer's `caps`.
-    Auth { path: String, text: String },
-    /// A binary message from the client (never expected).
-    Binary { path: String },
-}
+pub(crate) use scenario::{E2eSlot, Logged, Scenario, Step};
 
 pub(crate) struct FakeRelay {
     /// The `http://127.0.0.1:<port>` origin to put in the config.
@@ -159,8 +140,7 @@ struct State {
     scenarios: Vec<Scenario>,
     ws_count: Mutex<usize>,
     last_ws: Mutex<Scenario>,
-    /// The relay end-to-end keys of the latest `/ws` handshake, for [`Step::Sealed`].
-    e2e: Arc<Mutex<Option<Arc<E2eKeys>>>>,
+    e2e: E2eSlot,
 }
 
 impl State {
@@ -187,6 +167,7 @@ async fn handle(stream: TcpStream, state: Arc<State>, log: Sender<Logged>) {
     let slot = plan.clone();
     let callback_log = log.clone();
     let origin = state.origin.clone();
+    let e2e = state.e2e.clone();
     // Tungstenite fixes this callback's error type to its HTTP response.
     #[allow(clippy::result_large_err)]
     let accepted = accept_hdr_async(stream, move |request: &Request, response: Response| {
@@ -221,8 +202,8 @@ async fn handle(stream: TcpStream, state: Arc<State>, log: Sender<Logged>) {
         return;
     };
     match path.as_str() {
-        "/ws" => serve_signal(ws, scenario, &origin, log, state.e2e.clone()).await,
-        "/media-ws" => serve_media(ws, scenario, log, state.e2e.clone()).await,
+        "/ws" => serve_signal(ws, scenario, &origin, log, e2e).await,
+        "/media-ws" => serve_media(ws, scenario, log, e2e).await,
         _ => {}
     }
 }
@@ -376,13 +357,7 @@ async fn close_policy(ws: &mut ServerSocket) {
         .await;
 }
 
-async fn serve_signal(
-    mut ws: ServerSocket,
-    scenario: Scenario,
-    origin: &str,
-    log: Sender<Logged>,
-    e2e: Arc<Mutex<Option<Arc<E2eKeys>>>>,
-) {
+async fn serve_signal(mut ws: ServerSocket, scenario: Scenario, origin: &str, log: Sender<Logged>, e2e: E2eSlot) {
     let path = "/ws";
     let Some(hello) = read_text(&mut ws, path, &log).await else {
         return;
@@ -449,9 +424,7 @@ async fn serve_signal(
     let mut pc = None;
     if !scenario.no_auth_host {
         pc = pc_handshake(&mut ws, origin, &scenario.epoch, &log).await;
-        let Some(session) = &pc else {
-            return;
-        };
+        let Some(session) = &pc else { return };
         *e2e.lock().unwrap() = Some(session.e2e.clone());
         // The viewer's caps come first (decision 19), then the PC's caps or its error.
         if read_signal(&mut ws, &mut pc, &log).await.is_none() {
@@ -528,12 +501,7 @@ async fn serve_signal(
     }
 }
 
-async fn serve_media(
-    mut ws: ServerSocket,
-    scenario: Scenario,
-    log: Sender<Logged>,
-    e2e: Arc<Mutex<Option<Arc<E2eKeys>>>>,
-) {
+async fn serve_media(mut ws: ServerSocket, scenario: Scenario, log: Sender<Logged>, e2e: E2eSlot) {
     let path = "/media-ws";
     if read_text(&mut ws, path, &log).await.is_none() {
         return;
@@ -553,10 +521,9 @@ async fn serve_media(
                 let _ = ws.send(Message::Text(text.clone().into())).await;
             }
             Step::Sealed(make) => {
-                let keys = e2e.lock().unwrap().clone();
-                if let Some(keys) = keys {
-                    for bytes in make(keys.as_ref()) {
-                        let _ = ws.send(Message::Binary(bytes.into())).await;
+                for bytes in scenario::sealed(make, &e2e) {
+                    if ws.send(Message::Binary(bytes.into())).await.is_err() {
+                        return;
                     }
                 }
             }

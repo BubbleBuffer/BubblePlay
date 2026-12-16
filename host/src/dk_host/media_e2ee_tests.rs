@@ -173,10 +173,8 @@ fn the_media_socket_carries_an_open_record_then_sealed_records_or_plain_frames()
     let mut seen = SeenSalts::new();
     // The wire shape is the contract's: an open record of the fixture's length whose clear
     // prefix is the fixture's (magic, type 0, counter 0), and records that start with the magic.
-    let contract: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../fixtures/relay-e2ee-contract.json"
-    ))
-    .unwrap();
+    let contract: serde_json::Value =
+        serde_json::from_str(include_str!("../../../fixtures/relay-e2ee-contract.json")).unwrap();
     let hex = |text: &str| -> Vec<u8> {
         (0..text.len())
             .step_by(2)

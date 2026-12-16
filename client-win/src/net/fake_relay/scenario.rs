@@ -1,6 +1,6 @@
 //! What one fake-relay connection does: the script a test hands to [`super::FakeRelay`].
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bp_device_key::phase2::E2eKeys;
@@ -62,4 +62,34 @@ pub(crate) enum Step {
     /// Binary messages built from the session's relay end-to-end keys when the step runs (an
     /// open record and sealed records, or tampered ones).
     Sealed(Arc<dyn Fn(&E2eKeys) -> Vec<Vec<u8>> + Send + Sync>),
+}
+
+/// The relay end-to-end keys of the latest `/ws` handshake, read by [`Step::Sealed`].
+pub(crate) type E2eSlot = Arc<Mutex<Option<Arc<E2eKeys>>>>;
+
+/// The messages a [`Step::Sealed`] sends: none when no handshake has run.
+pub(super) fn sealed(
+    make: &(dyn Fn(&E2eKeys) -> Vec<Vec<u8>> + Send + Sync),
+    slot: &E2eSlot,
+) -> Vec<Vec<u8>> {
+    let keys = slot.lock().unwrap().clone();
+    keys.map(|keys| make(&keys)).unwrap_or_default()
+}
+
+/// What the relay saw from the client.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Logged {
+    /// A WebSocket upgrade request (accepted or refused).
+    Connect {
+        path: String,
+        query: String,
+        origin: Option<String>,
+        cookie: Option<String>,
+    },
+    /// A text message from the client on `path`: plaintext, or the opened body of a `ctl`.
+    Text { path: String, text: String },
+    /// A device-key message from the client: auth-*, pair-*, and the viewer's `caps`.
+    Auth { path: String, text: String },
+    /// A binary message from the client (never expected).
+    Binary { path: String },
 }
