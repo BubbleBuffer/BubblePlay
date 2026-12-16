@@ -38,6 +38,7 @@ $script:RealPc = [bool]$RealPc
 $script:Aborted = $null
 $script:Passes = $Passes
 $script:PassNo = 0
+$script:QualitySet = $false
 if ($PidFile) { $script:PidFile = $PidFile }
 $Kit = (Resolve-Path $Kit).Path
 New-Item -ItemType Directory -Force $Out | Out-Null
