@@ -280,6 +280,19 @@ try {
     Assert (-not (Test-Path -LiteralPath $pf) -and -not (Test-Path -LiteralPath $userDir) -and -not (Test-Path -LiteralPath $data)) 'Files are left after the uninstall.'
     foreach ($task in 'AdminAgent', 'SecureDesktop', 'AdminModeOff', 'TrayAtLogon') { Assert (-not (Test-TaskExists $task)) "Scheduled task $task is still registered." }
     }
+    Step 'M5 a session that starts while the removal prompt is open leaves the protected install whole' @() {
+    Reset-Runner
+    Assert ((Install $v2 @('/ADMINMODE')) -eq 0) 'The Admin mode install failed.'
+    Assert-Machine $VersionV2
+    $files = @(Get-ChildItem -LiteralPath $pf -Recurse -File | ForEach-Object FullName)
+    $env:BUBBLEPLAY_SETUP_CI_SESSION = '1'  # the CI copy opens the session mutex after setup's first check, before the prompt
+    try { $code = Install $v2 @('/NOADMINMODE') } finally { Remove-Item Env:\BUBBLEPLAY_SETUP_CI_SESSION -ErrorAction SilentlyContinue }
+    Assert ($code -ne 0) 'Setup went on although a session started while the prompt was open.'
+    Assert-Machine $VersionV2
+    $missing = @($files | Where-Object { -not (Test-Path -LiteralPath $_) })
+    Assert ($missing.Count -eq 0) "Files of the protected install were removed: $($missing -join ', ')"
+    foreach ($task in 'AdminAgent', 'SecureDesktop', 'AdminModeOff', 'TrayAtLogon') { Assert (Test-TaskExists $task) "Scheduled task $task was removed." }
+    }
     Write-Host '--- per-user scenarios ---'
     foreach ($k in $results.Keys) { Write-Host ("{0,-4} {1}" -f $k, $results[$k]) }
     if ($failures.Count) { $failures | ForEach-Object { Write-Host "::error::$_" }; $script:failed = $true } else { Write-Host 'All per-user scenarios passed.' }

@@ -106,6 +106,8 @@ struct PublicState<'a> {
     admin_mode: bool,
     admin_pending: bool,
     admin_failed: bool,
+    /// Why: `release`, `session` or `installer` (see `AdminFailure`).
+    admin_failed_reason: Option<&'static str>,
     status: &'a str,
     current: String,
     available: Option<&'a str>,
@@ -144,8 +146,10 @@ pub struct Updater {
     spawn: fn(&Path, bool) -> std::io::Result<Child>,
     /// An Admin mode request from a per-user install is running (check, download or installer); see `update_mode`.
     pending_admin: bool,
-    /// The last Admin mode request could not be carried out (no release to download, offline); nothing changed.
-    admin_failed: bool,
+    /// The last Admin mode request could not be carried out; nothing changed.
+    admin_failed: Option<update_mode::AdminFailure>,
+    /// Whether a session ran at the last tick (asked again right before an installer starts).
+    session_now: bool,
     admin_request: Option<bool>,
     published: String,
     keys: Vec<TrustedKey>,
@@ -180,7 +184,8 @@ impl Updater {
             held: None,
             spawn: spawn_installer,
             pending_admin: false,
-            admin_failed: false,
+            admin_failed: None,
+            session_now: false,
             admin_request: None,
             published: String::new(),
             keys,
@@ -212,6 +217,7 @@ impl Updater {
         if !self.enabled {
             return;
         }
+        self.session_now = session_active;
         self.session_mutex.sync(session_active);
         self.collect_result();
         self.reap_installer();
@@ -388,7 +394,8 @@ impl Updater {
         let state = PublicState {
             admin_mode: bubbleplay_host::admin_mode::effective_for_console(),
             admin_pending: self.pending_admin,
-            admin_failed: self.admin_failed,
+            admin_failed: self.admin_failed.is_some(),
+            admin_failed_reason: self.admin_failed.map(update_mode::AdminFailure::name),
             status: if offered {
                 self.status.name()
             } else {

@@ -45,6 +45,8 @@ Add-After 'setup-tray.ps1' $isElevatedAnchor @($parentHook)
 Add-After 'uninstall-tray.ps1' $isElevatedAnchor @($parentHook) 2
 Add-After 'setup-tray.ps1' '^ +\$stage = New-StagedPackage \$Sources \$PSScriptRoot \$ExpectedManifestSha256\r?\n' @('            Invoke-CiStageTamper $stage.Dir  # CI test hook')
 Add-After 'setup-peruser.ps1' '^ +\$stage = New-StagedPackage \$Sources \$PSScriptRoot \$ExpectedManifestSha256\r?\n +\$placed = \$false\r?\n +try \{\r?\n' @('        Invoke-CiStageTamper $stage.Dir  # CI test hook')
+# A session that starts while the administrator prompt of the switch to the per-user layout is open.
+Add-After 'setup-peruser.ps1' '^    \$sessionMessage = .*\r?\n' @('    if ($env:BUBBLEPLAY_SETUP_CI_SESSION -eq ''1'') { $script:ciSession = [Threading.Mutex]::new($false, ''Local\BubblePlay.App.ViewerSession'') }  # CI test hook: the session starts while the prompt is open')
 # The tamper function: the installer test changes one staged file between the copy and the prompt, to prove the check
 # refuses it. A script is swapped for one that writes a marker file first (so "refused" differs from "ran elevated");
 # any other file gets a changed tail.

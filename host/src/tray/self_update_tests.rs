@@ -106,6 +106,25 @@ fn a_declined_or_failed_installer_does_not_block_the_next_click() {
 }
 
 #[test]
+fn an_admin_mode_request_never_starts_the_installer_while_a_session_is_active() {
+    // The release is downloaded and checked, then a session starts before the installer would: the request ends
+    // with the reason, nothing is started and the download goes.
+    let (mut updater, data) = with_download("admin-session");
+    updater.pending_admin = true;
+    updater.status = Status::Ready("9.0.0".to_owned());
+    updater.session_now = true;
+    updater.after_admin_check();
+    assert_eq!(
+        updater.admin_failed(),
+        Some(update_mode::AdminFailure::SessionActive)
+    );
+    assert!(updater.held.is_none(), "no installer was started");
+    assert!(!updater.pending_admin);
+    assert!(!update_fetch::has_downloads(&updater.dir));
+    fs::remove_dir_all(data).ok();
+}
+
+#[test]
 fn an_admin_mode_request_without_a_release_changes_nothing_and_says_so() {
     // The check ended with an error (nothing published yet, offline): the request is over, the downloaded
     // files are gone and no installer was started.
@@ -113,7 +132,11 @@ fn an_admin_mode_request_without_a_release_changes_nothing_and_says_so() {
     updater.pending_admin = true;
     updater.status = Status::Error("the update check failed".to_owned());
     updater.after_admin_check();
-    assert!(updater.admin_failed(), "the app is told");
+    assert_eq!(
+        updater.admin_failed(),
+        Some(update_mode::AdminFailure::NoRelease),
+        "the app is told"
+    );
     assert!(!updater.pending_admin);
     assert_eq!(updater.status, Status::Idle);
     assert!(updater.held.is_none(), "no installer was started");

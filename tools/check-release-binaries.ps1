@@ -17,7 +17,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 # The update test build, the CI test hooks of the setup scripts (tools/ci-script-variant.ps1) and its elevation variant.
-$markers = @('BUBBLEPLAY_UPDATE_TEST_BUILD', 'BUBBLEPLAY_SETUP_CI_ELEVATED_PARENT', 'BUBBLEPLAY_SETUP_CI_TAMPER', 'BUBBLEPLAY_ELEVATION_TEST_VARIANT')
+$markers = @('BUBBLEPLAY_UPDATE_TEST_BUILD', 'BUBBLEPLAY_SETUP_CI_ELEVATED_PARENT', 'BUBBLEPLAY_SETUP_CI_TAMPER', 'BUBBLEPLAY_SETUP_CI_SESSION', 'BUBBLEPLAY_ELEVATION_TEST_VARIANT')
 $root = (Resolve-Path -LiteralPath $Path).Path
 $cleanup = $null
 if (Test-Path -LiteralPath $root -PathType Leaf) {

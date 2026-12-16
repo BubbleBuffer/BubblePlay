@@ -9,7 +9,7 @@
     Links at every depth are refused. -WhatIf changes nothing.
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
-param([string]$InstallDir, [switch]$RemoveData, [switch]$MachinePhase)
+param([string]$InstallDir, [switch]$RemoveData, [switch]$MachinePhase, [switch]$RefuseIfSessionActive)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if (-not [Environment]::Is64BitProcess) { throw 'Use 64-bit PowerShell for the Windows x64 BubblePlay package.' }
@@ -135,6 +135,15 @@ function Assert-ProtectedUninstaller {
         if ($findings.Count) { throw "Unsafe protected uninstaller: $($findings -join '; ')" }
     }
 }
+# Same rule as setup's Test-SessionActive: a running session holds one of these mutexes; an unreadable one counts.
+function Test-SessionActive {
+    foreach ($name in 'Local\BubblePlay.App.ViewerSession', 'Local\BubblePlay.Tray.HostSession') {
+        $mutex = $null
+        try { if ([Threading.Mutex]::TryOpenExisting($name, [ref]$mutex)) { $mutex.Dispose(); return $true } }
+        catch [UnauthorizedAccessException] { return $true }
+    }
+    return $false
+}
 function Stop-InstallProcesses([string]$Root) {
     Get-Process bubbleplay_tray, bubbleplay-host, bubbleplay_app, bubbleplay_admin_agent, bubbleplay_secure_helper -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -and $_.Path.StartsWith($Root.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) } |
@@ -175,6 +184,9 @@ function Invoke-MachineSteps {
 if ($MachinePhase) {
     if (-not $IsElevated -and -not $IsWhatIf) { throw '-MachinePhase must run elevated.' }
     if ([IO.Path]::GetFullPath($PSCommandPath) -ine (Join-Path $MachineDir 'uninstall-tray.ps1')) { throw 'Machine uninstall must execute the protected Program Files script.' }
+    # Switching to the per-user layout passes -RefuseIfSessionActive: the prompt can stay open for minutes, so the
+    # session is asked again here, before any task, policy or file is removed (exit code 12). A plain uninstall goes on.
+    if ($RefuseIfSessionActive -and -not $IsWhatIf -and (Test-SessionActive)) { exit 12 }
     Invoke-MachineSteps
     return
 }

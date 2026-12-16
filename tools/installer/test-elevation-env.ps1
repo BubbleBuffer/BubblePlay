@@ -18,7 +18,7 @@ if (-not ([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Pri
 }
 $ScriptDir = (Resolve-Path -LiteralPath $ScriptDir).Path
 $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-$names = 'GITHUB_ACTIONS', 'RUNNER_ENVIRONMENT', 'BUBBLEPLAY_SETUP_CI_ELEVATED_PARENT', 'BUBBLEPLAY_SETUP_CI_TAMPER'
+$names = 'GITHUB_ACTIONS', 'RUNNER_ENVIRONMENT', 'BUBBLEPLAY_SETUP_CI_ELEVATED_PARENT', 'BUBBLEPLAY_SETUP_CI_TAMPER', 'BUBBLEPLAY_SETUP_CI_SESSION'
 
 function Invoke-Script([string]$Script, [hashtable]$Env) {
     $saved = @{}
@@ -32,7 +32,7 @@ function Invoke-Script([string]$Script, [hashtable]$Env) {
 }
 
 $clean = @{}
-$withHooks = @{ GITHUB_ACTIONS = 'true'; RUNNER_ENVIRONMENT = 'github-hosted'; BUBBLEPLAY_SETUP_CI_ELEVATED_PARENT = '1'; BUBBLEPLAY_SETUP_CI_TAMPER = 'setup-tray.ps1' }
+$withHooks = @{ GITHUB_ACTIONS = 'true'; RUNNER_ENVIRONMENT = 'github-hosted'; BUBBLEPLAY_SETUP_CI_ELEVATED_PARENT = '1'; BUBBLEPLAY_SETUP_CI_TAMPER = 'setup-tray.ps1'; BUBBLEPLAY_SETUP_CI_SESSION = '1' }
 foreach ($script in 'uninstall-tray.ps1', 'setup-tray.ps1') {
     $a = Invoke-Script $script $clean
     $b = Invoke-Script $script $withHooks

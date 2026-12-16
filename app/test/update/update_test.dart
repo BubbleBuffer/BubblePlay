@@ -89,6 +89,16 @@ void main() {
     expect(message.top, greaterThan(tester.getRect(find.byKey(const ValueKey('settings.adminMode'))).bottom));
     final toggle = tester.widget<Toggle>(find.byKey(const ValueKey('settings.adminMode')));
     expect(toggle.value, isFalse);
+    // A session was running when the installer would have started: the reason names it.
+    updates.value = const UpdateState(
+      phase: UpdatePhase.idle,
+      adminMode: false,
+      adminFailed: true,
+      adminFailedReason: 'session',
+    );
+    await tester.pump();
+    expect(find.text('Admin mode was not switched: a session is active.'), findsOneWidget);
+    expect(find.textContaining('no release'), findsNothing);
   });
 
   testWidgets('without a tray report there is no update control anywhere', (tester) async {

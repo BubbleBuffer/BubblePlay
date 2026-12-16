@@ -15,6 +15,7 @@
     The user data folder is not touched in either direction, so pairings, keys, settings and autostart stay.
 #>
 
+$script:machinePartRemoved = $false
 function Test-MachinePart { Test-Path -LiteralPath $MachineDir }
 
 # The staged files are what the package said they were: hash every file again against the staged manifest, whose own
@@ -43,9 +44,19 @@ function Remove-MachinePart {
         return
     }
     if (Test-Task $AdminModeOffTaskName) { [void](Invoke-Schtasks @('/run', '/tn', "$TaskPath$AdminModeOffTaskName")) }
+    $sessionMessage = 'A BubblePlay session is active. The install is unchanged and Admin mode is off; end the session and install again.'
+    # The prompt can stay open for minutes. A protected script that knows the switch asks again once elevated, before it
+    # removes anything; an older one does not, so the session is asked again here, right before the prompt.
     $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script`"", '-MachinePhase')
+    $knowsGuard = $false
+    try { $knowsGuard = (Get-Command -Name $script -CommandType ExternalScript -ErrorAction Stop).Parameters.ContainsKey('RefuseIfSessionActive') }
+    catch { Write-Verbose 'The protected uninstaller could not be inspected.' }
+    if ($knowsGuard) { $arguments += '-RefuseIfSessionActive' }
+    elseif (Test-SessionActive) { throw $sessionMessage }
     $child = Start-ElevatedPowerShell $arguments 'remove the protected install'
+    if ($child.ExitCode -eq 12) { throw $sessionMessage }
     if ($child.ExitCode -ne 0) { throw "Removing the protected install failed (exit code $($child.ExitCode)). Run the installer again." }
+    $script:machinePartRemoved = $true
     Add-Step 'machine-part' 'done' "Removed $MachineDir and its tasks."
 }
 
@@ -58,6 +69,9 @@ function Install-UserFiles([hashtable]$Sources) {
         foreach ($name in @('stage-manifest.txt') + $PrivilegedBinaries) { Remove-Item -LiteralPath (Join-Path $stage.Dir $name) -Force -ErrorAction SilentlyContinue }
         if (Test-MachinePart) { Remove-MachinePart }
         if (-not $PSCmdlet.ShouldProcess($InstallDir, 'Replace the per-user program folder with the verified package')) { return }
+        # Another session may have started while the prompt was open. After the protected part is gone the install
+        # must finish, or the PC is left without a program; before that it is refused with nothing changed.
+        if (-not $script:machinePartRemoved -and -not $IsWhatIf -and (Test-SessionActive)) { throw 'A BubblePlay session is active. Nothing was changed; end the session and install again.' }
         Stop-RunningTray
         $parent = Split-Path -Parent $InstallDir
         [void][IO.Directory]::CreateDirectory($parent)

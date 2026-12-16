@@ -23,6 +23,27 @@ pub(super) fn is_user_install(tray: &Path) -> bool {
     })
 }
 
+/// Why an Admin mode request from a per-user install was not carried out. Nothing was changed in any case.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum AdminFailure {
+    /// No signed release could be downloaded (none published, offline, refused).
+    NoRelease,
+    /// A session is active: the installer would stop the tray and end it.
+    SessionActive,
+    /// An installer started by this tray is still running.
+    InstallerRunning,
+}
+
+impl AdminFailure {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::NoRelease => "release",
+            Self::SessionActive => "session",
+            Self::InstallerRunning => "installer",
+        }
+    }
+}
+
 impl Updater {
     fn own_image() -> Option<PathBuf> {
         std::env::current_exe().ok()
@@ -36,10 +57,15 @@ impl Updater {
         }
         if self.held.is_some() || session_active {
             tracing::warn!("Admin mode waits: an installer or a session is running");
+            self.admin_failed = Some(if session_active {
+                AdminFailure::SessionActive
+            } else {
+                AdminFailure::InstallerRunning
+            });
             return;
         }
         self.pending_admin = true;
-        self.admin_failed = false;
+        self.admin_failed = None;
         self.start_check();
     }
 
@@ -71,16 +97,22 @@ impl Updater {
         if !self.pending_admin {
             return;
         }
+        let mut failure = AdminFailure::NoRelease;
         if self.status.available().is_some() {
-            match self.launch_installer() {
-                Ok(()) => return,
-                Err(message) => tracing::warn!("Admin mode installer not started: {message}"),
+            // The check and the download took a while: a session may have started since the request.
+            if self.session_now {
+                failure = AdminFailure::SessionActive;
+            } else {
+                match self.launch_installer() {
+                    Ok(()) => return,
+                    Err(message) => tracing::warn!("Admin mode installer not started: {message}"),
+                }
             }
         }
         // No signed release to download (none published yet, offline, refused): the switch goes back to where
         // it was and the installed program is untouched. Running the setup file again with the choice changed
         // switches the mode without any download.
-        self.admin_failed = true;
+        self.admin_failed = Some(failure);
         self.pending_admin = false;
         update_fetch::discard(&self.dir);
         self.status = Status::Idle;
@@ -97,7 +129,7 @@ impl Updater {
     }
 
     #[cfg(test)]
-    pub(super) fn admin_failed(&self) -> bool {
+    pub(super) fn admin_failed(&self) -> Option<AdminFailure> {
         self.admin_failed
     }
 }

@@ -215,9 +215,13 @@ class _SettingsBodyState extends State<_SettingsBody> {
                         ),
                         if (update.adminFailed) ...[
                           const Gap(Space.md),
-                          const NoticeBanner(
+                          NoticeBanner(
                             kind: NoticeKind.danger,
-                            message: 'Admin mode was not switched: no release could be downloaded.',
+                            message: switch (update.adminFailedReason) {
+                              'session' => 'Admin mode was not switched: a session is active.',
+                              'installer' => 'Admin mode was not switched: an installer is already running.',
+                              _ => 'Admin mode was not switched: no release could be downloaded.',
+                            },
                           ),
                         ],
                       ],
