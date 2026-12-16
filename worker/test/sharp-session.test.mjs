@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   VIEWPORT_REQUEST_MIN_INTERVAL_MS, VIEWPORT_TIMEOUTS_BEFORE_DISABLE, VIEWPORT_TIMEOUT_FULL_REASON,
-  VIEWPORT_TRANSITION_TIMEOUT_MS, VIEWPORT_Q16_MAX, createSharpSession,
+  VIEWPORT_TRANSITION_TIMEOUT_MS, VIEWPORT_Q16_MAX, VIEWPORT_CROP_UNAVAILABLE_REASON, createSharpSession,
 } from "../public/sharp-session.js";
 
 const DESKTOP = { width: 3840, height: 2160 };
@@ -50,6 +50,20 @@ test("a zoomed viewport requests a quantized crop once, and a committed media-vi
   assert.deepEqual(h.session.committed, { enabled: true, revision: request.revision });
   assert.equal(h.session.cropForGeneration(3).width, 1920);
   assert.equal(h.session.cropForGeneration(2).generation, 2, "an older generation is drawn with the committed geometry");
+});
+
+test("a host that cannot crop is not asked again until the stream restarts", () => {
+  const h = harness();
+  h.session.schedule("zoom");
+  h.advance(VIEWPORT_REQUEST_MIN_INTERVAL_MS);
+  h.session.onMediaView({ revision: h.sent[0].revision, state: "full", reason: VIEWPORT_CROP_UNAVAILABLE_REASON, generation: 1,
+    sourceX: 0, sourceY: 0, sourceWidth: DESKTOP.width, sourceHeight: DESKTOP.height, desktopWidth: DESKTOP.width, desktopHeight: DESKTOP.height });
+  h.advance(VIEWPORT_REQUEST_MIN_INTERVAL_MS * 5);
+  assert.equal(h.sent.length, 1, "no second request after the host said it cannot crop");
+  h.session.reset();
+  h.session.schedule("zoom");
+  h.advance(VIEWPORT_REQUEST_MIN_INTERVAL_MS);
+  assert.equal(h.sent.length, 2, "a new stream asks once again");
 });
 
 test("a crop the host never commits asks for a keyframe, then requests the full desktop, and sharp zoom stays off after repeated failures", () => {

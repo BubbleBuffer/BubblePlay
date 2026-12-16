@@ -18,6 +18,8 @@ use crate::net::InputLink;
 /// this side. Open issue: with crops on, the screen shows a full frame in the crop's rectangle, so
 /// the picture and the pointer's mapping part ways (see the vault, Log 2026-12-16).
 const CROP_REQUESTS: bool = false;
+/// The `media-view` reason of a host that cannot crop now: its frames are the whole desktop.
+const CROP_UNAVAILABLE: &str = "crop-unavailable";
 /// Zoom at which a crop starts, and the lower one at which a running crop ends.
 const ENTER_ZOOM: f64 = 1.10;
 const EXIT_ZOOM: f64 = 1.03;
@@ -186,6 +188,8 @@ pub(super) struct SharpState {
     frame_generation: Option<u32>,
     timeouts: u8,
     disabled: bool,
+    /// The host said it cannot crop now (`crop-unavailable`): no more requests until a new stream.
+    cannot_crop: bool,
     work: bool,
 }
 
@@ -308,7 +312,7 @@ impl SharpState {
         self.dirty = false;
         let active = self.active(desktop);
         let wanted = match self.view {
-            Some(view) if crops && work && !self.disabled => {
+            Some(view) if crops && work && !self.disabled && !self.cannot_crop => {
                 let v = view.visible;
                 let visible = Area { x: v.x * desktop.0, y: v.y * desktop.1, w: v.w * desktop.0, h: v.h * desktop.1 };
                 let was = active.enabled || self.pending.as_ref().is_some_and(|p| p.requested.enabled);
@@ -335,6 +339,7 @@ impl SharpState {
         if revision < newest {
             return;
         }
+        self.cannot_crop |= value["reason"] == CROP_UNAVAILABLE;
         let fallback = self.desktop(monitor).unwrap_or((1.0, 1.0));
         let source = Source::of(value, fallback);
         self.history.retain(|known| known.generation.is_none() || known.generation != source.generation);
@@ -363,6 +368,7 @@ impl SharpState {
         self.last_sent = None;
         self.timeouts = 0;
         self.disabled = false;
+        self.cannot_crop = false;
         self.dirty = true;
     }
 

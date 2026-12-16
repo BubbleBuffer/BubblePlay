@@ -2,6 +2,30 @@
 //! crop the frames can carry.
 use super::VideoMode;
 
+/// The `media-view` reason of an answer that means "this host cannot crop now": the mode is
+/// native, so frames are the whole desktop. Viewers stop asking for crops until the stream
+/// restarts. Every other full answer (a view that covers the desktop, a timeout) has another reason.
+pub(super) const CROP_UNAVAILABLE: &str = "crop-unavailable";
+
+/// The reason a `media-view` answer carries.
+pub(super) fn answer_reason(crops_possible: bool, otherwise: &str) -> &str {
+    if crops_possible {
+        otherwise
+    } else {
+        CROP_UNAVAILABLE
+    }
+}
+
+/// Whether the mode a request will meet (staged, else active) can crop.
+pub(super) fn profiles_can_crop(profiles: &super::ProfileTransition) -> bool {
+    mode_can_crop(
+        &profiles
+            .staged
+            .map(|(mode, _)| mode)
+            .unwrap_or(profiles.active),
+    )
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct ViewportCrop {
     pub(super) revision: u32,

@@ -18,6 +18,8 @@ export const VIEWPORT_Q16_MAX = 65_535;
 export const VIEWPORT_DEFAULT_DECODED_WIDTH_PX = 1_920;
 export const VIEWPORT_DEFAULT_DECODED_HEIGHT_PX = 1_080;
 export const VIEWPORT_TIMEOUT_FULL_REASON = "viewport-timeout-full";
+// A media-view with this reason: the host cannot crop now (its frames are the whole desktop).
+export const VIEWPORT_CROP_UNAVAILABLE_REASON = "crop-unavailable";
 const HEALTH_DIGITS = 2;
 const STATUS_GAIN_DIGITS = 1;
 
@@ -45,6 +47,7 @@ export function createSharpSession(env) {
   let lastSentAt = -Infinity;
   let consecutiveTimeouts = 0;
   let disabledForSession = false;
+  let cannotCrop = false; // until the next reset (a new stream)
   let telemetry = { state: "full", revision: 0, generation: 0, crop: `${VIEWPORT_DEFAULT_DECODED_WIDTH_PX}x${VIEWPORT_DEFAULT_DECODED_HEIGHT_PX}@0,0` };
 
   const fullCrop = () => fullDesktopCrop(env.desktop().width, env.desktop().height);
@@ -65,7 +68,7 @@ export function createSharpSession(env) {
   function activeCrop() { return committed.source ? cropOf(committed.source) : fullCrop(); }
 
   function desiredCrop() {
-    if (env.streamMode() === "game" || !env.enabled || disabledForSession) return fullCrop();
+    if (env.streamMode() === "game" || !env.enabled || disabledForSession || cannotCrop) return fullCrop();
     const geometry = env.geometry();
     const desktop = env.desktop();
     return desiredSharpCrop({ viewport: geometry.snapshot, viewportWidth: geometry.innerWidth, viewportHeight: geometry.innerHeight,
@@ -125,6 +128,7 @@ export function createSharpSession(env) {
     onMediaView(message) {
       if (!Number.isInteger(message.revision)) return;
       if (message.revision < Math.max(committed.revision || 0, pending?.revision || 0)) return;
+      if (message.reason === VIEWPORT_CROP_UNAVAILABLE_REASON) cannotCrop = true;
       telemetry = { state: message.state || "?", revision: message.revision, generation: message.generation || 0,
         crop: `${message.sourceWidth || "?"}x${message.sourceHeight || "?"}@${message.sourceX || 0},${message.sourceY || 0}` };
       if (message.state === "pending") {
@@ -177,6 +181,7 @@ export function createSharpSession(env) {
       clearTimer(transitionTimer); transitionTimer = null;
       consecutiveTimeouts = 0;
       disabledForSession = false;
+      cannotCrop = false;
     },
   };
 }

@@ -3696,6 +3696,7 @@ fn run_serve(
                         next_idr = Instant::now();
                     }
                     if action == "viewport" && wss_media.is_some() {
+                        let crops_possible = profiles_can_crop(&profiles);
                         let plan = plan_viewport_request(
                             protocol == Some(4),
                             epoch.is_some(),
@@ -3713,12 +3714,7 @@ fn run_serve(
                             media_generation,
                             capture.width(),
                             capture.height(),
-                            mode_can_crop(
-                                &profiles
-                                    .staged
-                                    .map(|(staged, _)| staged)
-                                    .unwrap_or(profiles.active),
-                            ),
+                            crops_possible,
                         );
                         match plan {
                             ViewportPlan::Ignore => {
@@ -3747,7 +3743,7 @@ fn run_serve(
                                     crop.y,
                                     crop.width,
                                     crop.height,
-                                    "viewport-unchanged",
+                                    answer_reason(crops_possible, "viewport-unchanged"),
                                 );
                                 active_viewport = Some((crop.revision, media_generation));
                                 info!(
@@ -3795,7 +3791,10 @@ fn run_serve(
                                     crop.y,
                                     crop.width,
                                     crop.height,
-                                    reason.as_deref().unwrap_or("sharp-viewport"),
+                                    answer_reason(
+                                        crops_possible,
+                                        reason.as_deref().unwrap_or("sharp-viewport"),
+                                    ),
                                 );
                             }
                         }
@@ -4854,7 +4853,7 @@ fn run_serve(
                             0,
                             capture.width(),
                             capture.height(),
-                            "viewport-native-fallback",
+                            CROP_UNAVAILABLE,
                         );
                         active_viewport = Some((crop.revision, media_generation));
                         warn!(
