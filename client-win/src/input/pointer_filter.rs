@@ -9,14 +9,17 @@ use windows::Win32::UI::{
     WindowsAndMessaging::{GetMessageTime, GetSystemMetrics, SM_CXDOUBLECLK},
 };
 
+/// Where a press was (client pixels), the point sent for it, and when (ms).
+type Press = ((f64, f64), (u16, u16), u32);
+
 #[derive(Default)]
 pub(super) struct PointerFilter {
     /// The last pointer position the input saw (a move or a button), in client pixels.
     last: Option<(f64, f64)>,
     /// The picture's size: it changes with the zoom and the window, not when the view pans.
     size: Option<(f64, f64)>,
-    /// The last press: where it was (client pixels), the point sent for it, and when (ms).
-    press: Option<((f64, f64), (u16, u16), u32)>,
+    /// The last press.
+    press: Option<Press>,
 }
 
 impl PointerFilter {
