@@ -15,6 +15,8 @@ export const JOB_PATHS = {
   client: ["client-win/", "crates/", "fixtures/"],
   android: ["android/", "app/", "fixtures/"],
   packaging: ["host/", "client-win/", "app/", "branding/", "docs/", "LICENSE", "README.md"],
+  // The Windows end-to-end tests (.github/workflows/e2e.yml): the relay, host and app they build, and the tests.
+  winE2e: ["relay-rs/", "crates/", "host/", "client-win/", "app/", "e2e/"],
 };
 // A change to the CI definition or the tools the jobs run re-runs everything.
 export const EVERYTHING_PATHS = [".github/", "tools/"];

@@ -6,7 +6,7 @@ Why: unit tests and mocks were green while the first live session showed clicks 
 
 ## Run it
 
-CI: the `E2E` workflow runs on pull requests that touch `app/`, `client-win/`, `host/`, `relay-rs/`, `crates/` or `e2e/`, and on master. It builds the relay, host and app, then runs one `windows-latest` job per suite. Logs and screenshots are uploaded as `e2e-out-<suite>` (7 days), after `e2e/lib/redact.ps1` removed the generated tokens and keys.
+CI: the `E2E` workflow runs on pull requests that touch `app/`, `client-win/`, `host/`, `relay-rs/`, `crates/` or `e2e/`, and on master. It builds the relay, host and app, then runs one `windows-latest` job per suite. The check to require is the final job `E2E result`: it runs on every pull request, is green when both suites passed or the change needs none (the `changes` job, `tools/ci-changes.mjs`), and red on a failure, a cancellation or an unexpected skip; the two suite names alone report nothing when the suites are skipped. Logs and screenshots are uploaded as `e2e-out-<suite>` (7 days), after `e2e/lib/redact.ps1` removed the generated tokens and keys.
 
 A test machine (the Windows test VMs): put `e2e-relay`, `e2e-host` and `e2e-app` build folders in one kit folder (the workflow's artifacts have this shape), then
 
