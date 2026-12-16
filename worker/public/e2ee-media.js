@@ -31,7 +31,7 @@ const hexOf = bytes => Array.from(bytes, byte => byte.toString(HEX_RADIX).padSta
 const counterOf = bytes => new DataView(bytes.buffer, bytes.byteOffset).getBigUint64(COUNTER_AT);
 const asBytes = data => (data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
 
-function nonce(counter) {
+export function nonce(counter) {
   const out = new Uint8Array(NONCE_BYTES);
   new DataView(out.buffer).setBigUint64(NONCE_COUNTER_AT, BigInt(counter));
   return out;
@@ -51,6 +51,14 @@ export function createMediaE2e({ roots, sealed, refusals = { count: 0 }, onRefus
   const seenSalts = new Set();
   if (sealed && !(roots?.["video pc-to-viewer"] && roots["audio pc-to-viewer"])) throw new TypeError("sealed media needs the video and audio root keys");
 
+  // One set of salts for the whole session: every media and file socket, both directions.
+  function claimSalt(salt) {
+    const id = hexOf(salt);
+    if (seenSalts.has(id)) return false;
+    seenSalts.add(id);
+    return true;
+  }
+
   function noteRefusal(check) {
     refusals.count += 1;
     onRefused(check, refusals.count);
@@ -64,9 +72,7 @@ export function createMediaE2e({ roots, sealed, refusals = { count: 0 }, onRefus
       if (bytes.length !== PREFIX_BYTES + SALT_BYTES || bytes[5] || bytes[6] || bytes[7]) refuse("e2ee-open");
       if (counterOf(bytes) !== FIRST_COUNTER) refuse("e2ee-counter");
       const salt = bytes.slice(PREFIX_BYTES);
-      const id = hexOf(salt);
-      if (seenSalts.has(id)) refuse("e2ee-salt");
-      seenSalts.add(id);
+      if (!claimSalt(salt)) refuse("e2ee-salt");
       const stream = root => subtle().deriveKey({ name: "HKDF", hash: "SHA-256", salt, info: STREAM_INFO }, root,
         { name: "AES-GCM", length: KEY_BITS }, false, ["decrypt"]);
       keys = { video: await stream(roots["video pc-to-viewer"]), audio: await stream(roots["audio pc-to-viewer"]) };
@@ -122,6 +128,7 @@ export function createMediaE2e({ roots, sealed, refusals = { count: 0 }, onRefus
 
   return {
     get sealed() { return sealed; },
+    claimSalt,
     get refusals() { return refusals.count; },
     /** A handler for one media socket; deliver(arrayBuffer) gets each BPV4 or BPA1 message. */
     packetHandler({ deliver, refuse: closeSocket }) {
@@ -132,11 +139,10 @@ export function createMediaE2e({ roots, sealed, refusals = { count: 0 }, onRefus
 
 /**
  * Root keys of one handshake: one per channel and direction, HKDF(ikm = shared secret, salt = H).
- * Only the viewer's receiving media directions exist today; add ["file", ...] pairs when file
- * sealing lands. Each root is a non-extractable HKDF base key and its bytes are wiped.
+ * Each root is a non-extractable HKDF base key and its bytes are wiped.
  * @returns {Promise<Record<string, CryptoKey>>} keyed "<channel> <direction>"
  */
-export async function deriveE2eRoots(shared, hash, channels = [["video", "pc-to-viewer"], ["audio", "pc-to-viewer"]]) {
+export async function deriveE2eRoots(shared, hash, channels = [["video", "pc-to-viewer"], ["audio", "pc-to-viewer"], ["file", "pc-to-viewer"], ["file", "viewer-to-pc"]]) {
   if (shared.length !== KEY_BYTES || hash.length !== KEY_BYTES) throw new TypeError("shared secret and H are 32 bytes");
   const base = await subtle().importKey("raw", shared, "HKDF", false, ["deriveBits"]);
   const roots = {};

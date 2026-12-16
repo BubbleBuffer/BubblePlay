@@ -59,7 +59,7 @@
     "no-magic-numbers": 12
   },
   "worker/public/file-client.js": {
-    "no-magic-numbers": 13
+    "no-magic-numbers": 11
   },
   "worker/public/file-transfer.js": {
     "no-magic-numbers": 165
