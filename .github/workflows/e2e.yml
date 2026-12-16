@@ -235,12 +235,12 @@ jobs:
     # The build jobs are skipped when an earlier build of the same sources is reused.
     if: ${{ !cancelled() && needs.changes.outputs.needed == 'true' && needs.plan.result == 'success' && (needs.relay.result == 'success' || needs.relay.result == 'skipped') && (needs.host.result == 'success' || needs.host.result == 'skipped') && (needs.app.result == 'success' || needs.app.result == 'skipped') }}
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     # One runner per suite: the suites run in parallel and each starts from a clean machine.
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(inputs.night && '["pairing","session","night"]' || '["pairing","session"]') }}
+        suite: ${{ fromJSON(inputs.night && '["pairing","session","e2ee","night"]' || '["pairing","session","e2ee"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

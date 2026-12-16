@@ -61,7 +61,7 @@ try {
     Start-Guard $IdleMinutes { Get-RemoteSessionReason $script:SessionSuffix } $AbortFile
   }
   Write-Step 'Relay'
-  $Relay = Start-E2ERelay $Kit $RunDir $LogDir
+  $Relay = Start-E2ERelay $Kit $RunDir $LogDir -Tap:($suites -contains 'e2ee')
   Write-Step 'Host'
   # A short pairing window (test hook of the host) lets the expired-code test finish in a minute.
   $HostInfo = Start-E2EHost $Kit $RunDir $LogDir $Relay -PairWindowSeconds 60

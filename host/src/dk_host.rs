@@ -27,7 +27,7 @@ pub use access::{Carry as AccessCarry, CAP_APPROVAL};
 /// Android can open sealed media too (relay-e2ee.md, Rollout): a side announces a cap only when
 /// the viewers it serves handle it. Tests build sessions with the cap on through
 /// [`HostProtocol::with_store_options`].
-pub const ANNOUNCE_MEDIA_AEAD: bool = false;
+pub const ANNOUNCE_MEDIA_AEAD: bool = true;
 
 /// How the host may carry media on the WSS socket for the current viewer.
 pub enum MediaWire {
