@@ -13,6 +13,8 @@ use super::tests::{
 use super::{Effect, HostProtocol, Inbound};
 use crate::devices_ui_api::{Access, DevicesCommand, DevicesEvent, UiEnds};
 
+mod reconnect;
+
 /// One host, one device that the test may switch to "ask", and the current connection's keys.
 struct Pc {
     host: HostProtocol,
