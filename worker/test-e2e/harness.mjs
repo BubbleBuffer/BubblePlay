@@ -304,7 +304,7 @@ export function assertEpochBeforeAuth(t, arrivals) {
 
 // The browser viewer's signalling side, wired as the page wires it: hello, proof, then one dk-session for the
 // admitted socket. Session output goes to `events`; `session()` returns the live session.
-export function openSessionViewer(relay, identity, pinnedPublic, pc, arrivals = null) {
+export function openSessionViewer(relay, identity, pinnedPublic, pc, arrivals = null, sessionOptions = {}) {
   const socket = new WebSocket(`${relay.ws}/ws?pc=${pc.id}`);
   const raw = attach(socket, "viewer", arrivals);
   const events = new Mailbox("viewer events");
@@ -325,7 +325,7 @@ export function openSessionViewer(relay, identity, pinnedPublic, pc, arrivals = 
           relayOrigin: relay.origin,
           epoch: message.mediaEpoch,
           transport: "wss",
-          name: "e2e viewer",
+          name: "e2e viewer", ...sessionOptions,
           send: outgoing => { socket.send(JSON.stringify(outgoing)); return true; },
           onAuthenticated: () => events.push({ type: "authenticated" }),
           onMessage: inner => events.push({ type: "message", message: inner }),
