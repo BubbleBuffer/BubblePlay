@@ -39,4 +39,42 @@ void main() {
     zoom.centerOn(const Offset(1, 0.5), area, picture);
     expect(zoom.offset.dx, -400, reason: 'and so must its right edge');
   });
+
+  group('while the PC sends a crop, only what the crop covers is drawn', () {
+    const picture = Size(800, 600);
+    // The part of the picture in view, in the picture's pixels, for what is drawn.
+    Rect inView(({double zoom, Offset offset}) s) =>
+        Rect.fromLTWH(-s.offset.dx / s.zoom, -s.offset.dy / s.zoom, area.width / s.zoom, area.height / s.zoom);
+    const crop = Rect.fromLTWH(0.2, 0.2, 0.6, 0.6); // 160..640 by 120..480 of the picture
+
+    test('a view that moved beyond the crop stops at its edge, and the PC is still asked for the view', () {
+      final zoom = VideoZoom()..setZoom(2, const Offset(400, 300), area, picture: picture);
+      zoom.centerOn(const Offset(0.95, 0.95), area, picture);
+      final wanted = zoom.visible(area, picture);
+      expect(wanted.right, greaterThan(0.8), reason: 'the view the PC is asked for has left the crop');
+      final shown = zoom.shown(area, picture, crop);
+      expect(shown.zoom, 2);
+      final seen = inView(shown);
+      expect(seen.right, closeTo(640, 1e-6));
+      expect(seen.bottom, closeTo(480, 1e-6));
+      expect(seen.left, greaterThanOrEqualTo(160));
+    });
+
+    test('a view wider than the crop is drawn larger, until the crop covers it', () {
+      final zoom = VideoZoom()..setZoom(1.5, const Offset(400, 300), area, picture: picture);
+      final shown = zoom.shown(area, picture, const Rect.fromLTWH(0.25, 0.25, 0.5, 0.5));
+      expect(shown.zoom, closeTo(2, 1e-9), reason: 'the area is 800 wide, the crop 400: the zoom that fits');
+      final seen = inView(shown);
+      expect(seen.left, greaterThanOrEqualTo(200 - 1e-6));
+      expect(seen.right, lessThanOrEqualTo(600 + 1e-6));
+      expect(seen.top, greaterThanOrEqualTo(150 - 1e-6));
+      expect(seen.bottom, lessThanOrEqualTo(450 + 1e-6));
+    });
+
+    test('a view inside the crop, or no crop, is drawn as wanted', () {
+      final zoom = VideoZoom()..setZoom(2, const Offset(400, 300), area, picture: picture);
+      expect(zoom.shown(area, picture, null), (zoom: zoom.zoom, offset: zoom.offset));
+      expect(zoom.shown(area, picture, const Rect.fromLTWH(0, 0, 1, 1)), (zoom: zoom.zoom, offset: zoom.offset));
+    });
+  });
 }

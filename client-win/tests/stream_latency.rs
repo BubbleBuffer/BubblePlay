@@ -309,6 +309,7 @@ fn stream_session_against_fake_host() {
             }
         }),
         on_change: Arc::new(|| {}),
+        on_view: None,
         log_hook: None,
         previews: None,
     };

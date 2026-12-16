@@ -99,3 +99,16 @@ function Read-PicturePoint($Bmp, [int]$X, [int]$Y) {
     Cell = "$cx,$cy"
   }
 }
+
+# The share of the window (below the strip at its top) that is black, from a grid of sample points. The pattern's black lines
+# take about a tenth of it; a part of the desktop the viewer has no picture for takes much more.
+function Get-BlackShare($Bmp) {
+  $dark = 0; $n = 0
+  foreach ($iy in 0..15) {
+    foreach ($ix in 0..31) {
+      $x = [int](($ix + 0.5) * $Bmp.Width / 32); $y = 48 + [int](($iy + 0.5) * ($Bmp.Height - 48) / 16)
+      $n++; if (Get-Dark $Bmp $x $y) { $dark++ }
+    }
+  }
+  $dark / $n
+}

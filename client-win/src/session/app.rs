@@ -65,7 +65,7 @@ impl SessionBackend {
 impl Backend for SessionBackend {
     fn snapshot(&self) -> AppState {
         let mut state = (self.poll)();
-        overlay_controls(&mut state, &self.handles);
+        overlay_controls(&mut state, &self.handles, None);
         state
     }
     fn act(&mut self, action: Action) {
