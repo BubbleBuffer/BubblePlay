@@ -96,7 +96,7 @@ function Assert-Installed([string]$Version, [string]$UninstallMode, [bool]$Expec
     Assert (-not (Test-Path -LiteralPath (Join-Path $bp 'install-incomplete.json'))) 'The install-incomplete marker is present.'
     foreach ($task in 'AdminAgent', 'TrayAtLogon') { Assert (Test-TaskExists $task) "Scheduled task $task is missing." }
     $writers = @((Get-Acl -LiteralPath $bp).Access | Where-Object {
-        $_.AccessControlType -eq 'Allow' -and $_.IdentityReference.Value -match '(^|\)(Users|Everyone|Authenticated Users)$' -and
+        $_.AccessControlType -eq 'Allow' -and $_.IdentityReference.Value -match '(^|\\)(Users|Everyone|Authenticated Users)$' -and
         ($_.FileSystemRights -band ([Security.AccessControl.FileSystemRights]::WriteData -bor [Security.AccessControl.FileSystemRights]::AppendData -bor [Security.AccessControl.FileSystemRights]::Delete -bor [Security.AccessControl.FileSystemRights]::ChangePermissions))
     })
     Assert ($writers.Count -eq 0) ("Program Files\BubblePlay is writable by ordinary users: $((@($writers | ForEach-Object { "$($_.IdentityReference) $($_.FileSystemRights) inherit=$($_.IsInherited) flags=$($_.InheritanceFlags)" })) -join '; ')")
