@@ -5,23 +5,27 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 pub fn log_request(program: &Path) {
+    if let Err(error) = write_line(program) {
+        tracing::debug!(%error, "could not write the setup log line");
+    }
+}
+
+fn write_line(program: &Path) -> std::io::Result<()> {
     let Some(local) = std::env::var_os("LOCALAPPDATA") else {
-        return;
+        return Ok(());
     };
     let dir = PathBuf::from(local).join("BubblePlay").join("logs");
-    let _ = std::fs::create_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
     let seconds = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs());
-    if let Ok(mut file) = std::fs::OpenOptions::new()
+    let mut file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(dir.join("setup.log"))
-    {
-        let _ = writeln!(
-            file,
-            "{seconds}  Requesting administrator rights: tray starts {}",
-            program.display()
-        );
-    }
+        .open(dir.join("setup.log"))?;
+    writeln!(
+        file,
+        "{seconds}  Requesting administrator rights: tray starts {}",
+        program.display()
+    )
 }
