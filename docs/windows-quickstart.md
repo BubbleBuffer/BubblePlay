@@ -75,3 +75,4 @@ Remove BubblePlay through Windows Settings > Apps, or run `uninstall-tray.ps1` f
 Installed executables, scripts and runtime assets live in `%ProgramFiles%\BubblePlay`, with privileged helpers in `agent`. Configuration, bounded logs and receipts live in `%LOCALAPPDATA%\BubblePlay`. Host credentials use CurrentUser DPAPI with fixed BubblePlay application entropy; valid legacy blobs migrate on their next successful load. Keep raw configuration, relay secrets and unrelated desktop/file content out of bug reports.
 
 A clean second-PC installation and update of the protected Program Files layout remain release acceptance checks.
+A line.
