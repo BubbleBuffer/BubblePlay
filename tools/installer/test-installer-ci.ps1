@@ -246,9 +246,9 @@ Remove-Item Env:\BUBBLEPLAY_SETUP_TOKEN
     # Some developer tools give their sandbox accounts Modify on the user's temp folder. Setup refuses a package folder
     # other accounts can change, and files below %TEMP% inherit that entry, so the installer must unpack elsewhere.
     $other = 'bpci-other'
-    $pw = 'Aa1!' + [Convert]::ToBase64String($tokenBytes).Replace('+', 'a').Replace('/', 'b').Replace('=', 'c')
-    & net.exe user $other $pw /add *> $null
-    Assert ($LASTEXITCODE -eq 0) 'The second local account could not be created.'
+    $pw = 'Aa1!' + $token.Substring(2, 10)  # 14 characters: longer ones make net.exe ask a question
+    $netOut = (& net.exe user $other $pw /add 2>&1 | Out-String).Trim()
+    Assert ($LASTEXITCODE -eq 0) "The second local account could not be created: $netOut"
     $tempGranted = $false
     try {
         & icacls.exe $env:TEMP /grant "${other}:(OI)(CI)M" *> $null
