@@ -1,0 +1,29 @@
+name: e2ee-bench
+
+# Measures the cost of end-to-end media sealing (AES-256-GCM per frame) with the shared crate.
+# Manual or on e2ee bench branches only; it gates nothing.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["lane/e2ee-bench*"]
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Bench
+        working-directory: crates/bp-device-key
+        shell: bash
+        run: |
+          cargo run --release --features phase2 --example media_seal_bench | tee bench.txt
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          cat bench.txt >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
