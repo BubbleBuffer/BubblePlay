@@ -42,29 +42,29 @@ fn a_crop_starts_above_the_enter_zoom_and_ends_below_the_exit_zoom() {
 fn a_view_inside_the_running_crop_asks_for_nothing_and_one_outside_asks_again() {
     let base = Instant::now();
     let mut state = state_with(view(2.0, 0.25, 0.25));
-    let request = state.step(at(0, base), true, true, Some(DESKTOP)).request.expect("a crop is asked for");
+    let request = state.step_with(true, at(0, base), true, true, Some(DESKTOP)).request.expect("a crop is asked for");
     assert!(request.enabled);
     state.media_view(&media_view(request.revision, "active", 2), Some(DESKTOP));
     state.view = Some(view(2.0, 0.26, 0.26));
     state.dirty = true;
-    assert_eq!(state.step(at(200, base), true, true, Some(DESKTOP)), SharpStep::default());
+    assert_eq!(state.step_with(true, at(200, base), true, true, Some(DESKTOP)), SharpStep::default());
     state.view = Some(view(2.0, 0.5, 0.5));
     state.dirty = true;
-    assert!(state.step(at(400, base), true, true, Some(DESKTOP)).request.is_some());
+    assert!(state.step_with(true, at(400, base), true, true, Some(DESKTOP)).request.is_some());
 }
 
 #[test]
 fn a_stalled_transition_asks_for_a_keyframe_then_the_full_desktop_and_gives_up_after_two() {
     let base = Instant::now();
     let mut state = state_with(view(2.0, 0.25, 0.25));
-    assert!(state.step(at(0, base), true, true, Some(DESKTOP)).request.is_some());
-    assert_eq!(state.step(at(1_000, base), true, true, Some(DESKTOP)), SharpStep::default());
-    let stalled = state.step(at(1_500, base), true, true, Some(DESKTOP));
+    assert!(state.step_with(true, at(0, base), true, true, Some(DESKTOP)).request.is_some());
+    assert_eq!(state.step_with(true, at(1_000, base), true, true, Some(DESKTOP)), SharpStep::default());
+    let stalled = state.step_with(true, at(1_500, base), true, true, Some(DESKTOP));
     assert!(stalled.keyframe && stalled.request.is_none());
-    let full_request = state.step(at(3_000, base), true, true, Some(DESKTOP)).request;
+    let full_request = state.step_with(true, at(3_000, base), true, true, Some(DESKTOP)).request;
     assert!(full_request.is_some_and(|r| !r.enabled && r.reason == FULL_REASON));
-    assert!(state.step(at(4_500, base), true, true, Some(DESKTOP)).keyframe);
-    assert!(state.step(at(6_000, base), true, true, Some(DESKTOP)).request.is_some());
+    assert!(state.step_with(true, at(4_500, base), true, true, Some(DESKTOP)).keyframe);
+    assert!(state.step_with(true, at(6_000, base), true, true, Some(DESKTOP)).request.is_some());
     assert!(state.disabled);
 }
 
@@ -72,8 +72,8 @@ fn a_stalled_transition_asks_for_a_keyframe_then_the_full_desktop_and_gives_up_a
 fn a_request_waits_for_the_socket_and_carries_the_wire_epoch() {
     let base = Instant::now();
     let mut state = state_with(view(2.0, 0.25, 0.25));
-    assert_eq!(state.step(at(0, base), false, true, Some(DESKTOP)), SharpStep::default());
-    let sent = state.step(at(10, base), true, true, Some(DESKTOP)).request.expect("sent");
+    assert_eq!(state.step_with(true, at(0, base), false, true, Some(DESKTOP)), SharpStep::default());
+    let sent = state.step_with(true, at(10, base), true, true, Some(DESKTOP)).request.expect("sent");
     let message: Value = serde_json::from_str(&sent.message("epoch-1")).expect("json");
     assert_eq!(message["action"], "viewport");
     assert_eq!(message["epoch"], "epoch-1");
@@ -104,7 +104,7 @@ fn a_frame_is_placed_by_its_generation_and_input_keeps_the_desktop_size() {
 fn a_view_at_the_desktop_edge_is_inside_a_crop_the_host_ended_two_pixels_short() {
     let base = Instant::now();
     let mut state = state_with(view(4.0, 0.75, 0.25));
-    let request = state.step(at(0, base), true, true, Some(DESKTOP)).request.expect("a crop is asked for");
+    let request = state.step_with(true, at(0, base), true, true, Some(DESKTOP)).request.expect("a crop is asked for");
     let mut committed = media_view(request.revision, "active", 2);
     committed["sourceX"] = json!(1342);
     committed["sourceY"] = json!(220);
@@ -112,10 +112,10 @@ fn a_view_at_the_desktop_edge_is_inside_a_crop_the_host_ended_two_pixels_short()
     committed["sourceHeight"] = json!(368);
     state.media_view(&committed, Some(DESKTOP));
     state.dirty = true;
-    assert_eq!(state.step(at(200, base), true, true, Some(DESKTOP)), SharpStep::default());
+    assert_eq!(state.step_with(true, at(200, base), true, true, Some(DESKTOP)), SharpStep::default());
     // The same two pixels short in the middle of the desktop is a stale view and asks again.
     let mut state = state_with(view(4.0, 0.5, 0.25));
-    let request = state.step(at(0, base), true, true, Some(DESKTOP)).request.expect("a crop is asked for");
+    let request = state.step_with(true, at(0, base), true, true, Some(DESKTOP)).request.expect("a crop is asked for");
     let mut short = media_view(request.revision, "active", 2);
     short["sourceX"] = json!(900);
     short["sourceY"] = json!(220);
@@ -123,5 +123,13 @@ fn a_view_at_the_desktop_edge_is_inside_a_crop_the_host_ended_two_pixels_short()
     short["sourceHeight"] = json!(368);
     state.media_view(&short, Some(DESKTOP));
     state.dirty = true;
-    assert!(state.step(at(200, base), true, true, Some(DESKTOP)).request.is_some());
+    assert!(state.step_with(true, at(200, base), true, true, Some(DESKTOP)).request.is_some());
+}
+
+#[test]
+fn zooming_sends_no_viewport_request_while_crops_are_off() {
+    let base = Instant::now();
+    let mut state = state_with(view(4.0, 0.3, 0.3));
+    assert!(!CROP_REQUESTS);
+    assert_eq!(state.step(at(0, base), true, true, Some(DESKTOP)), SharpStep::default());
 }

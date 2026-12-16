@@ -14,6 +14,10 @@ use crate::model::session_parts::SharpCrop;
 use crate::model::StreamMode;
 use crate::net::InputLink;
 
+/// Whether the client asks the host for crops while zoomed. Off: the full picture is enlarged on
+/// this side. Open issue: with crops on, the screen shows a full frame in the crop's rectangle, so
+/// the picture and the pointer's mapping part ways (see the vault, Log 2026-12-16).
+const CROP_REQUESTS: bool = false;
 /// Zoom at which a crop starts, and the lower one at which a running crop ends.
 const ENTER_ZOOM: f64 = 1.10;
 const EXIT_ZOOM: f64 = 1.03;
@@ -257,6 +261,17 @@ impl SharpState {
 
     /// One turn of the net thread: weigh a changed view and watch a request that stalls.
     fn step(&mut self, now: Instant, can_send: bool, work: bool, monitor: Option<(f64, f64)>) -> SharpStep {
+        self.step_with(CROP_REQUESTS, now, can_send, work, monitor)
+    }
+
+    fn step_with(
+        &mut self,
+        crops: bool,
+        now: Instant,
+        can_send: bool,
+        work: bool,
+        monitor: Option<(f64, f64)>,
+    ) -> SharpStep {
         let mut out = SharpStep::default();
         if work != self.work {
             self.work = work;
@@ -293,7 +308,7 @@ impl SharpState {
         self.dirty = false;
         let active = self.active(desktop);
         let wanted = match self.view {
-            Some(view) if work && !self.disabled => {
+            Some(view) if crops && work && !self.disabled => {
                 let v = view.visible;
                 let visible = Area { x: v.x * desktop.0, y: v.y * desktop.1, w: v.w * desktop.0, h: v.h * desktop.1 };
                 let was = active.enabled || self.pending.as_ref().is_some_and(|p| p.requested.enabled);
@@ -454,34 +469,6 @@ impl SessionControls {
         })
     }
 
-    /// What the picture and the view were when a drop was let go: the crop of the frame on screen
-    /// (`generation`), the crop the host runs or was asked for, and the zoom view the screen asks
-    /// for now (fractions of the desktop). For the drop log.
-    pub fn view_report(&self, generation: u32) -> Value {
-        self.update(|state| {
-            let sharp = &state.sharp;
-            let area = |a: Area| json!([a.x, a.y, a.w, a.h]);
-            let report = json!({
-                "shown": sharp.crop_of(Some(generation)).map(|s| area(s.area)),
-                "frameGeneration": sharp.frame_generation,
-                "committed": sharp.committed.as_ref().map(|(revision, s)| {
-                    json!({ "revision": revision, "generation": s.generation, "area": area(s.area) })
-                }),
-                "pending": sharp.pending.as_ref().map(|p| {
-                    json!({ "revision": p.revision, "area": area(p.requested.area) })
-                }),
-                "zoomView": sharp.view.map(|v| json!({ "zoom": v.zoom, "visible": area(v.visible) })),
-            });
-            (report, false)
-        })
-    }
-
-    /// The view revision a file drop on the picture of `generation` carries; None when the drop
-    /// must wait for the view to settle.
-    pub fn drop_view(&self, generation: u32) -> Option<u32> {
-        self.update(|state| (state.sharp.drop_revision(generation), false))
-    }
-
     /// Tells input the size the pointer maps over for a frame of `generation`: the whole desktop
     /// while the frame is a crop, since the picture is placed in the desktop and the pointer is the
     /// desktop's.
@@ -493,6 +480,9 @@ impl SessionControls {
         input.dimensions(w, h);
     }
 }
+
+#[path = "sharp_report.rs"]
+mod report;
 
 #[cfg(test)]
 #[path = "sharp_tests.rs"]
