@@ -53,6 +53,9 @@ OutputBaseFilename=BubblePlay-Setup-{#AppVersion}
 Compression=none
 SolidCompression=no
 WizardStyle=modern
+; The product's own icon (branding/out) for the installer and uninstaller. There is no wizard picture in a format Inno takes, so none is shown
+; (the code below hides Inno's default box) rather than drawing a new one.
+SetupIconFile=..\..\branding\out\bubbleplay.ico
 SetupMutex=BubblePlaySetupMutex
 CloseApplications=no
 RestartApplications=no
@@ -188,9 +191,12 @@ begin
   SkipBox.Top := L2.Top + L2.Height + ScaleY(20);
   SkipBox.Width := RelayPage.SurfaceWidth;
   { Created last: a page made after wpWelcome goes in right behind it, so the Admin mode choice is the first page. }
-  ModePage := CreateInputOptionPage(wpWelcome, 'Admin mode', '', '', False, False);
-  ModePage.Add('Admin mode');
+  ModePage := CreateInputOptionPage(wpWelcome, 'Options', '', '', False, False);
+  ModePage.Add('Admin mode: control admin windows and prompts');
   ModePage.Values[0] := MachineInstalled;
+  WizardForm.WizardSmallBitmapImage.Visible := False;
+  WizardForm.WizardBitmapImage.Visible := False;
+  WizardForm.WizardBitmapImage2.Visible := False;
 end;
 
 { The relay questions are for a first install on a PC without a relay configuration, and never for a silent run. }

@@ -33,19 +33,29 @@ try {
         if ($window) { $handle = $window.MainWindowHandle }
     }
     if ($handle -eq [IntPtr]::Zero) { throw 'The installer window did not appear.' }
+    Add-Type -AssemblyName System.Windows.Forms
+    function Save-Window([string]$Path) {
+        $rect = New-Object Win+RECT
+        [void][Win]::GetWindowRect($handle, [ref]$rect)
+        $width = $rect.R - $rect.L; $height = $rect.B - $rect.T
+        $bitmap = New-Object Drawing.Bitmap($width, $height)
+        $graphics = [Drawing.Graphics]::FromImage($bitmap)
+        $dc = $graphics.GetHdc()
+        $ok = [Win]::PrintWindow($handle, $dc, 2)
+        $graphics.ReleaseHdc($dc)
+        if (-not $ok) { $graphics.CopyFromScreen($rect.L, $rect.T, 0, 0, $bitmap.Size) }
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Path) | Out-Null
+        $bitmap.Save($Path, [Drawing.Imaging.ImageFormat]::Png)
+        Write-Host "saved $Path ($width x $height)"
+    }
     Start-Sleep -Seconds 2
-    $rect = New-Object Win+RECT
-    [void][Win]::GetWindowRect($handle, [ref]$rect)
-    $width = $rect.R - $rect.L; $height = $rect.B - $rect.T
-    $bitmap = New-Object Drawing.Bitmap($width, $height)
-    $graphics = [Drawing.Graphics]::FromImage($bitmap)
-    $dc = $graphics.GetHdc()
-    $ok = [Win]::PrintWindow($handle, $dc, 2)
-    $graphics.ReleaseHdc($dc)
-    if (-not $ok) { $graphics.CopyFromScreen($rect.L, $rect.T, 0, 0, $bitmap.Size) }
-    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $OutFile) | Out-Null
-    $bitmap.Save($OutFile, [Drawing.Imaging.ImageFormat]::Png)
-    Write-Host "saved $OutFile ($width x $height)"
+    Save-Window $OutFile
+    # The second page (the relay address) is behind Next; nothing is installed before the page after it.
+    [void][Win]::SetForegroundWindow($handle)
+    Start-Sleep -Milliseconds 500
+    [Windows.Forms.SendKeys]::SendWait('%n')
+    Start-Sleep -Seconds 2
+    Save-Window ([IO.Path]::ChangeExtension($OutFile, $null).TrimEnd('.') + '-relay.png')
 }
 finally {
     foreach ($candidate in @(Get-Process | Where-Object { $_.MainWindowTitle -like '*BubblePlay*' -and $_.Path -and $_.Path -like '*BubblePlay-Setup*' }) + $process) {
