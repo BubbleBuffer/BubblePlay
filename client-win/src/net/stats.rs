@@ -92,6 +92,8 @@ pub struct TransportStats {
     pub(crate) stale_feedback: AtomicU64,
     /// The WSS media of this connection is sealed end to end (decided at the handshake).
     pub(crate) media_sealed: AtomicBool,
+    /// File transfers of this session are sealed end to end (`file-aead-v1` agreed).
+    pub(crate) files_sealed: AtomicBool,
     last_error: Mutex<Option<String>>,
     /// Since when the PC asks its owner about this connection (ask-first access), if it does.
     approval_since: Mutex<Option<Instant>>,
@@ -145,14 +147,21 @@ pub struct TransportSnapshot {
 }
 
 impl TransportStats {
-    /// What the stream stats panel says about relay encryption: "End to end" for WebRTC and for
-    /// WSS with the media sealed, "Relay can read" otherwise. Media only for now.
+    /// What the stream stats panel says about relay encryption: "End to end" only when the media
+    /// is protected (WebRTC, or WSS with the media sealed) and file sealing is agreed for the
+    /// session, "Relay can read" otherwise.
     pub fn encryption_label(&self) -> &'static str {
-        if self.transport_name() == "WebRTC" || self.media_sealed.load(Relaxed) {
+        let media = self.transport_name() == "WebRTC" || self.media_sealed.load(Relaxed);
+        if media && self.files_sealed.load(Relaxed) {
             "End to end"
         } else {
             "Relay can read"
         }
+    }
+    /// What the handshake decided for this connection's media and files.
+    pub(crate) fn set_sealed(&self, media: bool, files: bool) {
+        self.media_sealed.store(media, Relaxed);
+        self.files_sealed.store(files, Relaxed);
     }
     pub fn transport_name(&self) -> &'static str {
         if self

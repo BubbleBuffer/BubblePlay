@@ -2,7 +2,7 @@
 //! a host seals, refuses what it does not, and ends the session at the third refusal. The
 //! per-check cases of `relay-e2ee-contract.json` are in `media_e2e.rs`.
 
-use bp_device_key::phase2::{E2eKeys, MediaKind, MediaSealer, CAP_MEDIA};
+use bp_device_key::phase2::{E2eKeys, MediaKind, MediaSealer, CAP_FILE, CAP_MEDIA};
 
 use super::*;
 use crate::net::media_e2e::REFUSED_TEXT;
@@ -46,37 +46,56 @@ fn frame_event_payloads(events: &Receiver<NetEvent>, count: usize) -> Vec<Vec<u8
     out
 }
 
-/// With the cap on both sides the app opens the host's records and plays them; the stats row says
-/// so. A host that does not list the cap keeps plain frames working, with the row saying the relay
-/// can read.
+/// With the cap on both sides the app opens the host's records and plays them. The stats row says
+/// "End to end" only when the media is sealed and the files are agreed too; a host without either
+/// cap keeps plain frames working, with the row saying the relay can read.
 #[test]
-fn sealed_media_plays_and_an_old_host_still_plays() {
+fn sealed_media_plays_and_the_encryption_row_needs_files_sealed_too() {
     let frames = vec![
         frame(true, 7, 1, b"payload-1"),
         frame(false, 7, 2, b"payload-2"),
     ];
-    let h = start_config(
-        vec![sealed_host(vec![sealed(frames)])],
-        timing(),
-        8,
-        aead_on,
-    );
-    assert_eq!(
-        frame_event_payloads(&h.events, 2),
-        vec![b"payload-1".to_vec(), b"payload-2".to_vec()]
-    );
-    assert_eq!(h.stats.encryption_label(), "End to end");
-    h.finish().expect("clean stop");
-
-    let h = start_config(
-        vec![scenario(EPOCH_A, vec![key(1)])],
-        timing(),
-        8,
-        aead_on,
-    );
-    assert_eq!(frame_event_payloads(&h.events, 1), vec![b"payload-1".to_vec()]);
-    assert_eq!(h.stats.encryption_label(), "Relay can read");
-    h.finish().expect("clean stop");
+    let host = |caps: &[&str]| Scenario {
+        pc_caps: Some(caps.iter().map(|c| c.to_string()).collect()),
+        ..scenario(EPOCH_A, vec![sealed(frames.clone())])
+    };
+    let base = ["control-aead-v1", "dtls-bind-v1"];
+    let both = [base[0], base[1], CAP_MEDIA, CAP_FILE];
+    let media_only = [base[0], base[1], CAP_MEDIA];
+    // Host caps, whether the app lists the file cap, and the row.
+    let cases: [(&str, Option<Scenario>, bool, &str); 4] = [
+        ("both caps", Some(host(&both)), true, "End to end"),
+        (
+            "host without the file cap",
+            Some(host(&media_only)),
+            true,
+            "Relay can read",
+        ),
+        (
+            "app without the file cap",
+            Some(host(&both)),
+            false,
+            "Relay can read",
+        ),
+        ("old host", None, true, "Relay can read"),
+    ];
+    for (name, sealed_host, files, row) in cases {
+        let scenarios = match sealed_host {
+            Some(host) => vec![host],
+            None => vec![scenario(EPOCH_A, vec![key(1)])],
+        };
+        let h = start_config(scenarios, timing(), 8, move |config: &mut NetConfig| {
+            config.media_aead = true;
+            config.file_aead = files;
+        });
+        assert_eq!(
+            frame_event_payloads(&h.events, 1),
+            vec![b"payload-1".to_vec()],
+            "{name}"
+        );
+        assert_eq!(h.stats.encryption_label(), row, "{name}");
+        h.finish().expect("clean stop");
+    }
 }
 
 /// A sealed session refuses an unsealed frame and a record out of order: each closes the media
@@ -115,7 +134,10 @@ fn the_third_refusal_ends_the_session() {
     assert!(error.is_fatal());
     assert_eq!(h.stats.snapshot().attempts, 3);
     while let Ok(event) = h.events.try_recv() {
-        assert!(!matches!(event, NetEvent::Frame(_)), "a refused frame played");
+        assert!(
+            !matches!(event, NetEvent::Frame(_)),
+            "a refused frame played"
+        );
     }
     let log = h.stats.log_lines().join("\n");
     for check in ["e2ee-plain", "e2ee-counter"] {
