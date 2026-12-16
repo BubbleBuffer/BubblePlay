@@ -32,6 +32,7 @@ $scenario = ''
 function Assert([bool]$Condition, [string]$Message) { if (-not $Condition) { throw "[$scenario] $Message" } }
 $results = [ordered]@{}
 $failures = [Collections.Generic.List[string]]::new()
+$script:failed = $false
 # Every scenario runs on its own: a failure is recorded and the next one still runs. A scenario that needs the state an
 # earlier one leaves is marked "not run" with the reason when that one did not pass. The suite reports all of them at the end.
 function Step([string]$Name, [string[]]$Needs, [scriptblock]$Body) {
