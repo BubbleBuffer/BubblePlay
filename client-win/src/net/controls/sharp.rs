@@ -460,10 +460,12 @@ impl SessionControls {
         });
     }
 
-    /// The crop the picture on screen has, for the session screen.
-    pub fn sharp_view(&self) -> Option<SharpCrop> {
+    /// The crop of the frames of `generation`, for the session screen: pass the frame on screen;
+    /// `None` is the last frame accepted, which may not be on screen yet.
+    pub fn sharp_view(&self, generation: Option<u32>) -> Option<SharpCrop> {
         self.update(|state| {
-            let crop = state.sharp.crop_of(state.sharp.frame_generation).map(|s| SharpCrop {
+            let generation = generation.or(state.sharp.frame_generation);
+            let crop = state.sharp.crop_of(generation).map(|s| SharpCrop {
                 x: (s.area.x / s.desktop.0) as f32,
                 y: (s.area.y / s.desktop.1) as f32,
                 w: (s.area.w / s.desktop.0) as f32,

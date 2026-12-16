@@ -287,7 +287,7 @@ fn the_overlay_keeps_other_pcs_and_the_viewed_pcs_own_fields() {
         ],
         ..Default::default()
     };
-    overlay_controls(&mut state, &handles);
+    overlay_controls(&mut state, &handles, None);
 
     assert_eq!(state.pcs.len(), 2);
     let office = &state.pcs[0];
@@ -326,7 +326,7 @@ fn the_viewed_pc_is_appended_when_the_state_lacks_it() {
         }],
         ..Default::default()
     };
-    overlay_controls(&mut state, &handles(controls, input));
+    overlay_controls(&mut state, &handles(controls, input), None);
 
     let ids: Vec<&str> = state.pcs.iter().map(|pc| pc.id.as_str()).collect();
     assert_eq!(ids, ["office", "studio"]);

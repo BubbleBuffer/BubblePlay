@@ -35,6 +35,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
+use bp_device_key::phase2::{E2eKeys, MediaKind, MediaSealer, SALT_LEN};
+use rand_core::{OsRng, RngCore};
 use serde_json::Value;
 
 use crate::activity::Activity;
@@ -50,6 +52,10 @@ pub const V4_MAGIC: u32 = 0x4250_5634;
 pub const V4_VERSION: u8 = 4;
 pub const V4_HEADER_BYTES: usize = 28;
 pub const V4_MAX_PAYLOAD_BYTES: usize = 8 * 1024 * 1024;
+/// What a sealed media record adds to its BPV4 or BPA1 message: the 16-byte clear prefix and the
+/// 16-byte AES-GCM tag. A sealed frame must still fit the relay's 8 MiB + 28 limit, so the
+/// payload limit is this much lower on a sealed socket.
+pub const V4_SEAL_OVERHEAD: usize = 32;
 pub const V4_FLAG_KEY: u8 = 0x01;
 pub const V4_FLAG_REFINE: u8 = 0x02;
 const V4_KNOWN_FLAGS: u8 = V4_FLAG_KEY | V4_FLAG_REFINE;
@@ -133,7 +139,16 @@ pub struct V4FrameHeader {
 }
 
 pub fn encode_packet(header: &V4FrameHeader, payload: &[u8]) -> Result<Vec<u8>> {
-    if payload.is_empty() || payload.len() > V4_MAX_PAYLOAD_BYTES {
+    encode_packet_limited(header, payload, V4_MAX_PAYLOAD_BYTES)
+}
+
+/// [`encode_packet`] with a payload limit of `max_payload` bytes (lower on a sealed socket).
+pub fn encode_packet_limited(
+    header: &V4FrameHeader,
+    payload: &[u8],
+    max_payload: usize,
+) -> Result<Vec<u8>> {
+    if payload.is_empty() || payload.len() > max_payload {
         bail!("v4 access unit size out of range");
     }
     if !matches!(header.codec, 1 | 2) {
@@ -1190,6 +1205,8 @@ fn claim_worker_slot(live: &'static AtomicUsize, limit: usize) -> Result<WorkerS
 
 /// Owns the single v4 media socket on a dedicated thread.
 pub struct V4Link {
+    /// Whether this link seals its media records (the session agreed `media-aead-v1`).
+    sealed: bool,
     shared: Arc<Mutex<Shared>>,
     tx: SyncSender<Outgoing>,
     stop: Arc<AtomicBool>,
@@ -1210,6 +1227,21 @@ impl V4Link {
         bitrate_bps: u64,
         max_bps: u64,
     ) -> Result<Self> {
+        Self::spawn_sealed(connector, epoch, bitrate_bps, max_bps, None)
+    }
+
+    /// [`Self::spawn_for_epoch`] for a session that agreed `media-aead-v1`: with `keys` every
+    /// frame and packet is sealed right before the socket write, behind a fresh open record for
+    /// each media peer. `None` sends today's unsealed frames. The mode is fixed here for the
+    /// life of the link, so no send path can skip it.
+    pub fn spawn_sealed(
+        connector: Connector,
+        epoch: &str,
+        bitrate_bps: u64,
+        max_bps: u64,
+        keys: Option<Arc<E2eKeys>>,
+    ) -> Result<Self> {
+        let sealed = keys.is_some();
         let epoch = epoch.to_owned();
         let now = Instant::now();
         let activity = Activity::new()?;
@@ -1253,16 +1285,23 @@ impl V4Link {
                     thread_shared,
                     thread_stop,
                     thread_activity,
+                    keys,
                 )
             })
             .context("spawn v4 media link")?;
         Ok(Self {
+            sealed,
             shared,
             tx,
             stop,
             activity,
             worker: Mutex::new(Some((join, exit_rx))),
         })
+    }
+
+    /// Whether the media records of this link are sealed.
+    pub fn is_sealed(&self) -> bool {
+        self.sealed
     }
 
     fn lock(&self) -> MutexGuard<'_, Shared> {
@@ -1322,7 +1361,12 @@ impl V4Link {
         }
         let (width, height) = shared.frame_size;
         let capture_ts_us = shared.timestamps.extend_us(timestamp90k);
-        let packet = match encode_packet(
+        let max_payload = if self.sealed {
+            V4_MAX_PAYLOAD_BYTES - V4_SEAL_OVERHEAD
+        } else {
+            V4_MAX_PAYLOAD_BYTES
+        };
+        let packet = match encode_packet_limited(
             &V4FrameHeader {
                 key,
                 refine,
@@ -1334,6 +1378,7 @@ impl V4Link {
                 height,
             },
             payload,
+            max_payload,
         ) {
             Ok(packet) => packet,
             Err(_) => {
@@ -1615,6 +1660,7 @@ fn link_loop(
     shared: Arc<Mutex<Shared>>,
     stop: Arc<AtomicBool>,
     activity: Activity,
+    keys: Option<Arc<E2eKeys>>,
 ) {
     // Keep high resolution for controller and socket deadlines during media.
     let _timer = crate::rtc::RtcTimerPeriod::acquire();
@@ -1662,7 +1708,9 @@ fn link_loop(
         }
         first = false;
         info!("WSS v4 media socket connected");
-        let result = serve_socket(&mut ws, &rx, &shared, &stop, &activity);
+        // A new socket has a new sealer, with a new salt, for every media peer it serves.
+        let mut sealing = keys.clone().map(WireSealing::new);
+        let result = serve_socket(&mut ws, &rx, &shared, &stop, &activity, &mut sealing);
         let (accepted, epoch_active) = {
             let mut state = lock();
             state.connected = false;
@@ -1810,6 +1858,66 @@ fn send_message(
     flush_blocking(ws, shared, stop, activity)
 }
 
+/// The sealing state of one media socket: the session's root keys and the sealer of the media
+/// peer now present. A media peer (a viewer's media socket) that joins gets a new sealer with a
+/// fresh random salt, and its open record is the first binary message it receives.
+struct WireSealing {
+    keys: Arc<E2eKeys>,
+    /// The `peer_epoch` the sealer was opened for, and the sealer.
+    current: Option<(u64, MediaSealer)>,
+}
+
+impl WireSealing {
+    fn new(keys: Arc<E2eKeys>) -> Self {
+        Self {
+            keys,
+            current: None,
+        }
+    }
+}
+
+/// Writes one BPV4 or BPA1 message to the media socket: as it is when the socket is unsealed,
+/// otherwise as a sealed record. Everything that leaves the writer goes through here, after the
+/// queues that may drop it, so the counters of a sealed socket have no gaps.
+fn send_media(
+    ws: &mut WebSocket<MaybeTlsStream<TcpStream>>,
+    sealing: &mut Option<WireSealing>,
+    kind: MediaKind,
+    message: Vec<u8>,
+    shared: &Mutex<Shared>,
+    stop: &AtomicBool,
+    activity: &Activity,
+) -> Result<()> {
+    let Some(wire) = sealing.as_mut() else {
+        return send_message(ws, Message::binary(message), shared, stop, activity);
+    };
+    let peer_epoch = || {
+        shared
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .peer_epoch
+    };
+    // A peer that arrives while the open record is being written is a new peer: open again for it.
+    while wire.current.as_ref().map(|(epoch, _)| *epoch) != Some(peer_epoch()) {
+        let epoch = peer_epoch();
+        let mut salt = [0u8; SALT_LEN];
+        OsRng
+            .try_fill_bytes(&mut salt)
+            .map_err(|_| anyhow::anyhow!("media salt: no operating system randomness"))?;
+        let (sealer, open) =
+            MediaSealer::new(&wire.keys, salt).map_err(|error| anyhow::anyhow!("{error}"))?;
+        wire.current = Some((epoch, sealer));
+        send_message(ws, Message::binary(open.to_vec()), shared, stop, activity)?;
+    }
+    let Some((_, sealer)) = wire.current.as_mut() else {
+        bail!("media sealer missing");
+    };
+    let record = sealer
+        .seal(kind, &message)
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+    send_message(ws, Message::binary(record), shared, stop, activity)
+}
+
 /// Returns true when any inbound message arrived.
 fn read_available(
     ws: &mut WebSocket<MaybeTlsStream<TcpStream>>,
@@ -1923,6 +2031,7 @@ fn send_audio(
     shared: &Mutex<Shared>,
     stop: &AtomicBool,
     activity: &Activity,
+    sealing: &mut Option<WireSealing>,
 ) -> Result<AudioPass> {
     let mut pass = AudioPass::default();
     for _ in 0..AUDIO_QUEUE_FRAMES {
@@ -1949,7 +2058,15 @@ fn send_audio(
             }
         };
         let bytes = packet.len() as u64;
-        send_message(ws, Message::binary(packet), shared, stop, activity)?;
+        send_media(
+            ws,
+            sealing,
+            MediaKind::Audio,
+            packet,
+            shared,
+            stop,
+            activity,
+        )?;
         let mut state = shared.lock().unwrap_or_else(|poison| poison.into_inner());
         state.stats.audio_frames_sent += 1;
         state.stats.audio_bytes_sent += bytes;
@@ -1965,6 +2082,7 @@ fn serve_socket(
     shared: &Mutex<Shared>,
     stop: &AtomicBool,
     activity: &Activity,
+    sealing: &mut Option<WireSealing>,
 ) -> Result<()> {
     // Pings run on their own clock: video and audio sends must not reset it, or a busy sender never
     // pings and a still screen (no inbound) trips the silence limit.
@@ -1981,7 +2099,7 @@ fn serve_socket(
         }
         // Audio goes ahead of video on this writer, bounded per pass; it has
         // its own queue.
-        let audio = send_audio(ws, shared, stop, activity)?;
+        let audio = send_audio(ws, shared, stop, activity, sealing)?;
         if ping_due(Instant::now(), last_ping) {
             send_ping(ws, shared, stop, activity)?;
             last_ping = Instant::now();
@@ -1997,7 +2115,15 @@ fn serve_socket(
                 let current = outgoing_is_current(&state, &outgoing);
                 drop(state);
                 if current {
-                    send_message(ws, Message::binary(outgoing.packet), shared, stop, activity)?;
+                    send_media(
+                        ws,
+                        sealing,
+                        MediaKind::Video,
+                        outgoing.packet,
+                        shared,
+                        stop,
+                        activity,
+                    )?;
                 }
                 continue;
             }
@@ -2199,7 +2325,7 @@ mod tests {
                         None,
                     );
                     set_nonblocking(&mut socket).unwrap();
-                    serve_socket(&mut socket, &rx, &shared, &stop, &activity)
+                    serve_socket(&mut socket, &rx, &shared, &stop, &activity, &mut None)
                 })
             };
             let stream = TcpStream::connect(address).unwrap();
@@ -3173,59 +3299,6 @@ mod tests {
         link.shutdown();
     }
 
-    #[test]
-    fn viewer_departed_and_stale_closes_are_expected() {
-        let close = |code, reason: &str| RelayClose {
-            code,
-            reason: reason.to_owned(),
-        };
-        assert!(close_is_expected(&close(1001, "viewer departed"), true));
-        assert!(close_is_expected(&close(1001, "stale epoch"), true));
-        assert!(close_is_expected(&close(1008, ""), false));
-        assert!(!close_is_expected(&close(1008, "bad hello"), true));
-        assert!(!close_is_expected(&close(1011, ""), true));
-    }
-
-    #[test]
-    fn close_verdict_ends_only_retired_epochs_and_repeated_refusals() {
-        let close = |code, reason: &str| RelayClose {
-            code,
-            reason: reason.to_owned(),
-        };
-        // Network errors and closes after acceptance keep reconnecting.
-        assert_eq!(close_verdict(None, false, true, 9), CloseVerdict::Retry);
-        assert_eq!(
-            close_verdict(Some(&close(1001, "")), true, true, 0),
-            CloseVerdict::Retry
-        );
-        // Refusals of the active epoch retry until the limit.
-        assert_eq!(
-            close_verdict(Some(&close(1008, "")), false, true, 1),
-            CloseVerdict::Retry
-        );
-        assert_eq!(
-            close_verdict(Some(&close(1008, "")), false, true, MEDIA_REFUSAL_LIMIT - 1),
-            CloseVerdict::Retry
-        );
-        assert_eq!(
-            close_verdict(Some(&close(1008, "")), false, true, MEDIA_REFUSAL_LIMIT),
-            CloseVerdict::Refused
-        );
-        // A stale or retired epoch never reconnects.
-        assert_eq!(
-            close_verdict(Some(&close(1001, "stale epoch")), true, true, 0),
-            CloseVerdict::Retired
-        );
-        assert_eq!(
-            close_verdict(Some(&close(1008, "")), false, false, 1),
-            CloseVerdict::Retired
-        );
-        assert_eq!(
-            close_verdict(Some(&close(1001, "")), true, false, 0),
-            CloseVerdict::Retired
-        );
-    }
-
     /// A relay stand-in that answers every connect with `Close(code, reason)`
     /// before any hello-ok, holding the first one until `gate` fires. Returns
     /// the accept times once `done` is set.
@@ -3279,84 +3352,6 @@ mod tests {
             let _ = &exit;
             Ok(tungstenite::connect(url.as_str())?.0)
         })
-    }
-
-    /// The 2026-10-25 loop: a relay refusing a retired epoch's socket must not
-    /// be reconnected every 250 ms.
-    #[test]
-    fn a_relay_refusal_of_a_retired_epoch_ends_the_link_after_one_connect() {
-        for (code, reason, retire) in [(1008u16, "", true), (1001, "stale epoch", false)] {
-            let (gate_tx, gate_rx) = mpsc::channel();
-            let (url, done, server) = refusing_relay(code, reason, Some(gate_rx));
-            let ended = Arc::new(AtomicBool::new(false));
-            let started = Instant::now();
-            let link = V4Link::spawn_for_epoch(
-                flagged_connector(url, ended.clone()),
-                "0123456789abcdef0123456789abcdef",
-                6_000_000,
-                6_000_000,
-            )
-            .unwrap();
-            if retire {
-                link.retire_epoch();
-            }
-            gate_tx.send(()).unwrap();
-            assert!(wait_for_flag(&ended), "link kept reconnecting");
-            assert!(started.elapsed() < Duration::from_secs(2));
-            // Linger past the minimum backoff so a reconnect would be seen.
-            thread::sleep(RECONNECT_BACKOFF_MIN * 2);
-            done.store(true, Ordering::Release);
-            assert_eq!(server.join().unwrap().len(), 1, "close {code} {reason:?}");
-            assert_eq!(
-                link.take_events().link_end,
-                Some(V4LinkEnd::Retired {
-                    code,
-                    reason: reason.to_owned()
-                })
-            );
-            assert!(!link.stats().connected);
-            // A self-ended link backpressures; it never reports Stopped.
-            assert_eq!(link.reserve(true), V4Reserve::Backpressured);
-            link.shutdown();
-        }
-    }
-
-    #[test]
-    fn repeated_refusals_of_the_active_epoch_back_off_and_end_the_link() {
-        let (url, done, server) = refusing_relay(1008, "", None);
-        let ended = Arc::new(AtomicBool::new(false));
-        let link = V4Link::spawn_for_epoch(
-            flagged_connector(url, ended.clone()),
-            "0123456789abcdef0123456789abcdef",
-            6_000_000,
-            6_000_000,
-        )
-        .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(15);
-        while !ended.load(Ordering::Acquire) {
-            assert!(Instant::now() < deadline, "link never gave up");
-            thread::sleep(Duration::from_millis(10));
-        }
-        done.store(true, Ordering::Release);
-        let accepts = server.join().unwrap();
-        assert_eq!(accepts.len(), MEDIA_REFUSAL_LIMIT as usize);
-        let gaps: Vec<Duration> = accepts.windows(2).map(|pair| pair[1] - pair[0]).collect();
-        // A connect the relay refuses never resets the backoff.
-        for (gap, expected_ms) in gaps.iter().zip([250u64, 500, 1_000, 2_000]) {
-            assert!(
-                *gap >= Duration::from_millis(expected_ms - 20),
-                "gaps {gaps:?}"
-            );
-        }
-        assert_eq!(
-            link.take_events().link_end,
-            Some(V4LinkEnd::Refused {
-                code: 1008,
-                reason: String::new(),
-                refusals: MEDIA_REFUSAL_LIMIT
-            })
-        );
-        link.shutdown();
     }
 
     /// Caps the test connector's wait, so the old unbounded join still ends.
@@ -3484,18 +3479,5 @@ mod tests {
         );
     }
 
-    #[test]
-    fn worker_budget_refuses_when_full_and_frees_on_release() {
-        static LIVE: AtomicUsize = AtomicUsize::new(0);
-        let first = claim_worker_slot(&LIVE, 2).expect("first slot");
-        let second = claim_worker_slot(&LIVE, 2).expect("second slot");
-        assert!(
-            claim_worker_slot(&LIVE, 2).is_err(),
-            "budget must refuse a third worker"
-        );
-        drop(first);
-        let third = claim_worker_slot(&LIVE, 2).expect("freed slot is reusable");
-        drop((second, third));
-        assert_eq!(LIVE.load(Ordering::Acquire), 0);
-    }
+    mod more_tests;
 }

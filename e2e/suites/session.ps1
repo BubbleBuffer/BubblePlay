@@ -84,21 +84,41 @@ function Wait-RealCrop([int]$Mark, [string]$What) {
   Assert-True ((Get-CropCount) -gt $Mark) ("the host sends a crop ($What); its viewport log: " + ($viewport -join ' | '))
 }
 
-# Puts the pointer on a client pixel, lets the view follow it, reads what the picture shows there (the window's own pixels,
-# taken right before the click), clicks at that pixel and checks the host got the click at that place of the desktop.
+# Puts the pointer on a client pixel, lets the view follow it, reads what the picture shows there (the window's own pixels),
+# clicks at that pixel and checks the host got the click at that place of the desktop. A click is made only when the picture was
+# read twice, a moment apart, with the same place at the pixel (the view was at rest): the click and the reading are of the
+# same view state. Two faults are told apart: black (the picture has nothing for a part of the window) and a
+# wrong place (the click went elsewhere than the picture showed). A picture that never comes to rest is a third.
+function Read-StablePoint([int]$AppPid, [int]$Px, [int]$Py, [string]$Label, [string]$Name) {
+  $deadline = (Get-Date).AddSeconds(8); $shot = 0; $last = $null; $result = $null; $blackRun = 0
+  while ((Get-Date) -lt $deadline) {
+    $bmp = Get-AppPicture $AppPid
+    try {
+      $black = Get-BlackShare $bmp
+      $shown = Read-PicturePoint $bmp $Px $Py
+      if ($shot -lt 2 -or $black -ge 0.3 -or -not $shown) { $bmp.Save((Join-Path $Out "state\zoom-$Name-$shot.png"), [Drawing.Imaging.ImageFormat]::Png) }
+    } finally { $bmp.Dispose() }
+    $shot++
+    # One black sample can be the frame of a new crop a moment before its place is known; black in two in a row is a fault.
+    $blackRun = if ($black -ge 0.3) { $blackRun + 1 } else { 0 }
+    Assert-True ($blackRun -lt 2) ("black: {0:P0} of the window has no picture ($Label; see state\zoom-$Name-$($shot - 1).png)" -f $black)
+    if ($shown -and $last -and [Math]::Abs($shown.X - $last.X) -lt 0.004 -and [Math]::Abs($shown.Y - $last.Y) -lt 0.004) { $result = $shown; break }
+    $last = $shown
+    Start-Sleep -Milliseconds 150
+  }
+  Assert-True $result "the picture comes to rest with a readable place at the pixel to click ($Label; see state\zoom-$Name-$($shot - 1).png)"
+  $result
+}
+
 function Test-ClickInView([string]$Label, [double]$Fx, [double]$Fy, [int]$SettleMs) {
   $appPid = Get-ViewerPid
   $client = Get-AppClient $appPid
   $px = [int][Math]::Round($client.W * $Fx); $py = [int][Math]::Round($client.H * $Fy)
   Move-PointerPx $appPid $px $py
   Start-Sleep -Milliseconds $SettleMs
-  $bmp = Get-AppPicture $appPid
   $name = ("p{0}-" -f $script:PassNo) + ($Label -replace '[^0-9A-Za-z]+', '-')
   New-Item -ItemType Directory -Force (Join-Path $Out 'state') | Out-Null
-  $bmp.Save((Join-Path $Out "state\zoom-$name.png"), [Drawing.Imaging.ImageFormat]::Png)
-  $shown = Read-PicturePoint $bmp $px $py
-  $bmp.Dispose()
-  Assert-True $shown "the picture can be read at the pixel to click ($Label; see state\zoom-$name.png)"
+  $shown = Read-StablePoint $appPid $px $py $Label $name
   $mark = Get-HostInputCount
   Send-ClickPx $appPid $px $py
   $null = Wait-Until { @(Get-HostInputSince $mark | Where-Object { $_.kind -eq 'mouse' -and ($_.flags -band $MOUSE_LEFTUP) }).Count -ge 1 } 15 "the host records the click ($Label)"

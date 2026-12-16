@@ -5,7 +5,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-use bp_device_key::phase2::PairingCode;
+use bp_device_key::phase2::{ChannelMode, E2eKeys, PairingCode, CAP_MEDIA};
 use serde_json::{json, Value};
 
 use crate::devices_ui_api::{pair_qr_uri, DeviceRow, DevicesCommand, DevicesEvent, HostEnds};
@@ -18,8 +18,26 @@ use crate::trusted_devices::{self, TrustedDevices, UNNAMED_DEVICE};
 mod access;
 #[cfg(test)]
 mod access_tests;
+#[cfg(test)]
+mod media_e2ee_tests;
 mod uploads;
 pub use access::{Carry as AccessCarry, CAP_APPROVAL};
+
+/// Whether this host lists `media-aead-v1` in its ctl `caps`. Off until the browser viewer and
+/// Android can open sealed media too (relay-e2ee.md, Rollout): a side announces a cap only when
+/// the viewers it serves handle it. Tests build sessions with the cap on through
+/// [`HostProtocol::with_store_options`].
+pub const ANNOUNCE_MEDIA_AEAD: bool = false;
+
+/// How the host may carry media on the WSS socket for the current viewer.
+pub enum MediaWire {
+    /// The viewer's `caps` has not arrived: no media byte may be sent yet.
+    NotReady,
+    /// Both sides do not list `media-aead-v1`: today's unsealed BPV4 and BPA1 frames.
+    Plain,
+    /// Both sides list it: every frame is sealed under these keys.
+    Sealed(Arc<E2eKeys>),
+}
 
 pub type SharedDevicesUi = Arc<Mutex<HostEnds>>;
 
@@ -169,12 +187,36 @@ impl HostProtocol {
         random: Box<dyn Randomness>,
         upload: Option<LogUpload>,
     ) -> Result<Self> {
+        Self::with_store_options(
+            identity,
+            origin,
+            ui,
+            trusted,
+            random,
+            upload,
+            ANNOUNCE_MEDIA_AEAD,
+        )
+    }
+
+    /// As [`HostProtocol::with_store_logs`], choosing whether the host lists `media-aead-v1`.
+    pub(crate) fn with_store_options(
+        identity: bp_device_key::DeviceIdentity,
+        origin: &str,
+        ui: SharedDevicesUi,
+        trusted: TrustedDevices,
+        random: Box<dyn Randomness>,
+        upload: Option<LogUpload>,
+        announce_media_aead: bool,
+    ) -> Result<Self> {
         let pc_id = identity.id();
         let mut pc_caps = vec!["control-aead-v1".to_owned(), "dtls-bind-v1".to_owned()];
         pc_caps.extend(upload.is_some().then(|| CAP_CLIENT_LOGS.to_owned()));
         pc_caps.push(crate::monitor_previews::CAPABILITY.to_owned());
         pc_caps.push(crate::window_list::CAPABILITY.to_owned());
         pc_caps.push(CAP_APPROVAL.to_owned());
+        if announce_media_aead {
+            pc_caps.push(CAP_MEDIA.to_owned());
+        }
         let session = Session::new(
             SessionConfig {
                 identity,
@@ -230,6 +272,17 @@ impl HostProtocol {
             && self.gate.admitted()
             && self.session.is_established()
             && self.viewer_caps.iter().any(|known| known == cap)
+    }
+
+    /// What the WSS media socket may carry now. Media starts only on the viewer's sealed
+    /// `media-control` start, which follows its `caps` in the ordered ctl stream; this still
+    /// answers `NotReady` until that `caps` is in, so no unsealed frame can go out first.
+    pub fn media_wire(&self) -> MediaWire {
+        match (self.session.media_channel(), self.session.e2e_keys()) {
+            (Some(ChannelMode::Sealed), Some(keys)) => MediaWire::Sealed(keys),
+            (Some(ChannelMode::Plain), _) => MediaWire::Plain,
+            _ => MediaWire::NotReady,
+        }
     }
 
     pub fn application_ready(&self) -> bool {
@@ -779,6 +832,12 @@ impl HostProtocol {
                         continue;
                     }
                     if kind == "caps" {
+                        if first_ctl {
+                            tracing::info!(
+                                media_sealed = matches!(self.media_wire(), MediaWire::Sealed(_)),
+                                "relay media encryption for this session"
+                            );
+                        }
                         // A waiting device's caps (name, capabilities) apply only once admitted.
                         if first_ctl {
                             self.access_first_caps(&json, Instant::now());
@@ -1078,14 +1137,14 @@ mod tests {
             u8::from_str_radix(&text[index * 2..index * 2 + 2], 16).unwrap()
         })
     }
-    fn b64_32(value: &Value) -> [u8; 32] {
+    pub(super) fn b64_32(value: &Value) -> [u8; 32] {
         URL_SAFE_NO_PAD
             .decode(string(value))
             .unwrap()
             .try_into()
             .unwrap()
     }
-    struct FixtureRandom;
+    pub(super) struct FixtureRandom;
     impl Randomness for FixtureRandom {
         fn nonce(&mut self) -> std::result::Result<[u8; 32], dk_session::SessionError> {
             Ok(b64_32(&fixture()["handshake"]["pc"]["nonce"]))
@@ -1098,12 +1157,19 @@ mod tests {
         path: &Path,
         paired: bool,
     ) -> (HostProtocol, crate::devices_ui_api::UiEnds) {
-        controller_at(path, paired, SystemTime::now())
+        controller_at(path, paired, SystemTime::now(), false)
+    }
+    /// A host that lists `media-aead-v1` in its caps.
+    pub(super) fn controller_with_media_cap(
+        path: &Path,
+    ) -> (HostProtocol, crate::devices_ui_api::UiEnds) {
+        controller_at(path, true, SystemTime::now(), true)
     }
     fn controller_at(
         path: &Path,
         paired: bool,
         last_seen: SystemTime,
+        announce_media_aead: bool,
     ) -> (HostProtocol, crate::devices_ui_api::UiEnds) {
         let f = fixture();
         let viewer = &f["handshake"]["viewer"];
@@ -1119,12 +1185,14 @@ mod tests {
                 .unwrap();
         }
         let (host, ui) = crate::devices_ui_api::channel();
-        let host = HostProtocol::with_store(
+        let host = HostProtocol::with_store_options(
             bp_device_key::DeviceIdentity::from_seed(&hex32(&f["handshake"]["pc"]["seedHex"])),
             ORIGIN,
             Arc::new(Mutex::new(host)),
             trusted,
             Box::new(FixtureRandom),
+            None,
+            announce_media_aead,
         )
         .unwrap();
         (host, ui)
@@ -1776,7 +1844,7 @@ mod tests {
     #[test]
     fn last_seen_and_name_commits_republish_admission() {
         let scratch = Scratch::new();
-        let (mut host, _) = controller_at(&scratch.list(), true, SystemTime::UNIX_EPOCH);
+        let (mut host, _) = controller_at(&scratch.list(), true, SystemTime::UNIX_EPOCH, false);
         establish(&mut host);
         let messages = sent(&host.take_effects());
         assert_eq!(messages.last(), Some(&fixture()["phase2"]["admit"]));
@@ -2317,120 +2385,5 @@ mod tests {
         assert!(!host.viewer_has_cap(cap), "a new viewer starts without it");
     }
 
-    #[test]
-    fn cursor_resumes_after_a_reconnect_and_a_resent_batch_is_not_stored_twice() {
-        let scratch = Scratch::new();
-        let logs = scratch.0.join("logs");
-        let mut host = logs_controller(&scratch.list(), &logs);
-        for round in 0..2 {
-            handshake(&mut host);
-            let mut pc = pc_opener();
-            open_ctl(&mut pc, &host.take_effects());
-            let mut viewer = viewer_sealer();
-            host.receive(&ctl_json(
-                &mut viewer,
-                json!({"type":"caps","caps":["client-logs-v1"]}),
-            ))
-            .unwrap();
-            let state = poll_ctl(&mut host, &mut pc, 1);
-            if round == 0 {
-                assert_eq!(state[0]["cursors"], json!({}));
-            } else {
-                assert_eq!(
-                    state[0]["cursors"],
-                    json!({"app-android-core": "2026-11-02T13:45:13.001Z#000044"})
-                );
-            }
-            host.receive(&ctl_json(&mut viewer, upload_message("logs-batch")))
-                .unwrap();
-            let ack = poll_ctl(&mut host, &mut pc, 1);
-            assert_eq!(ack[0], upload_message("logs-ack-ok"));
-            host.peer_left();
-            host.take_effects();
-        }
-        let stored = std::fs::read_to_string(
-            logs.join("clients")
-                .join(viewer_id())
-                .join("2026-11-02.jsonl"),
-        )
-        .unwrap();
-        assert_eq!(
-            stored.lines().count(),
-            2,
-            "the resent batch was not written again"
-        );
-    }
-
-    #[test]
-    fn upload_messages_without_the_capability_or_authentication_are_dropped() {
-        let scratch = Scratch::new();
-        let logs = scratch.0.join("logs");
-        let mut host = logs_controller(&scratch.list(), &logs);
-
-        // No authenticated session at all.
-        let log = captured_logs(|| {
-            host.upload_message("logs-batch", &upload_message("logs-batch").to_string());
-        });
-        assert!(
-            log.contains("client log message before authentication"),
-            "{log}"
-        );
-        assert!(host.take_effects().is_empty());
-
-        // Authenticated, but the viewer never offered client-logs-v1.
-        handshake(&mut host);
-        let mut pc = pc_opener();
-        open_ctl(&mut pc, &host.take_effects());
-        let mut viewer = viewer_sealer();
-        host.receive(&ctl_json(&mut viewer, json!({"type":"caps","caps":[]})))
-            .unwrap();
-        for name in ["logs-batch", "feedback-begin"] {
-            assert!(host
-                .receive(&ctl_json(&mut viewer, upload_message(name)))
-                .unwrap()
-                .is_empty());
-        }
-        std::thread::sleep(Duration::from_millis(100));
-        host.poll().unwrap();
-        assert!(host.take_effects().is_empty(), "nothing is answered");
-        assert!(!logs.join("clients").join(viewer_id()).exists());
-        assert!(std::fs::read_dir(logs.join("feedback"))
-            .unwrap()
-            .next()
-            .is_none());
-        assert_eq!(host.upload.as_ref().unwrap().ignored(), 2);
-
-        // A pairing viewer has no ctl and no upload.
-        let scratch2 = Scratch::new();
-        let (mut pairing_host, _ui) = controller(&scratch2.list(), false);
-        begin_pair(&mut pairing_host);
-        let log = captured_logs(|| {
-            pairing_host.upload_message("logs-batch", &upload_message("logs-batch").to_string());
-        });
-        assert!(
-            log.contains("client log message before authentication"),
-            "{log}"
-        );
-    }
-
-    #[test]
-    fn a_new_viewer_does_not_receive_answers_meant_for_the_previous_one() {
-        let scratch = Scratch::new();
-        let mut host = logs_controller(&scratch.list(), &scratch.0.join("logs"));
-        handshake(&mut host);
-        let mut pc = pc_opener();
-        open_ctl(&mut pc, &host.take_effects());
-        let mut viewer = viewer_sealer();
-        host.receive(&ctl_json(
-            &mut viewer,
-            json!({"type":"caps","caps":["client-logs-v1"]}),
-        ))
-        .unwrap();
-        // The viewer leaves before the worker's logs-state is polled.
-        host.peer_left();
-        host.take_effects();
-        std::thread::sleep(Duration::from_millis(100));
-        host.poll().unwrap();
-        assert!(host.take_effects().is_empty());
-    }
+    mod more_tests;
 }

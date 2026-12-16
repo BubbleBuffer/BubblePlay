@@ -138,6 +138,7 @@ mod imp {
                     callback();
                 }
             }),
+            on_view: Some(params.on_change.clone()),
             on_change: throttled(params.on_change),
             log_hook: Some(crate::ctl_log::hook()),
             previews: Some(super::previews().clone()),

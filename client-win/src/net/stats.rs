@@ -1,7 +1,7 @@
 //! Transport counters and state, shared between the net thread and any reader.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU64, AtomicU8, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering::Relaxed};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -90,6 +90,8 @@ pub struct TransportStats {
     pub(crate) decoded: AtomicU64,
     pub(crate) last_decoded_seq: AtomicU64,
     pub(crate) stale_feedback: AtomicU64,
+    /// The WSS media of this connection is sealed end to end (decided at the handshake).
+    pub(crate) media_sealed: AtomicBool,
     last_error: Mutex<Option<String>>,
     /// Since when the PC asks its owner about this connection (ask-first access), if it does.
     approval_since: Mutex<Option<Instant>>,
@@ -143,6 +145,15 @@ pub struct TransportSnapshot {
 }
 
 impl TransportStats {
+    /// What the stream stats panel says about relay encryption: "End to end" for WebRTC and for
+    /// WSS with the media sealed, "Relay can read" otherwise. Media only for now.
+    pub fn encryption_label(&self) -> &'static str {
+        if self.transport_name() == "WebRTC" || self.media_sealed.load(Relaxed) {
+            "End to end"
+        } else {
+            "Relay can read"
+        }
+    }
     pub fn transport_name(&self) -> &'static str {
         if self
             .webrtc

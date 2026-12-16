@@ -3546,6 +3546,16 @@ fn run_serve(
                             warn!(?protocol, "WSS media request missing session epoch");
                             continue;
                         };
+                        // No media byte before the viewer's caps; sealed when both sides list
+                        // media-aead-v1 (relay-e2ee.md). Decided once, here, for this egress.
+                        let media_keys = match signaling.media_wire() {
+                            bubbleplay_host::dk_host::MediaWire::NotReady => {
+                                warn!("WSS media start before the viewer's caps; not started");
+                                continue;
+                            }
+                            bubbleplay_host::dk_host::MediaWire::Plain => None,
+                            bubbleplay_host::dk_host::MediaWire::Sealed(keys) => Some(keys),
+                        };
                         let connect_result = if protocol == Some(4) {
                             // The preset is the controller's ceiling; the
                             // delay controller only ever lowers from it.
@@ -3560,6 +3570,7 @@ fn run_serve(
                                 u64::from(preset.target_bps),
                                 u64::from(preset.target_bps),
                                 &relay_route,
+                                media_keys,
                             )
                         } else {
                             Err(anyhow::anyhow!("unsupported WSS media protocol"))
@@ -3570,7 +3581,11 @@ fn run_serve(
                                 wss_audio_requested = audio && protocol == Some(4);
                                 egress.set_audio_enabled(args.audio && wss_audio_requested);
                                 wss_audio_sink = Some(egress.audio_sink());
-                                info!(codec = active_codec.name(), "WSS media egress connected");
+                                info!(
+                                    codec = active_codec.name(),
+                                    sealed = egress.is_sealed(),
+                                    "WSS media egress connected"
+                                );
                                 wss_media = Some(egress);
                                 active_wss_epoch = Some(epoch.to_owned());
                                 // A browser can reconnect after a previous
@@ -3904,18 +3919,23 @@ fn run_serve(
         } else {
             bubbleplay_host::audio::FRAME_SAMPLES
         };
+        // Sealed WSS audio is encoded at a constant bit rate: a variable rate leaks speech
+        // patterns through the packet sizes, which stay visible to the relay.
+        let audio_constant_rate = wss_media.as_ref().is_some_and(WssMediaEgress::is_sealed);
         if !audio_wanted
-            || audio_capture
-                .as_ref()
-                .is_some_and(|capture| capture.frame_samples() != audio_frame_samples)
+            || audio_capture.as_ref().is_some_and(|capture| {
+                capture.frame_samples() != audio_frame_samples
+                    || capture.constant_bit_rate() != audio_constant_rate
+            })
         {
             audio_capture = None;
         }
         if audio_wanted && audio_capture.is_none() && Instant::now() >= next_audio_start {
-            match bubbleplay_host::audio::AudioCapture::start(
+            match bubbleplay_host::audio::AudioCapture::start_with_rate(
                 media_clock_start,
                 activity.clone(),
                 audio_frame_samples,
+                audio_constant_rate,
             ) {
                 Ok(capture) => audio_capture = Some(capture),
                 Err(error) => {
@@ -8794,51 +8814,5 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn device_replacement_below_active_rung_stages_exact_native_until_admitted() {
-        let mut state = ProfileTransition::new(Profile::Full, Profile::Full);
-        let native = VideoMode::native(1600, 900, 60);
-        assert_eq!(encoder_mode_for_capture(&mut state, 1600, 900), native);
-        assert_eq!(state.active(), Profile::Full);
-        assert!(!state.is_pinned());
-        assert_eq!(state.staged, Some((native, "native-size-fallback")));
-        assert!(commit_matching_transition(
-            &mut state,
-            PendingSubmittedIdr {
-                id: 11,
-                mode: native,
-                reason: "native-size-fallback"
-            },
-            11
-        ));
-        assert!(state.is_pinned());
-        assert_eq!(state.active, native);
-        assert_eq!(
-            state.pending_announcement(),
-            Some((native, "native-size-fallback"))
-        );
-    }
-
-    #[test]
-    fn cached_native_startup_replay_preserves_fallback_reason_for_admission() {
-        let mut state = ProfileTransition::new(Profile::Full, Profile::Full);
-        let native = encoder_mode_for_capture(&mut state, 1600, 900);
-        let pending = cached_replay_transition(&state, native, 12).unwrap();
-        assert_eq!(pending.reason, "native-size-fallback");
-        assert!(commit_matching_transition(&mut state, pending, 12));
-        assert!(state.is_pinned());
-        assert_eq!(state.active, native);
-    }
-
-    #[test]
-    fn failed_target_keeps_fallback_profile_for_cache_and_announcement() {
-        let mut state = ProfileTransition::new(Profile::Balanced, Profile::Full);
-        state.pin(Profile::Balanced, 30, "encoder-fallback");
-        assert_eq!(state.active(), Profile::Balanced);
-        assert_eq!(state.active_fps(), 30);
-        assert_eq!(
-            state.pending_announcement(),
-            Some((VideoMode::rung(Profile::Balanced), "encoder-fallback"))
-        );
-    }
+    mod main_more_tests;
 }

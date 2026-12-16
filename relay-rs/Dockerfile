@@ -6,8 +6,10 @@
 # The ignore rules for this build live in relay-rs/Dockerfile.dockerignore (BuildKit reads a
 # Dockerfile-specific ignore file that sits next to the Dockerfile).
 
-# rust:1-alpine (manifest index pinned 2026-11-10)
-FROM rust:1-alpine@sha256:44819b27be4c97b0e4d7203bd2e02c4820f97700211b6a37fb4c246a2de59383 AS build
+# rust:1-alpine (manifest index pinned 2026-11-10). CI builds the same digest from a public mirror
+# (--build-arg RUST_IMAGE=mirror.gcr.io/library/rust:1-alpine@sha256:...) to stay clear of Docker Hub's download limit.
+ARG RUST_IMAGE=rust:1-alpine@sha256:44819b27be4c97b0e4d7203bd2e02c4820f97700211b6a37fb4c246a2de59383
+FROM ${RUST_IMAGE} AS build
 RUN apk add --no-cache musl-dev ca-certificates \
  && mkdir -p /out/data \
  && chown 10001:10001 /out/data

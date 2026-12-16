@@ -97,6 +97,44 @@ class VideoZoom extends ChangeNotifier {
   Matrix4 get matrix => Matrix4.translationValues(_offset.dx, _offset.dy, 0)
     ..scaleByDouble(_zoom, _zoom, 1, 1);
 
+  /// The zoom and offset that are drawn. The PC sends only part of the desktop while the view is
+  /// zoomed (a crop, [bounds]: fractions of the picture), and the next crop needs a moment to
+  /// arrive when the view moves or widens, so what is drawn stays inside the crop that is on
+  /// screen: the view is pushed back to its edge, or enlarged until the crop covers it. Nothing
+  /// black shows beside the picture, and a click lands where the picture shows it. The view the PC
+  /// is asked for ([visible]) is the wanted one, never this.
+  ({double zoom, Offset offset}) shown(Size area, Size picture, Rect? bounds) {
+    final wanted = (zoom: _zoom, offset: _offset);
+    if (bounds == null || bounds.isEmpty || _zoom == 1 || picture.isEmpty) return wanted;
+    final origin = _origin(area, picture);
+    final crop = Rect.fromLTWH(
+      origin.dx + bounds.left * picture.width,
+      origin.dy + bounds.top * picture.height,
+      bounds.width * picture.width,
+      bounds.height * picture.height,
+    );
+    final view = Rect.fromLTWH(-_offset.dx / _zoom, -_offset.dy / _zoom, area.width / _zoom, area.height / _zoom)
+        .intersect(origin & picture);
+    if (view.isEmpty) return wanted;
+    final z = [_zoom, _zoom * view.width / crop.width, _zoom * view.height / crop.height].reduce((a, b) => a > b ? a : b);
+    final shrink = _zoom / z;
+    double axis(double centre, double size, double lo, double hi, double screen) {
+      final half = size * shrink / 2;
+      final at = (hi - lo) <= half * 2 + 1e-6 ? (lo + hi) / 2 : centre.clamp(lo + half, hi - half).toDouble();
+      return screen - at * z;
+    }
+
+    final centre = view.center;
+    final screen = centre * _zoom + _offset;
+    return (
+      zoom: z,
+      offset: Offset(
+        axis(centre.dx, view.width, crop.left, crop.right, screen.dx),
+        axis(centre.dy, view.height, crop.top, crop.bottom, screen.dy),
+      ),
+    );
+  }
+
   /// The label of the strip's chip, as the web viewer writes it: "1.5× · Reset".
   String get chip => '${_zoom.toStringAsFixed(1)}× · Reset';
 }
