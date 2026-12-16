@@ -4,6 +4,11 @@ name: Package
 # uninstall scenarios on the disposable hosted runner. Not a release (release.yml does that).
 on:
   workflow_dispatch:
+    inputs:
+      legacy_installer_run:
+        description: 'Run id of an earlier Package run whose installer artifact is updated from in Admin mode (empty: skip)'
+        required: false
+        default: ''
   workflow_call:
   pull_request:
     paths:
@@ -275,6 +280,9 @@ jobs:
     needs: windows-package
     runs-on: windows-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -351,6 +359,33 @@ jobs:
             -InstallerV1 "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.1.exe" -InstallerV2 "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.2.exe" `
             -VersionV1 '0.1.0-ci.1' -VersionV2 '0.1.0-ci.2' `
             -InstallerElevationVariant "$PWD/installer-elevation-variant/BubblePlay-Setup-0.1.0-ci.1.exe"
+      - name: Update from an earlier release's installer in Admin mode (only when started by hand with legacy_installer_run)
+        # The shipped installer itself refuses to run on a hosted runner (the account is always elevated, and setup only
+        # runs elevated as its own machine child), so the old side is that release's own sources and installer script,
+        # taken from that run's CI package (the same code with the CI hooks and a ci version) and built with its own
+        # tools/build-installer.ps1. The new side is this run's CI installer.
+        if: ${{ inputs.legacy_installer_run != '' }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LEGACY_RUN: ${{ inputs.legacy_installer_run }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:LEGACY_RUN -notmatch '^\d+$') { throw 'legacy_installer_run must be a run id.' }
+          $sha = (gh run view $env:LEGACY_RUN --repo $env:GITHUB_REPOSITORY --json headSha --jq .headSha).Trim()
+          if ($sha -notmatch '^[0-9a-f]{40}$') { throw 'That run has no commit.' }
+          gh run download $env:LEGACY_RUN --repo $env:GITHUB_REPOSITORY --name bubbleplay-ci-packages --dir legacy-package
+          if ($LASTEXITCODE -ne 0) { throw 'The CI packages of that run could not be downloaded (expired?).' }
+          git fetch --depth 1 origin $sha
+          if ($LASTEXITCODE -ne 0) { throw 'The commit of that run could not be fetched.' }
+          git worktree add legacy-src $sha
+          if ($LASTEXITCODE -ne 0) { throw 'The old sources could not be checked out.' }
+          ./legacy-src/tools/build-installer.ps1 -Version 0.1.0-ci.1 -PackageZip "legacy-package/BubblePlay-0.1.0-ci.1-windows-x64.zip" -OutputDir legacy-installer
+          $old = "$PWD/legacy-installer/BubblePlay-Setup-0.1.0-ci.1.exe"
+          Write-Host "Old side: sources of $sha, installer $old"
+          ./tools/installer/test-legacy-update-ci.ps1 `
+            -InstallerOld $old -VersionOld '0.1.0-ci.1' `
+            -InstallerNew "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.2.exe" -VersionNew '0.1.0-ci.2'
       - name: Install pinned Rust toolchain
         shell: pwsh
         run: |
