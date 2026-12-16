@@ -1,0 +1,50 @@
+# End-to-end tests
+
+Real BubblePlay on one Windows machine: our own relay on 127.0.0.1 (generated test token), the real host (own config and key folder), and the real Flutter app (a profile build with `bb_agent`). The UI is driven the way a user does it: bb-ui journeys for screens, real `SendInput` for keys, clicks and the wheel.
+
+Why: unit tests and mocks were green while the first live session showed clicks going to the remote PC, lost key presses and a dead wheel. These tests exercise the whole path.
+
+## Run it
+
+CI: the `E2E` workflow runs on pull requests that touch `app/`, `client-win/`, `host/`, `relay-rs/`, `crates/` or `e2e/`, and on master. It builds the relay, host and app, then runs one `windows-latest` job per suite. Logs and screenshots are uploaded as `e2e-out-<suite>` (7 days), after `e2e/lib/redact.ps1` removed the generated tokens and keys.
+
+A test machine (the Windows test VMs): put `e2e-relay`, `e2e-host` and `e2e-app` build folders in one kit folder (the workflow's artifacts have this shape), then
+
+```powershell
+$env:E2E_TEST_MACHINE = '1'
+./e2e/run.ps1 -Kit <kit folder> [-Suite pairing|session|all] [-Out <folder>]
+```
+
+It never runs on a developer PC: it refuses to start when BubblePlay is installed or running, unless the machine is a GitHub runner or `E2E_TEST_MACHINE=1`. It waits by checking state (never by sleeping), starts only its own processes, stops only those, and keeps all data in a temporary folder.
+
+Build flags: host `--features test-hooks,test-input-sink`, app cargokit `--features test-hooks,soft-decode`, run with `BUBBLEPLAY_SOFT_DECODE=1`. None of these exist in a release build; `package.yml` scans the release binaries for their marker names and fails if one is found.
+
+## What the suites prove
+
+| Suite | Test | Proves |
+| --- | --- | --- |
+| pairing | first run, pair by link or typed code, Deny, wrong or expired code, unreachable relay, restart, Revoke, Forget, Rename, Online/Offline, ask-first access, Escape, reopen | the main screen and pairing work against a real host and relay; reopening the app finds the running host again |
+| session | connect | a picture arrives and the session says Connected |
+| session | keys | 30 real key presses arrive on the host once each and in order |
+| session | click and wheel | a click lands at the same relative place on the PC; the wheel arrives |
+| session | Settings | Settings, its dropdown, close and Escape react locally; nothing reaches the PC |
+| session | Leave | back to the main screen, the PC is remembered |
+| session | recovery | keys still arrive once and in order while the decoder fails every 40th access unit |
+
+### Host and viewer on one desktop
+
+The host's own `SendInput` would feed the viewer's capture. With the host feature `test-input-sink` and `BUBBLEPLAY_TEST_INPUT_FILE` set, the host appends every key and mouse record as a JSON line to that file and reports it delivered instead of calling `SendInput`. The suite checks that file. Two app instances run: `host-ui` (sees the host) and `viewer` (`-NoHost`, its own data folder and pipe suffix).
+
+### What it cannot cover
+
+- The host's real `SendInput` call (the sink replaces it) and the secure-desktop (UAC) input path.
+- Hardware decoding and encoding: the runner has no GPU, so the app decodes in software and the host encodes with `mf-sw`.
+- Audio: the runner has no audio device and the host runs with `--no-audio`.
+- Real network delay and loss: everything runs over loopback.
+
+## Add a journey or a test
+
+- A screen sequence is a bb-ui journey in `e2e/journeys/<name>.yaml` (`tap`, `type`, `expect` with `find: {text|id}`); run it from a suite with `Run-J '<name>'`. Use ids (`#session-settings`) where the control has one; kit text fields publish none, so find them by label.
+- A test is `Invoke-Test '<behaviour>' { ... }` in `e2e/suites/<suite>.ps1`. Use `Wait-BbId`/`Wait-BbContains` and the pipe observer instead of sleeping, `Send-Click`, `Send-Keys`, `Send-Wheel` (`lib/input.ps1`) for real input, and `Get-HostInput` (session suite) for what the host received. Tests are independent: a failure uploads the UI tree and a screenshot, then the next test runs.
+- Keep the set small. Add a test only when it fails if the behaviour breaks; check that on a throwaway branch.
+- Tokens and keys are generated per run; call `Add-Secret` for any new one so it is redacted.

@@ -7,7 +7,9 @@ $script:BbExe = $null
 $script:BbInfo = $null
 $script:Apps = @{}
 
-function Start-E2EApp([string]$KitDir, [string]$RunDir, [string]$LogDir, [string]$Name = 'app', [switch]$NoHost, [ValidateSet('min', 'noactivate')][string]$Mode = 'noactivate') {
+function Start-E2EApp([string]$KitDir, [string]$RunDir, [string]$LogDir, [string]$Name = 'app', [switch]$NoHost, [ValidateSet('min', 'noactivate')][string]$Mode = 'noactivate', [hashtable]$ExtraEnv = @{}) {
+  # An instance still running under this name is closed first; its data folder stays (a reopened app keeps its key and PCs).
+  if ($script:Apps.ContainsKey($Name)) { Stop-E2EApp $Name }
   $tools = Join-Path $KitDir 'e2e-app\tools'
   $script:BbExe = Join-Path $tools 'bb.exe'
   $info = Join-Path $RunDir "$Name-bb-agent.json"
@@ -18,6 +20,7 @@ function Start-E2EApp([string]$KitDir, [string]$RunDir, [string]$LogDir, [string
   if (-not (Test-Path $exe)) { $exe = (Get-ChildItem (Join-Path $KitDir 'e2e-app\app') -Filter *.exe | Where-Object Name -notlike 'vc*' | Select-Object -First 1).FullName }
   $vars = @{ LOCALAPPDATA = $data; BUBBLEPLAY_SOFT_DECODE = '1' }
   if ($NoHost) { $vars.BUBBLEPLAY_TEST_PIPE_SUFFIX = $Name }
+  foreach ($k in $ExtraEnv.Keys) { $vars[$k] = $ExtraEnv[$k] }
   $saved = @{}
   foreach ($kv in $vars.GetEnumerator()) {
     $saved[$kv.Key] = [Environment]::GetEnvironmentVariable($kv.Key, 'Process')

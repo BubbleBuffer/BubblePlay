@@ -199,6 +199,9 @@ function Invoke-Suite-pairing {
     Run-J 'submit-expect-error' @{ ERROR_TITLE = 'Pairing did not start' }
     Wait-BbContains 'The relay did not accept the code'
     Assert-True (Test-ShowsId $w.pcId) 'the form kept the PC ID'
+    # The message is not enough: the wrong code must not have got as far as the owner, and nothing may be paired.
+    Assert-True (-not $Pipe.WaitFor('pairRequest', $mark, 3000)) 'the owner was asked about a pairing that used the wrong code'
+    Assert-True (@($Pipe.Last('list').devices).Count -eq 0) 'the host lists no paired device after the wrong code'
     Set-PairField 'Code' $w.codeDisplay
     Complete-PairingAllow $mark
     Use-App 'viewer'
