@@ -832,6 +832,50 @@ mod stall_tests {
 #[cfg(test)]
 mod contract_tests {
     use super::*;
+
+    #[test]
+    fn only_matching_admitted_idr_consumes_a_pending_transition() {
+        let mode = VideoMode::rung(Profile::Balanced);
+        let mut pending = Some(PendingSubmittedIdr {
+            id: 7,
+            mode,
+            reason: "transition",
+        });
+        assert!(take_matching_transition(&mut pending, 6).is_none()); // stale/ordinary IDR
+        assert!(pending.is_some());
+        assert_eq!(
+            take_matching_transition(&mut pending, 7).unwrap().mode,
+            mode
+        );
+        assert!(pending.is_none()); // failed/unsubmitted work never commits
+    }
+
+    #[test]
+    fn fallback_plan_preserves_old_exact_dimensions_until_matching_admission() {
+        let old = VideoMode {
+            profile: Profile::Balanced,
+            label: "custom",
+            width: 1184,
+            height: 666,
+            fps: 27,
+        };
+        assert_eq!(fallback_mode(old, 2560, 1440, true), old);
+        assert_eq!(
+            fallback_mode(old, 2560, 1440, false),
+            VideoMode::native(2560, 1440, 27)
+        );
+
+        let mut state = ProfileTransition::new(Profile::Balanced, Profile::Full);
+        let pending = PendingSubmittedIdr {
+            id: 9,
+            mode: old,
+            reason: "encoder-fallback",
+        };
+        assert!(!commit_matching_transition(&mut state, pending, 8));
+        assert_eq!(state.active(), Profile::Balanced);
+        assert!(!state.is_pinned());
+    }
+
     #[test]
     fn media_start_epoch_must_be_the_authenticated_one() {
         let session = "0123456789abcdef0123456789abcdef";

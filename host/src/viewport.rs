@@ -7,6 +7,17 @@ use super::VideoMode;
 /// restarts. Every other full answer (a view that covers the desktop, a timeout) has another reason.
 pub(super) const CROP_UNAVAILABLE: &str = "crop-unavailable";
 
+/// The reason of the full-desktop `media-view` that drops a crop before a fallback. Only a failed
+/// scaler means the host cannot crop; an encoder fallback can crop again afterwards, so the
+/// viewers may ask again.
+pub(super) fn fallback_view_reason(scaler_failed: bool) -> &'static str {
+    if scaler_failed {
+        CROP_UNAVAILABLE
+    } else {
+        "viewport-encoder-fallback"
+    }
+}
+
 /// The reason a `media-view` answer carries.
 pub(super) fn answer_reason(crops_possible: bool, otherwise: &str) -> &str {
     if crops_possible {
@@ -196,6 +207,21 @@ pub(super) fn plan_viewport_request(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fallback_with_a_crop_in_force_drops_the_crop_first_and_only_a_scaler_failure_bars_crops() {
+        let crop = ViewportCrop {
+            revision: 4,
+            x: 320,
+            y: 200,
+            width: 640,
+            height: 400,
+        };
+        // Every fallback pass asks with `crops_possible` false: a crop in force goes first.
+        assert_eq!(crop_to_drop(Some(crop), false, 1280, 800), Some(crop));
+        assert_eq!(fallback_view_reason(true), CROP_UNAVAILABLE);
+        assert_ne!(fallback_view_reason(false), CROP_UNAVAILABLE);
+    }
 
     #[test]
     fn viewport_geometry_is_idempotent_across_revisions() {

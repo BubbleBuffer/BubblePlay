@@ -1233,7 +1233,7 @@ fn run_serve(
     let mut active_viewport: Option<(u32, u32)> = None;
     let mut viewport_revision = 0u32;
     // The scaler failed for a crop in force: the view must be corrected before a frame is made.
-    let mut viewport_fallback = false;
+    let mut viewport_fallback: Option<&str> = None;
     let mut last_logged_bwe: Option<u32> = None;
     let mut producer_loop_iterations = 0u64;
     let mut stats_rollup = stats_window::Rollup::new(Instant::now(), stats_window::INFO_INTERVAL);
@@ -4822,16 +4822,15 @@ fn run_serve(
                     // texture for its exact dimensions, then recreate the encoder
                     // for that same mode, and only commit after its IDR is
                     // admitted by the transport.
-                    // What `media-view` says is what the frame shows: a crop in force with a
-                    // mode that cannot crop (native, or a scaler that just failed) is announced
-                    // as the full desktop, on a new generation, before any frame is made.
+                    // What `media-view` says is what the frame shows: a crop in force with a mode
+                    // that cannot crop, or before any fallback, is dropped and the full desktop
+                    // announced on a new generation, before a frame is made.
                     if let Some(crop) = crop_to_drop(
                         viewport_crop,
-                        mode_can_crop(&mode) && !viewport_fallback,
+                        mode_can_crop(&mode) && viewport_fallback.is_none(),
                         capture.width(),
                         capture.height(),
                     ) {
-                        viewport_fallback = false;
                         viewport_crop = None;
                         media_generation = media_generation.wrapping_add(1).max(1);
                         media_sequence = 0;
@@ -4853,7 +4852,7 @@ fn run_serve(
                             0,
                             capture.width(),
                             capture.height(),
-                            CROP_UNAVAILABLE,
+                            viewport_fallback.take().unwrap_or(CROP_UNAVAILABLE),
                         );
                         active_viewport = Some((crop.revision, media_generation));
                         warn!(
@@ -4863,7 +4862,7 @@ fn run_serve(
                         );
                         continue 'session;
                     }
-                    viewport_fallback = false;
+                    viewport_fallback = None;
                     let mut fallback_reason = None;
                     let mut scaled = match if cpu_conversion && viewport_crop.is_none() {
                         Ok(cpu_mode_texture(&frame, mode))
@@ -4897,12 +4896,11 @@ fn run_serve(
                                 target = mode.label,
                                 "target texture preparation failed; recovering native mode"
                             );
-                            if viewport_crop.is_some_and(|crop| {
-                                !crop_is_full(crop, capture.width(), capture.height())
-                            }) {
-                                viewport_fallback = true;
-                                latest_idr = None;
-                                next_idr = now;
+                            if crop_to_drop(viewport_crop, false, capture.width(), capture.height())
+                                .is_some()
+                            {
+                                (viewport_fallback, latest_idr, next_idr) =
+                                    (Some(fallback_view_reason(true)), None, now);
                                 continue 'session;
                             }
                             mode = fallback_mode(old_mode, frame.width(), frame.height(), false);
@@ -4951,6 +4949,13 @@ fn run_serve(
                             target = mode.label,
                             "transition reconfigure failed; recovering last working mode"
                         );
+                        if crop_to_drop(viewport_crop, false, capture.width(), capture.height())
+                            .is_some()
+                        {
+                            (viewport_fallback, latest_idr, next_idr) =
+                                (Some(fallback_view_reason(false)), None, now);
+                            continue 'session;
+                        }
                         mode = fallback_mode(old_mode, frame.width(), frame.height(), true);
                         fallback_reason = Some("encoder-fallback");
                     }
@@ -5729,6 +5734,18 @@ fn run_serve(
                                     target = mode.label,
                                     "transition encode failed; recovering last working mode"
                                 );
+                                if crop_to_drop(
+                                    viewport_crop,
+                                    false,
+                                    capture.width(),
+                                    capture.height(),
+                                )
+                                .is_some()
+                                {
+                                    (viewport_fallback, latest_idr, next_idr) =
+                                        (Some(fallback_view_reason(false)), None, now);
+                                    continue 'session;
+                                }
                                 mode = fallback_mode(old_mode, frame.width(), frame.height(), true);
                                 let reason = "encoder-fallback";
                                 let fallback_texture = match if cpu_conversion
@@ -7378,11 +7395,10 @@ mod tests {
         rejected_transition_requires_recovery, remembered_monitor_attempt_exhausted,
         session_capture_selector, should_forward_offer, should_replace_wss_media_session,
         should_reset_lab_encoder_for_keyframe, should_snapshot_idle_desktop,
-        take_matching_transition, temporal_readback_policy, valid_lab_quality_request_id,
-        valid_monitor_refresh_control, CachedIdr, CachedIdrReplay, CaptureSelection, DesktopState,
-        FirstFrameRecovery, IdleSnapshotCompletionOrder, PendingFirstFrame, PendingSubmittedIdr,
-        ProfileTransition, TemporalReadbackPolicy, VideoMode, REMEMBERED_MONITOR_MAX_ATTEMPTS,
-        STATIC_REPLAY_DELAY,
+        temporal_readback_policy, valid_lab_quality_request_id, valid_monitor_refresh_control,
+        CachedIdr, CachedIdrReplay, CaptureSelection, DesktopState, FirstFrameRecovery,
+        IdleSnapshotCompletionOrder, PendingFirstFrame, PendingSubmittedIdr, ProfileTransition,
+        TemporalReadbackPolicy, VideoMode, REMEMBERED_MONITOR_MAX_ATTEMPTS, STATIC_REPLAY_DELAY,
     };
     use crate::encode::{
         AqMode, EncodeStageTimings, Multipass, Preset, RateControlMode, ResourceMode, RoiMapReason,
@@ -8247,49 +8263,6 @@ mod tests {
         assert!(!super::foreground_sample_live(true, false, "default", true));
         assert!(!super::foreground_sample_live(true, true, "secure", true));
         assert!(!super::foreground_sample_live(true, true, "default", false));
-    }
-
-    #[test]
-    fn only_matching_admitted_idr_consumes_a_pending_transition() {
-        let mode = VideoMode::rung(Profile::Balanced);
-        let mut pending = Some(PendingSubmittedIdr {
-            id: 7,
-            mode,
-            reason: "transition",
-        });
-        assert!(take_matching_transition(&mut pending, 6).is_none()); // stale/ordinary IDR
-        assert!(pending.is_some());
-        assert_eq!(
-            take_matching_transition(&mut pending, 7).unwrap().mode,
-            mode
-        );
-        assert!(pending.is_none()); // failed/unsubmitted work never commits
-    }
-
-    #[test]
-    fn fallback_plan_preserves_old_exact_dimensions_until_matching_admission() {
-        let old = VideoMode {
-            profile: Profile::Balanced,
-            label: "custom",
-            width: 1184,
-            height: 666,
-            fps: 27,
-        };
-        assert_eq!(fallback_mode(old, 2560, 1440, true), old);
-        assert_eq!(
-            fallback_mode(old, 2560, 1440, false),
-            VideoMode::native(2560, 1440, 27)
-        );
-
-        let mut state = ProfileTransition::new(Profile::Balanced, Profile::Full);
-        let pending = PendingSubmittedIdr {
-            id: 9,
-            mode: old,
-            reason: "encoder-fallback",
-        };
-        assert!(!commit_matching_transition(&mut state, pending, 8));
-        assert_eq!(state.active(), Profile::Balanced);
-        assert!(!state.is_pinned());
     }
 
     #[test]
