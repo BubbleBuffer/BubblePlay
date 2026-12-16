@@ -47,6 +47,7 @@ function Step([string]$Name, [string[]]$Needs, [scriptblock]$Body) {
     Write-Host '::endgroup::'
 }
 
+. (Join-Path $PSScriptRoot 'stage-probe.ps1')
 # --- the limited user ------------------------------------------------------------------------------------------
 New-Item -ItemType Directory -Force -Path $share | Out-Null
 & icacls.exe $share /grant 'Users:(OI)(CI)M' | Out-Null
@@ -214,6 +215,35 @@ try {
     $facts = Get-UserFacts
     Assert (-not $facts.autostart -and $facts.entries -eq 0) 'Autostart or the Apps & Features entry is still there.'
     Assert (Test-Path -LiteralPath (Join-Path $data1 'pairings.json')) 'Uninstall removed the pairings.'
+    }
+
+    Step 'T1 another local account may change the temp folder of a standard user (inheritable Modify only): install and update work, the unpacked payload carries no entry for it' @('P4') {
+    # A non-elevated installer process, the temp folder of that user, and a second account with inheritable Modify on it.
+    $otherName = 'bpother'
+    if (Get-LocalUser -Name $otherName -ErrorAction SilentlyContinue) { Remove-LocalUser -Name $otherName }
+    New-LocalUser -Name $otherName -Password $secret -PasswordNeverExpires | Out-Null
+    $userTemp = Join-Path $home1 'AppData\Local\Temp'
+    try {
+        & icacls.exe $userTemp /grant "${otherName}:(OI)(CI)M" | Out-Null
+        Assert ($LASTEXITCODE -eq 0) 'The grant on the standard user temp folder failed.'
+        $allowed = @('S-1-5-18', 'S-1-5-32-544', (Get-LocalUser -Name $std).SID.Value)
+        $roots = @((Join-Path $data1 '*.stage'), (Join-Path $userTemp 'is-*.tmp\payload'))
+        $probe = Start-StageProbe $roots $allowed
+        $code = Invoke-InstallerAsUser $v1 @() @('BUBBLEPLAY_SETUP_TOKEN=CI-per-user-token-0123456789abcdef0123456789')
+        Receive-StageProbe $probe 'Standard user install'
+        Assert ($code -eq 0) 'Per-user install failed as a standard user with a writable temp folder.'
+        Assert (-not (Get-ChildItem -LiteralPath $data1 -Filter '*.stage' -Force -ErrorAction SilentlyContinue)) 'The installer left its unpacked folder behind.'
+        $script:dir1 = Assert-UserLayout $home1 $VersionV1
+        $probe = Start-StageProbe $roots $allowed
+        $code = Invoke-InstallerAsUser $v2 @()
+        Receive-StageProbe $probe 'Standard user update'
+        Assert ($code -eq 0) 'Per-user update failed as a standard user with a writable temp folder.'
+        $script:dir1 = Assert-UserLayout $home1 $VersionV2
+    }
+    finally {
+        & icacls.exe $userTemp /remove:g $otherName | Out-Null
+        Remove-LocalUser -Name $otherName -ErrorAction SilentlyContinue
+    }
     }
 
     # --- the runner account (an administrator, told by the CI seam that its parent process may be elevated) ---
