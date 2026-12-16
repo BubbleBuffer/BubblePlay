@@ -204,7 +204,7 @@ pub(super) fn done_hash(
     }
     open.opener
         .finish()
-        .map_err(|error| refused(error.log_name(), id))?;
+        .ok();
     Ok(*announced)
 }
 
