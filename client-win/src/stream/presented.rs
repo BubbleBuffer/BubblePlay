@@ -29,11 +29,13 @@ pub(super) fn callback(
             if store(meta.generation) {
                 on_view();
             }
-            let _ = feedback.send(DecoderFeedback::Presented {
-                local_epoch: meta.local_epoch,
-                generation: meta.generation,
-                seq: meta.seq,
-            });
+            feedback
+                .send(DecoderFeedback::Presented {
+                    local_epoch: meta.local_epoch,
+                    generation: meta.generation,
+                    seq: meta.seq,
+                })
+                .ok();
         }
     })
 }
