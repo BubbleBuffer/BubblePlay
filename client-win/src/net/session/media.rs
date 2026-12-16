@@ -113,3 +113,11 @@ impl Session {
         }
     }
 }
+
+/// The `caps` strings of a `caps` control message.
+pub(super) fn caps_list(value: &Value) -> Vec<String> {
+    value["caps"]
+        .as_array()
+        .map(|list| list.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+        .unwrap_or_default()
+}

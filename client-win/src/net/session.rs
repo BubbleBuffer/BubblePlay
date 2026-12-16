@@ -1136,11 +1136,7 @@ impl Session {
                 }
                 // A later `caps` cannot change what the first one fixed.
                 Some("caps") => {
-                    let listed: Vec<String> = value["caps"]
-                        .as_array()
-                        .map(|list| list.iter().filter_map(Value::as_str).map(str::to_owned).collect())
-                        .unwrap_or_default();
-                    link.e2e.later_caps(&listed);
+                    link.e2e.later_caps(&media::caps_list(&value));
                     return Ok(());
                 }
                 Some("first-frame") if value["requestId"] == link.epoch.request_id => {
