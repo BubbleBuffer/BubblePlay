@@ -1,0 +1,26 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>E2EE media cost</title>
+<p>WebCrypto AES-256-GCM cost per media frame. <button id="go">Run</button> <label><input id="load" type="checkbox"> busy main thread (8 ms of work every 16 ms)</label></p>
+<pre id="out">idle</pre>
+<script type="module">
+  import { all, format } from "./bench.mjs";
+  const out = document.getElementById("out");
+  let busy = null;
+  document.getElementById("go").onclick = async () => {
+    out.textContent = "running...";
+    if (document.getElementById("load").checked) {
+      // Stand-in for decode, render and input work on the main thread.
+      busy = setInterval(() => { const t = performance.now(); while (performance.now() - t < 8) {} }, 16);
+    }
+    try {
+      const r = await all({ seconds: 10 });
+      r.agent += busy ? " (busy main thread)" : "";
+      out.textContent = format(r);
+      window.benchResult = r;
+    } finally {
+      clearInterval(busy);
+      busy = null;
+    }
+  };
+</script>

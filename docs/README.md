@@ -16,6 +16,7 @@ Start with a relay setup guide, then install the native Windows host. BubblePlay
 - [App focus mode](architecture/app-focus-mode.md) — show one app from the PC instead of the whole desktop, picked from a list; approved 2026-11-21.
 - [Device access](architecture/device-access.md) — per paired device: unattended, or ask first with a popup on the PC.
 - [Device IDs and keys](architecture/device-keys.md) — per-device key files and IDs, pairing, routing by ID, trusted-device list in the tray, ntfy site gate; approved 2026-10-13.
+- [Relay end-to-end encryption](architecture/relay-e2ee.md) — sealing picture, sound and file bytes on the relay's media and file sockets; design, being built.
 - [Third-party notices](THIRD-PARTY-NOTICES.md) — locked Windows dependencies and retained license texts.
 - [Release status](release-status.md) — available evidence, alpha limits and acceptance still required.
 - [Roadmap](roadmap.md) — planned and deferred work beyond the release blockers, with status per entry.
