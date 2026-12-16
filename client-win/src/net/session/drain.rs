@@ -95,6 +95,7 @@ impl Session {
             wire_epoch: &link.epoch.wire,
             ticket: &link.epoch.ticket,
             ready,
+            seal: link.e2e.file_seal(),
         });
         for message in files.take_outbound() {
             link.signal.send(message).await?;

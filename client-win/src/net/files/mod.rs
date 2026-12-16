@@ -15,8 +15,10 @@ mod engine;
 mod hash;
 mod names;
 mod pasted;
+mod prep;
 mod preview;
 mod progress;
+mod sealed;
 mod state;
 mod upload;
 mod wire;
@@ -31,6 +33,7 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use crate::model::files::{FileAction, FileDirection, FileOffer, FilePurpose, FilesState};
 
 use super::config::RelayEndpoint;
+use super::media_e2e::FileSeal;
 use dest::Dest;
 pub use dest::DropPoint;
 use state::{Shared, Wake};
@@ -45,6 +48,8 @@ pub(crate) struct Grant {
     /// `pc=<id>&epoch=<wire>` (or just the epoch without a chosen PC).
     pub query: String,
     pub ticket: String,
+    /// Present when this handshake's file transfers are sealed end to end.
+    pub seal: Option<FileSeal>,
 }
 
 /// What the session thread knows about the current `/ws` epoch.
@@ -55,6 +60,7 @@ pub(crate) struct Link<'a> {
     pub ticket: &'a str,
     /// Remote input is ready.
     pub ready: bool,
+    pub seal: Option<FileSeal>,
 }
 
 /// A file picked for upload, already looked at on the UI thread.
@@ -163,6 +169,7 @@ impl FileHub {
             wire_epoch,
             ticket,
             ready,
+            seal,
         } = link;
         {
             let mut state = self.shared.lock();
@@ -185,6 +192,7 @@ impl FileHub {
                 None => format!("epoch={wire_epoch}"),
             },
             ticket: ticket.to_owned(),
+            seal,
         });
         self.send(Cmd::Bind(grant));
     }

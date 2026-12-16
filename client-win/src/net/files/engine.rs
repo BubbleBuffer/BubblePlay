@@ -20,6 +20,8 @@ use crate::model::files::FileState;
 
 use super::batch::Batch;
 use super::download::{ActiveDown, DownJob};
+use crate::net::media_e2e::FileSeal;
+
 use super::state::Shared;
 use super::upload::{ActiveUp, UpJob};
 use super::{wire, Cmd, Grant};
@@ -54,6 +56,8 @@ pub(super) struct Engine {
     pub(super) shared: Shared,
     pub(super) tx: UnboundedSender<Cmd>,
     pub(super) grant: Option<Grant>,
+    /// The sealing state of the bound handshake; transfers started under it are sealed.
+    pub(super) seal: Option<FileSeal>,
     pub(super) conn: Option<Conn>,
     pub(super) ups: VecDeque<UpJob>,
     pub(super) downs: VecDeque<DownJob>,
@@ -112,6 +116,7 @@ impl Engine {
             shared,
             tx,
             grant: None,
+            seal: None,
             conn: None,
             ups: VecDeque::new(),
             downs: VecDeque::new(),
@@ -166,6 +171,7 @@ impl Engine {
     /// A new signaling epoch (or none): the relay pairs file sockets per epoch, so the old
     /// socket goes (stopping what ran on it) and queued work uses one for the new epoch.
     async fn bind(&mut self, grant: Option<Grant>) {
+        self.seal = grant.as_ref().and_then(|grant| grant.seal.clone());
         self.grant = grant;
         if self.conn.is_some() {
             self.socket_lost(false);

@@ -5,13 +5,19 @@
 //! sealed mode the first binary message must be the open record and every later one a record
 //! that opens under that socket's key; nothing reaches the BPV4 or BPA1 parsers unopened.
 
+use std::sync::{Arc, Mutex};
+
 use bp_device_key::phase2::{
-    ChannelMode, E2eError, E2eKeys, MediaOpener, SeenSalts, SessionCaps, CAP_MEDIA,
+    ChannelMode, E2eError, E2eKeys, MediaOpener, SeenSalts, SessionCaps, CAP_FILE, CAP_MEDIA,
 };
 
 /// Whether this app lists `media-aead-v1` in its caps. Off until the whole path is released;
 /// tests turn it on through `NetConfig::media_aead`.
 pub const ANNOUNCE_MEDIA_AEAD: bool = false;
+
+/// Whether this app lists `file-aead-v1` in its caps. Off until the whole path is released;
+/// tests turn it on through `NetConfig::file_aead`.
+pub const ANNOUNCE_FILE_AEAD: bool = false;
 
 /// Refusals one session may take before it ends. Each earlier one closes the media socket and
 /// the ordinary reconnect follows.
@@ -22,11 +28,28 @@ pub const REFUSED_TEXT: &str = "The media from the relay failed its encryption c
 
 /// The end-to-end state of one handshake: its keys, its caps and its media socket opener.
 pub struct MediaE2e {
-    keys: E2eKeys,
+    keys: Arc<E2eKeys>,
     caps: SessionCaps,
-    seen: SeenSalts,
+    /// The salts this handshake's receivers have seen: media sockets and file transfers share it.
+    seen: Arc<Mutex<SeenSalts>>,
     mode: ChannelMode,
+    files: ChannelMode,
     opener: Option<MediaOpener>,
+}
+
+/// What a file transfer needs to seal or open its chunks: the handshake's keys and salt set.
+/// Only a handshake whose peers both listed `file-aead-v1` hands one out.
+#[derive(Clone)]
+pub struct FileSeal {
+    pub keys: Arc<E2eKeys>,
+    seen: Arc<Mutex<SeenSalts>>,
+}
+
+impl FileSeal {
+    /// Runs `open` with the session's seen-salts set.
+    pub fn with_seen<T>(&self, open: impl FnOnce(&mut SeenSalts) -> T) -> T {
+        open(&mut self.seen.lock().unwrap_or_else(|p| p.into_inner()))
+    }
 }
 
 impl MediaE2e {
@@ -37,13 +60,24 @@ impl MediaE2e {
         caps.set_peer(peer_caps);
         // Peer caps are set just above; an unknown mode would be sealed, never plain.
         let mode = caps.mode(CAP_MEDIA).unwrap_or(ChannelMode::Sealed);
+        let files = caps.mode(CAP_FILE).unwrap_or(ChannelMode::Sealed);
         Self {
-            keys,
+            keys: Arc::new(keys),
             caps,
-            seen: SeenSalts::new(),
+            seen: Arc::new(Mutex::new(SeenSalts::new())),
             mode,
+            files,
             opener: None,
         }
+    }
+
+    /// The file transfers' sealing state: `Some` only when both sides listed `file-aead-v1`,
+    /// fixed with the first `caps` like the media mode.
+    pub fn file_seal(&self) -> Option<FileSeal> {
+        (self.files == ChannelMode::Sealed).then(|| FileSeal {
+            keys: self.keys.clone(),
+            seen: self.seen.clone(),
+        })
     }
 
     pub fn sealed(&self) -> bool {
@@ -68,11 +102,8 @@ impl MediaE2e {
             // dropped without counting as a refusal.
             None if is_sealed_media_record(&message) => Ok(None),
             None => {
-                self.opener = Some(MediaOpener::open_socket(
-                    &self.keys,
-                    &message,
-                    &mut self.seen,
-                )?);
+                let mut seen = self.seen.lock().unwrap_or_else(|p| p.into_inner());
+                self.opener = Some(MediaOpener::open_socket(&self.keys, &message, &mut seen)?);
                 Ok(None)
             }
             Some(opener) => opener.open(&message).map(|(_, plain)| Some(plain)),
@@ -92,7 +123,7 @@ fn is_sealed_media_record(message: &[u8]) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use bp_device_key::phase2::EphemeralSecret;
     use serde_json::Value;
@@ -106,18 +137,18 @@ mod tests {
             .collect()
     }
 
-    struct Fixture {
-        json: Value,
+    pub(crate) struct Fixture {
+        pub(crate) json: Value,
     }
 
     impl Fixture {
-        fn load() -> Self {
+        pub(crate) fn load() -> Self {
             Self {
                 json: serde_json::from_str(FIXTURE).expect("fixture JSON"),
             }
         }
 
-        fn bytes(&self, path: &[&str]) -> Vec<u8> {
+        pub(crate) fn bytes(&self, path: &[&str]) -> Vec<u8> {
             let mut at = &self.json;
             for key in path {
                 at = &at[*key];
@@ -143,7 +174,7 @@ mod tests {
 
         /// The viewer's side of the fixture handshake (the one `inputs` names), sealed or plain
         /// by the caps the host listed.
-        fn session(&self, peer_caps: &[&str]) -> MediaE2e {
+        pub(crate) fn session(&self, peer_caps: &[&str]) -> MediaE2e {
             use base64::engine::general_purpose::URL_SAFE_NO_PAD;
             use base64::Engine as _;
             let handshake = &super::super::phase2::test_pc::fixture()["handshake"];
@@ -165,7 +196,7 @@ mod tests {
             let h = hex32(handshake["transcriptHashHex"].as_str().unwrap());
             let keys = E2eKeys::derive(&shared, &h).expect("keys");
             let peer: Vec<String> = peer_caps.iter().map(|cap| (*cap).to_owned()).collect();
-            MediaE2e::new(keys, &[CAP_MEDIA], &peer)
+            MediaE2e::new(keys, &[CAP_MEDIA, CAP_FILE], &peer)
         }
     }
 
