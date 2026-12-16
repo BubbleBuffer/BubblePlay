@@ -289,6 +289,7 @@ class SettingsView(private val activity: Activity, private val prefs: Prefs, pri
         set(R.string.settings_diag_fps, d?.fps?.let { String.format(Locale.US, "%.1f", it) })
         set(R.string.settings_diag_bitrate, d?.kbps?.let { formatBitrate(it) })
         set(R.string.settings_diag_rtt, d?.rttMs?.let { "$it ms" })
+        set(R.string.settings_diag_encryption, d?.sealed?.let { activity.getString(if (it) R.string.settings_diag_encryption_e2e else R.string.settings_diag_encryption_relay) })
     }
 
     private fun formatBitrate(kbps: Double) =
@@ -546,6 +547,7 @@ class SettingsView(private val activity: Activity, private val prefs: Prefs, pri
             R.string.settings_diag_fps,
             R.string.settings_diag_bitrate,
             R.string.settings_diag_rtt,
+            R.string.settings_diag_encryption,
         )
     }
 }

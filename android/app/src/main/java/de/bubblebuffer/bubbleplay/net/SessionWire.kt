@@ -25,6 +25,7 @@ internal enum class SessionProblem(val resource: String, val text: String) {
     APPROVAL_TIMEOUT("session_approval_timeout", "Nobody at the PC answered in time."),
     AUTH_FAILED("session_auth_failed", "The PC's device-key authentication failed. Pair again at the PC to reconnect."),
     RELAY_ERROR("session_relay_error", "The relay refused the connection: %s"),
+    E2EE_REFUSED("session_e2ee_refused", "The media from the relay failed its encryption checks"),
     ;
 
     companion object {
@@ -109,11 +110,14 @@ internal class SessionWire(
     private val random: AuthRandom = AuthRandom.secure(),
     /** The resume token of this session's last owner Allow, for an automatic reconnect's first caps. */
     private val resume: String? = null,
+    /** Whether this viewer lists `media-aead-v1` in its caps. Tests turn it on here; the app uses [ANNOUNCE_MEDIA_AEAD]. */
+    private val announceMediaAead: Boolean = ANNOUNCE_MEDIA_AEAD,
 ) : AutoCloseable {
     private enum class State { NEW, CHALLENGE, ADMISSION, AUTH, READY, CLOSED }
     private var state = State.NEW
     private var auth: ViewerAuth? = null
     private var channel: CtlChannel? = null
+    private var e2ee: E2eeSession? = null
     private var firstPcControl = true
     var admitted = false
         private set
@@ -158,6 +162,13 @@ internal class SessionWire(
     /** The viewer leaves on purpose (disconnect or cancel): the PC drops any resume token. Sent whatever the gate says. */
     fun bye(): Boolean = try { sendJson("""{"type":"bye"}""") } catch (_: Exception) { false }
 
+    /**
+     * A reader for a new media socket, its mode fixed by the host's first caps; null before them and after the
+     * session ended, so no media byte is accepted until then.
+     */
+    @Synchronized
+    fun mediaReader(): MediaReader? = e2ee?.mediaReader()
+
     /** Called by the runner's 10-second auth-host timer; late timers cannot end a ready session. */
     @Synchronized
     fun authHostTimedOut(): Event = if (state == State.AUTH) fail(SessionProblem.AUTH_TIMEOUT) else Event.Ignored
@@ -192,12 +203,13 @@ internal class SessionWire(
                     if (state != State.AUTH) return fail(SessionProblem.AUTH_FAILED)
                     val step = auth!!.onMessage(text)
                     for (message in step.send) if (!send(message)) {
-                        (step.event as? AuthEvent.Authenticated)?.channel?.close()
+                        (step.event as? AuthEvent.Authenticated)?.let { it.channel.close(); it.e2eRoots.wipe() }
                         return disconnected()
                     }
                     when (val event = step.event) {
                         is AuthEvent.Authenticated -> {
                             channel = event.channel
+                            e2ee = E2eeSession(event.e2eRoots, announceMediaAead)
                             auth = null
                             state = State.READY
                             // The caps/name message must precede all application control and input.
@@ -224,7 +236,11 @@ internal class SessionWire(
                     }
                     if (firstPcControl && opened.kind != CtlChannel.KIND_CAPS) return fail(SessionProblem.CONTROL_FAILED)
                     firstPcControl = false
-                    if (opened.kind == CtlChannel.KIND_CAPS) gate.onPcCaps(capsOf(opened.text()))
+                    if (opened.kind == CtlChannel.KIND_CAPS) {
+                        val offered = capsOf(opened.text())
+                        gate.onPcCaps(offered)
+                        e2ee?.onPcCaps(offered) // the first caps fix the media mode; a later one changes nothing
+                    }
                     if (opened.kind == KIND_APPROVAL) {
                         val state = ApprovalState.parse(opened.text())
                         return if (state != null && gate.onApproval(state)) Event.Approval(state) else Event.Ignored
@@ -248,7 +264,10 @@ internal class SessionWire(
     /** The viewer's first ctl message: its caps and name, and the resume token when it holds one. */
     private fun viewerCaps(): Map<String, Any> = linkedMapOf<String, Any>(
         "type" to "caps",
-        "caps" to listOf(CtlChannel.CAP, CtlPassThrough.CAP, MonitorPreviews.CAP, ApprovalState.CAP),
+        "caps" to buildList<String> {
+            addAll(listOf(CtlChannel.CAP, CtlPassThrough.CAP, MonitorPreviews.CAP, ApprovalState.CAP))
+            if (announceMediaAead) add(E2eeSession.CAP)
+        },
         "name" to cleanDeviceName(deviceName),
     ).also { if (resume != null) it["resume"] = resume }
 
@@ -269,6 +288,8 @@ internal class SessionWire(
     @Synchronized
     override fun close() {
         channel?.close()
+        e2ee?.wipe()
+        e2ee = null
         channel = null
         auth = null
         state = State.CLOSED
@@ -276,6 +297,12 @@ internal class SessionWire(
 
     companion object {
         private const val KIND_APPROVAL = "approval"
+
+        /**
+         * Whether the app lists `media-aead-v1` in its caps. Off until the whole path is released; tests turn it on
+         * through the `announceMediaAead` parameter of the normal code path.
+         */
+        const val ANNOUNCE_MEDIA_AEAD = false
 
         fun cleanDeviceName(name: String): String = name.filterNot { Character.isISOControl(it) }.take(64)
             .let { if (it.lastOrNull()?.isHighSurrogate() == true) it.dropLast(1) else it }
