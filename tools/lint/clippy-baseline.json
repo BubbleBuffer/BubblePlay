@@ -23,7 +23,7 @@
     "clippy::too_many_lines": 1
   },
   "client-win/src/input/mod.rs": {
-    "clippy::let_underscore_must_use": 5,
+    "clippy::let_underscore_must_use": 4,
     "clippy::cognitive_complexity": 1,
     "clippy::too_many_lines": 1,
     "clippy::unwrap_used": 1

@@ -32,6 +32,16 @@ pub(super) fn client_point(lp: LPARAM) -> (f64, f64) {
         ((lp.0 >> 16) & 65535) as i16 as f64,
     )
 }
+/// A mouse message's screen position (wheel messages carry one) in client pixels.
+pub(super) fn screen_to_client(hwnd: HWND, lp: LPARAM) -> (f64, f64) {
+    let mut point = POINT {
+        x: (lp.0 & 65535) as i16 as i32,
+        y: ((lp.0 >> 16) & 65535) as i16 as i32,
+    };
+    // A failed conversion leaves the screen position, which maps nowhere in the window: no effect.
+    unsafe { ScreenToClient(hwnd, &mut point) }.as_bool();
+    (point.x as f64, point.y as f64)
+}
 pub(crate) fn inside(rect: Rect, x: f64, y: f64) -> bool {
     x >= rect.x as f64
         && y >= rect.y as f64

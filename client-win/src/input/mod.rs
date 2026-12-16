@@ -5,6 +5,7 @@ pub mod forward;
 mod hook;
 mod hotkeys;
 mod keyboard_lock;
+mod pointer_filter;
 pub mod prefs;
 pub mod keyboard;
 pub mod paste;
@@ -23,7 +24,7 @@ pub use state::{CaptureSnapshot, CaptureStatus, Mode};
 use std::{collections::BTreeSet, sync::{atomic::{AtomicBool, Ordering}, Arc}};
 use windows::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
-    Graphics::Gdi::{ClientToScreen, ScreenToClient},
+    Graphics::Gdi::ClientToScreen,
     UI::{
         Input::{
             KeyboardAndMouse::{GetAsyncKeyState, ReleaseCapture, SetCapture},
@@ -53,6 +54,7 @@ pub struct SessionInput {
     buttons: u8,
     motion: [i32; 4],
     absolute: Option<(u16, u16)>,
+    filter: pointer_filter::PointerFilter,
     error: Option<String>,
     sync_epoch: Option<u64>,
     hotkey_window: Option<usize>,
@@ -90,6 +92,7 @@ impl SessionInput {
             buttons: 0,
             motion: [0; 4],
             absolute: None,
+            filter: Default::default(),
             error: None,
             sync_epoch: None,
             hotkey_window: None,
@@ -119,6 +122,7 @@ impl SessionInput {
         self.link.cursor_feed().hold(false);
         self.motion = [0; 4];
         self.absolute = None;
+        self.filter.reset();
     }
     fn hotkeys(&mut self, hwnd: HWND) {
         if !self.state.active || self.hotkey_window.is_some() || hwnd.is_invalid() {
@@ -374,6 +378,7 @@ impl SessionInput {
             if !self.sequenced(|seq| protocol::absolute(seq, x, y).to_vec()) {
                 return;
             }
+            self.link.cursor_feed().note_move();
             self.absolute = None;
             budget -= 1;
         }
@@ -473,6 +478,7 @@ impl InputCapture for SessionInput {
         self.viewport = video_px;
         let net = self.link.snapshot();
         self.picture = video_px.and_then(|rect| video_content(rect, net.width, net.height));
+        self.filter.picture(self.picture.map(|p| (p.w, p.h)));
         self.refresh(hwnd);
         self.drain_hook(hwnd);
         if self.state.captured() && self.state.mode == Mode::Game {
@@ -566,6 +572,9 @@ impl InputCapture for SessionInput {
             }
             WM_MOUSEMOVE if self.state.mode == Mode::Work && self.state.eligible() => {
                 let (x, y) = client_point(lp);
+                if !self.filter.moved(x, y) {
+                    return Some(LRESULT(0));
+                }
                 if let Some(point) = self.point(x, y, self.buttons != 0) {
                     self.absolute = Some(point);
                     (self.wake)();
@@ -612,9 +621,11 @@ impl InputCapture for SessionInput {
                     self.absolute = None;
                     self.motion[0] = 0;
                     self.motion[1] = 0;
-                    let (x, y) = point.unwrap();
+                    let (px, py) = point.unwrap();
                     let mask = self.buttons;
-                    self.sequenced(|seq| protocol::buttons_at(seq, x, y, mask).to_vec());
+                    self.filter.pressed(x, y);
+                    self.link.cursor_feed().note_click(px, py);
+                    self.sequenced(|seq| protocol::buttons_at(seq, px, py, mask).to_vec());
                 } else {
                     self.send(protocol::buttons(self.buttons).to_vec());
                 }
@@ -625,11 +636,7 @@ impl InputCapture for SessionInput {
                     }
                 }
                 self.publish();
-                Some(LRESULT(if matches!(msg, WM_XBUTTONDOWN | WM_XBUTTONUP) {
-                    1
-                } else {
-                    0
-                }))
+                Some(LRESULT(isize::from(matches!(msg, WM_XBUTTONDOWN | WM_XBUTTONUP))))
             }
             WM_MOUSEWHEEL | WM_MOUSEHWHEEL if self.state.eligible() => {
                 // Ctrl+wheel is the viewport zoom (the app's, as in the browser): it goes on to
@@ -637,18 +644,8 @@ impl InputCapture for SessionInput {
                 if unsafe { GetAsyncKeyState(0x11) } < 0 {
                     return None;
                 }
-                let mut point = POINT {
-                    x: (lp.0 & 65535) as i16 as i32,
-                    y: ((lp.0 >> 16) & 65535) as i16 as i32,
-                };
-                unsafe {
-                    let _ = ScreenToClient(hwnd, &mut point);
-                }
-                if self.state.mode == Mode::Work
-                    && self
-                        .point(point.x as f64, point.y as f64, self.buttons != 0)
-                        .is_none()
-                {
+                let (px, py) = geometry::screen_to_client(hwnd, lp);
+                if self.state.mode == Mode::Work && self.point(px, py, self.buttons != 0).is_none() {
                     return None;
                 }
                 self.flush_modifiers();
