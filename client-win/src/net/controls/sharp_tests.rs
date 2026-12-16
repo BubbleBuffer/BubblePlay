@@ -144,8 +144,8 @@ fn a_host_that_cannot_crop_is_not_asked_again_until_the_stream_restarts() {
 }
 
 #[test]
-fn zooming_sends_no_viewport_request_while_crops_are_off() {
+fn zooming_asks_the_host_for_a_crop() {
     let base = Instant::now();
     let mut state = state_with(view(4.0, 0.3, 0.3));
-    assert_eq!(state.step(at(0, base), true, true, Some(DESKTOP)), SharpStep::default());
+    assert!(state.step(at(0, base), true, true, Some(DESKTOP)).request.is_some());
 }
