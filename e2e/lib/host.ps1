@@ -21,6 +21,8 @@ function Start-E2EHost([string]$KitDir, [string]$RunDir, [string]$LogDir, $Relay
   $envv.PROGRAMDATA = (Join-Path $RunDir 'host-programdata')
   $envv.BUBBLEPLAY_DOWNLOADS_DIR = (Join-Path $RunDir 'host-downloads')
   $envv.BUBBLEPLAY_SENDTO_DIR = (Join-Path $RunDir 'host-sendto')
+  Resolve-IsolationFault $envv
+  if ($script:RealPc) { Assert-Isolation $envv @('LOCALAPPDATA', 'PROGRAMDATA', 'BUBBLEPLAY_DOWNLOADS_DIR', 'BUBBLEPLAY_SENDTO_DIR', 'BUBBLEPLAY_TEST_INPUT_FILE') $RunDir 'test host' }
   if ($PairWindowSeconds -gt 0) { $envv.BUBBLEPLAY_TEST_PAIR_WINDOW_S = "$PairWindowSeconds" }
   $argv = @('--mode', 'serve', '--worker', "ws://127.0.0.1:$($Relay.Port)/host-ws", '--token', $Relay.Token, '--encoder', 'mf-sw', '--no-audio')
   $null = Start-Tracked $Name $exe $argv $envv $LogDir $RunDir

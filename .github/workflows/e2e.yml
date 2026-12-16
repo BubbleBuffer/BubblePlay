@@ -18,6 +18,11 @@ on:
   # No path filter on pull requests: the `changes` job decides, so that `E2E result` always reports.
   pull_request:
   workflow_dispatch:
+    inputs:
+      night:
+        description: "Also run the safety proof of the night run (e2e/night/prove.ps1)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -235,7 +240,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [pairing, session]
+        suite: ${{ fromJSON(inputs.night && '["pairing","session","night"]' || '["pairing","session"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -258,10 +263,14 @@ jobs:
             gh run download $id --repo $env:GITHUB_REPOSITORY --name "e2e-$n-$env:HASH" --dir "kit/e2e-$n"
             if ($LASTEXITCODE -ne 0) { throw "download of e2e-$n from run $id failed" }
           }
+          # Which builds these are, so the night run (e2e/night/get-kit.ps1) can fetch the same ones.
+          New-Item -ItemType Directory -Force e2e-out | Out-Null
+          Set-Content -Path e2e-out/kit-hash.txt -Value $env:HASH -NoNewline
       - name: Run
         shell: pwsh
         run: |
-          ./e2e/run.ps1 -Kit "$PWD/kit" -Suite ${{ matrix.suite }} -Out "$PWD/e2e-out"
+          if ('${{ matrix.suite }}' -eq 'night') { ./e2e/night/prove.ps1 -Kit "$PWD/kit" -Out "$PWD/e2e-out" }
+          else { ./e2e/run.ps1 -Kit "$PWD/kit" -Suite ${{ matrix.suite }} -Out "$PWD/e2e-out" }
       - name: Redact and upload logs and screenshots
         if: ${{ !cancelled() }}
         shell: pwsh
