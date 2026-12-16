@@ -12,12 +12,14 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Path,
-    [switch]$ExpectMarker
+    [switch]$ExpectMarker,
+    # With -ExpectMarker: these markers must each be found (a build with the feature behind them).
+    [string[]]$Require = @()
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 # The update test build, the CI test hooks of the setup scripts (tools/ci-script-variant.ps1) and its elevation variant.
-$markers = @('BUBBLEPLAY_UPDATE_TEST_BUILD', 'BUBBLEPLAY_SETUP_CI_ELEVATED_PARENT', 'BUBBLEPLAY_SETUP_CI_TAMPER', 'BUBBLEPLAY_SETUP_CI_SESSION', 'BUBBLEPLAY_ELEVATION_TEST_VARIANT')
+$markers = @('BUBBLEPLAY_UPDATE_TEST_BUILD', 'BUBBLEPLAY_SETUP_CI_ELEVATED_PARENT', 'BUBBLEPLAY_SETUP_CI_TAMPER', 'BUBBLEPLAY_SETUP_CI_SESSION', 'BUBBLEPLAY_ELEVATION_TEST_VARIANT', 'BUBBLEPLAY_ADMIN_AGENT_ALLOW_DEV')
 $root = (Resolve-Path -LiteralPath $Path).Path
 $cleanup = $null
 if (Test-Path -LiteralPath $root -PathType Leaf) {
@@ -36,6 +38,10 @@ try {
     if ($ExpectMarker) {
         if ($hits.Count -eq 0) { throw "A test build was expected to hold a marker, and none of $($files.Count) files does." }
         Write-Host "Test marker found in: $($hits -join ', ')."
+        foreach ($name in $Require) {
+            if (-not ($files | Where-Object { [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($_.FullName)).Contains($name) })) { throw "The marker $name was expected in a test build and was not found." }
+            Write-Host "Required marker found: $name."
+        }
     }
     else {
         if ($hits.Count -gt 0) { throw "This is a test build, not a release: $($hits -join ', ') hold a test marker." }

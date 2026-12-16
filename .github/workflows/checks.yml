@@ -325,7 +325,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $built = cargo test --locked --offline --manifest-path host/Cargo.toml --test admin_agent_e2e --no-run --message-format=json
+          $built = cargo test --locked --offline --manifest-path host/Cargo.toml --features admin-agent-dev --test admin_agent_e2e --no-run --message-format=json
           if ($LASTEXITCODE -ne 0) { throw 'building admin_agent_e2e failed' }
           $exe = ($built | ForEach-Object { try { $_ | ConvertFrom-Json } catch { } } |
             Where-Object { $_.executable -and $_.target.name -eq 'admin_agent_e2e' } | Select-Object -Last 1).executable
@@ -364,7 +364,7 @@ jobs:
           exit 0
       - name: Clippy (warnings are errors)
         if: ${{ !cancelled() }}
-        run: cargo clippy --locked --offline --manifest-path host/Cargo.toml --all-targets -- -D warnings
+        run: cargo clippy --locked --offline --manifest-path host/Cargo.toml --all-targets --features admin-agent-dev -- -D warnings
       - name: Clippy with the update test feature (warnings are errors)
         run: cargo clippy --locked --offline --manifest-path host/Cargo.toml --features update-test --bin bubbleplay_tray -- -D warnings
       - name: Rustfmt

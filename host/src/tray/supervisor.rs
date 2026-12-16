@@ -231,7 +231,6 @@ fn spawn(config: &SupervisorConfig, job: &KillOnCloseJob, stdin: &HostStdin) -> 
         // Panics keep backtraces; anyhow errors (logged on every retry) do not.
         .env("RUST_LIB_BACKTRACE", "0")
         .env_remove("BUBBLEPLAY_ADMIN_AGENT_PIPE")
-        .env_remove("BUBBLEPLAY_ADMIN_AGENT_ALLOW_DEV")
         // Never inherited: only the child command below may carry the device key.
         .env_remove(device_key_file::HANDOFF_ENV)
         .envs(config.extra_env.iter().map(|(key, value)| (key, value)))
