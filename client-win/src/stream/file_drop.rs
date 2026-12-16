@@ -295,6 +295,32 @@ impl StreamSession {
         }
     }
 
+    /// The numbers behind a drop at a client point, for the log: the cursor, the video area and
+    /// the picture in the window, the view of the frame on screen and the one asked for, and the
+    /// point sent.
+    pub fn drop_report(&self, x: f64, y: f64) -> serde_json::Value {
+        let size = self.input_link.snapshot();
+        let generation = self.presented_generation();
+        let rect = |r: Option<crate::surface::Rect>| r.map(|r| serde_json::json!([r.x, r.y, r.w, r.h]));
+        let picture = self
+            .video_rect
+            .and_then(|viewport| video_content(viewport, size.width, size.height))
+            .map(|p| serde_json::json!([p.x, p.y, p.w, p.h]));
+        let point = match self.drop_spot(x, y) {
+            DropSpot::Drop(at) => serde_json::json!([at.x, at.y, at.generation, at.viewport_revision]),
+            _ => serde_json::Value::Null,
+        };
+        serde_json::json!({
+            "cursor": [x, y],
+            "videoRect": rect(self.video_rect),
+            "picture": picture,
+            "inputSize": [size.width, size.height],
+            "generation": generation,
+            "view": self.handles.controls.view_report(generation),
+            "point": point,
+        })
+    }
+
     /// Files are dragged over a client point: shows the veil the web viewer shows and tells the
     /// host where, and whether a drop would be taken. Without file transfer nothing shows.
     pub fn drag_over(&self, drag: &Drag, x: f64, y: f64) -> bool {
