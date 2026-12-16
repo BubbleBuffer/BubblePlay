@@ -34,10 +34,30 @@ import '../model/model.dart';
 Widget dropCard(DropProgress drop) {
   final files = '${drop.count} ${drop.count == 1 ? 'file' : 'files'}';
   final (kind, title, detail) = switch (drop.phase) {
+    // The PC app did not take the drop and the files were sent to its Downloads instead: say
+    // what became of them, not the error of the drop.
+    DropPhase.failed when drop.saved > 0 => (
+        NoticeKind.danger,
+        'Saved ${drop.saved} of ${drop.count} files',
+        describeFileError(drop.error),
+      ),
     DropPhase.failed => (
         NoticeKind.danger,
         "Couldn't drop files on PC",
         describeFileError(drop.error),
+      ),
+    DropPhase.saving => (
+        NoticeKind.info,
+        'Saving on the PC… '
+            '${drop.total == 0 ? 0 : math.min(100, drop.bytes * 100 ~/ drop.total)}%',
+        '$files · ${formatBytes(drop.bytes)} of ${formatBytes(drop.total)}',
+      ),
+    DropPhase.saved => (
+        NoticeKind.info,
+        r'Saved in Downloads\BubblePlay',
+        drop.count == 1
+            ? 'The PC app did not take this file where you dropped it.'
+            : 'The PC app did not take these files where you dropped them.',
       ),
     DropPhase.cancelled => (
         NoticeKind.attention,

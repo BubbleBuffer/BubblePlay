@@ -65,6 +65,12 @@ enum DropPhase {
 
   /// Every byte is there; the PC app has not accepted the files yet.
   attaching('Attaching'),
+
+  /// The PC app could not take the drop; the files are being saved in its Downloads instead.
+  saving('Saving'),
+
+  /// Every file was saved in the PC's Downloads instead.
+  saved('Saved'),
   done('Done'),
   failed('Failed'),
   cancelled('Cancelled');
@@ -92,6 +98,7 @@ class DropProgress {
     required this.count,
     required this.bytes,
     required this.total,
+    required this.saved,
     this.error,
   });
 
@@ -103,6 +110,7 @@ class DropProgress {
       count: jsonInt(jsonField(map, 'count')),
       bytes: jsonInt(jsonField(map, 'bytes')),
       total: jsonInt(jsonField(map, 'total')),
+      saved: jsonInt(jsonField(map, 'saved')),
       error: jsonStringOrNull(map['error']),
     );
   }
@@ -115,6 +123,9 @@ class DropProgress {
   final int bytes;
   final int total;
 
+  /// How many files were saved in the PC's Downloads after the PC app could not take the drop.
+  final int saved;
+
   /// The error code of the first file that failed.
   final String? error;
 
@@ -124,6 +135,7 @@ class DropProgress {
         'count': count,
         'bytes': bytes,
         'total': total,
+        'saved': saved,
         'error': error,
       };
 }
