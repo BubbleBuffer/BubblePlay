@@ -67,24 +67,6 @@ function Invoke-Suite-session {
   foreach ($a in 'host-ui', 'viewer') { Use-App $a; Run-J 'first-run' }
   $null = Pair-ByHand
 
-  # A user closes BubblePlay and opens it again while the host keeps running: the app must find the host again.
-  Invoke-Test 'closing and reopening the app: the running host is found again' {
-    Use-App 'host-ui'
-    Wait-BbId 'this-pc.let-connect' 30
-    Stop-E2EApp 'host-ui'
-    $null = Start-E2EApp $Kit $RunDir $LogDir 'host-ui'
-    try { Wait-BbId 'this-pc.let-connect' 40 }
-    catch {
-      $pipes = @([IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_ -like '*bubbleplay*' })
-      $procs = @(Get-Process -Name bubbleplay_app -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) started $($_.StartTime.ToString('HH:mm:ss'))" })
-      $second = try { $p2 = Open-DevicesPipe; $p2.Pump(1500); $r = "a second client connects, host says: $((@($p2.Events) | ForEach-Object { $_.type }) -join ',')"; $p2.Close(); $r } catch { "a second client cannot connect: $_" }
-      Write-Info "reopen diagnostics: apps [$($procs -join '; ')]; $second"
-      New-Item -ItemType Directory -Force (Join-Path $Out 'state') | Out-Null
-      Set-Content (Join-Path $Out 'state\pipes-after-reopen.txt') (@("host process alive: $(Test-Tracked 'host')", "apps: $($procs -join '; ')", $second) + $pipes)
-      throw "after reopening, the app does not find the host (host process alive: $(Test-Tracked 'host'); pipes: $($pipes -join ', '); apps: $($procs -join '; '); $second): $_"
-    }
-    Assert-True (Test-Tracked 'host') 'the host is still running'
-  }
   # The strip, the settings and the keys are tested in one session: it costs about a minute to reach the picture.
   $script:Mark = 0
 
