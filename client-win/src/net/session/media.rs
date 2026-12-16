@@ -1,12 +1,23 @@
 //! Handlers for relay controls on the media socket, desktop-state messages and the native input
 //! controls (split out of `session.rs`).
 
-use bp_device_key::phase2::E2eError;
+use bp_device_key::phase2::{E2eError, CAP_MEDIA};
 
 use super::*;
 use crate::net::media_e2e::{MAX_REFUSALS, REFUSED_TEXT};
 
 impl Session {
+    /// The caps of the viewer's first `ctl` message: those of `auth-hello`, ask-first access and,
+    /// when this app announces it, sealed media.
+    pub(super) fn ctl_caps<'a>(&self, caps: &[&'a str]) -> Vec<&'a str> {
+        let media = self.config.media_aead.then_some(CAP_MEDIA);
+        caps.iter()
+            .copied()
+            .chain([super::super::approval::CAP_APPROVAL])
+            .chain(media)
+            .collect()
+    }
+
     /// Relay controls on the media socket. Host text is only accepted in the
     /// shapes `validate_host_control` allows.
     pub(super) fn on_media_text(&mut self, link: &mut Link, text: &str) {

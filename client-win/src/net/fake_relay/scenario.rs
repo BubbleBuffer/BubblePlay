@@ -61,8 +61,11 @@ pub(crate) enum Step {
     Pause(Duration),
     /// Binary messages built from the session's relay end-to-end keys when the step runs (an
     /// open record and sealed records, or tampered ones).
-    Sealed(Arc<dyn Fn(&E2eKeys) -> Vec<Vec<u8>> + Send + Sync>),
+    Sealed(Sealer),
 }
+
+/// What a [`Step::Sealed`] runs: the messages to send for the session's keys.
+pub(crate) type Sealer = Arc<dyn Fn(&E2eKeys) -> Vec<Vec<u8>> + Send + Sync>;
 
 /// The relay end-to-end keys of the latest `/ws` handshake, read by [`Step::Sealed`].
 pub(crate) type E2eSlot = Arc<Mutex<Option<Arc<E2eKeys>>>>;

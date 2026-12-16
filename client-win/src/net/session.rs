@@ -48,7 +48,7 @@ use super::{
     webrtc::{auto::Action, Peer},
     TransportChoice,
 };
-use bp_device_key::phase2::{PairingCode, CAP_MEDIA};
+use bp_device_key::phase2::PairingCode;
 use bp_device_key::DeviceId;
 use str0m::{Event as RtcEvent, IceConnectionState};
 
@@ -435,12 +435,7 @@ impl Session {
         signal.send_plain(finish).await?;
         signal.ctl = Some(established.ctl);
         // The PC may ask its owner first; `auth-hello` keeps its own list.
-        let ctl_caps: Vec<&str> = caps
-            .iter()
-            .copied()
-            .chain([super::approval::CAP_APPROVAL])
-            .chain(self.config.media_aead.then_some(CAP_MEDIA))
-            .collect();
+        let ctl_caps = self.ctl_caps(caps);
         signal
             .send(self.ask.caps_message(p2::viewer_caps(&ctl_caps, &p2::computer_name())))
             .await?;
@@ -917,8 +912,9 @@ impl Session {
                     item = media_rx.next() => {
                         match item {
                             Some(Ok(Message::Binary(data))) => {
+                                let data = match link.e2e.open(Vec::from(data)) { Ok(Some(data)) => data, Ok(None) => continue, Err(_) => break };
                                 let valid = !is_audio_packet(&data) && parse_frame(&data).is_ok();
-                                if self.on_media_packet(link, Vec::from(data), false).await.is_err() {
+                                if self.on_media_packet(link, data, false).await.is_err() {
                                     break;
                                 }
                                 if valid {
@@ -946,7 +942,12 @@ impl Session {
                 self.on_media_text(link, &text);
                 Ok(())
             }
-            Inbound::Binary(data) => self.on_media_packet(link, data, true).await,
+            // Sealed: nothing reaches the parsers unopened; the open record carries no media.
+            Inbound::Binary(data) => match link.e2e.open(data) {
+                Ok(Some(data)) => self.on_media_packet(link, data, true).await,
+                Ok(None) => Ok(()),
+                Err(error) => Err(self.refuse_media(error)),
+            },
             Inbound::Other => Ok(()),
         }
     }
@@ -959,12 +960,6 @@ impl Session {
         decode: bool,
     ) -> Result<(), Halt> {
         let received_at = Instant::now();
-        // Sealed: nothing reaches the parsers unopened. The open record yields no media.
-        match link.e2e.open(data) {
-            Ok(Some(opened)) => data = opened,
-            Ok(None) => return Ok(()),
-            Err(error) => return Err(self.refuse_media(error)),
-        }
         if is_audio_packet(&data) {
             if decode && link.epoch.host_present {
                 if let Some(audio) = &self.config.audio {
