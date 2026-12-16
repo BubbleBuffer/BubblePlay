@@ -323,7 +323,7 @@ class Session(
         val fps = if (flowing) (framesPresented - diagPresented) * 1000.0 / elapsed else null
         val kbps = if (mediaOpen) (mediaBytes - diagBytes) * 8.0 / elapsed else null
         val codec = when (activeCodec) { V4.CODEC_HEVC -> "HEVC"; V4.CODEC_H264 -> "H.264"; else -> null }
-        diagnostics = Diagnostics(decoderName, codec, videoWidth, videoHeight, fps, kbps, rttMs, if (mediaOpen) mediaSealed else null)
+        diagnostics = Diagnostics(decoderName, codec, videoWidth, videoHeight, fps, kbps, rttMs, if (mediaOpen) encryptedEndToEnd(mediaSealed, wire?.filesSealed) else null)
         diagAt = now; diagBytes = mediaBytes; diagPresented = framesPresented
     }
 

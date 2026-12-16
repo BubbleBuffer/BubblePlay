@@ -25,6 +25,9 @@ internal object FileSeal {
     const val TAG = 16
     const val SALT = 32
 
+    /** Counters stop at 2^53 - 1, as in the reference. A file never gets near: 2 GiB is about 32,800 chunks. */
+    const val MAX_COUNTER = (1L shl 53) - 1
+
     /** Chunks of a file of [size] bytes: at least one. */
     fun chunks(size: Long): Long = maxOf(1L, (size + CHUNK - 1) / CHUNK)
 
@@ -78,21 +81,26 @@ internal sealed interface FileMode {
 
 /** Seals the chunks of one upload. */
 internal class FileSender(root: ByteArray, private val salt: ByteArray, salts: SeenSalts, batchId: String, index: Long) {
+    // SecretKeySpec keeps its own copy of the key, which JCA gives no way to wipe; [keyBytes] is ours and is cleared by [end].
+    private val keyBytes: ByteArray
     private val key: SecretKeySpec
     private val cipher = Cipher.getInstance("AES/GCM/NoPadding")
 
     init {
         if (!salts.add(salt)) throw FileRefusal(E2eeCheck.SALT)
-        val derived = FileSeal.streamKey(root, salt, batchId, index)
-        key = SecretKeySpec(derived, "AES")
-        derived.fill(0)
+        keyBytes = FileSeal.streamKey(root, salt, batchId, index)
+        key = SecretKeySpec(keyBytes, "AES")
     }
+
+    /** The transfer ended: clears the key bytes this sender holds. */
+    fun end() = keyBytes.fill(0)
 
     /**
      * The DATA payload for chunk [seq]: [header] (the 16-byte BPF1 header) is the associated data and the first
      * [length] bytes of [chunk] are the file bytes (zero-padded to a full chunk). Chunk 0 is preceded by the salt.
      */
     fun seal(seq: Long, header: ByteArray, chunk: ByteArray, length: Int): ByteArray {
+        if (seq > FileSeal.MAX_COUNTER) throw FileRefusal(E2eeCheck.COUNTER)
         val padded = ByteArray(FileSeal.CHUNK)
         System.arraycopy(chunk, 0, padded, 0, length)
         cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(FileSeal.TAG * 8, FileSeal.nonce(seq)))
@@ -110,6 +118,7 @@ internal class FileSender(root: ByteArray, private val salt: ByteArray, salts: S
 internal class FileReceiver(private var root: ByteArray?, private val salts: SeenSalts, private val batchId: String, private val index: Long, private val size: Long) {
     private val chunks = FileSeal.chunks(size)
     private var key: SecretKeySpec? = null
+    private var keyBytes: ByteArray? = null
     private var next = 0L
     private var dead = false
     private val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -121,7 +130,7 @@ internal class FileReceiver(private var root: ByteArray?, private val salts: See
     fun open(seq: Long, header: ByteArray, payload: ByteArray): ByteArray {
         try {
             if (dead) throw FileRefusal(E2eeCheck.OPEN)
-            if (seq != next || seq >= chunks) throw FileRefusal(E2eeCheck.COUNTER)
+            if (seq != next || seq >= chunks || seq > FileSeal.MAX_COUNTER) throw FileRefusal(E2eeCheck.COUNTER)
             var from = 0
             if (seq == 0L) {
                 if (payload.size < FileSeal.SALT) throw FileRefusal(E2eeCheck.PLAIN)
@@ -130,8 +139,8 @@ internal class FileReceiver(private var root: ByteArray?, private val salts: See
                 if (!salts.add(salt)) throw FileRefusal(E2eeCheck.SALT)
                 val held = root ?: throw FileRefusal(E2eeCheck.OPEN)
                 val derived = FileSeal.streamKey(held, salt, batchId, index)
+                keyBytes = derived // ours, cleared by end(); the SecretKeySpec's own copy cannot be wiped
                 key = SecretKeySpec(derived, "AES")
-                derived.fill(0)
                 held.fill(0)
                 root = null
             }
@@ -156,6 +165,8 @@ internal class FileReceiver(private var root: ByteArray?, private val salts: See
         dead = true
         root?.fill(0)
         root = null
+        keyBytes?.fill(0)
+        keyBytes = null
         key = null
     }
 }

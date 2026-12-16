@@ -107,6 +107,8 @@ internal class SealedMediaReader(roots: E2eRoots, private val salts: SeenSalts) 
         dead = true
         roots?.wipe()
         roots = null
+        video?.wipe()
+        audio?.wipe()
         video = null
         audio = null
     }
@@ -145,23 +147,29 @@ internal class SealedMediaReader(roots: E2eRoots, private val salts: SeenSalts) 
         val root = roots.root(channel, E2eRoots.PC_TO_VIEWER) ?: refuse(E2eeCheck.OPEN)
         val key = AuthCrypto.hkdf32(root, salt, STREAM_INFO)
         try {
-            return StreamOpener(key)
+            return StreamOpener(key) // takes the key array and wipes it when the socket's reader ends
+        } catch (e: Throwable) {
+            key.fill(0)
+            throw e
         } finally {
             root.fill(0)
-            key.fill(0)
         }
     }
 
     /** One stream key: its own AES-GCM cipher, nonce buffer and next counter, so a frame allocates only its plaintext. */
-    private class StreamOpener(key: ByteArray) {
+    private class StreamOpener(private val key: ByteArray) {
+        // SecretKeySpec keeps its own copy of the key, which JCA gives no way to wipe; [key] is ours and is cleared by [wipe].
         private val spec = SecretKeySpec(key, "AES")
         private val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         private val nonce = ByteArray(NONCE_BYTES)
         private var next = 0L
 
+        fun wipe() = key.fill(0)
+
         fun open(message: ByteArray): ByteArray {
             if (reservedBytesSet(message) || message.size < PREFIX_BYTES + TAG_BYTES) refuse(E2eeCheck.OPEN)
-            if (counterOf(message) != next) refuse(E2eeCheck.COUNTER)
+            // Counters stop at 2^53 - 1 (the reference's MAX_CTL_SEQ): nothing past it is ever opened.
+            if (next > MAX_COUNTER || counterOf(message) != next) refuse(E2eeCheck.COUNTER)
             // Nonce: 4 zero bytes, then the counter as in the prefix (u64 big-endian).
             System.arraycopy(message, COUNTER_AT, nonce, NONCE_COUNTER_AT, COUNTER_BYTES)
             cipher.init(Cipher.DECRYPT_MODE, spec, GCMParameterSpec(TAG_BYTES * 8, nonce))
@@ -180,6 +188,7 @@ internal class SealedMediaReader(roots: E2eRoots, private val salts: SeenSalts) 
 
     private companion object {
         const val PREFIX_BYTES = 16
+        const val MAX_COUNTER = (1L shl 53) - 1
         const val TAG_BYTES = 16
         const val SALT_BYTES = 32
         const val TYPE_AT = 4
@@ -220,6 +229,9 @@ internal class E2eeSession(roots: E2eRoots, private val announced: Boolean, priv
     private var mode: Boolean? = null
     private var fileSealed: Boolean? = null
     private val salts = SeenSalts()
+
+    /** Whether file transfers of this session are sealed; null until the host's first caps. */
+    val filesSealed: Boolean? @Synchronized get() = fileSealed
 
     /** Sealed or not; null until the host's first caps. */
     val sealed: Boolean? @Synchronized get() = mode
@@ -296,3 +308,11 @@ internal class E2eeRefusals(
         const val MAX = 3
     }
 }
+
+/**
+ * The Encryption row of the diagnostics: "End to end" only when the media is sealed (this viewer has no WebRTC) and the
+ * session's file transfers are sealed too, as on Windows and in the browser; otherwise "Relay can read". Null while the
+ * media is not open.
+ */
+internal fun encryptedEndToEnd(mediaSealed: Boolean?, filesSealed: Boolean?): Boolean? =
+    mediaSealed?.let { it && filesSealed == true }

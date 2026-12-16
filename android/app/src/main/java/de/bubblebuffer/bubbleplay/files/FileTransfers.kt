@@ -608,6 +608,7 @@ class FileTransfers internal constructor(
         if (up !== active) return
         up = null
         active.mode.wipe()
+        active.sender?.end()
         try { active.stream?.close() } catch (_: IOException) {}
         active.job.staged?.delete()
         if (!ok && report) fail(Direction.UP, active.job.name, error ?: ERR_PROTOCOL)
