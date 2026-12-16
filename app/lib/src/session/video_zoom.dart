@@ -22,15 +22,18 @@ class VideoZoom extends ChangeNotifier {
   bool get zoomed => (_zoom - 1).abs() > 0.01;
 
   /// One wheel notch in or out around [focal], a point in the area.
-  void wheel(Offset focal, Size area, {required bool zoomIn}) =>
-      setZoom(_zoom + (zoomIn ? step : -step), focal, area);
+  void wheel(Offset focal, Size area, {required bool zoomIn, Size? picture}) =>
+      setZoom(_zoom + (zoomIn ? step : -step), focal, area, picture: picture);
 
-  /// Sets the zoom (clamped to 1 to 4), keeping the content under [focal] where it is.
-  void setZoom(double next, Offset focal, Size area) {
+  /// Sets the zoom (clamped to 1 to 4), keeping the content under [focal] where it is. The
+  /// [picture] (centred in the area, as big as the area when unknown) is what has to cover it.
+  void setZoom(double next, Offset focal, Size area, {Size? picture}) {
     final old = _zoom;
     _zoom = next.clamp(min, max).toDouble();
     if (_zoom == old) return;
-    _offset = _zoom == 1 ? Offset.zero : _covering(focal - (focal - _offset) * (_zoom / old), area);
+    _offset = _zoom == 1
+        ? Offset.zero
+        : _covering(focal - (focal - _offset) * (_zoom / old), area, picture ?? area);
     notifyListeners();
   }
 
@@ -64,7 +67,7 @@ class VideoZoom extends ChangeNotifier {
     if (_zoom == 1) return;
     final origin = _origin(area, picture);
     final point = origin + Offset(at.dx * picture.width, at.dy * picture.height);
-    final next = _covering(Offset(area.width / 2, area.height / 2) - point * _zoom, area);
+    final next = _covering(Offset(area.width / 2, area.height / 2) - point * _zoom, area, picture);
     if (next == _offset) return;
     _offset = next;
     notifyListeners();
@@ -73,11 +76,22 @@ class VideoZoom extends ChangeNotifier {
   Offset _origin(Size area, Size picture) =>
       Offset((area.width - picture.width) / 2, (area.height - picture.height) / 2);
 
-  /// The offset moved so the zoomed content still covers [area].
-  Offset _covering(Offset offset, Size area) => Offset(
-        offset.dx.clamp(area.width * (1 - _zoom), 0).toDouble(),
-        offset.dy.clamp(area.height * (1 - _zoom), 0).toDouble(),
-      );
+  /// The offset moved so the zoomed picture still covers [area]: its own edges bound the view, not
+  /// the area's, or the bars beside a picture that does not fill the area slide into view. A
+  /// picture smaller than the area at this zoom stays centred, as the web viewer's `Viewport.axis`.
+  Offset _covering(Offset offset, Size area, Size picture) {
+    final origin = _origin(area, picture);
+    double axis(double value, double view, double start, double size) {
+      final scaled = size * _zoom;
+      if (scaled < view) return (view - scaled) / 2 - start * _zoom;
+      return value.clamp(view - (start + size) * _zoom, -start * _zoom).toDouble();
+    }
+
+    return Offset(
+      axis(offset.dx, area.width, origin.dx, picture.width),
+      axis(offset.dy, area.height, origin.dy, picture.height),
+    );
+  }
 
   /// The transform for the zoomed content, anchored at its top-left corner.
   Matrix4 get matrix => Matrix4.translationValues(_offset.dx, _offset.dy, 0)

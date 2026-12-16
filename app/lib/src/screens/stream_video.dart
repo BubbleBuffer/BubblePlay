@@ -233,9 +233,19 @@ class _StreamVideoState extends State<StreamVideo> {
     if (event is PointerScrollEvent) {
       if (!widget.captured && !HardwareKeyboard.instance.isControlPressed) return;
       if (event.scrollDelta.dy == 0) return;
-      zoom.wheel(event.localPosition, area, zoomIn: event.scrollDelta.dy < 0);
+      zoom.wheel(
+        event.localPosition,
+        area,
+        zoomIn: event.scrollDelta.dy < 0,
+        picture: _box.currentContext?.size,
+      );
     } else if (event is PointerScaleEvent) {
-      zoom.setZoom(zoom.zoom * event.scale, event.localPosition, area);
+      zoom.setZoom(
+        zoom.zoom * event.scale,
+        event.localPosition,
+        area,
+        picture: _box.currentContext?.size,
+      );
     }
   }
 

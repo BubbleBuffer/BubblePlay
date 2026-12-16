@@ -29,4 +29,14 @@ void main() {
     expect(zoom.zoomed, isFalse);
     expect(zoom.offset, Offset.zero);
   });
+
+  test('the picture, not the area, bounds the view: no bar slides in beside a narrow picture', () {
+    const picture = Size(400, 600);
+    final zoom = VideoZoom()..setZoom(2, const Offset(400, 300), area, picture: picture);
+    zoom.centerOn(const Offset(0, 0.5), area, picture);
+    // At 2x the picture is as wide as the area: its left edge must sit at the area's left edge.
+    expect(zoom.offset.dx, -400);
+    zoom.centerOn(const Offset(1, 0.5), area, picture);
+    expect(zoom.offset.dx, -400, reason: 'and so must its right edge');
+  });
 }
