@@ -150,7 +150,12 @@ const contract = {
     { case: "cross-session", base: "media.records[0]", change: "open with otherSessionVideoRootKeyHex" },
     { case: "wrong-channel", base: "media.records[1]", change: "type byte 1 (video key) on the audio record" },
     { case: "file-swapped", base: "file.chunks[0]", change: "open with batchIndex 0" },
-    { case: "file-truncated", base: "file.chunks", change: "DONE after chunk 0" },
+    { case: "file-truncated", base: "file.chunks", change: "DONE after chunk 0; nothing is left under the final name" },
+    { case: "file-cut-off", base: "file.chunks", change: "the socket closes after chunk 0, before DONE; nothing is left under the final name" },
+    { case: "file-salt-reused", base: "file.chunks[0]", change: "a second transfer in the session starts with the same salt" },
+    { case: "salt-reused-across-channels", base: "media.saltHex", change: "a file transfer starts with a salt already seen on a media socket of the session" },
+    { case: "before-caps", base: "media.openRecordHex", change: "media or file bytes arrive before the peer's ctl caps" },
+    { case: "caps-lowered", base: "caps", change: "a second ctl caps without media-aead-v1, then an unsealed BPV4 message" },
   ],
 };
 

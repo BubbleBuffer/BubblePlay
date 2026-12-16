@@ -24,7 +24,15 @@ The relay still sees sizes and timing: the length and arrival time of every vide
 
 - `media-aead-v1` (media socket) and `file-aead-v1` (file socket). Each side lists them in its sealed `ctl` `caps` message, which is the first `ctl` message in each direction, so a relay cannot strip them.
 - A channel is sealed when both sides list its cap. Then the receiver refuses every unsealed frame on that channel, and the sender never sends one.
-- A side that lacks a cap (an installed alpha.2 host, for example) gets today's unsealed frames. Both apps show whether the session is fully encrypted: WebRTC, or WSS with both caps.
+- A side that lacks a cap (an installed alpha.2 host, for example) gets today's unsealed frames.
+- Caps are fixed for the session by the first `ctl` `caps` message in each direction. A later `caps` message cannot lower or raise them.
+- Sealed or not is a property of each channel, set once from the caps when the session's caps are known and handed to the code that reads and writes that socket. There is no per-frame cap check that a code path could skip: a sealed channel's reader only has an opener, and its writer only a sealer.
+- The stream stats panel of every viewer (Windows app, browser, Android) has one row, **Encryption**: "End to end" on WebRTC or when every relay channel in use is sealed, otherwise "Relay can read". No banner and no helper text.
+
+### Start order
+
+- The host sends no media and no file bytes before it has the viewer's `caps`, and a viewer accepts no media or file bytes before it has the host's `caps`. Media starts only after the viewer's sealed `media-control` start, which follows its `caps` in the ordered `ctl` stream; file bytes only after a sealed `file-batch` or `file-request`. So no unsealed frame can slip in at the start of a session meant to be sealed.
+- The alpha.2 host already keeps this order: its first `ctl` message is its `caps` (without the new caps), and it starts media only on the viewer's `media-control` start.
 
 ## Keys
 
@@ -34,6 +42,7 @@ The relay still sees sizes and timing: the length and arrival time of every vide
   - file transfer: `HKDF(ikm = K, salt, info = "bubbleplay-e2e-v1 file-stream <batchId> <index>")`, one salt per transfer, so a key belongs to one announced file (`batchId` and file index of a `file-batch`; for downloads the offer id and item id).
 - Nonce: 4 zero bytes, then the record counter as u64 big-endian, as in `ctl`. Each stream key starts at counter 0. Reconnects, new media sockets, stream generations, encoder restarts, retries and parallel files all start a new stream with a new salt, so a nonce never repeats under a key.
 - The browser keeps every key as a non-extractable `CryptoKey`.
+- Each receiver keeps the set of salts it has seen for as long as the handshake's keys live: across every media and file socket of the session, in both directions. A salt seen before is refused.
 
 ## Media records
 
@@ -44,7 +53,7 @@ Every binary message on the media socket starts with a 16-byte clear prefix: `BP
 - The host seals right before the socket write, after any queue that may drop frames, so counters have no gaps. The relay never drops a forwarded media frame: the native server closes a slow peer, and the Cloudflare adapter never drops or closes one for backpressure.
 - The BPV4 payload limit shrinks by 32 bytes, so a sealed frame still fits the relay's 8 MiB + 28 limit.
 
-The viewer accepts a record only when it is the exact next counter of its type, opens under the socket's key, and comes after one open record whose salt it has not seen before in this session. Anything else (a tampered, replayed, reordered or unsealed frame, a second open record, a reused salt) closes the media socket; the usual media reconnect follows with a new salt. Three such closes in one session end the session.
+The viewer accepts a record only when it is the exact next counter of its type, opens under the socket's key, and comes after one open record whose salt it has not seen before in this session. Anything else (a tampered, replayed, reordered or unsealed frame, a second open record, a reused salt) closes the media socket; the usual media reconnect follows with a new salt. Three such closes in one session end the session: the user sees one plain error, and the log names the check that failed (`e2ee-open`, `e2ee-counter`, `e2ee-salt`, `e2ee-plain`), never content.
 
 ## File chunks
 
@@ -54,6 +63,19 @@ When both sides list `file-aead-v1`:
 - The file is cut into chunks of 65,488 bytes; the last one is padded with zeros to full size, and a file has at least one chunk. DATA `seq` n carries AES-256-GCM of chunk n with the counter n and the 16-byte BPF1 header as associated data. Chunk 0 is preceded by the salt. Every DATA payload stays within the relay's 64 KiB limit.
 - DONE carries 32 zero bytes. ACK counts DATA payload bytes as sent on the wire, so it does not reveal the exact size.
 - The receiver refuses a reused salt, a chunk that does not open, a missing or extra chunk, and a content hash that differs from the sealed one; the transfer fails with `hash-mismatch`.
+- A cut-off file never counts as complete: a DONE before the last chunk, or a socket that closes before DONE, fails the transfer, and the receiver writes to a temporary name and deletes it, so nothing partial is left under the final name.
+
+## Cost
+
+Measured added cost per frame or packet (sealing or opening):
+
+| Platform | Audio | 50-100 KiB delta | 400 KiB keyframe | 1 MiB keyframe | Budget |
+| --- | --- | --- | --- | --- | --- |
+| Rust, CI runners with AES-NI | 0.4 µs | 43-88 µs | 0.34 ms | 0.88 ms | under 1 ms |
+| Chromium WebCrypto, paced 1080p30/60, arrival to opened | p95 0.3-0.6 ms | p95 0.3-0.6 ms | up to 1.1 ms | | p95 under 2 ms |
+| Android JCA, low-end TV under load | 0.12 ms | 0.7-1.2 ms (p95 1.2-2.1) | 3.6 ms | 8.6 ms | delta p95 under 3 ms; keyframes under 10 ms, off the UI thread, no stall |
+
+Benchmarks: `crates/bp-device-key/examples/media_seal_bench.rs` and `tools/e2ee-bench/`.
 
 ## Rollout
 
@@ -64,5 +86,5 @@ When both sides list `file-aead-v1`:
 ## Limits
 
 - The browser viewer loads its code from the relay. A hostile relay operator can serve code that leaks the keys, so this protects a browser viewer only from a relay that serves the real code. The Windows and Android apps carry their own code and are protected.
-- Sizes and timing stay visible (above). Opus at a variable bit rate leaks speech patterns through packet sizes; the host can switch to a constant bit rate on sealed WSS sessions.
+- Sizes and timing stay visible (above). Opus at a variable bit rate leaks speech patterns through packet sizes, so on sealed WSS sessions the host encodes at a constant bit rate at today's average rate; nothing else about sound changes.
 - A relay can still drop, delay or cut off traffic.
