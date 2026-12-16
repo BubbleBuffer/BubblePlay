@@ -7,6 +7,9 @@
 //  - nothing is fragmented or compressed, and no message starts with BPV4 or BPA1 or has one at byte 16.
 // The viewer's binary messages (there are normally none: ack, keyframe and ping are text) only have to be free of BPV4/BPA1.
 // The recording keeps what the relay really carried, so the attacks of the other cases (listed as "inject") do not show here.
+// File sockets (/file-ws, /host-file-ws), when the recording has them: no message contains a 16-byte run of a watched file, its name
+// (UTF-8 or UTF-16) or, in an OFFER, its size; every OFFER carries the placeholders (name "file", size 0, empty mime, mtime 0, purpose
+// "save"); every DONE is 32 zero bytes; nothing is fragmented. --min-data <n> wants that many DATA messages in each direction.
 // Prints a summary (counts, first prefix as hex; never content) and exits 1 on a violation or when a direction has fewer than --min messages.
 import fs from 'node:fs';
 const file = process.argv[2];
@@ -53,7 +56,28 @@ for (const [k, list] of socks) {
   summary.sockets.push({ conn: Number(conn), path: p, dir: name, messages: list.length, ...kinds, firstPrefix: list[0].hdr, lastCounter: { video: last[1], audio: last[2] } });
 }
 summary.totals = totals;
+const fmsgs = rows.filter((r) => r.ev === 'fmsg');
+const files = { messages: fmsgs.length, data: { c2s: 0, s2c: 0 }, offers: 0, dones: 0, types: {}, results: [] };
+for (const m of fmsgs) {
+  const where = `file conn ${m.conn} ${m.path} ${m.dir} #${m.idx} (${m.type})`;
+  files.types[m.type] = (files.types[m.type] || 0) + 1;
+  if (m.frag || m.rsv) bad.push(`${where}: fragmented or compressed`);
+  if (Buffer.from(m.hdr, 'hex').subarray(0, 4).toString('latin1') !== 'BPF1') bad.push(`${where}: not a BPF1 message`);
+  if (m.leaks.length) bad.push(`${where}: carries ${m.leaks.join(', ')}`);
+  if (m.type === 'data') { files.data[m.dir]++; if (m.len > 16 + 65536) bad.push(`${where}: ${m.len} bytes is over the data limit`); }
+  if (m.type === 'offer') {
+    files.offers++;
+    const o = m.offer;
+    if (!o || o === 'unparsable' || o.name !== 'file' || o.size !== 0 || o.mime !== '' || o.mtimeMs !== 0 || o.purpose !== 'save' || o.drop) bad.push(`${where}: the OFFER is not the placeholders: ${JSON.stringify(o)}`);
+  }
+  if (m.type === 'done') { files.dones++; if (!m.doneZero || m.doneLen !== 32) bad.push(`${where}: DONE is not 32 zero bytes`); }
+  if (m.type === 'result' || m.type === 'cancel') files.results.push(`${m.path} ${m.dir} ${m.type} ${m.text}`);
+}
+summary.files = files;
+const minData = Number(process.argv.includes('--min-data') ? process.argv[process.argv.indexOf('--min-data') + 1] : 0);
+if (minData && (files.data.c2s < minData || files.data.s2c < minData)) bad.push(`file DATA messages: ${files.data.c2s} client to relay, ${files.data.s2c} relay to client (need ${minData} each)`);
 for (const name of ['pc>relay', 'relay>viewer']) if (totals[name] < min) bad.push(`only ${totals[name]} binary messages ${name} (need ${min})`);
 console.log(JSON.stringify(summary, null, 1));
 if (bad.length) { console.error('VIOLATIONS:\n' + bad.join('\n')); process.exit(1); }
+console.log(`OK (${files.messages} file-socket messages, ${files.data.c2s + files.data.s2c} DATA, none leaking): `);
 console.log(`OK: ${totals['pc>relay']} messages pc>relay, ${totals['relay>viewer']} relay>viewer, ${totals['viewer>relay']} viewer>relay, ${totals['relay>pc']} relay>pc; none cleartext`);

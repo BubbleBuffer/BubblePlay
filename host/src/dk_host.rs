@@ -30,7 +30,7 @@ pub use access::{Carry as AccessCarry, CAP_APPROVAL};
 pub const ANNOUNCE_MEDIA_AEAD: bool = true;
 
 /// The same for `file-aead-v1`: off until the browser viewer and Android can seal files too.
-pub const ANNOUNCE_FILE_AEAD: bool = false;
+pub const ANNOUNCE_FILE_AEAD: bool = true;
 
 /// The sealed-channel caps this build lists in its ctl `caps`.
 fn announced_caps() -> Vec<&'static str> {

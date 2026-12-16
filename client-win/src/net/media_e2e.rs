@@ -17,7 +17,7 @@ pub const ANNOUNCE_MEDIA_AEAD: bool = true;
 
 /// Whether this app lists `file-aead-v1` in its caps. Off until the whole path is released;
 /// tests turn it on through `NetConfig::file_aead`.
-pub const ANNOUNCE_FILE_AEAD: bool = false;
+pub const ANNOUNCE_FILE_AEAD: bool = true;
 
 /// Refusals one session may take before it ends. Each earlier one closes the media socket and
 /// the ordinary reconnect follows.

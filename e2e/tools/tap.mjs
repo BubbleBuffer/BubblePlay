@@ -14,6 +14,7 @@
 //   plain   the first sealed record is replaced by an unsealed BPV4  (e2ee-plain)
 //   stale   open record and first sealed record of an earlier socket (an earlier session) replace the real ones (e2ee-open)
 //   salt    first socket: flip; second socket: its open record is the first socket's (e2ee-open, then e2ee-salt)
+//   fflip-up, fflip-down, fcut-up, fcut-down (file socket /file-ws, up = viewer to PC, down = PC to viewer): one byte of DATA chunk 1 changed; the last DATA chunk dropped before DONE
 //   caps    the viewer's plain auth-hello is sent with its caps list emptied (not a media mode; applies to the next /ws hello)
 import net from 'node:net';
 import http from 'node:http';
@@ -29,6 +30,31 @@ const t0 = Date.now();
 const rec = (o) => fs.appendFileSync(recFile, JSON.stringify({ t: Date.now() - t0, ...o }) + '\n');
 
 const MEDIA = new Set(['/media-ws', '/host-media-ws']);
+const FILE = new Set(['/file-ws', '/host-file-ws']);
+const FILE_MODES = new Set(['fflip-up', 'fflip-down', 'fcut-up', 'fcut-down']);
+let farm = null; // { mode, remaining } for the file socket attacks
+const watches = []; // known files: { id, name, size, samples, names } scanned for in every file-socket message
+const TYPE_NAME = { 1: 'offer', 2: 'accept', 3: 'data', 4: 'ack', 5: 'done', 6: 'cancel', 7: 'result', 8: 'request' };
+// Sixteen-byte windows of a known file, spread over it and clear of the chunk borders of both modes.
+function samplesOf(buf) {
+  const out = [];
+  for (let k = 0; k < 400 && out.length < 128; k++) {
+    const o = 997 + k * 3121;
+    if (o + 16 > buf.length) break;
+    if (o % 65536 > 65500 || o % 65488 > 65450) continue;
+    out.push(buf.subarray(o, o + 16));
+  }
+  return out;
+}
+const leaksIn = (payload) => {
+  const leaks = [];
+  for (const w of watches) {
+    const hits = w.samples.filter((smp) => payload.includes(smp)).length;
+    if (hits) leaks.push(`${w.id}:content x${hits}`);
+    if (w.names.some((n) => payload.includes(n))) leaks.push(`${w.id}:name`);
+  }
+  return leaks;
+};
 let connSeq = 0;
 let arm = null; // { mode, remaining, used, shared }
 const injections = [];
@@ -85,7 +111,7 @@ const server = net.createServer((client) => {
     if (sum.closedBy) return;
     sum.closedBy = by;
     sum.closedAfterInject = sum.injectedAt !== null;
-    if (sum.kind === 'media') rec({ ev: 'close', conn: id, path: sum.path, by, c2sBinary: sum.c2sBinary, s2cBinary: sum.s2cBinary, c2sText: sum.c2sText, s2cText: sum.s2cText, afterInject: sum.closedAfterInject, s2cAfterInject: sum.s2cAfterInject });
+    if (sum.kind === 'media' || sum.kind === 'file') rec({ ev: 'close', conn: id, path: sum.path, by, c2sBinary: sum.c2sBinary, s2cBinary: sum.s2cBinary, c2sText: sum.c2sText, s2cText: sum.s2cText, afterInject: sum.closedAfterInject, s2cAfterInject: sum.s2cAfterInject });
     client.destroy(); up.destroy();
   };
   client.on('close', () => finish('client')); up.on('close', () => finish('relay'));
@@ -100,7 +126,38 @@ const server = net.createServer((client) => {
   const note = (m, key) => { m[key] = (m[key] || 0) + 1; };
   const textType = (p) => { try { const j = JSON.parse(p.toString('utf8')); return typeof j.type === 'string' ? j.type.slice(0, 40) : '?'; } catch { return '?'; } };
 
+  const hold = { c2s: null, s2c: null };
+  // A file-socket message: recorded (header fields, never content), scanned for the known files, and changed when a file mode is armed.
+  function onFileFrame(dir, f, out, mask) {
+    if (f.opcode !== 2) return out(f.raw);
+    const idx = dir === 'c2s' ? ++sum.c2sBinary : ++sum.s2cBinary;
+    const b = f.payload;
+    const type = b.length >= 5 ? b[4] : 0;
+    const row = { ev: 'fmsg', conn: id, path: sum.path, dir, idx, len: b.length, hdr: hex(b, 16), type: TYPE_NAME[type] || String(type), tid: b.length >= 12 ? b.readUInt32LE(8) : 0, seq: b.length >= 16 ? b.readUInt32LE(12) : 0, leaks: leaksIn(b), frag: !f.fin, rsv: f.rsv };
+    if (type === 5) row.doneZero = b.length > 16 && b.subarray(16).every((x) => x === 0);
+    if (type === 5) row.doneLen = b.length - 16;
+    if (type === 1) { try { const j = JSON.parse(b.subarray(16).toString('utf8')); row.offer = { name: j.name, size: j.size, mime: j.mime, mtimeMs: j.mtimeMs, purpose: j.purpose, drop: j.drop === undefined ? undefined : 'present' }; } catch { row.offer = 'unparsable'; } }
+    if (type === 6 || type === 7) row.text = b.subarray(16).toString('utf8').slice(0, 300);
+    rec(row);
+    const dirOk = farm && farm.remaining > 0 && farm.mode.endsWith(dir === 'c2s' ? '-up' : '-down');
+    if (!dirOk) { if (hold[dir]) { out(hold[dir]); hold[dir] = null; } return out(f.raw); }
+    const kind = farm.mode.startsWith('fflip') ? 'flip' : 'cut';
+    if (kind === 'flip') {
+      if (type === 3 && row.seq === 1 && b.length > 60) {
+        const p = Buffer.from(b); p[40] ^= 0x01; farm.remaining--;
+        inject(farm.mode, row.seq, 'one byte of DATA chunk 1'); return out(frame(2, p, mask));
+      }
+      return out(f.raw);
+    }
+    // cut: every DATA is held back one message; the last one is dropped when DONE follows it.
+    if (type === 3) { if (hold[dir]) out(hold[dir]); hold[dir] = f.raw; return; }
+    if (type === 5 && hold[dir]) { hold[dir] = null; farm.remaining--; inject(farm.mode, row.seq, 'last DATA chunk dropped, DONE forwarded'); return out(f.raw); }
+    if (hold[dir]) { out(hold[dir]); hold[dir] = null; }
+    return out(f.raw);
+  }
+
   function onClientFrame(f) {
+    if (sum.kind === 'file') return onFileFrame('c2s', f, toUp, true);
     if (sum.kind === 'media') {
       if (f.opcode === 2) {
         sum.c2sBinary++;
@@ -119,6 +176,7 @@ const server = net.createServer((client) => {
   }
 
   function onRelayFrame(f) {
+    if (sum.kind === 'file') return onFileFrame('s2c', f, toClient, false);
     if (sum.kind !== 'media') return toClient(f.raw);
     if (f.opcode === 1) { note(sum.s2cText, textType(f.payload)); return toClient(f.raw); }
     if (f.opcode !== 2) return toClient(f.raw);
@@ -181,8 +239,8 @@ const server = net.createServer((client) => {
     const target_ = (text.split(' ')[1] || '').split('?')[0];
     sum.path = target_;
     const upgrade = /^upgrade:\s*websocket/im.test(text);
-    sum.kind = upgrade && MEDIA.has(target_) ? 'media' : upgrade && target_ === '/ws' ? 'ctl' : 'other';
-    if (sum.kind === 'media') {
+    sum.kind = upgrade && MEDIA.has(target_) ? 'media' : upgrade && FILE.has(target_) ? 'file' : upgrade && target_ === '/ws' ? 'ctl' : 'other';
+    if (sum.kind === 'media' || sum.kind === 'file') {
       rec({ ev: 'open', conn: id, path: target_ });
       if (target_ === '/media-ws' && arm && arm.remaining > 0 && arm.mode !== 'caps') {
         arm.remaining--; arm.used++;
@@ -195,7 +253,7 @@ const server = net.createServer((client) => {
     }
     const rest = reqHead.subarray(end + 4);
     toUp(reqHead.subarray(0, end + 4));
-    frames = sum.kind === 'media' || sum.kind === 'ctl';
+    frames = sum.kind === 'media' || sum.kind === 'ctl' || sum.kind === 'file';
     reqHead = null;
     if (frames) { c2sParser = new Parser(onClientFrame); if (rest.length) c2sParser.push(rest); }
     else if (rest.length) toUp(rest);
@@ -206,7 +264,7 @@ const server = net.createServer((client) => {
 
   let resDone = false;
   up.on('data', (d) => {
-    if (resDone) return frames && sum.kind === 'media' ? s2cParser.push(d) : toClient(d);
+    if (resDone) return frames && (sum.kind === 'media' || sum.kind === 'file') ? s2cParser.push(d) : toClient(d);
     resHead = Buffer.concat([resHead, d]);
     const end = resHead.indexOf('\r\n\r\n');
     if (end < 0) return;
@@ -215,7 +273,7 @@ const server = net.createServer((client) => {
     toClient(head);
     const upgraded = /^HTTP\/1\.1 101/.test(head.toString('latin1'));
     if (!upgraded) frames = false;
-    if (frames && sum.kind === 'media') { s2cParser = new Parser(onRelayFrame); if (rest.length) s2cParser.push(rest); }
+    if (frames && (sum.kind === 'media' || sum.kind === 'file')) { s2cParser = new Parser(onRelayFrame); if (rest.length) s2cParser.push(rest); }
     else if (rest.length) toClient(rest);
   });
 });
@@ -224,13 +282,21 @@ server.listen(listen, '127.0.0.1');
 http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
   const send = (o) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(o)); };
+  if (u.pathname === '/watch') {
+    const file = fs.readFileSync(u.searchParams.get('path'));
+    const name = u.searchParams.get('name');
+    const w = { id: u.searchParams.get('id'), name, size: file.length, samples: samplesOf(file), names: [Buffer.from(name, 'utf8'), Buffer.from(name, 'utf16le')] };
+    watches.push(w);
+    return send({ id: w.id, size: w.size, samples: w.samples.length });
+  }
   if (u.pathname === '/arm') {
     const mode = u.searchParams.get('mode'); const times = Number(u.searchParams.get('times') || 1);
+    if (FILE_MODES.has(mode)) { farm = { mode, remaining: times }; rec({ ev: 'arm', mode, times }); return send({ armed: mode, times }); }
     arm = { mode, remaining: mode === 'salt' ? 2 : times, used: 0, shared: {} };
     rec({ ev: 'arm', mode, times: arm.remaining });
     return send({ armed: mode, times: arm.remaining });
   }
-  if (u.pathname === '/disarm') { arm = null; return send({ armed: null }); }
-  if (u.pathname === '/status') return send({ arm: arm && { mode: arm.mode, remaining: arm.remaining }, injections, conns, storeReady: !!(store && store.open) });
+  if (u.pathname === '/disarm') { arm = null; farm = null; return send({ armed: null }); }
+  if (u.pathname === '/status') return send({ arm: arm && { mode: arm.mode, remaining: arm.remaining }, farm, watches: watches.map((w) => w.id), injections, conns, storeReady: !!(store && store.open) });
   res.statusCode = 404; res.end('{}');
 }).listen(control, '127.0.0.1');
