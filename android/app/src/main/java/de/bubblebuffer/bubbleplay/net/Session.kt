@@ -113,6 +113,8 @@ class Session(
         val fps: Double?,
         val kbps: Double?,
         val rttMs: Long?,
+        /** True: the media socket is sealed end to end. False: the relay can read it. Null: no media socket yet. */
+        val sealed: Boolean? = null,
     )
 
     data class Monitor(val selector: String, val name: String, val width: Int, val height: Int, val selected: Boolean)
@@ -211,6 +213,10 @@ class Session(
     private val mediaRetry = ReconnectLoop()
     private var mediaRetryTimer: Runnable? = null
     private var hostPresent = false
+    /** Refusals of sealed media sockets, across automatic reconnects; a connection the user starts resets them. */
+    private val e2eeRefusals = E2eeRefusals { message, fields -> BpLog.w(TAG, message, pc.id, fields) }
+    /** Whether the open media socket is sealed (session thread). */
+    private var mediaSealed: Boolean? = null
     private val surfaceRecovery = SurfaceRecovery()
     private var surfaceWatchdog: Runnable? = null
     /** Report the next presented frame (first one of this session or on a new surface). */
@@ -314,7 +320,7 @@ class Session(
         val fps = if (flowing) (framesPresented - diagPresented) * 1000.0 / elapsed else null
         val kbps = if (mediaOpen) (mediaBytes - diagBytes) * 8.0 / elapsed else null
         val codec = when (activeCodec) { V4.CODEC_HEVC -> "HEVC"; V4.CODEC_H264 -> "H.264"; else -> null }
-        diagnostics = Diagnostics(decoderName, codec, videoWidth, videoHeight, fps, kbps, rttMs)
+        diagnostics = Diagnostics(decoderName, codec, videoWidth, videoHeight, fps, kbps, rttMs, if (mediaOpen) mediaSealed else null)
         diagAt = now; diagBytes = mediaBytes; diagPresented = framesPresented
     }
 
@@ -348,6 +354,7 @@ class Session(
     fun start() = handler.post {
         if (running) return@post
         running = true
+        e2eeRefusals.userStarted()
         terminal = null
         openSignaling()
         if (surfaceWatchdog == null) surfaceRecovery.waitingGeneration()?.let { armSurfaceWatchdog(it) }
@@ -1041,9 +1048,12 @@ class Session(
     private fun openMedia() {
         val epoch = mediaEpoch ?: return
         if (!running || !registered || !hostAllowed || !surfaceRecovery.canRestartMedia()) return
+        // The host's first caps fix whether this socket is sealed. Without them there is no reader, so no media byte is accepted.
+        val reader = wire?.mediaReader() ?: return
         val id = mediaLeg.open()
         val current = grant
-        if (current === ViewerGrant.NONE) return
+        if (current === ViewerGrant.NONE) { reader.close(); return }
+        mediaSealed = reader.sealed
         val request = Request.Builder().url(config.mediaUrl(epoch)).build()
         media = http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) = mediaPost(id) {
@@ -1058,14 +1068,21 @@ class Session(
                 handleMediaText(text)
             }
 
+            // OkHttp calls this on the socket's reader thread, one message at a time in arrival order. A sealed record is
+            // opened right here, off the UI thread and off the session thread, so the frame (and its ACK) reaches the
+            // session thread only after it opened. The reader belongs to this thread alone.
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
                 val receivedAt = SystemClock.elapsedRealtimeNanos()
-                val packet = bytes.toByteArray()
-                mediaPost(id) {
-                    mediaLiveness.inbound(now())
-                    // BPA1 audio shares the socket: no ACK, and it never reaches the v4 gate.
-                    if (AudioWire.isAudio(packet)) onAudioPacket(packet)
-                    else onPacket(packet, (receivedAt - startedAt) / 1_000_000.0)
+                when (val read = reader.read(bytes.toByteArray())) {
+                    is MediaRead.Message -> mediaPost(id) {
+                        mediaLiveness.inbound(now())
+                        val packet = read.bytes
+                        // BPA1 audio shares the socket: no ACK, and it never reaches the v4 gate.
+                        if (AudioWire.isAudio(packet)) onAudioPacket(packet)
+                        else onPacket(packet, (receivedAt - startedAt) / 1_000_000.0)
+                    }
+                    MediaRead.Skip -> mediaPost(id) { mediaLiveness.inbound(now()) }
+                    is MediaRead.Refused -> mediaPost(id) { mediaRefused(read.check) }
                 }
             }
 
@@ -1073,10 +1090,14 @@ class Session(
                 webSocket.close(1000, null)
             }
 
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = mediaPost(id) { mediaDown("closed $code") }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                reader.close()
+                mediaPost(id) { mediaDown("closed $code") }
+            }
 
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = mediaPost(id) {
-                mediaDown(t.message ?: "failure")
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                reader.close()
+                mediaPost(id) { mediaDown(t.message ?: "failure") }
             }
         })
     }
@@ -1169,9 +1190,19 @@ class Session(
         }
     }
 
+    /** A sealed media socket refused a message: it closes and the usual reconnect follows; the third refusal ends the session. */
+    private fun mediaRefused(check: E2eeCheck) {
+        if (e2eeRefusals.refused(check)) {
+            endSession(SessionProblem.E2EE_REFUSED)
+            return
+        }
+        media?.cancel()
+    }
+
     private fun mediaDown(why: String) {
         Log.i(TAG, "media down: $why")
         mediaOpen = false
+        mediaSealed = null
         link.mediaUp = false
         hostPresent = false
         media = null
@@ -1187,6 +1218,7 @@ class Session(
         try { media?.close(1000, "client-close") } catch (_: Exception) {}
         media = null
         mediaOpen = false
+        mediaSealed = null
         link.mediaUp = false
         hostPresent = false
         gate.reset("connect")

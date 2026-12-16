@@ -121,7 +121,7 @@
   "worker/public/devicekey.js": 592,
   "worker/public/dk-crypto.js": 503,
   "worker/public/dk-log.js": 526,
-  "worker/public/file-client.js": 653,
+  "worker/public/file-client.js": 640,
   "worker/public/input.js": 577,
   "worker/public/media.js": 841,
   "worker/public/receiver.js": 3860,

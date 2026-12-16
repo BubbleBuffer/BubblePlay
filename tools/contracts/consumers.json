@@ -114,11 +114,7 @@
         "android",
         "client-win",
         "host"
-      ],
-      "gaps": {
-        "worker": "relay e2ee is built in steps (docs/architecture/relay-e2ee.md); the browser receiver follows the shared Rust code",
-        "android": "relay e2ee is built in steps (docs/architecture/relay-e2ee.md); Android follows the browser receiver"
-      }
+      ]
     },
     "secure-desktop-contract.json": {
       "consumers": [

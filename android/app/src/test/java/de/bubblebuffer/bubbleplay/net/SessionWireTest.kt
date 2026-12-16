@@ -28,7 +28,7 @@ import java.security.MessageDigest
 
 class SessionWireTest {
     /** Fixture keys/nonces, with the relay's opaque hex epoch and a freshly signed transcript. */
-    private class Script(val epoch: String = "f".repeat(32), resume: String? = null) {
+    internal class Script(val epoch: String = "f".repeat(32), resume: String? = null, announceMediaAead: Boolean = false) {
         val sent = mutableListOf<String>()
         var rejectType: String? = null
         val viewer = viewerKey()
@@ -38,7 +38,7 @@ class SessionWireTest {
                 val accepted = JSONObject(text).getString("type") != rejectType
                 if (accepted) sent.add(text)
                 accepted
-            }, random = fixtureRandom(), resume = resume)
+            }, random = fixtureRandom(), resume = resume, announceMediaAead = announceMediaAead)
         private val transcript = Handshake.start(viewer, origin, epoch, normalMode(), fixtureRandom()).transcriptFor(
             pcId(), pcPublic(), b64(handshakeVectors.getJSONObject("pc").getString("nonce")),
             b64(handshakeVectors.getJSONObject("pc").getString("ephemeral")),
@@ -72,7 +72,8 @@ class SessionWireTest {
             assertEquals(SessionWire.Event.Authenticated, wire.receive(authHost))
         }
 
-        fun pcCaps(): String = pcChannel.seal("caps", """{"type":"caps","caps":["control-aead-v1"]}""".toByteArray())
+        fun pcCaps(caps: List<String> = listOf("control-aead-v1")): String =
+            pcChannel.seal("caps", """{"type":"caps","caps":[${caps.joinToString(",") { "\"$it\"" }}]}""".toByteArray())
     }
 
     @Test
