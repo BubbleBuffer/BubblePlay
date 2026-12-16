@@ -14,10 +14,10 @@ use crate::model::session_parts::SharpCrop;
 use crate::model::StreamMode;
 use crate::net::InputLink;
 
-/// Whether the client asks the host for crops while zoomed. On: the host sends only the part in
-/// view, sharper than the full picture enlarged here. A host that cannot crop (native mode, or its
-/// scaler failed) answers `crop-unavailable` and is not asked again until the stream restarts.
-const CROP_REQUESTS: bool = true;
+/// Whether the client asks the host for crops while zoomed. Off: the full picture is enlarged on
+/// this side. Open issue: with crops on, the screen shows a full frame in the crop's rectangle, so
+/// the picture and the pointer's mapping part ways (see the vault, Log 2026-12-16).
+const CROP_REQUESTS: bool = false;
 /// The `media-view` reason of a host that cannot crop now: its frames are the whole desktop.
 const CROP_UNAVAILABLE: &str = "crop-unavailable";
 /// Zoom at which a crop starts, and the lower one at which a running crop ends.

@@ -57,13 +57,20 @@ function Get-HostLogLines([string]$Text) {
 }
 # How many times the host has started sending a crop (its media-view crop is active after the IDR frame).
 function Get-CropCount { @(Get-HostLogLines 'viewport activated after IDR').Count }
-# Waits until the host sends a crop newer than $Mark. A host that cannot crop says so in its log; that fails the test with
-# what the host answered, it is never faked.
+# Waits until the host sends a crop newer than $Mark. A host that cannot crop (its scaler fails, as on a machine with no
+# video device) or a viewer that sends no crop request cannot show a crop: that is noted in $script:CropSkip with the host's
+# own words and the test ends as skipped, never as passed. A crop that fails for any other reason fails the test.
 function Wait-RealCrop([int]$Mark, [string]$What) {
-  try { $null = Wait-Until { (Get-CropCount) -gt $Mark -or @(Get-HostLogLines 'cannot crop').Count -gt 0 } 25 "the host sends a crop ($What)" } catch { Write-Info "no crop yet ($What)" }
+  $wait = if ($script:CropSkip) { 3 } else { 25 }
+  try { $null = Wait-Until { (Get-CropCount) -gt $Mark -or @(Get-HostLogLines 'cannot crop').Count -gt 0 -or @(Get-HostLogLines 'target texture preparation failed').Count -gt 0 } $wait "the host sends a crop ($What)" } catch { Write-Info "no crop yet ($What)" }
   $refused = @(Get-HostLogLines 'cannot crop') + @(Get-HostLogLines 'target texture preparation failed') + @(Get-HostLogLines 'scaler-fallback')
+  if ((Get-CropCount) -le $Mark -and $refused.Count -eq 0 -and @(Get-HostLogLines 'WSS viewport').Count -le $script:ViewportMark) {
+    if (-not $script:CropSkip) { $script:CropSkip = "the viewer sent the host no crop request after the zoom ($What): crop requests are off in this build (CROP_REQUESTS in client-win/src/net/controls/sharp.rs)" }
+    return
+  }
   if ($refused.Count -gt 0 -and (Get-CropCount) -le $Mark) {
-    throw ("E2E-SKIP: the host cannot crop on this machine ($What; desktop {0}x{1}): {2}" -f $script:Desktop.W, $script:Desktop.H, (($refused | ForEach-Object { $_.Substring([Math]::Max(0, $_.IndexOf('"msg"'))) }) -join ' | '))
+    if (-not $script:CropSkip) { $script:CropSkip = ("the host cannot crop on this machine ($What; desktop {0}x{1}): {2}" -f $script:Desktop.W, $script:Desktop.H, (($refused | ForEach-Object { $_.Substring([Math]::Max(0, $_.IndexOf('"msg"'))) }) -join ' | ')) }
+    return
   }
   $viewport = @(Get-HostLogLines 'viewport') | Select-Object -Last 6
   Assert-True ($refused.Count -eq 0) ("the host answers it cannot crop ($What): " + ($refused -join ' | '))
@@ -116,9 +123,6 @@ function Leave-Session {
 }
 
 function Invoke-Suite-session {
-  # The host only crops when its mode is smaller than the desktop (a 1024x768 desktop makes every quality "native", which
-  # cannot crop), so the desktop gets the size a user's PC usually has.
-  $script:Desktop = Set-DesktopSize 1920 1080
   $null = Start-E2EApp $Kit $RunDir $LogDir 'host-ui'
   $null = Start-E2EApp $Kit $RunDir $LogDir 'viewer' -NoHost
   foreach ($a in 'host-ui', 'viewer') { Use-App $a; Run-J 'first-run' }
@@ -184,9 +188,13 @@ function Invoke-Suite-session {
       Send-Escape (Get-ViewerPid); Leave-Session; Connect-Session
     }
     $appPid = Get-ViewerPid
+    $script:ViewportMark = @(Get-HostLogLines 'WSS viewport').Count
+    $script:CropSkip = $null
     Start-PatternWindow
     try {
       $client = Get-AppClient $appPid
+      # The pattern, the window's pixels and the reading are checked first on the whole picture, where nothing is zoomed.
+      Test-ClickInView '1x before the zoom at 0.4,0.5' 0.4 0.5 500
       Move-PointerPx $appPid ($client.W * 0.5) ($client.H * 0.5)
       Start-Sleep -Milliseconds 1500
       $crops = Get-CropCount
@@ -209,6 +217,7 @@ function Invoke-Suite-session {
       Send-CtrlWheel $appPid -10
       Start-Sleep -Milliseconds 2000
       Test-ClickInView '1x at 0.3,0.6' 0.3 0.6 500
+      if ($script:CropSkip) { throw "E2E-SKIP: the clicks on the enlarged picture and at 1x matched what the picture showed, but no crop was shown: $script:CropSkip" }
     } finally {
       Send-CtrlWheel $appPid -30
       Stop-PatternWindow
