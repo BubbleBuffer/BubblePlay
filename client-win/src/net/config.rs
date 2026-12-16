@@ -153,6 +153,9 @@ pub struct NetConfig {
     /// Headless qualification may authorize synthetic input after MF decode;
     /// it never reports a presentation or sends a false presentation proof.
     pub headless_decoded_ready: bool,
+    /// Lists `media-aead-v1` in the viewer's caps: the WSS media socket is sealed end to end
+    /// when the host lists it too. Defaults to [`super::media_e2e::ANNOUNCE_MEDIA_AEAD`].
+    pub media_aead: bool,
 }
 
 impl NetConfig {
@@ -171,6 +174,7 @@ impl NetConfig {
             transport: TransportChoice::Wss,
             ice_checking_timeout: AUTO_ICE_CHECKING_TIMEOUT,
             headless_decoded_ready: false,
+            media_aead: super::media_e2e::ANNOUNCE_MEDIA_AEAD,
         }
     }
 }

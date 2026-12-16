@@ -1,0 +1,149 @@
+//! The WSS media socket sealed end to end (docs/architecture/relay-e2ee.md): the app plays what
+//! a host seals, refuses what it does not, and ends the session at the third refusal. The
+//! per-check cases of `relay-e2ee-contract.json` are in `media_e2e.rs`.
+
+use bp_device_key::phase2::{E2eKeys, MediaKind, MediaSealer, CAP_MEDIA};
+
+use super::*;
+use crate::net::media_e2e::REFUSED_TEXT;
+
+const SALT: [u8; 32] = [0x42; 32];
+
+fn sealed_host(media: Vec<Step>) -> Scenario {
+    Scenario {
+        pc_caps: Some(vec![
+            "control-aead-v1".into(),
+            "dtls-bind-v1".into(),
+            CAP_MEDIA.into(),
+        ]),
+        ..scenario(EPOCH_A, media)
+    }
+}
+
+fn aead_on(config: &mut NetConfig) {
+    config.media_aead = true;
+}
+
+/// An open record, then the given messages sealed in order.
+fn sealed(messages: Vec<Vec<u8>>) -> Step {
+    Step::Sealed(Arc::new(move |keys: &E2eKeys| {
+        let (mut sealer, open) = MediaSealer::new(keys, SALT).expect("sealer");
+        let mut out = vec![open.to_vec()];
+        for message in &messages {
+            out.push(sealer.seal(MediaKind::Video, message).expect("seal"));
+        }
+        out
+    }))
+}
+
+fn frame_event_payloads(events: &Receiver<NetEvent>, count: usize) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    while out.len() < count {
+        if let NetEvent::Frame(frame) = next_event(events) {
+            out.push(frame.data);
+        }
+    }
+    out
+}
+
+/// With the cap on both sides the app opens the host's records and plays them; the stats row says
+/// so. A host that does not list the cap keeps plain frames working, with the row saying the relay
+/// can read.
+#[test]
+fn sealed_media_plays_and_an_old_host_still_plays() {
+    let frames = vec![
+        frame(true, 7, 1, b"payload-1"),
+        frame(false, 7, 2, b"payload-2"),
+    ];
+    let h = start_config(
+        vec![sealed_host(vec![sealed(frames)])],
+        timing(),
+        8,
+        aead_on,
+    );
+    assert_eq!(
+        frame_event_payloads(&h.events, 2),
+        vec![b"payload-1".to_vec(), b"payload-2".to_vec()]
+    );
+    assert_eq!(h.stats.encryption_label(), "End to end");
+    h.finish().expect("clean stop");
+
+    let h = start_config(
+        vec![scenario(EPOCH_A, vec![key(1)])],
+        timing(),
+        8,
+        aead_on,
+    );
+    assert_eq!(frame_event_payloads(&h.events, 1), vec![b"payload-1".to_vec()]);
+    assert_eq!(h.stats.encryption_label(), "Relay can read");
+    h.finish().expect("clean stop");
+}
+
+/// A sealed session refuses an unsealed frame and a record out of order: each closes the media
+/// socket and the app reconnects, the third refusal ends the run with one plain error, and no
+/// frame reaches the decoder. The log names the check and never the content.
+#[test]
+fn the_third_refusal_ends_the_session() {
+    let plain_frame = frame(true, 7, 1, b"secret-picture");
+    let reordered = Step::Sealed(Arc::new(|keys: &E2eKeys| {
+        let (mut sealer, open) = MediaSealer::new(keys, SALT).expect("sealer");
+        let first = sealer
+            .seal(MediaKind::Video, &frame(true, 7, 1, b"secret-picture"))
+            .expect("seal");
+        let second = sealer
+            .seal(MediaKind::Video, &frame(false, 7, 2, b"secret-picture"))
+            .expect("seal");
+        vec![open.to_vec(), second, first]
+    }));
+    // Connection 1 sends a plain frame, 2 a record out of order, 3 a plain frame again.
+    let host = |media| Scenario {
+        media_silent: true,
+        ..sealed_host(media)
+    };
+    let mut h = start_config(
+        vec![
+            host(vec![sealed(vec![]), Step::Binary(plain_frame.clone())]),
+            host(vec![reordered]),
+            host(vec![Step::Binary(plain_frame)]),
+        ],
+        timing(),
+        32,
+        aead_on,
+    );
+    let error = h.join().expect_err("the third refusal ends the run");
+    assert_eq!(error, NetError::DeviceKeys(REFUSED_TEXT.to_owned()));
+    assert!(error.is_fatal());
+    assert_eq!(h.stats.snapshot().attempts, 3);
+    while let Ok(event) = h.events.try_recv() {
+        assert!(!matches!(event, NetEvent::Frame(_)), "a refused frame played");
+    }
+    let log = h.stats.log_lines().join("\n");
+    for check in ["e2ee-plain", "e2ee-counter"] {
+        assert!(log.contains(check), "{check} missing from the log: {log}");
+    }
+    assert!(!log.contains("secret-picture"), "{log}");
+}
+
+/// The host's first `caps` fixes the mode: a second `caps` that drops the cap does not make the
+/// sealed socket accept plain frames.
+#[test]
+fn a_second_caps_message_does_not_change_the_mode() {
+    let host = Scenario {
+        pc_after_caps: vec![Step::Text(
+            json!({"type": "caps", "caps": ["control-aead-v1", "dtls-bind-v1"]}).to_string(),
+        )],
+        // Time for the second `caps` to arrive before the plain frame does.
+        media: vec![
+            Step::Pause(Duration::from_millis(200)),
+            sealed(vec![]),
+            Step::Binary(frame(true, 7, 1, b"plain")),
+        ],
+        media_silent: true,
+        ..sealed_host(vec![])
+    };
+    let mut h = start_config(vec![host], timing(), 8, aead_on);
+    // Every connection refuses the plain frame: the run ends at the third.
+    let error = h.join().expect_err("plain frames stay refused");
+    assert_eq!(error, NetError::DeviceKeys(REFUSED_TEXT.to_owned()));
+    assert_eq!(h.stats.snapshot().attempts, 3);
+}
