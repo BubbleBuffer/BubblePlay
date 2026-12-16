@@ -232,7 +232,10 @@ jobs:
         # one workerd fails to bind ("bind(): Address already in use").
         run: node --test --test-concurrency=1 'tests/*.test.mjs'
       - name: Container build
-        run: docker build -f relay-rs/Dockerfile -t bubbleplay-relay-rs:check .
+        # The same pinned image digest from a public mirror: Docker Hub rate-limits shared runner addresses (429).
+        run: >-
+          docker build -f relay-rs/Dockerfile -t bubbleplay-relay-rs:check
+          --build-arg RUST_IMAGE=mirror.gcr.io/library/rust:1-alpine@sha256:44819b27be4c97b0e4d7203bd2e02c4820f97700211b6a37fb4c246a2de59383 .
 
   browser-e2e:
     runs-on: ubuntu-latest
