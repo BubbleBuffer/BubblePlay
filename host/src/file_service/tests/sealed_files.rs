@@ -187,20 +187,17 @@ fn contract() -> Contract {
     }
 }
 
-#[test]
-fn sealed_uploads_open_and_every_refusal_ends_the_transfer() {
+type Case = (&'static str, Vec<Vec<u8>>, &'static str);
+
+fn refusal_cases(c: &Contract) -> Vec<Case> {
     let Contract {
-        batch,
-        tid,
-        keys,
-        good,
-        ..
-    } = contract();
-    let batch = batch.as_str();
+        batch, tid, good, ..
+    } = c;
+    let (batch, tid) = (batch.as_str(), *tid);
     let mut flipped = good.clone();
     *flipped[1].last_mut().unwrap() ^= 1;
     let plain = content(SIZE)[..65_536].to_vec();
-    let cases: Vec<(&str, Vec<Vec<u8>>, &str)> = vec![
+    vec![
         (
             "opens",
             vec![
@@ -258,7 +255,14 @@ fn sealed_uploads_open_and_every_refusal_ends_the_transfer() {
             vec![offer_packet(tid, &batch_meta(batch, 1))],
             "unannounced",
         ),
-    ];
+    ]
+}
+
+#[test]
+fn sealed_uploads_open_and_every_refusal_ends_the_transfer() {
+    let contract = contract();
+    let (batch, keys) = (contract.batch.as_str(), &contract.keys);
+    let cases = refusal_cases(&contract);
     for (name, packets, want) in cases {
         let (mut session, mut ws, mut client, shared, dir) =
             session_with(MediaWire::Sealed(keys.clone()));
