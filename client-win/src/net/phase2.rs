@@ -14,7 +14,8 @@ use std::time::Duration;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
 use bp_device_key::phase2::{
-    self as p2, CtlKeys, CtlOpener, CtlSealer, EphemeralSecret, PairingCode, Sas, Side, Transcript,
+    self as p2, CtlKeys, CtlOpener, CtlSealer, E2eKeys, EphemeralSecret, PairingCode, Sas, Side,
+    Transcript,
 };
 use bp_device_key::{DeviceId, DeviceIdentity};
 use rand::RngCore as _;
@@ -148,6 +149,8 @@ pub struct Established {
     pub pc_public: [u8; 32],
     pub h: [u8; 32],
     pub ctl: Ctl,
+    /// The relay end-to-end keys of this handshake (media; docs/architecture/relay-e2ee.md).
+    pub e2e: E2eKeys,
 }
 
 impl ViewerHandshake {
@@ -282,12 +285,15 @@ impl ViewerHandshake {
             .diffie_hellman(&pc_ephemeral)
             .map_err(|e| Phase2Error::crypto("key agreement", e))?;
         let (sealer, opener) = CtlKeys::derive(&shared, &h).channel(Side::Viewer);
+        let e2e = E2eKeys::derive(&shared, &h)
+            .map_err(|e| Phase2Error::Crypto(format!("e2e keys: {e}")))?;
         Ok((
             Established {
                 pc_id,
                 pc_public,
                 h,
                 ctl: Ctl::new(sealer, opener),
+                e2e,
             },
             json!({"type": "auth-finish", "signature": b64(&finish)}).to_string(),
         ))
@@ -739,6 +745,8 @@ pub(crate) mod test_pc {
         pub viewer_public: [u8; 32],
         pub pc_signature: [u8; 64],
         pub ctl: Ctl,
+        /// The same relay end-to-end keys the viewer derives.
+        pub e2e: std::sync::Arc<E2eKeys>,
     }
 
     /// Answers an `auth-hello` with `auth-host` (fixture PC nonce and ephemeral); `None` when the
@@ -777,9 +785,9 @@ pub(crate) mod test_pc {
         }
         .hash();
         let pc_signature = p2::sign_auth_host(&pc, &h);
-        let (sealer, opener) =
-            CtlKeys::derive(&ephemeral.diffie_hellman(&viewer_ephemeral).ok()?, &h)
-                .channel(Side::Pc);
+        let shared = ephemeral.diffie_hellman(&viewer_ephemeral).ok()?;
+        let (sealer, opener) = CtlKeys::derive(&shared, &h).channel(Side::Pc);
+        let e2e = std::sync::Arc::new(E2eKeys::derive(&shared, &h).ok()?);
         let host = json!({
             "type": "auth-host",
             "id": pc.id().to_string(),
@@ -796,6 +804,7 @@ pub(crate) mod test_pc {
                 viewer_public,
                 pc_signature,
                 ctl: Ctl::new(sealer, opener),
+                e2e,
             },
         ))
     }

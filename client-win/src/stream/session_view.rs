@@ -49,6 +49,7 @@ pub(super) fn media_session(stats: &SessionStats, input: &InputLink) -> Session 
             decode_ms: sample.recv_to_decode_p50_ms.unwrap_or(0.0) as f32,
             dropped: sample.totals.dropped as u32,
             transport: stats.transport.transport_name().into(),
+            encryption: stats.transport.encryption_label().into(),
             codec: sample.codec.map_or("", Codec::name).into(),
             route: stats.transport.route(),
             jitter_ms: rtp.0,

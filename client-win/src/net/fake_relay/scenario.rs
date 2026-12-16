@@ -1,6 +1,9 @@
 //! What one fake-relay connection does: the script a test hands to [`super::FakeRelay`].
 
+use std::sync::Arc;
 use std::time::Duration;
+
+use bp_device_key::phase2::E2eKeys;
 
 /// What one accepted connection does. Connections use scenarios in order; the
 /// last one repeats.
@@ -56,4 +59,7 @@ pub(crate) enum Step {
     Binary(Vec<u8>),
     Text(String),
     Pause(Duration),
+    /// Binary messages built from the session's relay end-to-end keys when the step runs (an
+    /// open record and sealed records, or tampered ones).
+    Sealed(Arc<dyn Fn(&E2eKeys) -> Vec<Vec<u8>> + Send + Sync>),
 }

@@ -64,6 +64,7 @@ pub struct AudioCapture {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     frame_samples: u16,
+    constant_bit_rate: bool,
 }
 
 impl AudioCapture {
@@ -71,6 +72,18 @@ impl AudioCapture {
     /// Only a failed thread spawn is returned; device and encoder failures stay in the thread.
     /// `frame_samples` is the packet size: `FRAME_SAMPLES` (10 ms) or `FRAME_SAMPLES_20MS`.
     pub fn start(clock_start: Instant, activity: Activity, frame_samples: u16) -> Result<Self> {
+        Self::start_with_rate(clock_start, activity, frame_samples, false)
+    }
+
+    /// As [`Self::start`]; `constant_bit_rate` encodes at a constant bit rate instead of a
+    /// variable one. A sealed WSS stream needs it: packet sizes stay visible to the relay, and a
+    /// variable rate would leak speech patterns through them.
+    pub fn start_with_rate(
+        clock_start: Instant,
+        activity: Activity,
+        frame_samples: u16,
+        constant_bit_rate: bool,
+    ) -> Result<Self> {
         anyhow::ensure!(
             wire::is_frame_samples(frame_samples),
             "unsupported audio frame size {frame_samples}"
@@ -84,7 +97,17 @@ impl AudioCapture {
                 let pending = Arc::clone(&pending);
                 let sink = Arc::clone(&sink);
                 let stop = Arc::clone(&stop);
-                move || run(clock_start, activity, frame_samples, pending, sink, stop)
+                move || {
+                    run(
+                        clock_start,
+                        activity,
+                        frame_samples,
+                        constant_bit_rate,
+                        pending,
+                        sink,
+                        stop,
+                    )
+                }
             })
             .context("spawn audio capture thread")?;
         Ok(Self {
@@ -93,12 +116,18 @@ impl AudioCapture {
             stop,
             thread: Some(thread),
             frame_samples,
+            constant_bit_rate,
         })
     }
 
     /// The packet size this capture produces.
     pub fn frame_samples(&self) -> u16 {
         self.frame_samples
+    }
+
+    /// Whether this capture encodes at a constant bit rate.
+    pub fn constant_bit_rate(&self) -> bool {
+        self.constant_bit_rate
     }
 
     /// Hands each new packet to `sink` on the capture thread, in place of the drain queue.
@@ -344,6 +373,7 @@ fn run(
     clock_start: Instant,
     activity: Activity,
     frame_samples: u16,
+    constant_bit_rate: bool,
     pending: Arc<Mutex<Pending>>,
     sink: Arc<Mutex<Option<AudioSink>>>,
     stop: Arc<AtomicBool>,
@@ -351,6 +381,9 @@ fn run(
     // Declared first so it is dropped last, after the COM objects.
     let _com = ComApartment::enter();
     let mut pipe = Pipeline::new(clock_start, activity, pending, sink, frame_samples);
+    if constant_bit_rate {
+        pipe.open_encoder = OpusEncoder::new_constant_rate;
+    }
     let mut device: Option<Device> = None;
     let mut device_warn = WarnOnce::default();
     let mut last_attempt: Option<Instant> = None;

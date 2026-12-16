@@ -35,6 +35,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
+use bp_device_key::phase2::{E2eKeys, MediaKind, MediaSealer, SALT_LEN};
+use rand_core::{OsRng, RngCore};
 use serde_json::Value;
 
 use crate::activity::Activity;
@@ -50,6 +52,10 @@ pub const V4_MAGIC: u32 = 0x4250_5634;
 pub const V4_VERSION: u8 = 4;
 pub const V4_HEADER_BYTES: usize = 28;
 pub const V4_MAX_PAYLOAD_BYTES: usize = 8 * 1024 * 1024;
+/// What a sealed media record adds to its BPV4 or BPA1 message: the 16-byte clear prefix and the
+/// 16-byte AES-GCM tag. A sealed frame must still fit the relay's 8 MiB + 28 limit, so the
+/// payload limit is this much lower on a sealed socket.
+pub const V4_SEAL_OVERHEAD: usize = 32;
 pub const V4_FLAG_KEY: u8 = 0x01;
 pub const V4_FLAG_REFINE: u8 = 0x02;
 const V4_KNOWN_FLAGS: u8 = V4_FLAG_KEY | V4_FLAG_REFINE;
@@ -133,7 +139,16 @@ pub struct V4FrameHeader {
 }
 
 pub fn encode_packet(header: &V4FrameHeader, payload: &[u8]) -> Result<Vec<u8>> {
-    if payload.is_empty() || payload.len() > V4_MAX_PAYLOAD_BYTES {
+    encode_packet_limited(header, payload, V4_MAX_PAYLOAD_BYTES)
+}
+
+/// [`encode_packet`] with a payload limit of `max_payload` bytes (lower on a sealed socket).
+pub fn encode_packet_limited(
+    header: &V4FrameHeader,
+    payload: &[u8],
+    max_payload: usize,
+) -> Result<Vec<u8>> {
+    if payload.is_empty() || payload.len() > max_payload {
         bail!("v4 access unit size out of range");
     }
     if !matches!(header.codec, 1 | 2) {
@@ -1190,6 +1205,8 @@ fn claim_worker_slot(live: &'static AtomicUsize, limit: usize) -> Result<WorkerS
 
 /// Owns the single v4 media socket on a dedicated thread.
 pub struct V4Link {
+    /// Whether this link seals its media records (the session agreed `media-aead-v1`).
+    sealed: bool,
     shared: Arc<Mutex<Shared>>,
     tx: SyncSender<Outgoing>,
     stop: Arc<AtomicBool>,
@@ -1210,6 +1227,21 @@ impl V4Link {
         bitrate_bps: u64,
         max_bps: u64,
     ) -> Result<Self> {
+        Self::spawn_sealed(connector, epoch, bitrate_bps, max_bps, None)
+    }
+
+    /// [`Self::spawn_for_epoch`] for a session that agreed `media-aead-v1`: with `keys` every
+    /// frame and packet is sealed right before the socket write, behind a fresh open record for
+    /// each media peer. `None` sends today's unsealed frames. The mode is fixed here for the
+    /// life of the link, so no send path can skip it.
+    pub fn spawn_sealed(
+        connector: Connector,
+        epoch: &str,
+        bitrate_bps: u64,
+        max_bps: u64,
+        keys: Option<Arc<E2eKeys>>,
+    ) -> Result<Self> {
+        let sealed = keys.is_some();
         let epoch = epoch.to_owned();
         let now = Instant::now();
         let activity = Activity::new()?;
@@ -1253,16 +1285,23 @@ impl V4Link {
                     thread_shared,
                     thread_stop,
                     thread_activity,
+                    keys,
                 )
             })
             .context("spawn v4 media link")?;
         Ok(Self {
+            sealed,
             shared,
             tx,
             stop,
             activity,
             worker: Mutex::new(Some((join, exit_rx))),
         })
+    }
+
+    /// Whether the media records of this link are sealed.
+    pub fn is_sealed(&self) -> bool {
+        self.sealed
     }
 
     fn lock(&self) -> MutexGuard<'_, Shared> {
@@ -1322,7 +1361,12 @@ impl V4Link {
         }
         let (width, height) = shared.frame_size;
         let capture_ts_us = shared.timestamps.extend_us(timestamp90k);
-        let packet = match encode_packet(
+        let max_payload = if self.sealed {
+            V4_MAX_PAYLOAD_BYTES - V4_SEAL_OVERHEAD
+        } else {
+            V4_MAX_PAYLOAD_BYTES
+        };
+        let packet = match encode_packet_limited(
             &V4FrameHeader {
                 key,
                 refine,
@@ -1334,6 +1378,7 @@ impl V4Link {
                 height,
             },
             payload,
+            max_payload,
         ) {
             Ok(packet) => packet,
             Err(_) => {
@@ -1615,6 +1660,7 @@ fn link_loop(
     shared: Arc<Mutex<Shared>>,
     stop: Arc<AtomicBool>,
     activity: Activity,
+    keys: Option<Arc<E2eKeys>>,
 ) {
     // Keep high resolution for controller and socket deadlines during media.
     let _timer = crate::rtc::RtcTimerPeriod::acquire();
@@ -1662,7 +1708,9 @@ fn link_loop(
         }
         first = false;
         info!("WSS v4 media socket connected");
-        let result = serve_socket(&mut ws, &rx, &shared, &stop, &activity);
+        // A new socket has a new sealer, with a new salt, for every media peer it serves.
+        let mut sealing = keys.clone().map(WireSealing::new);
+        let result = serve_socket(&mut ws, &rx, &shared, &stop, &activity, &mut sealing);
         let (accepted, epoch_active) = {
             let mut state = lock();
             state.connected = false;
@@ -1810,6 +1858,66 @@ fn send_message(
     flush_blocking(ws, shared, stop, activity)
 }
 
+/// The sealing state of one media socket: the session's root keys and the sealer of the media
+/// peer now present. A media peer (a viewer's media socket) that joins gets a new sealer with a
+/// fresh random salt, and its open record is the first binary message it receives.
+struct WireSealing {
+    keys: Arc<E2eKeys>,
+    /// The `peer_epoch` the sealer was opened for, and the sealer.
+    current: Option<(u64, MediaSealer)>,
+}
+
+impl WireSealing {
+    fn new(keys: Arc<E2eKeys>) -> Self {
+        Self {
+            keys,
+            current: None,
+        }
+    }
+}
+
+/// Writes one BPV4 or BPA1 message to the media socket: as it is when the socket is unsealed,
+/// otherwise as a sealed record. Everything that leaves the writer goes through here, after the
+/// queues that may drop it, so the counters of a sealed socket have no gaps.
+fn send_media(
+    ws: &mut WebSocket<MaybeTlsStream<TcpStream>>,
+    sealing: &mut Option<WireSealing>,
+    kind: MediaKind,
+    message: Vec<u8>,
+    shared: &Mutex<Shared>,
+    stop: &AtomicBool,
+    activity: &Activity,
+) -> Result<()> {
+    let Some(wire) = sealing.as_mut() else {
+        return send_message(ws, Message::binary(message), shared, stop, activity);
+    };
+    let peer_epoch = || {
+        shared
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .peer_epoch
+    };
+    // A peer that arrives while the open record is being written is a new peer: open again for it.
+    while wire.current.as_ref().map(|(epoch, _)| *epoch) != Some(peer_epoch()) {
+        let epoch = peer_epoch();
+        let mut salt = [0u8; SALT_LEN];
+        OsRng
+            .try_fill_bytes(&mut salt)
+            .map_err(|_| anyhow::anyhow!("media salt: no operating system randomness"))?;
+        let (sealer, open) =
+            MediaSealer::new(&wire.keys, salt).map_err(|error| anyhow::anyhow!("{error}"))?;
+        wire.current = Some((epoch, sealer));
+        send_message(ws, Message::binary(open.to_vec()), shared, stop, activity)?;
+    }
+    let Some((_, sealer)) = wire.current.as_mut() else {
+        bail!("media sealer missing");
+    };
+    let record = sealer
+        .seal(kind, &message)
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+    send_message(ws, Message::binary(record), shared, stop, activity)
+}
+
 /// Returns true when any inbound message arrived.
 fn read_available(
     ws: &mut WebSocket<MaybeTlsStream<TcpStream>>,
@@ -1923,6 +2031,7 @@ fn send_audio(
     shared: &Mutex<Shared>,
     stop: &AtomicBool,
     activity: &Activity,
+    sealing: &mut Option<WireSealing>,
 ) -> Result<AudioPass> {
     let mut pass = AudioPass::default();
     for _ in 0..AUDIO_QUEUE_FRAMES {
@@ -1949,7 +2058,15 @@ fn send_audio(
             }
         };
         let bytes = packet.len() as u64;
-        send_message(ws, Message::binary(packet), shared, stop, activity)?;
+        send_media(
+            ws,
+            sealing,
+            MediaKind::Audio,
+            packet,
+            shared,
+            stop,
+            activity,
+        )?;
         let mut state = shared.lock().unwrap_or_else(|poison| poison.into_inner());
         state.stats.audio_frames_sent += 1;
         state.stats.audio_bytes_sent += bytes;
@@ -1965,6 +2082,7 @@ fn serve_socket(
     shared: &Mutex<Shared>,
     stop: &AtomicBool,
     activity: &Activity,
+    sealing: &mut Option<WireSealing>,
 ) -> Result<()> {
     // Pings run on their own clock: video and audio sends must not reset it, or a busy sender never
     // pings and a still screen (no inbound) trips the silence limit.
@@ -1981,7 +2099,7 @@ fn serve_socket(
         }
         // Audio goes ahead of video on this writer, bounded per pass; it has
         // its own queue.
-        let audio = send_audio(ws, shared, stop, activity)?;
+        let audio = send_audio(ws, shared, stop, activity, sealing)?;
         if ping_due(Instant::now(), last_ping) {
             send_ping(ws, shared, stop, activity)?;
             last_ping = Instant::now();
@@ -1997,7 +2115,15 @@ fn serve_socket(
                 let current = outgoing_is_current(&state, &outgoing);
                 drop(state);
                 if current {
-                    send_message(ws, Message::binary(outgoing.packet), shared, stop, activity)?;
+                    send_media(
+                        ws,
+                        sealing,
+                        MediaKind::Video,
+                        outgoing.packet,
+                        shared,
+                        stop,
+                        activity,
+                    )?;
                 }
                 continue;
             }
@@ -2199,7 +2325,7 @@ mod tests {
                         None,
                     );
                     set_nonblocking(&mut socket).unwrap();
-                    serve_socket(&mut socket, &rx, &shared, &stop, &activity)
+                    serve_socket(&mut socket, &rx, &shared, &stop, &activity, &mut None)
                 })
             };
             let stream = TcpStream::connect(address).unwrap();

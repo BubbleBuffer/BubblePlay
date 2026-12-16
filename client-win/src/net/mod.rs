@@ -18,6 +18,7 @@ mod gate;
 mod guard;
 mod input;
 mod live;
+mod media_e2e;
 pub(crate) mod phase2;
 mod previews;
 mod protocol;

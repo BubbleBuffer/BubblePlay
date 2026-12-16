@@ -1139,6 +1139,9 @@ fn stats_panel(ctx: &egui::Context, sess: &Session, top: f32) {
                             kv(ui, "resolution", &s.resolution, false);
                             kv(ui, "transport", &s.transport, false);
                             kv(ui, "codec", &s.codec, false);
+                            if !s.encryption.is_empty() {
+                                kv(ui, "Encryption", &s.encryption, false);
+                            }
                         });
                 });
         });

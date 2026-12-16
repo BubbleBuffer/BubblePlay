@@ -54,6 +54,9 @@ pub struct Stats {
     pub dropped: u32,
     pub transport: String,
     pub codec: String,
+    /// "End to end" or "Relay can read"; empty when unknown (the row is then not shown).
+    #[serde(default)]
+    pub encryption: String,
     /// How the media travels: the ICE pair of a WebRTC stream (`host->srflx`); empty over WSS.
     #[serde(default)]
     pub route: String,

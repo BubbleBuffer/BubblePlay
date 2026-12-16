@@ -1396,6 +1396,11 @@ impl Signaling {
         self.device_protocol.viewer_has_cap(cap)
     }
 
+    /// How the WSS media socket may carry this viewer's media; see [`crate::dk_host::MediaWire`].
+    pub fn media_wire(&self) -> crate::dk_host::MediaWire {
+        self.device_protocol.media_wire()
+    }
+
     /// Why the device protocol last parked the viewer, for the host's park log.
     pub fn park_cause(&self) -> &'static str {
         self.device_protocol.park_cause()

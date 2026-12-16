@@ -42,12 +42,13 @@ use super::protocol::{
     parse_relay_control, ping_message, register_proof, sanitize_reason, start_message, valid_epoch,
     validate_host_control, viewer_hello, viewer_hello_pairing, RelayControl, V4_HEADER_BYTES,
 };
+use super::media_e2e::{MediaE2e, MAX_REFUSALS, REFUSED_TEXT};
 use super::stats::{count, NetState, TransportStats};
 use super::{
     webrtc::{auto::Action, Peer},
     TransportChoice,
 };
-use bp_device_key::phase2::PairingCode;
+use bp_device_key::phase2::{E2eError, PairingCode, CAP_MEDIA};
 use bp_device_key::DeviceId;
 use str0m::{Event as RtcEvent, IceConnectionState};
 
@@ -253,6 +254,8 @@ struct Link {
     binder: Option<Binder>,
     /// Our `auth-bind`, sent on the next tick.
     pending_bind: Option<String>,
+    /// The relay end-to-end state of this handshake: the media mode and the media opener.
+    e2e: MediaE2e,
 }
 
 impl Link {
@@ -296,6 +299,8 @@ struct Session {
     rtp_ingress: super::webrtc::ingress::Ingress,
     /// Ask-first access: the resume token of this run and whether the PC asks (memory only).
     ask: super::approval::Ask,
+    /// Media records refused so far in this run; the third ends it.
+    e2ee_refusals: u32,
 }
 
 impl Session {
@@ -332,6 +337,7 @@ impl Session {
             remembered_rtc_failure: false,
             rtp_ingress: super::webrtc::ingress::Ingress::new(Instant::now()),
             ask: Default::default(),
+            e2ee_refusals: 0,
         }
     }
 
@@ -383,7 +389,7 @@ impl Session {
         origin: &str,
         epoch: &str,
         webrtc: bool,
-    ) -> Result<([u8; 32], [u8; 32], Vec<String>), Halt> {
+    ) -> Result<([u8; 32], [u8; 32], Vec<String>, MediaE2e), Halt> {
         // `client-logs-v1` is advertised only when a log hook is configured,
         // `monitor-previews-v1` only when a preview store is.
         let base = [CAP_CONTROL_AEAD, CAP_DTLS_BIND];
@@ -428,7 +434,12 @@ impl Session {
         signal.send_plain(finish).await?;
         signal.ctl = Some(established.ctl);
         // The PC may ask its owner first; `auth-hello` keeps its own list.
-        let ctl_caps: Vec<&str> = caps.iter().copied().chain([super::approval::CAP_APPROVAL]).collect();
+        let ctl_caps: Vec<&str> = caps
+            .iter()
+            .copied()
+            .chain([super::approval::CAP_APPROVAL])
+            .chain(self.config.media_aead.then_some(CAP_MEDIA))
+            .collect();
         signal
             .send(self.ask.caps_message(p2::viewer_caps(&ctl_caps, &p2::computer_name())))
             .await?;
@@ -437,7 +448,9 @@ impl Session {
             .await?;
         let peer_caps = p2::check_caps(&first, webrtc).map_err(device_keys)?;
         self.await_approval(signal, signal_rx, &peer_caps).await?;
-        Ok((established.h, established.pc_public, peer_caps))
+        // The media mode is decided here, once, from the host's first caps.
+        let e2e = MediaE2e::new(established.e2e, &ctl_caps, &peer_caps);
+        Ok((established.h, established.pc_public, peer_caps, e2e))
     }
 
     /// The `auth-host` wait and the error its expiry gives. For a recycled session: 3 s, then
@@ -606,7 +619,7 @@ impl Session {
         let rtc_selected = self.config.transport != TransportChoice::Wss
             && !(self.config.transport == TransportChoice::Auto && self.remembered_rtc_failure);
         // The transcript epoch is the `hello-ok` mediaEpoch, byte for byte.
-        let (h, pc_public, peer_caps) = self
+        let (h, pc_public, peer_caps, e2e) = self
             .device_handshake(
                 &mut signal,
                 &mut signal_rx,
@@ -617,6 +630,11 @@ impl Session {
             )
             .await?;
         self.config.controls.epoch_registered(&wire);
+        self.stats.media_sealed.store(e2e.sealed(), Relaxed);
+        self.stats.log_info(format!(
+            "media {} for this session",
+            if e2e.sealed() { "sealed end to end" } else { "not sealed" }
+        ));
         // Established again: the retry budget starts over at the next loss.
         self.lost_at = None;
         self.auth_timeouts.store(0, Relaxed);
@@ -662,6 +680,7 @@ impl Session {
             },
             binder: None,
             pending_bind: None,
+            e2e,
         };
         let mut media_rx = None;
         if rtc_selected {
@@ -953,6 +972,23 @@ impl Session {
         }
     }
 
+    /// A media record that failed its checks: the log names the check, never the content. The
+    /// error closes this media socket (the attempt ends and the reconnect follows); the third
+    /// refusal in the run ends it with one plain error.
+    fn refuse_media(&mut self, error: E2eError) -> Halt {
+        let check = error.log_name();
+        self.e2ee_refusals += 1;
+        self.stats.log_info(format!(
+            "media refused {check} ({} of {MAX_REFUSALS})",
+            self.e2ee_refusals
+        ));
+        if self.e2ee_refusals >= MAX_REFUSALS {
+            Halt::Fatal(NetError::DeviceKeys(REFUSED_TEXT.to_owned()))
+        } else {
+            Halt::Transient(NetError::Protocol(check.to_owned()))
+        }
+    }
+
     /// Demux BPA1 before BPV4: audio never ACKs or changes the video receive gate.
     async fn on_media_packet(
         &mut self,
@@ -961,6 +997,12 @@ impl Session {
         decode: bool,
     ) -> Result<(), Halt> {
         let received_at = Instant::now();
+        // Sealed: nothing reaches the parsers unopened. The open record yields no media.
+        match link.e2e.open(data) {
+            Ok(Some(opened)) => data = opened,
+            Ok(None) => return Ok(()),
+            Err(error) => return Err(self.refuse_media(error)),
+        }
         if is_audio_packet(&data) {
             if decode && link.epoch.host_present {
                 if let Some(audio) = &self.config.audio {
@@ -1133,6 +1175,15 @@ impl Session {
                             self.stats.webrtc.lock().unwrap().malformed_candidates += 1;
                         }
                     }
+                    return Ok(());
+                }
+                // A later `caps` cannot change what the first one fixed.
+                Some("caps") => {
+                    let listed: Vec<String> = value["caps"]
+                        .as_array()
+                        .map(|list| list.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+                        .unwrap_or_default();
+                    link.e2e.later_caps(&listed);
                     return Ok(());
                 }
                 Some("first-frame") if value["requestId"] == link.epoch.request_id => {

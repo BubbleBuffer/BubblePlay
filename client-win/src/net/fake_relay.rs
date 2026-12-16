@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
+use bp_device_key::phase2::E2eKeys;
 use bp_device_key::{verify_relay_proof, Role};
 
 use super::phase2::{test_pc, Opened};
@@ -84,6 +85,7 @@ impl FakeRelay {
             scenarios,
             ws_count: Mutex::new(0),
             last_ws: Mutex::new(Scenario::default()),
+            e2e: Arc::default(),
         });
         let (stop, mut stopped) = oneshot::channel();
         let listener_thread = thread::spawn(move || {
@@ -157,6 +159,8 @@ struct State {
     scenarios: Vec<Scenario>,
     ws_count: Mutex<usize>,
     last_ws: Mutex<Scenario>,
+    /// The relay end-to-end keys of the latest `/ws` handshake, for [`Step::Sealed`].
+    e2e: Arc<Mutex<Option<Arc<E2eKeys>>>>,
 }
 
 impl State {
@@ -217,8 +221,8 @@ async fn handle(stream: TcpStream, state: Arc<State>, log: Sender<Logged>) {
         return;
     };
     match path.as_str() {
-        "/ws" => serve_signal(ws, scenario, &origin, log).await,
-        "/media-ws" => serve_media(ws, scenario, log).await,
+        "/ws" => serve_signal(ws, scenario, &origin, log, state.e2e.clone()).await,
+        "/media-ws" => serve_media(ws, scenario, log, state.e2e.clone()).await,
         _ => {}
     }
 }
@@ -372,7 +376,13 @@ async fn close_policy(ws: &mut ServerSocket) {
         .await;
 }
 
-async fn serve_signal(mut ws: ServerSocket, scenario: Scenario, origin: &str, log: Sender<Logged>) {
+async fn serve_signal(
+    mut ws: ServerSocket,
+    scenario: Scenario,
+    origin: &str,
+    log: Sender<Logged>,
+    e2e: Arc<Mutex<Option<Arc<E2eKeys>>>>,
+) {
     let path = "/ws";
     let Some(hello) = read_text(&mut ws, path, &log).await else {
         return;
@@ -439,9 +449,10 @@ async fn serve_signal(mut ws: ServerSocket, scenario: Scenario, origin: &str, lo
     let mut pc = None;
     if !scenario.no_auth_host {
         pc = pc_handshake(&mut ws, origin, &scenario.epoch, &log).await;
-        if pc.is_none() {
+        let Some(session) = &pc else {
             return;
-        }
+        };
+        *e2e.lock().unwrap() = Some(session.e2e.clone());
         // The viewer's caps come first (decision 19), then the PC's caps or its error.
         if read_signal(&mut ws, &mut pc, &log).await.is_none() {
             return;
@@ -484,7 +495,7 @@ async fn serve_signal(mut ws: ServerSocket, scenario: Scenario, origin: &str, lo
                         }
                     }
                 }
-                Step::Binary(_) => {}
+                Step::Binary(_) | Step::Sealed(_) => {}
             }
         }
         if let Some(code) = scenario.close_in_session {
@@ -517,7 +528,12 @@ async fn serve_signal(mut ws: ServerSocket, scenario: Scenario, origin: &str, lo
     }
 }
 
-async fn serve_media(mut ws: ServerSocket, scenario: Scenario, log: Sender<Logged>) {
+async fn serve_media(
+    mut ws: ServerSocket,
+    scenario: Scenario,
+    log: Sender<Logged>,
+    e2e: Arc<Mutex<Option<Arc<E2eKeys>>>>,
+) {
     let path = "/media-ws";
     if read_text(&mut ws, path, &log).await.is_none() {
         return;
@@ -535,6 +551,14 @@ async fn serve_media(mut ws: ServerSocket, scenario: Scenario, log: Sender<Logge
             }
             Step::Text(text) => {
                 let _ = ws.send(Message::Text(text.clone().into())).await;
+            }
+            Step::Sealed(make) => {
+                let keys = e2e.lock().unwrap().clone();
+                if let Some(keys) = keys {
+                    for bytes in make(keys.as_ref()) {
+                        let _ = ws.send(Message::Binary(bytes.into())).await;
+                    }
+                }
             }
             Step::Pause(duration) => sleep(*duration).await,
         }
