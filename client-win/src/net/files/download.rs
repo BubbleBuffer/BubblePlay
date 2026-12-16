@@ -14,6 +14,7 @@ use crate::model::files::FileState;
 use super::engine::Engine;
 use super::hash::Sha256;
 use super::names::{collision_name, sanitize_file_name};
+use super::sealed::{self, DownSeal};
 use super::wire;
 
 /// The REQUEST packet goes out this long after the sealed `file-request`, so the host has seen
@@ -42,6 +43,10 @@ pub(super) struct ActiveDown {
     target: Option<Target>,
     offered: bool,
     received: u64,
+    /// DATA payload bytes received: what ACK counts (sealed chunks are longer than their bytes).
+    wire: u64,
+    /// Present when the transfer is sealed end to end.
+    sealed: Option<DownSeal>,
     next_seq: u32,
     last_acked: u64,
     pending_since: Option<Instant>,
@@ -63,8 +68,18 @@ fn known_downloads() -> Option<PathBuf> {
     None
 }
 
+#[cfg(test)]
+thread_local! {
+    /// A test's own folder in place of `Downloads\BubblePlay`.
+    pub(super) static TEST_DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
 /// `Downloads\BubblePlay`, the only place a download is written.
 fn downloads_dir() -> PathBuf {
+    #[cfg(test)]
+    if let Some(dir) = TEST_DIR.with(|dir| dir.borrow().clone()) {
+        return dir;
+    }
     let base = known_downloads().unwrap_or_else(|| {
         let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"));
         PathBuf::from(home.unwrap_or_default()).join("Downloads")
@@ -153,6 +168,13 @@ impl Engine {
             self.shared.fail(job.row, "save-failed");
             return;
         };
+        let sealed = match self.seal.as_ref() {
+            None => None,
+            Some(seal) => match DownSeal::new(seal, &job.offer_id, job.item.id, job.item.size) {
+                Ok(open) => Some(open),
+                Err(error) => return self.shared.fail(job.row, sealed::check(error)),
+            },
+        };
         self.shared
             .push_outbound(wire::request_message(&job.offer_id, &[job.item.id]));
         let tid = self.alloc_tid();
@@ -170,6 +192,8 @@ impl Engine {
             target: None,
             offered: false,
             received: 0,
+            wire: 0,
+            sealed,
             next_seq: 0,
             last_acked: 0,
             pending_since: None,
@@ -193,7 +217,7 @@ impl Engine {
         let due = active
             .pending_since
             .is_some_and(|since| now.duration_since(since) >= Duration::from_millis(wire::ACK_MS));
-        if due && active.received > active.last_acked {
+        if due && active.wire > active.last_acked {
             self.send_ack().await;
         }
     }
@@ -202,9 +226,9 @@ impl Engine {
         let Some(active) = self.down.as_mut() else {
             return;
         };
-        active.last_acked = active.received;
+        active.last_acked = active.wire;
         active.pending_since = None;
-        let packet = wire::ack(active.tid, active.received);
+        let packet = wire::ack(active.tid, active.wire);
         self.send_bytes(packet).await;
     }
 
@@ -229,8 +253,15 @@ impl Engine {
         let Some(active) = self.down.as_mut() else {
             return;
         };
-        let agrees = wire::parse_meta(payload)
-            .is_some_and(|meta| wire::matches_offer(&active.job.item, &active.job.offer_id, &meta));
+        // Sealed: the OFFER is a placeholder; name and size come from the sealed offer.
+        let sealed = active.sealed.is_some();
+        let agrees = wire::parse_meta(payload).is_some_and(|meta| {
+            if sealed {
+                sealed::is_placeholder(&meta, &active.job.offer_id)
+            } else {
+                wire::matches_offer(&active.job.item, &active.job.offer_id, &meta)
+            }
+        });
         if active.offered || !agrees {
             return self.abort_download("unexpected").await;
         }
@@ -254,16 +285,21 @@ impl Engine {
             return;
         };
         let size = active.job.item.size;
-        let code = if !active.offered || seq != active.next_seq {
-            Some("seq-gap")
-        } else if active.received + chunk.len() as u64 > size {
-            Some("size-mismatch")
+        let tid = active.tid;
+        let wire_len = chunk.len() as u64;
+        let opened = if !active.offered || seq != active.next_seq {
+            Err("seq-gap")
+        } else if let Some(open) = active.sealed.as_mut() {
+            open.open(tid, seq, chunk).map_err(sealed::check)
         } else {
-            None
+            Ok(chunk.to_vec())
         };
-        if let Some(code) = code {
-            return self.abort_download(code).await;
-        }
+        let chunk = match opened {
+            Ok(bytes) if active.received + bytes.len() as u64 <= size => bytes,
+            Ok(_) => return self.abort_download("size-mismatch").await,
+            Err(code) => return self.abort_download(code).await,
+        };
+        let chunk = chunk.as_slice();
         let written = active
             .target
             .as_mut()
@@ -276,14 +312,15 @@ impl Engine {
             return self.abort_download("save-failed").await;
         }
         active.received += chunk.len() as u64;
+        active.wire += wire_len;
         active.next_seq += 1;
-        if active.received - active.last_acked > wire::WINDOW {
+        if active.wire - active.last_acked > wire::WINDOW {
             return self.abort_download("window-exceeded").await;
         }
         let now = Instant::now();
         let since = *active.pending_since.get_or_insert(now);
         let (row, received) = (active.job.row, active.received);
-        let due = received - active.last_acked >= wire::ACK_BYTES
+        let due = active.wire - active.last_acked >= wire::ACK_BYTES
             || now.duration_since(since) >= Duration::from_millis(wire::ACK_MS);
         self.shared.update(row, |row| row.bytes = received);
         if due {
@@ -301,19 +338,26 @@ impl Engine {
         let row = active.job.row;
         self.shared
             .update(row, |row| row.state = FileState::Verifying);
-        if self
-            .down
-            .as_ref()
-            .is_some_and(|a| a.received > a.last_acked)
-        {
+        if let Some(error) = active.sealed.as_ref().and_then(|open| open.finish().err()) {
+            return self.fail_download(sealed::check(error)).await;
+        }
+        if self.down.as_ref().is_some_and(|a| a.wire > a.last_acked) {
             self.send_ack().await;
         }
         let Some(active) = self.down.as_mut() else {
             return;
         };
         let actual = active.hasher.take().and_then(Sha256::finish);
-        let sealed = &active.job.item.sha256;
-        if !actual.is_some_and(|actual| wire::hex(&actual) == *sealed && actual[..] == *digest) {
+        let sealed_hash = &active.job.item.sha256;
+        // Sealed: DONE carries zeros and only the sealed hash counts; plain: DONE's hash is a
+        // cross-check.
+        let is_sealed = active.sealed.is_some();
+        let done_ok = if is_sealed {
+            digest == sealed::SEALED_DONE.as_slice()
+        } else {
+            actual.is_some_and(|actual| actual[..] == *digest)
+        };
+        if !(done_ok && actual.is_some_and(|actual| wire::hex(&actual) == *sealed_hash)) {
             return self.fail_download("hash-mismatch").await;
         }
         let published = active.target.take().map(Target::publish);
@@ -378,3 +422,7 @@ impl Engine {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "download_tests.rs"]
+mod tests;

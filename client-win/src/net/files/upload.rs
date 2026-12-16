@@ -4,9 +4,6 @@
 //! SHA-256 and waits for the PC's RESULT.
 
 use std::fs::File;
-use std::io::Read;
-use std::path::Path;
-use std::time::UNIX_EPOCH;
 
 use crate::model::files::FileState;
 
@@ -14,6 +11,12 @@ use super::batch::{Announce, Batch};
 use super::dest::Dest;
 use super::engine::Engine;
 use super::hash::Sha256;
+use super::prep::{prepare, read_full};
+pub(super) use super::prep::{modified_ms, upload_name};
+pub(crate) use super::prep::Prepared;
+use bp_device_key::phase2::FILE_CHUNK;
+
+use super::sealed::{self, Sealing};
 use super::{wire, Cmd, Seed};
 
 /// A file ready to send: its hash is known and announced.
@@ -29,13 +32,6 @@ pub(crate) struct UpJob {
     pub index: usize,
 }
 
-/// What the hashing thread found out about a pick.
-pub(crate) struct Prepared {
-    batch: String,
-    dest: Dest,
-    jobs: Vec<UpJob>,
-    failed: Vec<(u64, &'static str)>,
-}
 
 pub(super) struct ActiveUp {
     pub job: UpJob,
@@ -48,9 +44,13 @@ pub(super) struct ActiveUp {
     pub(super) done_at: Option<std::time::Instant>,
     pub(super) file: Option<File>,
     pub(super) seq: u32,
+    /// File bytes read so far.
+    pub(super) read: u64,
+    /// DATA payload bytes sent: what the PC's ACK counts.
     pub(super) sent: u64,
     pub(super) acked: u64,
     pub(super) hasher: Option<Sha256>,
+    pub(super) sealing: Sealing,
 }
 
 /// What to do next with the running upload.
@@ -59,95 +59,6 @@ enum Step {
     Send(Vec<u8>),
     Last(Vec<u8>),
     Abort(&'static str),
-}
-
-/// The name sent to the PC: the file's own name, no control characters, within the wire limit.
-pub(super) fn upload_name(path: &Path) -> String {
-    let raw = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned());
-    let mut name: String = raw
-        .unwrap_or_default()
-        .chars()
-        .filter(|ch| !ch.is_control())
-        .collect();
-    while name.len() > 1024 {
-        name.pop();
-    }
-    if name.trim().is_empty() {
-        "file".to_owned()
-    } else {
-        name
-    }
-}
-
-pub(super) fn modified_ms(meta: &std::fs::Metadata) -> u64 {
-    meta.modified()
-        .ok()
-        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-        .map_or(0, |since| since.as_millis() as u64)
-}
-
-fn hash_file(path: &Path, size: u64) -> Result<[u8; 32], &'static str> {
-    let mut file = File::open(path).map_err(|_| "unreadable")?;
-    let mut hasher = Sha256::new().map_err(|_| "unreadable")?;
-    let mut buffer = vec![0u8; wire::MAX_CHUNK];
-    let mut total = 0u64;
-    loop {
-        let read = file.read(&mut buffer).map_err(|_| "unreadable")?;
-        if read == 0 {
-            break;
-        }
-        total += read as u64;
-        if !hasher.update(&buffer[..read]) {
-            return Err("unreadable");
-        }
-    }
-    if total != size {
-        return Err("size-mismatch");
-    }
-    hasher.finish().ok_or("unreadable")
-}
-
-fn prepare(seeds: Vec<Seed>, dest: Dest) -> Prepared {
-    let batch = wire::hex(&rand::random::<[u8; 16]>());
-    let mut jobs = Vec::new();
-    let mut failed = Vec::new();
-    for seed in seeds {
-        match hash_file(&seed.path, seed.size) {
-            Ok(sha256) => jobs.push(UpJob {
-                row: seed.row,
-                path: seed.path,
-                name: seed.name,
-                size: seed.size,
-                mime: String::new(),
-                mtime_ms: seed.mtime_ms,
-                sha256,
-                batch: batch.clone(),
-                index: 0,
-            }),
-            Err(code) => failed.push((seed.row, code)),
-        }
-    }
-    Prepared {
-        batch,
-        dest,
-        jobs,
-        failed,
-    }
-}
-
-/// Read until the buffer is full or the file ends; the number of bytes read.
-fn read_full(file: &mut File, buffer: &mut [u8]) -> std::io::Result<usize> {
-    let mut filled = 0;
-    while filled < buffer.len() {
-        let read = file.read(&mut buffer[filled..])?;
-        if read == 0 {
-            break;
-        }
-        filled += read;
-    }
-    Ok(filled)
 }
 
 impl Engine {
@@ -318,7 +229,8 @@ impl Engine {
         }
         active.acked = total;
         let row = active.job.row;
-        self.shared.update(row, |row| row.bytes = total);
+        self.shared
+            .update(row, |row| row.bytes = total.min(row.size));
         self.pump_upload().await;
     }
 
@@ -353,11 +265,18 @@ impl Engine {
             return Step::Stop;
         }
         let room = wire::WINDOW.saturating_sub(active.sent - active.acked);
-        let remaining = active.job.size - active.sent;
-        if room < wire::MAX_CHUNK as u64 && room < remaining {
+        let remaining = active.job.size - active.read;
+        let (chunk, done) = match &active.sealing {
+            Sealing::Plain => (wire::MAX_CHUNK as u64, remaining == 0),
+            Sealing::Sealed(up) => (FILE_CHUNK as u64, u64::from(active.seq) >= up.chunk_count()),
+            Sealing::Broken(code) => return Step::Abort(*code),
+        };
+        // A sealed chunk is always sent whole, whatever bytes it holds.
+        let needs = if matches!(active.sealing, Sealing::Plain) { remaining } else { u64::MAX };
+        if room < wire::MAX_CHUNK as u64 && room < needs {
             return Step::Stop;
         }
-        let want = remaining.min(wire::MAX_CHUNK as u64) as usize;
+        let want = if done { 0 } else { remaining.min(chunk) as usize };
         let mut buffer = vec![0u8; want.max(1)];
         let Some(file) = active.file.as_mut() else {
             return Step::Abort("unreadable");
@@ -370,7 +289,7 @@ impl Engine {
         if (want == 0 && read > 0) || (want > 0 && read < want) {
             return Step::Abort("size-mismatch");
         }
-        if want == 0 {
+        if done {
             let digest = active.hasher.take().and_then(Sha256::finish);
             let Some(digest) = digest else {
                 return Step::Abort("unreadable");
@@ -380,7 +299,13 @@ impl Engine {
             let (tid, row) = (active.tid, active.job.row);
             self.shared
                 .update(row, |row| row.state = FileState::Verifying);
-            return Step::Last(wire::encode(wire::DONE, tid, 0, &digest));
+            // Sealed: the PC holds the announced hash; the file must still be that file.
+            let is_sealed = !matches!(active.sealing, Sealing::Plain);
+            if is_sealed && digest != active.job.sha256 {
+                return Step::Abort("hash-mismatch");
+            }
+            let sent = if is_sealed { sealed::SEALED_DONE } else { digest };
+            return Step::Last(wire::encode(wire::DONE, tid, 0, &sent));
         }
         if !active
             .hasher
@@ -389,9 +314,16 @@ impl Engine {
         {
             return Step::Abort("unreadable");
         }
-        let packet = wire::encode(wire::DATA, active.tid, active.seq, &buffer[..read]);
+        let packet = match &mut active.sealing {
+            Sealing::Sealed(up) => match up.data(active.tid, active.seq, &buffer[..read]) {
+                Ok(packet) => packet,
+                Err(error) => return Step::Abort(sealed::check(error)),
+            },
+            _ => wire::encode(wire::DATA, active.tid, active.seq, &buffer[..read]),
+        };
         active.seq += 1;
-        active.sent += read as u64;
+        active.read += read as u64;
+        active.sent += (packet.len() - wire::HEADER) as u64;
         Step::Send(packet)
     }
 
