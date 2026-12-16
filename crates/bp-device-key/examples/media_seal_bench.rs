@@ -53,10 +53,14 @@ fn main() {
             let mut buf = Vec::with_capacity(bytes + 16);
             buf.extend_from_slice(&plain);
             let t = Instant::now();
-            cipher.encrypt_in_place(Nonce::from_slice(&n), &aad, &mut buf).unwrap();
+            cipher
+                .encrypt_in_place(Nonce::from_slice(&n), &aad, &mut buf)
+                .unwrap();
             let s = t.elapsed().as_secs_f64() * 1e6;
             let t = Instant::now();
-            cipher.decrypt_in_place(Nonce::from_slice(&n), &aad, &mut buf).unwrap();
+            cipher
+                .decrypt_in_place(Nonce::from_slice(&n), &aad, &mut buf)
+                .unwrap();
             let o = t.elapsed().as_secs_f64() * 1e6;
             assert_eq!(buf, plain);
             if i >= 50 {
@@ -76,7 +80,8 @@ fn main() {
         let t = Instant::now();
         let hk = Hkdf::<Sha256>::new(Some(&i.to_be_bytes()), &[9u8; 32]);
         let mut key = [0u8; 32];
-        hk.expand(b"bubbleplay-media-v1 video pc-to-viewer", &mut key).unwrap();
+        hk.expand(b"bubbleplay-media-v1 video pc-to-viewer", &mut key)
+            .unwrap();
         let c = Aes256Gcm::new(&key.into());
         std::hint::black_box(&c);
         us.push(t.elapsed().as_secs_f64() * 1e6);

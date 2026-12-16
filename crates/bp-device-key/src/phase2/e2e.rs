@@ -125,7 +125,10 @@ pub struct SessionCaps {
 impl SessionCaps {
     pub fn new<S: AsRef<str>>(local_caps: &[S]) -> Self {
         Self {
-            local: local_caps.iter().map(|item| item.as_ref().to_owned()).collect(),
+            local: local_caps
+                .iter()
+                .map(|item| item.as_ref().to_owned())
+                .collect(),
             peer: None,
         }
     }
@@ -136,7 +139,12 @@ impl SessionCaps {
         if self.peer.is_some() {
             return false;
         }
-        self.peer = Some(peer_caps.iter().map(|item| item.as_ref().to_owned()).collect());
+        self.peer = Some(
+            peer_caps
+                .iter()
+                .map(|item| item.as_ref().to_owned())
+                .collect(),
+        );
         true
     }
 
@@ -268,7 +276,11 @@ pub fn file_stream_key(
     batch_id: &str,
     index: u64,
 ) -> Result<Zeroizing<[u8; 32]>, E2eError> {
-    stream_key(root, salt, &format!("{INFO_ROOT} file-stream {batch_id} {index}"))
+    stream_key(
+        root,
+        salt,
+        &format!("{INFO_ROOT} file-stream {batch_id} {index}"),
+    )
 }
 
 fn stream_key(

@@ -32,11 +32,15 @@ fn ok<T, E: Debug>(result: Result<T, E>, what: &str) -> T {
 }
 
 fn text(value: &Value) -> &str {
-    value.as_str().unwrap_or_else(|| panic!("not a string: {value}"))
+    value
+        .as_str()
+        .unwrap_or_else(|| panic!("not a string: {value}"))
 }
 
 fn number(value: &Value) -> u64 {
-    value.as_u64().unwrap_or_else(|| panic!("not a number: {value}"))
+    value
+        .as_u64()
+        .unwrap_or_else(|| panic!("not a number: {value}"))
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -191,8 +195,13 @@ fn check_root_keys(world: &World) {
         assert_eq!(hex(key), text(&root["keyHex"]), "{}", text(&root["info"]));
     }
     let video = world.keys.root(E2eChannel::Video, E2eDirection::PcToViewer);
-    let other = world.other.root(E2eChannel::Video, E2eDirection::PcToViewer);
-    assert_eq!(hex(other), text(&world.fixture["otherSessionVideoRootKeyHex"]));
+    let other = world
+        .other
+        .root(E2eChannel::Video, E2eDirection::PcToViewer);
+    assert_eq!(
+        hex(other),
+        text(&world.fixture["otherSessionVideoRootKeyHex"])
+    );
     assert_ne!(video, other);
 }
 
@@ -211,7 +220,12 @@ fn check_media(world: &World) {
     let (mut sealer, open) = ok(MediaSealer::new(&world.keys, salt), "media sealer");
     assert_eq!(hex(&open), text(&media["openRecordHex"]));
     let (mut opener, _seen) = media_socket(&world.keys, world);
-    for (index, record) in media["records"].as_array().into_iter().flatten().enumerate() {
+    for (index, record) in media["records"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
         let kind = match text(&record["type"]) {
             "video" => MediaKind::Video,
             _ => MediaKind::Audio,
@@ -228,10 +242,18 @@ fn check_file(world: &World) {
     let file = &world.fixture["file"];
     let root = world.keys.root(E2eChannel::File, E2eDirection::ViewerToPc);
     let salt = salt_of(&file["saltHex"]);
-    let key = ok(file_stream_key(root, &salt, text(&file["batchId"]), 1), "file key");
+    let key = ok(
+        file_stream_key(root, &salt, text(&file["batchId"]), 1),
+        "file key",
+    );
     assert_eq!(hex(&key[..]), text(&file["keyHex"]));
     let payloads = file_payloads(world);
-    for (chunk, payload) in file["chunks"].as_array().into_iter().flatten().zip(&payloads) {
+    for (chunk, payload) in file["chunks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .zip(&payloads)
+    {
         assert_eq!(payload.len() as u64, number(&chunk["payloadLength"]));
         assert_eq!(sha256_hex(payload), text(&chunk["payloadSha256Hex"]));
         assert_eq!(hex(&payload[..64]), text(&chunk["payloadHeadHex"]));
@@ -242,7 +264,10 @@ fn check_file(world: &World) {
     let mut content = Vec::new();
     for (seq, payload) in payloads.iter().enumerate() {
         let header = file_header(world, seq);
-        content.extend(ok(opener.open_chunk(header, payload, &mut seen), "open chunk"));
+        content.extend(ok(
+            opener.open_chunk(header, payload, &mut seen),
+            "open chunk",
+        ));
     }
     ok(opener.finish(), "finish");
     assert_eq!(content, file_content(world));
@@ -270,13 +295,29 @@ fn media_refusals() {
     let cases: Vec<(&str, Vec<Vec<u8>>, E2eError)> = vec![
         ("tampered", vec![flipped(&r0, r0.len() - 1)], E2eError::Open),
         ("tampered-prefix", vec![flipped(&r0, 15)], E2eError::Counter),
-        ("replayed", vec![r0.clone(), r2.clone(), r0.clone()], E2eError::Counter),
+        (
+            "replayed",
+            vec![r0.clone(), r2.clone(), r0.clone()],
+            E2eError::Counter,
+        ),
         ("reordered", vec![r2.clone()], E2eError::Counter),
-        ("plain-when-agreed", vec![media_plaintext(&world, 0)], E2eError::Plain),
-        ("second-open", vec![r0.clone(), open_record(&world)], E2eError::Open),
+        (
+            "plain-when-agreed",
+            vec![media_plaintext(&world, 0)],
+            E2eError::Plain,
+        ),
+        (
+            "second-open",
+            vec![r0.clone(), open_record(&world)],
+            E2eError::Open,
+        ),
         ("wrong-channel", vec![wrong_channel], E2eError::Open),
         ("reserved-bytes", vec![flipped(&r0, 6)], E2eError::Open),
-        ("open-type-on-sealed-record", vec![flipped(&r0, 4)], E2eError::Open),
+        (
+            "open-type-on-sealed-record",
+            vec![flipped(&r0, 4)],
+            E2eError::Open,
+        ),
         ("short", vec![r0[..20].to_vec()], E2eError::Open),
     ];
     for (name, records, expected) in cases {
@@ -290,25 +331,39 @@ fn media_refusals() {
             }
         }
         // A failure ends the socket: even a valid record is refused now.
-        assert_eq!(opener.open(&r0).map(|_| ()), Err(E2eError::Closed), "{name}");
+        assert_eq!(
+            opener.open(&r0).map(|_| ()),
+            Err(E2eError::Closed),
+            "{name}"
+        );
     }
 
     // The same bytes under another session's keys do not open.
     let (mut other, _seen) = media_socket(&world.other, &world);
-    assert_eq!(other.open(&r0).map(|_| ()), Err(E2eError::Open), "cross-session");
+    assert_eq!(
+        other.open(&r0).map(|_| ()),
+        Err(E2eError::Open),
+        "cross-session"
+    );
 
     // The first record must be a well-formed open record.
     let mut seen = SeenSalts::new();
-    let mut open_with = |record: &[u8]| {
-        MediaOpener::open_socket(&world.keys, record, &mut seen).map(|_| ())
-    };
+    let mut open_with =
+        |record: &[u8]| MediaOpener::open_socket(&world.keys, record, &mut seen).map(|_| ());
     assert_eq!(open_with(&r0), Err(E2eError::Open), "sealed record first");
     assert_eq!(open_with(&media_plaintext(&world, 0)), Err(E2eError::Plain));
-    assert_eq!(open_with(&flipped(&open_record(&world), 15)), Err(E2eError::Open));
+    assert_eq!(
+        open_with(&flipped(&open_record(&world), 15)),
+        Err(E2eError::Open)
+    );
     assert_eq!(open_with(&open_record(&world)[..40]), Err(E2eError::Open));
     // A salt seen on one media socket is refused on the next, unless the first was refused.
     assert_eq!(open_with(&open_record(&world)), Ok(()));
-    assert_eq!(open_with(&open_record(&world)), Err(E2eError::Salt), "salt-reused");
+    assert_eq!(
+        open_with(&open_record(&world)),
+        Err(E2eError::Salt),
+        "salt-reused"
+    );
 }
 
 fn file_case(world: &World, name: &str) -> Result<(), E2eError> {
@@ -319,14 +374,21 @@ fn file_case(world: &World, name: &str) -> Result<(), E2eError> {
     match name {
         "file-swapped" => {
             let mut other = file_opener(world, E2eDirection::ViewerToPc, 0);
-            other.open_chunk(header(0), &payloads[0], &mut seen).map(|_| ())
+            other
+                .open_chunk(header(0), &payloads[0], &mut seen)
+                .map(|_| ())
         }
         "wrong-direction" => {
             let mut other = file_opener(world, E2eDirection::PcToViewer, 1);
-            other.open_chunk(header(0), &payloads[0], &mut seen).map(|_| ())
+            other
+                .open_chunk(header(0), &payloads[0], &mut seen)
+                .map(|_| ())
         }
         "file-truncated" => {
-            ok(opener.open_chunk(header(0), &payloads[0], &mut seen), "chunk 0");
+            ok(
+                opener.open_chunk(header(0), &payloads[0], &mut seen),
+                "chunk 0",
+            );
             opener.finish()
         }
         "extra-chunk" => {
@@ -336,31 +398,46 @@ fn file_case(world: &World, name: &str) -> Result<(), E2eError> {
             ok(opener.finish(), "finish");
             let mut third = header(1);
             third[12] = 2;
-            opener.open_chunk(third, &payloads[1], &mut seen).map(|_| ())
+            opener
+                .open_chunk(third, &payloads[1], &mut seen)
+                .map(|_| ())
         }
-        "out-of-order" => opener.open_chunk(header(1), &payloads[1], &mut seen).map(|_| ()),
+        "out-of-order" => opener
+            .open_chunk(header(1), &payloads[1], &mut seen)
+            .map(|_| ()),
         "tampered-payload" => {
             let tampered = flipped(&payloads[0], 100);
-            opener.open_chunk(header(0), &tampered, &mut seen).map(|_| ())
+            opener
+                .open_chunk(header(0), &tampered, &mut seen)
+                .map(|_| ())
         }
         "tampered-header" => {
             let mut changed = header(0);
             changed[8] ^= 1;
-            opener.open_chunk(changed, &payloads[0], &mut seen).map(|_| ())
+            opener
+                .open_chunk(changed, &payloads[0], &mut seen)
+                .map(|_| ())
         }
-        "short-chunk" => {
-            opener.open_chunk(header(0), &payloads[0][..1000], &mut seen).map(|_| ())
-        }
+        "short-chunk" => opener
+            .open_chunk(header(0), &payloads[0][..1000], &mut seen)
+            .map(|_| ()),
         "file-salt-reused" => {
-            ok(opener.open_chunk(header(0), &payloads[0], &mut seen), "chunk 0");
+            ok(
+                opener.open_chunk(header(0), &payloads[0], &mut seen),
+                "chunk 0",
+            );
             let mut second = file_opener(world, E2eDirection::ViewerToPc, 1);
-            second.open_chunk(header(0), &payloads[0], &mut seen).map(|_| ())
+            second
+                .open_chunk(header(0), &payloads[0], &mut seen)
+                .map(|_| ())
         }
         _ => {
             // salt-reused-across-channels: the salt is already taken by a media socket.
             let salt = salt_of(&world.fixture["file"]["saltHex"]);
             ok(seen.admit(&salt), "media salt");
-            opener.open_chunk(header(0), &payloads[0], &mut seen).map(|_| ())
+            opener
+                .open_chunk(header(0), &payloads[0], &mut seen)
+                .map(|_| ())
         }
     }
 }
@@ -388,18 +465,36 @@ fn file_refusals() {
     let content = file_content(&world);
     let mut sealer = file_sealer(&world);
     let first = &content[..FILE_CHUNK];
-    assert_eq!(sealer.seal_chunk(file_header(&world, 1), first), Err(E2eError::Counter));
-    assert_eq!(sealer.seal_chunk(file_header(&world, 0), &first[1..]), Err(E2eError::Invalid));
+    assert_eq!(
+        sealer.seal_chunk(file_header(&world, 1), first),
+        Err(E2eError::Counter)
+    );
+    assert_eq!(
+        sealer.seal_chunk(file_header(&world, 0), &first[1..]),
+        Err(E2eError::Invalid)
+    );
     ok(sealer.seal_chunk(file_header(&world, 0), first), "chunk 0");
-    assert_eq!(sealer.seal_chunk(file_header(&world, 0), first), Err(E2eError::Counter));
+    assert_eq!(
+        sealer.seal_chunk(file_header(&world, 0), first),
+        Err(E2eError::Counter)
+    );
 }
 
 #[test]
 fn caps_are_fixed_by_the_first_message() {
     let local = [CAP_MEDIA, CAP_FILE];
-    assert_eq!(ChannelMode::negotiate(&local, &[CAP_MEDIA], CAP_MEDIA), ChannelMode::Sealed);
-    assert_eq!(ChannelMode::negotiate(&local, &[CAP_MEDIA], CAP_FILE), ChannelMode::Plain);
-    assert_eq!(ChannelMode::negotiate(&[CAP_FILE], &local, CAP_MEDIA), ChannelMode::Plain);
+    assert_eq!(
+        ChannelMode::negotiate(&local, &[CAP_MEDIA], CAP_MEDIA),
+        ChannelMode::Sealed
+    );
+    assert_eq!(
+        ChannelMode::negotiate(&local, &[CAP_MEDIA], CAP_FILE),
+        ChannelMode::Plain
+    );
+    assert_eq!(
+        ChannelMode::negotiate(&[CAP_FILE], &local, CAP_MEDIA),
+        ChannelMode::Plain
+    );
 
     let mut caps = SessionCaps::new(&local);
     // Before the peer's caps nothing may be sent or accepted.

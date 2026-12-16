@@ -6,8 +6,8 @@ use aes_gcm::Aes256Gcm;
 use zeroize::Zeroizing;
 
 use super::{
-    aead_open, aead_seal, cipher_for, file_stream_key, E2eChannel, E2eDirection, E2eError,
-    E2eKeys, SeenSalts, SALT_LEN, TAG_LEN,
+    aead_open, aead_seal, cipher_for, file_stream_key, E2eChannel, E2eDirection, E2eError, E2eKeys,
+    SeenSalts, SALT_LEN, TAG_LEN,
 };
 
 /// The plaintext bytes of every chunk. With the 16-byte tag, and the 32-byte salt in front of
