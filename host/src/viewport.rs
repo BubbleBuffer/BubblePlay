@@ -276,64 +276,25 @@ mod tests {
             width_q16: 32_768,
             height_q16: 32_768,
         };
-        let plan = plan_viewport_request(
-            true,
-            true,
-            req(1, true),
-            0,
-            None,
-            false,
-            5,
-            1920,
-            1080,
-            true,
-        );
-        let ViewportPlan::Apply { crop, generation } = plan else {
-            panic!("v4 viewport request must be applied: {plan:?}");
+        let plan = |request, current, crop, idr, generation| {
+            plan_viewport_request(
+                true, true, request, current, crop, idr, generation, 1920, 1080, true,
+            )
+        };
+        let first = plan(req(1, true), 0, None, false, 5);
+        let ViewportPlan::Apply { crop, generation } = first else {
+            panic!("v4 viewport request must be applied: {first:?}");
         };
         assert_eq!(generation, 6);
         assert_eq!((crop.width, crop.height), (960, 540));
         // Same geometry, later revision: acknowledged without a new generation.
-        let again = plan_viewport_request(
-            true,
-            true,
-            req(2, true),
-            1,
-            Some(crop),
-            false,
-            6,
-            1920,
-            1080,
-            true,
-        );
+        let again = plan(req(2, true), 1, Some(crop), false, 6);
         assert!(matches!(again, ViewportPlan::Unchanged(c) if c.revision == 2));
         // Same geometry while its IDR is still pending: re-applied.
-        let pending = plan_viewport_request(
-            true,
-            true,
-            req(2, true),
-            1,
-            Some(crop),
-            true,
-            6,
-            1920,
-            1080,
-            true,
-        );
+        let pending = plan(req(2, true), 1, Some(crop), true, 6);
         assert!(matches!(pending, ViewportPlan::Apply { generation: 7, .. }));
         // Reset to the full desktop is a new generation too.
-        let full = plan_viewport_request(
-            true,
-            true,
-            req(3, false),
-            2,
-            Some(crop),
-            false,
-            6,
-            1920,
-            1080,
-            true,
-        );
+        let full = plan(req(3, false), 2, Some(crop), false, 6);
         match full {
             ViewportPlan::Apply { crop, generation } => {
                 assert_eq!(generation, 7);
@@ -345,32 +306,10 @@ mod tests {
             other => panic!("reset must apply: {other:?}"),
         }
         // Resetting while already full is a no-op acknowledgement.
-        let noop = plan_viewport_request(
-            true,
-            true,
-            req(1, false),
-            0,
-            None,
-            false,
-            5,
-            1920,
-            1080,
-            true,
-        );
+        let noop = plan(req(1, false), 0, None, false, 5);
         assert!(matches!(noop, ViewportPlan::Unchanged(_)));
         // The generation counter never lands on zero.
-        let wrap = plan_viewport_request(
-            true,
-            true,
-            req(1, true),
-            0,
-            None,
-            false,
-            u32::MAX,
-            1920,
-            1080,
-            true,
-        );
+        let wrap = plan(req(1, true), 0, None, false, u32::MAX);
         assert!(matches!(wrap, ViewportPlan::Apply { generation: 1, .. }));
     }
 
