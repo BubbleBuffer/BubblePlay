@@ -38,9 +38,8 @@ pub(super) fn screen_to_client(hwnd: HWND, lp: LPARAM) -> (f64, f64) {
         x: (lp.0 & 65535) as i16 as i32,
         y: ((lp.0 >> 16) & 65535) as i16 as i32,
     };
-    unsafe {
-        let _ = ScreenToClient(hwnd, &mut point);
-    }
+    // A failed conversion leaves the screen position, which maps nowhere in the window: no effect.
+    unsafe { ScreenToClient(hwnd, &mut point) }.as_bool();
     (point.x as f64, point.y as f64)
 }
 pub(crate) fn inside(rect: Rect, x: f64, y: f64) -> bool {
