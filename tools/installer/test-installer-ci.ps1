@@ -3,6 +3,7 @@
 .SYNOPSIS
     Real install, failed upgrade, upgrade, uninstall and script-install-upgrade scenarios for the one-file installer.
 .DESCRIPTION
+    Every installer run asks for Admin mode (/ADMINMODE): the per-user default is covered by test-peruser-ci.ps1.
     DISPOSABLE GITHUB-HOSTED RUNNER ONLY. It installs and uninstalls BubblePlay for real (Program Files, scheduled
     tasks, registry), so it refuses to run anywhere else. The runner account is always an elevated administrator,
     so the parent setup phase is told to accept that (BUBBLEPLAY_SETUP_CI_ELEVATED_PARENT); the elevated machine
@@ -44,7 +45,7 @@ function Invoke-Installer([string]$Path, [string[]]$Arguments, [string]$Token) {
     $log = Join-Path $logDir ("{0}-{1}.log" -f $script:scenario.Split(' ')[0], (Get-Date -Format 'HHmmss'))
     if ($Token) { $env:BUBBLEPLAY_SETUP_TOKEN = $Token }
     try {
-        $p = Start-Process -FilePath $Path -ArgumentList (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOLAUNCH', "/LOG=$log") + $Arguments) -Wait -PassThru
+        $p = Start-Process -FilePath $Path -ArgumentList (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOLAUNCH', '/ADMINMODE', "/LOG=$log") + $Arguments) -Wait -PassThru
     }
     finally { Remove-Item Env:\BUBBLEPLAY_SETUP_TOKEN -ErrorAction SilentlyContinue }
     Write-Host "installer exit code $($p.ExitCode)"

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BubblePlay Admin mode mockup</title>
+<style>
+:root{--milk:#F3EFE7;--raised:#FFFAF1;--cloth:#DCD4C8;--ink:#282A2F;--taupe:#625C55;--soft:#B8ADA1;--duvet:#2F3138;--apricot:#F0A064}
+*{box-sizing:border-box}
+body{margin:0;background:#E6E1D7;color:var(--ink);font:14px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:32px 24px 64px}
+h1{font:600 24px/1.2 "Segoe UI",sans-serif;margin:0 0 6px}
+p.lead{margin:0 0 24px;color:var(--taupe);max-width:70ch}
+.row{display:flex;flex-wrap:wrap;gap:28px}
+figure{margin:0}
+figcaption{font-size:12px;color:var(--taupe);margin:0 0 8px}
+/* Inno Setup wizard, Windows light look */
+.wiz{width:500px;background:#fff;outline:1px solid #767676;box-shadow:0 8px 24px rgba(0,0,0,.22);font:12px "Segoe UI",sans-serif;color:#000}
+.wiz .tb{height:30px;display:flex;align-items:center;padding-left:10px;background:#fff}
+.wiz .head{padding:12px 16px;border-bottom:1px solid #DFDFDF;font-weight:600;font-size:14px}
+.wiz .body{padding:22px 24px;height:170px}
+.wiz label{display:flex;gap:8px;align-items:center;font-size:13px}
+.wiz .box{width:15px;height:15px;border:1px solid #333;background:#fff}
+.wiz .foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;background:#F0F0F0;border-top:1px solid #DFDFDF}
+.wiz .b{min-width:75px;padding:4px 0;text-align:center;border:1px solid #ADADAD;background:#E1E1E1}
+.wiz .b.def{border:2px solid #0067C0}
+/* Settings */
+.set{width:500px;padding:20px 24px 24px;box-shadow:0 8px 24px rgba(0,0,0,.22)}
+.set.light{--bg:#F3EFE7;--fg:#282A2F;--mut:#625C55;--line:#DCD4C8;--on:#2F3138;--knob:#F3EFE7;--off:#B8ADA1}
+.set.dark{--bg:#1D1F23;--fg:#ECE7DE;--mut:#B3AA9E;--line:#33363C;--on:#F0A064;--knob:#1D1F23;--off:#5A5F68}
+.set{background:var(--bg);color:var(--fg)}
+.set h3{margin:18px 0 8px;font:600 13px "Segoe UI",sans-serif;color:var(--mut);text-transform:none;letter-spacing:0}
+.set h3:first-child{margin-top:0}
+.line{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
+.tg{width:40px;height:22px;border-radius:11px;background:var(--off);position:relative}
+.tg i{position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--knob)}
+.tg.on{background:var(--on)}.tg.on i{left:21px}
+</style></head><body><main>
+<h1>Admin mode, one name everywhere</h1>
+<p class="lead">The setup page shows only the label, off by default and ticked when Admin mode is already installed. Settings has the same single switch. Neither carries explanatory text.</p>
+<div class="row">
+<figure><figcaption>1. Setup page (silent: /ADMINMODE or /NOADMINMODE)</figcaption>
+<div class="wiz"><div class="tb">BubblePlay Setup</div><div class="head">Admin mode</div>
+<div class="body"><label><span class="box"></span>Admin mode</label></div>
+<div class="foot"><span class="b def">Next</span><span class="b">Cancel</span></div></div></figure>
+<figure><figcaption>2. Setup page, Admin mode already installed</figcaption>
+<div class="wiz"><div class="tb">BubblePlay Setup</div><div class="head">Admin mode</div>
+<div class="body"><label><span class="box" style="background:#0067C0;border-color:#0067C0;color:#fff;font-size:11px;line-height:13px;text-align:center">&#10003;</span>Admin mode</label></div>
+<div class="foot"><span class="b def">Next</span><span class="b">Cancel</span></div></div></figure>
+<figure><figcaption>3. App Settings, light, switch off</figcaption>
+<div class="set light"><h3>This PC</h3><div class="line"><span>Admin mode</span><span class="tg"><i></i></span></div>
+<h3>Updates</h3><div class="line"><span>Check for updates automatically</span><span class="tg on"><i></i></span></div></div></figure>
+<figure><figcaption>4. App Settings, dark, switch on</figcaption>
+<div class="set dark"><h3>This PC</h3><div class="line"><span>Admin mode</span><span class="tg on"><i></i></span></div>
+<h3>Updates</h3><div class="line"><span>Check for updates automatically</span><span class="tg on"><i></i></span></div></div></figure>
+</div></main></body></html>
