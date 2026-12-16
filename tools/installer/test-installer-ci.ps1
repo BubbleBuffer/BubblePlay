@@ -306,8 +306,8 @@ Remove-Item Env:\BUBBLEPLAY_SETUP_TOKEN
     Assert-Removed
     Done
 
-    Test-WritableTemp 'S6 another local account may change %TEMP% (inheritable Modify and delete-child): install and update still work, in both modes' '(OI)(CI)(M,DC)' $true
     Test-WritableTemp 'S6b the same with inheritable Modify only, no delete-child' '(OI)(CI)M' $false
+    Test-WritableTemp 'S6 another local account may change %TEMP% (inheritable Modify and delete-child): install and update still work, in both modes' '(OI)(CI)(M,DC)' $true
     Write-Host 'All installer scenarios passed.'
 }
 catch {

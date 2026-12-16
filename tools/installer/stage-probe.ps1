@@ -2,8 +2,9 @@
 # once the package files are there, lists every entry of every file and folder below it whose account is not in
 # $Allowed. Start the probe before the installer, collect it after: Receive-StageProbe fails on anything unexpected.
 function Start-StageProbe([string[]]$Roots, [string[]]$Allowed) {
-    Start-Job -ArgumentList (, $Roots), (, $Allowed) -ScriptBlock {
-        param($roots, $allowed)
+    $jobRoots = @($Roots); $jobAllowed = @($Allowed)
+    Start-Job -ScriptBlock {
+        $roots = @($using:jobRoots); $allowed = @($using:jobAllowed)
         $found = $null
         for ($i = 0; $i -lt 2400 -and -not $found; $i++) {
             foreach ($r in $roots) {
@@ -13,7 +14,13 @@ function Start-StageProbe([string[]]$Roots, [string[]]$Allowed) {
             if (-not $found) { Start-Sleep -Milliseconds 50 }
         }
         if (-not $found) { return [pscustomobject]@{ Found = $false } }
-        Start-Sleep -Seconds 2
+        # The unpack is finished when the number of files stops changing.
+        $last = -1
+        for ($i = 0; $i -lt 40; $i++) {
+            $count = @(Get-ChildItem -LiteralPath $found.FullName -Recurse -File -Force -ErrorAction SilentlyContinue).Count
+            if ($count -eq $last -and $count -gt 0) { break }
+            $last = $count; Start-Sleep -Milliseconds 700
+        }
         $items = @($found) + @(Get-ChildItem -LiteralPath $found.FullName -Recurse -Force -ErrorAction SilentlyContinue)
         $bad = @(); $n = 0
         foreach ($it in $items) {
