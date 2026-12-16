@@ -214,6 +214,9 @@ class Session(
     private var mediaRetryTimer: Runnable? = null
     private var hostPresent = false
     /** Refusals of sealed media sockets, across automatic reconnects; a connection the user starts resets them. */
+    /** The mode of a file transfer starting now (any thread); null before the host's caps or without a session. */
+    fun fileMode(): FileMode? = wire?.fileMode()
+
     private val e2eeRefusals = E2eeRefusals { message, fields -> BpLog.w(TAG, message, pc.id, fields) }
     /** Whether the open media socket is sealed (session thread). */
     private var mediaSealed: Boolean? = null

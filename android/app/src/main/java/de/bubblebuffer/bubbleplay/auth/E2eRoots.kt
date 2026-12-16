@@ -3,8 +3,8 @@ package de.bubblebuffer.bubbleplay.auth
 /**
  * The end-to-end root keys of one handshake (docs/architecture/relay-e2ee.md, "Keys"): one per channel and
  * direction, `HKDF-SHA256(ikm = X25519 shared secret, salt = H, info = "bubbleplay-e2e-v1 <channel> <direction>")`.
- * Only the media directions the viewer receives exist today (video and audio, pc-to-viewer); file keys join the
- * [CHANNELS] list when file sealing lands.
+ * The viewer receives video and audio (pc-to-viewer) and moves files both ways; the file roots join the
+ * same set, so one handshake yields every key.
  */
 class E2eRoots private constructor(private val roots: Map<String, ByteArray>) {
     /** A copy of the root for [channel] and [direction], or null when this handshake derived none. */
@@ -19,7 +19,8 @@ class E2eRoots private constructor(private val roots: Map<String, ByteArray>) {
 
     companion object {
         const val PC_TO_VIEWER = "pc-to-viewer"
-        private val CHANNELS = listOf("video" to PC_TO_VIEWER, "audio" to PC_TO_VIEWER)
+        const val VIEWER_TO_PC = "viewer-to-pc"
+        private val CHANNELS = listOf("video" to PC_TO_VIEWER, "audio" to PC_TO_VIEWER, "file" to PC_TO_VIEWER, "file" to VIEWER_TO_PC)
 
         private fun name(channel: String, direction: String) = "$channel $direction"
 

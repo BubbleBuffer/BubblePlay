@@ -130,6 +130,7 @@
     <string name="file_err_storage">no room in Downloads</string>
     <string name="file_err_hash">it arrived damaged and was deleted</string>
     <string name="file_err_protocol">the transfer got out of step</string>
+    <string name="file_err_e2ee">it failed its encryption checks and was dropped</string>
     <string name="file_err_refused">the PC refused it (%1$s)</string>
     <plurals name="file_too_many">
         <item quantity="one">Only the first 64 files are sent; %1$d file left out</item>

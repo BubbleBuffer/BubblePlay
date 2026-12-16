@@ -126,6 +126,12 @@ class ReceiveCheck(val size: Long, private val sealedSha256: String) {
         return null
     }
 
+    /** A sealed transfer's verdict: every chunk opened, the size matches and the bytes match the sealed hash (DONE carries no hash). */
+    fun onSealedDone(allChunksOpened: Boolean): String? {
+        if (!allChunksOpened || received != size) return ERR_SIZE
+        return if (FileWire.hex(digest.digest()) == sealedSha256) null else ERR_HASH
+    }
+
     companion object {
         const val ERR_SEQUENCE = "seq-gap"
         const val ERR_SIZE = "size-mismatch"

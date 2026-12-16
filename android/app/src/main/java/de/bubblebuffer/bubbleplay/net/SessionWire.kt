@@ -112,6 +112,8 @@ internal class SessionWire(
     private val resume: String? = null,
     /** Whether this viewer lists `media-aead-v1` in its caps. Tests turn it on here; the app uses [ANNOUNCE_MEDIA_AEAD]. */
     private val announceMediaAead: Boolean = ANNOUNCE_MEDIA_AEAD,
+    /** Whether this viewer lists `file-aead-v1` in its caps. Tests turn it on here; the app uses [ANNOUNCE_FILE_AEAD]. */
+    private val announceFileAead: Boolean = ANNOUNCE_FILE_AEAD,
 ) : AutoCloseable {
     private enum class State { NEW, CHALLENGE, ADMISSION, AUTH, READY, CLOSED }
     private var state = State.NEW
@@ -169,6 +171,10 @@ internal class SessionWire(
     @Synchronized
     fun mediaReader(): MediaReader? = e2ee?.mediaReader()
 
+    /** The mode of a file transfer starting now, fixed by the host's first caps; null before them and after the session ended. */
+    @Synchronized
+    fun fileMode(): FileMode? = e2ee?.fileMode()
+
     /** Called by the runner's 10-second auth-host timer; late timers cannot end a ready session. */
     @Synchronized
     fun authHostTimedOut(): Event = if (state == State.AUTH) fail(SessionProblem.AUTH_TIMEOUT) else Event.Ignored
@@ -209,7 +215,7 @@ internal class SessionWire(
                     when (val event = step.event) {
                         is AuthEvent.Authenticated -> {
                             channel = event.channel
-                            e2ee = E2eeSession(event.e2eRoots, announceMediaAead)
+                            e2ee = E2eeSession(event.e2eRoots, announceMediaAead, announceFileAead)
                             auth = null
                             state = State.READY
                             // The caps/name message must precede all application control and input.
@@ -267,6 +273,7 @@ internal class SessionWire(
         "caps" to buildList<String> {
             addAll(listOf(CtlChannel.CAP, CtlPassThrough.CAP, MonitorPreviews.CAP, ApprovalState.CAP))
             if (announceMediaAead) add(E2eeSession.CAP)
+            if (announceFileAead) add(E2eeSession.FILE_CAP)
         },
         "name" to cleanDeviceName(deviceName),
     ).also { if (resume != null) it["resume"] = resume }
@@ -303,6 +310,9 @@ internal class SessionWire(
          * through the `announceMediaAead` parameter of the normal code path.
          */
         const val ANNOUNCE_MEDIA_AEAD = false
+
+        /** Not announced yet: the viewer lists `file-aead-v1` only once the whole file path is released. Tests use `announceFileAead`. */
+        const val ANNOUNCE_FILE_AEAD = false
 
         fun cleanDeviceName(name: String): String = name.filterNot { Character.isISOControl(it) }.take(64)
             .let { if (it.lastOrNull()?.isHighSurrogate() == true) it.dropLast(1) else it }

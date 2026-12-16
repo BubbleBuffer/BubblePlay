@@ -224,7 +224,7 @@ class StreamActivity : Activity(), Session.Listener, SurfaceHolder.Callback, Key
         KeepAlive.owner = this
         clipboardManager.addPrimaryClipChangedListener(clipboardChanged)
         inputManager.registerInputDeviceListener(inputDeviceListener, main)
-        files = FileTransfers(this, { fileEpoch?.let { config.fileUrl(it) } }, fileListener, { viewerGrant }, { session?.sendFileControl(it) ?: false })
+        files = FileTransfers(this, { fileEpoch?.let { config.fileUrl(it) } }, fileListener, { viewerGrant }, { session?.sendFileControl(it) ?: false }, { session?.fileMode() })
         enterImmersive() // also sets up edge-to-edge and the cutout mode
         if (!immersive) exitImmersive()
         startSession()
@@ -1547,6 +1547,7 @@ class StreamActivity : Activity(), Session.Listener, SurfaceHolder.Callback, Key
         FileTransfers.ERR_SIZE_CHANGED -> getString(R.string.file_err_size_changed)
         FileTransfers.ERR_STORAGE -> getString(R.string.file_err_storage)
         ReceiveCheck.ERR_HASH, ReceiveCheck.ERR_SIZE -> getString(R.string.file_err_hash)
+        FileTransfers.ERR_E2EE -> getString(R.string.file_err_e2ee)
         FileTransfers.ERR_PROTOCOL, ReceiveCheck.ERR_SEQUENCE -> getString(R.string.file_err_protocol)
         else -> getString(R.string.file_err_refused, error)
     }
