@@ -1,6 +1,7 @@
 //! Device keys phase 2: the authenticated handshake transcript, the auth-host, auth-finish and
 //! auth-bind signatures, the X25519 + HKDF control-channel keys, the sequenced AES-256-GCM
-//! control envelope (`ctl`), the pairing code with its relay admit hash, pair key and MACs, and
+//! control envelope (`ctl`), the relay end-to-end sealing of media records and file chunks
+//! (`e2e`), the pairing code with its relay admit hash, pair key and MACs, and
 //! the six-digit comparison number (SAS).
 //!
 //! The encodings are fixed by `docs/architecture/device-keys.md` ("Encodings for implementers"
@@ -27,9 +28,11 @@ use zeroize::Zeroizing;
 use crate::{DeviceId, DeviceIdentity, DeviceKeyError};
 
 mod ctl;
+mod e2e;
 mod pairing;
 
 pub use ctl::*;
+pub use e2e::*;
 pub use pairing::*;
 
 const TRANSCRIPT_CONTEXT: &str = "bubbleplay-auth-v1";

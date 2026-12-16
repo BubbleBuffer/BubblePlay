@@ -35,6 +35,15 @@ the one-time conversion, and the phase 2 primitives. No Windows dependencies; it
   fixture by `tests/phase2_contract.rs`. Checking that a JSON ctl plaintext's `type` equals its
   kind is left to the caller (the crate has no JSON parser).
 
+- `phase2::e2e` (also feature `phase2`): relay end-to-end sealing of media and file bytes, as in
+  `docs/architecture/relay-e2ee.md`. `E2eKeys` (root keys per channel and direction), `ChannelMode`
+  and `SessionCaps` (caps `media-aead-v1` and `file-aead-v1`, fixed by the first message),
+  `SeenSalts` (the session-long salt set), `MediaSealer` and `MediaOpener` (the `BPE1` open
+  record, then sealed video and audio records with separate exact counters), `FileSealer` and
+  `FileOpener` (65,488-byte chunks, last one padded, salt in chunk 0) and `E2eError` (names the
+  failed check for the log). No RNG: the sender passes its salt. Checked against
+  `fixtures/relay-e2ee-contract.json` by `tests/phase2_e2e.rs`.
+
 Docs: `docs/architecture/device-keys.md`. Fixtures: `fixtures/shared/device-keys-contract.json`
 (vendored from the shared crate, never edited here) and `fixtures/device-keys-contract.json`
 (BubblePlay's relay label vectors, handshake and phase 2). Both are
