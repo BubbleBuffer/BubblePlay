@@ -1,6 +1,7 @@
 // The WSS media socket (/media-ws): connect with a ticket, hello-ok, heartbeat, reconnect on the
 // media backoff, and the connect timeout. It owns the socket and its timers; what arrives on it is
-// handed to the receiver through callbacks. Binary packets and host presence are not interpreted here.
+// handed to the receiver through callbacks. Host presence is not interpreted here, and binary packets
+// only go through the packet handler the receiver supplies for each socket (relay e2ee, e2ee-media.js).
 import { V4_HEARTBEAT_MS, jitteredBackoffMsV4, nextBackoffMsV4 } from "./media-v4.js";
 import { MEDIA_CONNECT_TIMEOUT_MS, mediaHeartbeatStep } from "./recovery.js";
 
@@ -11,7 +12,10 @@ const CLOSE_SILENT = 4000;
 const SOCKET_OPEN = 1;
 
 // env: active() (media runs over WSS), epoch() (truthy when a media epoch is set), ticket() (the
-// current media ticket, null unless the session is media-ready), url(), now(), onPacket(data),
+// current media ticket, null unless the session is media-ready), url(), now(),
+// packetHandler({ deliver, refuse }) (called once per socket when it is created; returns the handler
+// for that socket or null while the session has no caps, and then every binary message is dropped),
+// onPacket(data) (an accepted packet), onRefused(check) (a packet was refused and the socket closed),
 // onOpen({ reconnect }), onPeer({ present, joined }), onClosed(), log(level, event, detail),
 // trace(name, detail), makeSocket(url) and timers (optional, for tests).
 export function createWssMediaSocket(env) {
@@ -52,6 +56,22 @@ export function createWssMediaSocket(env) {
     target.binaryType = "arraybuffer";
     socket = target; socketOpen = false; hostPresent = false;
     const current = () => env.active() && socket === target && env.ticket() === ticket;
+    // The mode of this socket is fixed here, for its whole life.
+    const handler = env.packetHandler({
+      deliver: data => { if (current()) env.onPacket(data); },
+      // A refused packet closes the socket; the ordinary reconnect follows with a new salt.
+      refuse: check => {
+        if (!current()) return;
+        clearT(connectTimer); connectTimer = null;
+        detach(target);
+        socket = null; socketOpen = hostPresent = false;
+        try { target.close(CLOSE_NORMAL, "e2ee"); } catch { /* already closed */ }
+        env.trace("media-v4-close", { code: CLOSE_NORMAL, reason: "e2ee", wasClean: false });
+        env.onRefused?.(check);
+        env.onClosed();
+        scheduleReconnect("e2ee-refused");
+      },
+    });
     clearT(connectTimer);
     connectTimer = setT(() => {
       connectTimer = null;
@@ -71,7 +91,7 @@ export function createWssMediaSocket(env) {
     target.onmessage = event => {
       if (!current()) return;
       beat.lastInboundAt = env.now();
-      if (typeof event.data !== "string") { env.onPacket(event.data); return; }
+      if (typeof event.data !== "string") { handler?.receive(event.data); return; }
       let message;
       try { message = JSON.parse(event.data); } catch { return; } // not JSON: ignored like any unknown text
       if (message.type === "hello-ok") {

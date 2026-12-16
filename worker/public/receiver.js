@@ -1250,7 +1250,7 @@ function stopWssMedia() {
 const wssSocket = createWssMediaSocket({
   active: () => sessionState.usingWssMedia, epoch: () => sessionState.mediaEpoch,
   ticket: () => (sessionState.authenticatedSession?.mediaReady ? sessionState.signalingTicket : null),
-  url: mediaSocketUrl, now: () => performance.now(), onPacket: data => onWssV4Packet(data),
+  url: mediaSocketUrl, now: () => performance.now(), onPacket: data => onWssV4Packet(data), packetHandler: options => sessionState.authenticatedSession?.mediaPacketHandler(options) ?? null,
   onOpen: ({ reconnect }) => {
     // Whatever was in flight on the old socket is gone: the decoder must
     // restart from the keyframe the host sends when it sees this peer.
@@ -3775,7 +3775,7 @@ function diagnosticsReport() {
   return [
     "TRANSPORT",
     `state       ${connectionStatusDetail}`,
-    `route       ${hudState.route}`,
+    `route       ${hudState.route}`, `encryption  ${sessionState.authenticatedSession?.encryption ?? "Relay can read"}`,
     `rtt/jitter  ${hudState.rtt} / ${hudState.jit}`,
     `loss        ${hudState.loss}`,
     "",

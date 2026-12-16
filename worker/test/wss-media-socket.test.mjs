@@ -15,7 +15,7 @@ function harness(over = {}) {
   }
   const media = createWssMediaSocket({
     active: () => state.active, epoch: () => state.epoch, ticket: () => state.ticket, url: () => "wss://relay.test/media-ws",
-    now: () => nowMs, onPacket: p => events.push(["packet", p]), onOpen: o => events.push(["open", o.reconnect]),
+    now: () => nowMs, onPacket: p => events.push(["packet", p]), packetHandler: ({ deliver }) => ({ receive: deliver }), onOpen: o => events.push(["open", o.reconnect]),
     onPeer: p => events.push(["peer", p.present, p.joined]), onClosed: () => events.push(["closed"]),
     log: (level, event) => events.push(["log", event]), trace: () => {},
     makeSocket: url => new Socket(url),

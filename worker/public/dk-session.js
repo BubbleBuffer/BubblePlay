@@ -2,6 +2,7 @@
 // peer connections and presentation; this module grants access only after the wire checks.
 import { beginViewerHandshake } from "./dk-handshake.js";
 import { parseSdpFingerprint, signBind, verifyBind } from "./dk-crypto.js";
+import { MAX_E2EE_REFUSALS, MEDIA_AEAD_CAP, createMediaE2e, encryptionLabel } from "./e2ee-media.js";
 
 export const VIEWER_CAPS = Object.freeze(["control-aead-v1", "dtls-bind-v1"]);
 // Optional caps: advertised in the hello but never required of the PC.
@@ -10,6 +11,10 @@ export const PREVIEWS_CAP = "monitor-previews-v1";
 // The PC may ask its owner before admitting this browser; see docs/architecture/device-access.md.
 export const APPROVAL_CAP = "approval-v1";
 export const VIEWER_HELLO_CAPS = Object.freeze([...VIEWER_CAPS, LOGS_CAP, PREVIEWS_CAP, APPROVAL_CAP]);
+// Relay end-to-end sealing of the WSS media socket (docs/architecture/relay-e2ee.md). The browser
+// opens sealed media but does not list media-aead-v1 until the whole path is released; tests turn
+// it on with the announceMediaAead option of createViewerSession.
+export const ANNOUNCE_MEDIA_AEAD = false;
 const APPROVAL_STATES = new Set(["allowed", "waiting", "denied", "timeout"]);
 // ctl the viewer may send before the PC allowed it: leaving, and keep-alives.
 const PRE_APPROVAL_TYPES = new Set(["bye", "ping", "pong"]);
@@ -45,6 +50,7 @@ const describe = error => {
 export function sessionRefusal(reason, message = "") {
   if (reason === "pc-key-changed") return { title: "PC key changed", body: "This PC answered with a different key than the one this browser paired with. The session was closed before anything was sent. If the PC was reinstalled, remove it from the list and pair again." };
   if (reason === "auth-timeout") return { title: "PC not reachable", body: "This PC is not reachable." };
+  if (reason === "e2ee-refused") return { title: "Session ended", body: "The media from the relay failed its encryption checks, so the session was closed." };
   if (reason.startsWith("missing-cap:")) return { title: "PC needs an update", body: `This PC does not offer ${reason.slice(12)}. Update BubblePlay on the PC.` };
   if (reason === "dtls-bind-required" || reason === "cap-missing") {
     const body = reason === "dtls-bind-required"
@@ -69,11 +75,13 @@ export function createViewerSession({ identity, pcId, pinnedPublic, relayOrigin,
   transport = "webrtc", name = browserDeviceName(), send, onAuthenticated = () => {},
   resumeToken = () => null, onApproval = () => {},
   onMessage = () => {}, onLogMessage = () => {}, onPreviewMessage = () => {}, onBinary = () => {}, onMediaReady = () => {}, onFailure = () => {},
-  schedule = setTimeout, cancel = clearTimeout, helloOptions, authTimeoutMs = AUTH_TIMEOUT_MS }) {
+  schedule = setTimeout, cancel = clearTimeout, helloOptions, authTimeoutMs = AUTH_TIMEOUT_MS, announceMediaAead = ANNOUNCE_MEDIA_AEAD }) {
   let ended = false, started = false, authenticated = false, capsReceived = false;
   // approved: the PC let this viewer in (always true when the PC does not ask first).
   let approved = false, approvalOffered = false, approvalTimer = null, approvalRefused = false;
-  let handshake = null, ctl = null, H = null, pcPublic = null;
+  let handshake = null, ctl = null, H = null, pcPublic = null, e2eRoots = null;
+  // Fixed by the PC's first caps; a later caps changes nothing.
+  let mediaE2e = null;
   let timer = null, bindTimer = null, localBindSent = false, remoteBindVerified = false;
   let fingerprints = null, pendingBind = null, peerRevision = 0, bindWork = null;
   let readyNotified = false, logsNegotiated = false, previewsNegotiated = false;
@@ -86,7 +94,7 @@ export function createViewerSession({ identity, pcId, pinnedPublic, relayOrigin,
     ended = true;
     blog("warn", "session ended", { reason, cause: describe(cause) || undefined, authenticated });
     clearTimers();
-    ctl = handshake = null;
+    ctl = handshake = e2eRoots = null;
     onFailure(sessionRefusal(reason, message), reason);
   }
   function notifyReady() {
@@ -147,10 +155,10 @@ export function createViewerSession({ identity, pcId, pinnedPublic, relayOrigin,
       try {
         const result = await handshake.handleAuthHost(message);
         if (ended) return;
-        ({ H, pcPublic, ctl } = result);
+        ({ H, pcPublic, ctl, e2e: e2eRoots } = result);
         authenticated = true;
         // No endpoint traffic can precede the viewer's caps at sequence zero.
-        if (!await sendSealed({ type: "caps", caps: [...VIEWER_HELLO_CAPS], name: String(name).replace(/[\x00-\x1f\x7f]/g, "").slice(0, 64),
+        if (!await sendSealed({ type: "caps", caps: [...VIEWER_HELLO_CAPS, ...(announceMediaAead ? [MEDIA_AEAD_CAP] : [])], name: String(name).replace(/[\x00-\x1f\x7f]/g, "").slice(0, 64),
           ...(typeof resumeToken() === "string" && resumeToken() ? { resume: resumeToken() } : {}) })) return;
         timer = schedule(() => fail("missing-cap:control-aead-v1"), AUTH_TIMEOUT_MS);
       } catch (error) { fail(error?.reason === "pc-key-changed" ? error.reason : "handshake-failed", undefined, error); }
@@ -185,6 +193,11 @@ export function createViewerSession({ identity, pcId, pinnedPublic, relayOrigin,
         const required = transport === "wss" ? ["control-aead-v1"] : VIEWER_CAPS;
         const missing = required.find(cap => !inner.caps.includes(cap));
         if (missing) return fail(`missing-cap:${missing}`);
+        mediaE2e = createMediaE2e({ roots: e2eRoots, sealed: announceMediaAead && inner.caps.includes(MEDIA_AEAD_CAP),
+          onRefused: (check, count) => {
+            blog("warn", "media refused", { check });
+            if (count >= MAX_E2EE_REFUSALS) queueMicrotask(() => fail("e2ee-refused"));
+          } });
         capsReceived = true;
         logsNegotiated = inner.caps.includes(LOGS_CAP);
         previewsNegotiated = inner.caps.includes(PREVIEWS_CAP);
@@ -219,6 +232,12 @@ export function createViewerSession({ identity, pcId, pinnedPublic, relayOrigin,
     /** True once both sides advertised monitor-previews-v1. */
     get previewsNegotiated() { return previewsNegotiated && !ended; },
     get mediaReady() { return mediaReady(); },
+    /** True once the PC's first caps fixed media as sealed, false when fixed as plain, null before them. */
+    get mediaSealed() { return mediaE2e ? mediaE2e.sealed : null; },
+    /** The stats row "Encryption": "End to end" on WebRTC or with sealed media on WSS, otherwise "Relay can read". */
+    get encryption() { return encryptionLabel({ wss: transport === "wss", sealed: mediaE2e?.sealed === true }); },
+    /** The handler for one new media socket, in the mode the first caps fixed; null before them. */
+    mediaPacketHandler(options) { return mediaE2e && !ended ? mediaE2e.packetHandler(options) : null; },
     get rtcReady() { return !ended && capsReceived && localBindSent && remoteBindVerified; },
     async start() {
       if (started || ended) return;

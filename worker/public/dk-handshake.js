@@ -23,7 +23,7 @@ export async function beginViewerHandshake({ identity, pcId, pinnedPublic, relay
       const keys = await deriveCtlKeys(hello.ephemeralKeyPair.privateKey, b64u.decode(msg.ephemeral), result.H);
       const signature = await signAuthFinish(identity.privateKey, result.H, msg.signature);
       send({ type: "auth-finish", signature });
-      return { H: result.H, pcPublic: result.pcPublic, ctl: createCtlChannel({ sendKey: keys.send, recvKey: keys.recv }) };
+      return { H: result.H, pcPublic: result.pcPublic, e2e: keys.e2e, ctl: createCtlChannel({ sendKey: keys.send, recvKey: keys.recv }) };
     },
   };
 }
