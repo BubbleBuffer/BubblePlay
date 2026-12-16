@@ -4828,8 +4828,8 @@ fn run_serve(
                     if let Some(crop) = crop_to_drop(
                         viewport_crop,
                         mode_can_crop(&mode) && viewport_fallback.is_none(),
-                        capture.width(),
-                        capture.height(),
+                        frame.width(),
+                        frame.height(),
                     ) {
                         viewport_crop = None;
                         media_generation = media_generation.wrapping_add(1).max(1);
@@ -4896,7 +4896,7 @@ fn run_serve(
                                 target = mode.label,
                                 "target texture preparation failed; recovering native mode"
                             );
-                            if crop_to_drop(viewport_crop, false, capture.width(), capture.height())
+                            if crop_to_drop(viewport_crop, false, frame.width(), frame.height())
                                 .is_some()
                             {
                                 (viewport_fallback, latest_idr, next_idr) =
@@ -4949,7 +4949,7 @@ fn run_serve(
                             target = mode.label,
                             "transition reconfigure failed; recovering last working mode"
                         );
-                        if crop_to_drop(viewport_crop, false, capture.width(), capture.height())
+                        if crop_to_drop(viewport_crop, false, frame.width(), frame.height())
                             .is_some()
                         {
                             (viewport_fallback, latest_idr, next_idr) =
@@ -5734,13 +5734,8 @@ fn run_serve(
                                     target = mode.label,
                                     "transition encode failed; recovering last working mode"
                                 );
-                                if crop_to_drop(
-                                    viewport_crop,
-                                    false,
-                                    capture.width(),
-                                    capture.height(),
-                                )
-                                .is_some()
+                                if crop_to_drop(viewport_crop, false, frame.width(), frame.height())
+                                    .is_some()
                                 {
                                     (viewport_fallback, latest_idr, next_idr) =
                                         (Some(fallback_view_reason(false)), None, now);
