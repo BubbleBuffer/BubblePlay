@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bubbleplay_app/src/session/stream_channel.dart';
+import 'package:bubbleplay_app/src/session/system_keys.dart' as keys;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -132,6 +133,42 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
     expect(stream.keys.length, 2);
+  });
+
+  testWidgets('Ctrl and the wheel zoom the picture the pointer is over without the keyboard focus, the wheel alone does not',
+      (tester) async {
+    final stream = RecordingStream()..texture = 3;
+    await pumpApp(
+      tester,
+      contractState('session', (state) {
+        final session = (state['session'] as Map).cast<String, Object?>();
+        session['captured'] = false;
+        session['crop'] = null;
+      }),
+      stream: stream,
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    final before = stream.rects.last[2];
+    final saved = keys.controlDown;
+    addTearDown(() => keys.controlDown = saved);
+
+    final wheel = TestPointer(1, PointerDeviceKind.mouse);
+    await tester.sendEventToBinding(wheel.hover(const Offset(500, 360)));
+    keys.controlDown = () => false;
+    for (var i = 0; i < 10; i++) {
+      await tester.sendEventToBinding(wheel.scroll(const Offset(0, -100)));
+    }
+    await tester.pump();
+    expect(stream.rects.last[2], closeTo(before, 1), reason: 'no Ctrl, nothing zooms');
+
+    keys.controlDown = () => true;
+    for (var i = 0; i < 10; i++) {
+      await tester.sendEventToBinding(wheel.scroll(const Offset(0, -100)));
+    }
+    await tester.pump();
+    await tester.pump();
+    expect(stream.rects.last[2], closeTo(before * 2, 1), reason: 'Ctrl in the system zooms');
   });
 
   testWidgets('a crop sits in the desktop; zoomed, the pointer still maps over the whole desktop',
