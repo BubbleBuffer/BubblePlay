@@ -91,7 +91,7 @@ try {
   Log "the run started (pid $($child.Id)), limit $LimitMinutes minutes"
   $res.status = 'running'
 
-  $deadline = $started.AddMinutes($LimitMinutes)
+  $deadline = (Get-Date).AddMinutes($LimitMinutes)
   $lastSession = Get-Date
   $ended = $null
   while (-not $child.HasExited) {
