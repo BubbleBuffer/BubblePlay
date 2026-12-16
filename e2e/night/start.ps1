@@ -37,6 +37,7 @@ $Out = (Resolve-Path $Out).Path
 $runOut = Join-Path $Out 'run'
 $runBase = Join-Path $Out 'work'        # the run's working folder: deleted at the end
 $pidFile = Join-Path $Out 'pids.txt'
+$script:PidFile = $pidFile
 $abortFile = Join-Path $Out 'abort.txt'
 $logFile = Join-Path $Out 'launcher.log'
 function Log([string]$Text) { $line = "[{0:HH:mm:ss}] {1}" -f (Get-Date), $Text; Write-Host $line; Add-Content -Path $logFile -Value $line }

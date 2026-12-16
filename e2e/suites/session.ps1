@@ -26,9 +26,10 @@ function Get-ViewerPid { $script:Apps['viewer'].Pid }
 
 # The strip with Settings and Leave is hidden until the tab on the screen edge is tapped.
 function Ensure-Strip {
-  if (Test-BbId 'session-settings') { return }
+  # The strip may be on its way in or out after the mouse moved: look for a moment before the toggle flips it the wrong way.
+  for ($i = 0; $i -lt 6; $i++) { if (Test-BbId 'session-settings') { return }; Start-Sleep -Milliseconds 500 }
   Tap-Id 'ToggleStripIntent'
-  Wait-BbId 'session-settings' 10
+  try { Wait-BbId 'session-settings' 4 } catch { Tap-Id 'ToggleStripIntent'; Wait-BbId 'session-settings' 8 }
 }
 function Click-Node([string]$Ident) {
   $n = Find-BbNode -Ident $Ident | Select-Object -First 1

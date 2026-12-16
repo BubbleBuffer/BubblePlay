@@ -136,6 +136,7 @@ function Get-RemoteSessionReason([string]$Suffix = '') {
   if (-not $exists) {
     if ($Suffix) { return $null }
     $ours = @($script:Tracked | ForEach-Object { $_.Id })
+    if ($script:PidFile -and (Test-Path $script:PidFile)) { $ours += @(Get-Content $script:PidFile | ForEach-Object { $f = $_ -split ' '; if ($f.Count -ge 2) { [int]$f[1] } }) }
     $host1 = @(Get-Process -Name 'bubbleplay-host' -ErrorAction SilentlyContinue | Where-Object { $ours -notcontains $_.Id })
     if ($host1.Count) { return 'the installed host is running but its Devices pipe cannot be found, so nobody can tell whether a viewer is connected' }
     return $null
