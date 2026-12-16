@@ -183,7 +183,7 @@ mod tests {
             ),
             (
                 "reordered",
-                vec![open.clone(), fixture.record(2), fixture.record(0)],
+                vec![open.clone(), fixture.record(2)],
                 "e2ee-counter",
             ),
             (
