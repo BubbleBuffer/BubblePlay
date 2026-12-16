@@ -19,6 +19,7 @@ $here = $PSScriptRoot
 . "$here/lib/app.ps1"
 . "$here/lib/input.ps1"
 . "$here/lib/picture.ps1"
+. "$here/lib/display.ps1"
 . "$here/lib/ui.ps1"
 . "$here/lib/tests.ps1"
 

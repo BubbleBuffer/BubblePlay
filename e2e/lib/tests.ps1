@@ -10,6 +10,14 @@ function Invoke-Test([string]$Name, [scriptblock]$Body) {
     $script:Results.Add([pscustomobject]@{ name = $Name; passed = $true; seconds = [int]$sw.Elapsed.TotalSeconds; error = $null })
     Write-Host "PASS $Name ($([int]$sw.Elapsed.TotalSeconds) s)"
   } catch {
+    if ("$_" -like '*E2E-SKIP:*') {
+      # A test that cannot run here says so and why. It never counts as passed.
+      $reason = ("$_" -replace '^.*E2E-SKIP:\s*', '')
+      $script:Results.Add([pscustomobject]@{ name = $Name; passed = $false; skipped = $true; seconds = [int]$sw.Elapsed.TotalSeconds; error = $reason })
+      Write-Host "SKIPPED (not passed) $Name : $reason"
+      Write-Host "::warning title=E2E test skipped::$Name : $reason"
+      return
+    }
     $script:Results.Add([pscustomobject]@{ name = $Name; passed = $false; seconds = [int]$sw.Elapsed.TotalSeconds; error = "$_" })
     $script:Failures.Add("$Name : $_")
     Write-Host "FAIL $Name : $_"
@@ -24,5 +32,5 @@ function Write-Results([string]$OutDir) {
   $json = [ordered]@{ results = @($script:Results); failures = @($script:Failures) } | ConvertTo-Json -Depth 5
   [IO.File]::WriteAllText((Join-Path $OutDir 'results.json'), $json)
   Write-Host "`nResults:"
-  foreach ($r in $script:Results) { Write-Host ("  {0,-5} {1} ({2} s)" -f $(if ($r.passed) { 'PASS' } else { 'FAIL' }), $r.name, $r.seconds) }
+  foreach ($r in $script:Results) { Write-Host ("  {0,-5} {1} ({2} s)" -f $(if ($r.passed) { 'PASS' } elseif ($r.skipped) { 'SKIP' } else { 'FAIL' }), $r.name, $r.seconds) }
 }

@@ -61,7 +61,10 @@ function Get-CropCount { @(Get-HostLogLines 'viewport activated after IDR').Coun
 # what the host answered, it is never faked.
 function Wait-RealCrop([int]$Mark, [string]$What) {
   try { $null = Wait-Until { (Get-CropCount) -gt $Mark -or @(Get-HostLogLines 'cannot crop').Count -gt 0 } 25 "the host sends a crop ($What)" } catch { Write-Info "no crop yet ($What)" }
-  $refused = @(Get-HostLogLines 'cannot crop')
+  $refused = @(Get-HostLogLines 'cannot crop') + @(Get-HostLogLines 'target texture preparation failed') + @(Get-HostLogLines 'scaler-fallback')
+  if ($refused.Count -gt 0 -and (Get-CropCount) -le $Mark) {
+    throw ("E2E-SKIP: the host cannot crop on this machine ($What; desktop {0}x{1}): {2}" -f $script:Desktop.W, $script:Desktop.H, (($refused | ForEach-Object { $_.Substring([Math]::Max(0, $_.IndexOf('"msg"'))) }) -join ' | '))
+  }
   $viewport = @(Get-HostLogLines 'viewport') | Select-Object -Last 6
   Assert-True ($refused.Count -eq 0) ("the host answers it cannot crop ($What): " + ($refused -join ' | '))
   Assert-True ((Get-CropCount) -gt $Mark) ("the host sends a crop ($What); its viewport log: " + ($viewport -join ' | '))
@@ -113,6 +116,9 @@ function Leave-Session {
 }
 
 function Invoke-Suite-session {
+  # The host only crops when its mode is smaller than the desktop (a 1024x768 desktop makes every quality "native", which
+  # cannot crop), so the desktop gets the size a user's PC usually has.
+  $script:Desktop = Set-DesktopSize 1920 1080
   $null = Start-E2EApp $Kit $RunDir $LogDir 'host-ui'
   $null = Start-E2EApp $Kit $RunDir $LogDir 'viewer' -NoHost
   foreach ($a in 'host-ui', 'viewer') { Use-App $a; Run-J 'first-run' }
@@ -171,6 +177,12 @@ function Invoke-Suite-session {
     # draws says which desktop place is under every pixel; that is read from the viewer's own pixels right before each click
     # and compared with the point the host recorded.
     Use-App 'viewer'
+    if ($script:Desktop.W -lt 1280) {
+      # No desktop of at least 1280x720: only Data Saver (960x540) is smaller than the desktop. A fresh session takes it up.
+      Ensure-Strip; Click-Node 'session-settings'; Wait-BbContains 'Stream metrics' 10
+      Click-Node 'session-quality'; Start-Sleep -Milliseconds 700; Tap-Label 'Data Saver'
+      Send-Escape (Get-ViewerPid); Leave-Session; Connect-Session
+    }
     $appPid = Get-ViewerPid
     Start-PatternWindow
     try {

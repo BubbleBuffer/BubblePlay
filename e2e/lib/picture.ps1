@@ -1,11 +1,13 @@
 # What the viewer's picture shows at a client pixel, read from the window's own pixels (not from a model of the zoom).
-# The pattern is drawn by e2e/tools/pattern-window.ps1: 64 px cells, black lines between them, one flat colour per cell.
+# The pattern is drawn by e2e/tools/pattern-window.ps1: cells 1/16 of the desktop's width, black lines between them, one flat colour per cell.
 Add-Type -AssemblyName System.Drawing
 
 function Start-PatternWindow {
   $ready = Join-Path $RunDir 'pattern.ready'
   Remove-Item $ready -ErrorAction SilentlyContinue
-  $null = Start-Tracked 'pattern' (Get-Process -Id $PID).Path @('-NoProfile', '-File', (Join-Path $PSScriptRoot '..\tools\pattern-window.ps1'), $ready) @{} $LogDir $RunDir
+  Add-Type -AssemblyName System.Windows.Forms
+  $script:PatternCell = [int]([Windows.Forms.SystemInformation]::VirtualScreen.Width / 16)
+  $null = Start-Tracked 'pattern' (Get-Process -Id $PID).Path @('-NoProfile', '-File', (Join-Path $PSScriptRoot '..\tools\pattern-window.ps1'), $ready, "$script:PatternCell") @{} $LogDir $RunDir
   $null = Wait-Until { Test-Path $ready } 30 'the pattern window is shown'
 }
 function Stop-PatternWindow { Stop-Tracked 'pattern' }
@@ -59,8 +61,8 @@ function Read-PicturePoint($Bmp, [int]$X, [int]$Y) {
   Add-Type -AssemblyName System.Windows.Forms
   $s = [Windows.Forms.SystemInformation]::VirtualScreen
   [pscustomobject]@{
-    X = ($cx + ($X - $h.Low) / ($h.High - $h.Low)) * 64 / $s.Width
-    Y = ($cy + ($Y - $v.Low) / ($v.High - $v.Low)) * 64 / $s.Height
+    X = ($cx + ($X - $h.Low) / ($h.High - $h.Low)) * $script:PatternCell / $s.Width
+    Y = ($cy + ($Y - $v.Low) / ($v.High - $v.Low)) * $script:PatternCell / $s.Height
     Cell = "$cx,$cy"
   }
 }
