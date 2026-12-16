@@ -4,6 +4,11 @@ name: Package
 # uninstall scenarios on the disposable hosted runner. Not a release (release.yml does that).
 on:
   workflow_dispatch:
+    inputs:
+      legacy_installer_run:
+        description: 'Run id of an earlier Package run whose installer artifact is updated from in Admin mode (empty: skip)'
+        required: false
+        default: ''
   workflow_call:
   pull_request:
     paths:
@@ -275,6 +280,9 @@ jobs:
     needs: windows-package
     runs-on: windows-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -351,6 +359,24 @@ jobs:
             -InstallerV1 "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.1.exe" -InstallerV2 "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.2.exe" `
             -VersionV1 '0.1.0-ci.1' -VersionV2 '0.1.0-ci.2' `
             -InstallerElevationVariant "$PWD/installer-elevation-variant/BubblePlay-Setup-0.1.0-ci.1.exe"
+      - name: Update from a shipped installer in Admin mode (only when started by hand with legacy_installer_run)
+        if: ${{ inputs.legacy_installer_run != '' }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LEGACY_RUN: ${{ inputs.legacy_installer_run }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:LEGACY_RUN -notmatch '^\d+$') { throw 'legacy_installer_run must be a run id.' }
+          gh run download $env:LEGACY_RUN --repo $env:GITHUB_REPOSITORY --name bubbleplay-windows-installer --dir legacy-installer
+          if ($LASTEXITCODE -ne 0) { throw 'The installer artifact of that run could not be downloaded (expired?).' }
+          $old = @(Get-ChildItem legacy-installer -Filter 'BubblePlay-Setup-*.exe')
+          if ($old.Count -ne 1) { throw "Expected one installer in that artifact, found $($old.Count)." }
+          $oldVersion = $old[0].BaseName.Substring('BubblePlay-Setup-'.Length)
+          Write-Host "Old installer $($old[0].Name) SHA-256 $((Get-FileHash $old[0].FullName).Hash)"
+          ./tools/installer/test-legacy-update-ci.ps1 `
+            -InstallerOld $old[0].FullName -VersionOld $oldVersion `
+            -InstallerNew "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.2.exe" -VersionNew '0.1.0-ci.2'
       - name: Install pinned Rust toolchain
         shell: pwsh
         run: |
