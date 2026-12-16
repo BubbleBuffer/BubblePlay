@@ -22,6 +22,7 @@ public static class E2eInput {
   [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
   [StructLayout(LayoutKind.Sequential)] struct RECT { public int l, t, r, b; }
   [StructLayout(LayoutKind.Sequential)] struct POINT { public int x, y; }
   // The client area of the app's window in screen pixels: x, y, width, height.
@@ -31,12 +32,24 @@ public static class E2eInput {
     RECT r; GetClientRect(h, out r); POINT p = new POINT(); ClientToScreen(h, ref p);
     return new int[] { p.x, p.y, r.r - r.l, r.b - r.t };
   }
+  // What the app's window shows (client area only), drawn into a bitmap's device context, also while another window covers it.
+  public static bool PrintClient(uint pid, IntPtr hdc) {
+    IntPtr h = WindowOf(pid); if (h == IntPtr.Zero) return false;
+    return PrintWindow(h, hdc, 1 | 2);
+  }
   public static uint Scan(ushort vk) { return MapVirtualKey(vk, 0); }
   static void Send(INP i) { SendInput(1, new INP[] { i }, Marshal.SizeOf(typeof(INP))); }
   static void Mouse(uint flags, uint data) { INP i = new INP(); i.type = 0; i.u.mi.flags = flags; i.u.mi.data = data; Send(i); }
   public static void MoveTo(int x, int y) { SetProcessDPIAware(); SetCursorPos(x, y); }
   public static void Click(int x, int y) { MoveTo(x, y); System.Threading.Thread.Sleep(60); Mouse(2, 0); System.Threading.Thread.Sleep(40); Mouse(4, 0); }
   public static void Wheel(int notches) { Mouse(0x800, unchecked((uint)(notches * 120))); }
+  // Ctrl held and one wheel event per notch (the app zooms a tenth per event): positive notches zoom in.
+  public static void CtrlWheel(int notches, int gapMs) {
+    keybd_event(0x11, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(60);
+    int n = Math.Abs(notches); int sign = notches < 0 ? -1 : 1;
+    for (int i = 0; i < n; i++) { Mouse(0x800, unchecked((uint)(sign * 120))); System.Threading.Thread.Sleep(gapMs); }
+    System.Threading.Thread.Sleep(60); keybd_event(0x11, 0, 2, UIntPtr.Zero);
+  }
   // One key press with its scan code, as a keyboard sends it.
   public static void Key(ushort vk) {
     INP[] a = new INP[2];
@@ -94,6 +107,17 @@ function Send-ClickPx([int]$AppPid, [double]$X, [double]$Y) {
   [E2eInput]::Click([int]($c.X + $X), [int]($c.Y + $Y))
 }
 function Send-Wheel([int]$AppPid, [int]$Notches) { [E2eInput]::Wheel($Notches) }
+# Ctrl + wheel over the picture at the pointer's place: zoom in (positive) or out, one tenth per notch.
+function Send-CtrlWheel([int]$AppPid, [int]$Notches) {
+  $null = Wait-Until { [E2eInput]::Focus([uint32]$AppPid) } 15 'the app window comes to the front'
+  [E2eInput]::CtrlWheel($Notches, 40)
+}
+# Moves the real pointer to a client pixel of the app window (no click).
+function Move-PointerPx([int]$AppPid, [double]$X, [double]$Y) {
+  $null = Wait-Until { [E2eInput]::Focus([uint32]$AppPid) } 15 'the app window comes to the front'
+  $c = Get-AppClient $AppPid
+  [E2eInput]::MoveTo([int]($c.X + $X), [int]($c.Y + $Y))
+}
 function Send-Keys([int]$AppPid, [uint16[]]$Vks, [int]$GapMs = 15) {
   $null = Wait-Until { [E2eInput]::Focus([uint32]$AppPid) } 15 'the app window comes to the front'
   foreach ($vk in $Vks) { [E2eInput]::Key($vk); Start-Sleep -Milliseconds $GapMs }
