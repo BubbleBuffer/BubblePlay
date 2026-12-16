@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import '../model/view_parts.dart';
 import '../session/stream_channel.dart';
+import '../session/system_keys.dart';
 import '../session/video_zoom.dart';
 
 /// The session picture: the platform's native video as a Flutter `Texture`, centred at the
@@ -225,13 +226,15 @@ class _StreamVideoState extends State<StreamVideo> {
     });
   }
 
-  /// Ctrl and the wheel zoom, as in the web viewer; the capture hands such a turn over unread.
+  /// Ctrl and the wheel zoom, as in the web viewer, over the picture whoever has the keyboard focus
+  /// (Ctrl is asked of the system); the capture hands such a turn over unread.
   void _wheel(PointerSignalEvent event) {
     final zoom = widget.zoom;
     final area = context.size;
     if (zoom == null || area == null) return;
     if (event is PointerScrollEvent) {
-      if (!widget.captured && !HardwareKeyboard.instance.isControlPressed) return;
+      final ctrl = HardwareKeyboard.instance.isControlPressed || controlDown();
+      if (!widget.captured && !ctrl) return;
       if (event.scrollDelta.dy == 0) return;
       zoom.wheel(
         event.localPosition,
