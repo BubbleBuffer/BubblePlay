@@ -231,7 +231,7 @@ jobs:
         working-directory: host
         run: |
           $ErrorActionPreference = 'Stop'
-          cargo build --locked --release --features update-test --bin bubbleplay_tray
+          cargo build --locked --release --features update-test,admin-agent-dev --bin bubbleplay_tray
           if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
           $root = (Resolve-Path '..').Path
           foreach ($v in '0.1.0-ci.1', '0.1.0-ci.2') {
@@ -240,7 +240,9 @@ jobs:
               -QuickstartPath "$root/docs/windows-quickstart.md" -DependencyNoticesPath "$root/docs/THIRD-PARTY-NOTICES.md" `
               -OutputDir "$root/package-update-test" | Out-Null
             # The check finds the marker here, so a pass on the release ZIP above means something.
-            & "$root/tools/check-release-binaries.ps1" -ExpectMarker -Path "$root/package-update-test/BubblePlay-$v-windows-x64.zip"
+            # This build also has admin-agent-dev: the check must find that setting's name here, or its absence from the
+            # release package above proves nothing.
+            & "$root/tools/check-release-binaries.ps1" -ExpectMarker -Require BUBBLEPLAY_ADMIN_AGENT_ALLOW_DEV -Path "$root/package-update-test/BubblePlay-$v-windows-x64.zip"
           }
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:

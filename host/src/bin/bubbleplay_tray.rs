@@ -64,7 +64,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use bubbleplay_host::admin_agent::client::{probe, ProbeResult, AGENT_EXE};
 use bubbleplay_host::admin_agent::demand::{active_from_env, publish_failure_in, StartRetry};
 use bubbleplay_host::admin_agent::protocol::{
-    pipe_name, scoped_name, ENV_ALLOW_DEV_AGENT, ENV_PIPE, PROTOCOL_MAX, PROTOCOL_MIN,
+    pipe_name, scoped_name, ENV_PIPE, PROTOCOL_MAX, PROTOCOL_MIN,
 };
 use bubbleplay_host::secure_helper::client::{probe as probe_secure_helper, LinkError};
 use bubbleplay_host::secure_helper::protocol::{
@@ -191,10 +191,10 @@ fn supervisor_config(
             logs_dir(data).to_string_lossy().into_owned(),
         ),
     ];
-    if test_mode {
-        // Isolated test instance: its agent is an unelevated --dev build.
-        extra_env.push((ENV_ALLOW_DEV_AGENT.to_string(), "1".to_string()));
-    }
+    // Test builds only: the isolated test instance's agent is an unelevated --dev build.
+    extra_env.extend(bubbleplay_host::admin_agent::dev_agent::child_env(
+        test_mode,
+    ));
     Ok(SupervisorConfig {
         host_exe: host_exe_beside(&exe),
         host_config: data.join(platform::HOST_CONFIG_FILE),
@@ -707,7 +707,7 @@ impl App {
         };
         // The pipe probe can wait seconds on a stalled agent: off the UI thread; the status stays as it was meanwhile.
         let pipe = self.agent_pipe.clone();
-        let test_mode = self.test_mode;
+        let test_mode = bubbleplay_host::admin_agent::dev_agent::probe_allowed(self.test_mode);
         let tx = self.probe_tx.clone();
         let spawned = std::thread::Builder::new()
             .name("agent-probe".into())
