@@ -1,0 +1,143 @@
+package de.bubblebuffer.bubbleplay.net
+
+import de.bubblebuffer.bubbleplay.Fixtures
+import de.bubblebuffer.bubbleplay.auth.E2eRoots
+import de.bubblebuffer.bubbleplay.auth.authHostText
+import de.bubblebuffer.bubbleplay.auth.fixtureHandshake
+import de.bubblebuffer.bubbleplay.auth.hex
+import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The viewer's side of the sealed media socket, driven by `fixtures/relay-e2ee-contract.json`
+ * (docs/architecture/relay-e2ee.md). Everything goes through public entry points: a handshake
+ * derives the root keys, a session hands out a reader per media socket, and the reader answers
+ * one message at a time.
+ */
+class MediaE2eeTest {
+    private val fixture = Fixtures.json("relay-e2ee-contract.json")
+    private val inputs = fixture.getJSONObject("inputs")
+    private val media = fixture.getJSONObject("media")
+    private val records = Fixtures.objects(media.getJSONArray("records"))
+
+    private val open = Fixtures.hex(media.getString("openRecordHex"))
+    private fun record(index: Int) = Fixtures.hex(records[index].getString("recordHex"))
+    private fun plain(index: Int) = Fixtures.hex(records[index].getString("plaintextHex"))
+
+    /** The roots the viewer's real handshake (the contract's inputs) derives. */
+    private fun handshakeRoots(): E2eRoots = fixtureHandshake().onAuthHost(authHostText()).e2eRoots
+
+    /** The viewer's e2e state of one handshake; the host listed [peerCaps] in its first caps. */
+    private fun session(roots: E2eRoots = handshakeRoots(), announced: Boolean = true, peerCaps: List<String> = listOf(E2eeSession.CAP)) =
+        E2eeSession(roots, announced).also { it.onPcCaps(peerCaps) }
+
+    private fun check(read: MediaRead): E2eeCheck? = (read as? MediaRead.Refused)?.check
+
+    /** Delivers [messages] to a new socket of [session]; the last one must refuse with [expected] and every earlier one must not. */
+    private fun assertRefusedAtTheEnd(name: String, expected: E2eeCheck, messages: List<ByteArray>, session: E2eeSession = session()) {
+        val reader = session.mediaReader()!!
+        for (message in messages.dropLast(1)) assertNull("$name: setup", check(reader.read(message)))
+        assertEquals(name, expected, check(reader.read(messages.last())))
+        // The socket is closing: what still arrives must neither deliver nor count a second refusal.
+        assertEquals("$name: dead", MediaRead.Skip, reader.read(record(0)))
+    }
+
+    @Test
+    fun theMediaSocketOpensWhatTheContractSealsAndRefusesWhatItRefuses() {
+        val tampered = record(0).also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() }
+        val movedCounter = record(0).also { it[15] = 1 }
+        val wrongChannel = record(1).also { it[4] = 1 }
+        // Keys of another handshake: the open record is fine, no record opens.
+        val otherRoots = E2eRoots.derive(hex(inputs.getString("sharedSecretHex")), hex(inputs.getString("otherSessionTranscriptHashHex")))
+        assertArrayEquals(Fixtures.hex(fixture.getString("otherSessionVideoRootKeyHex")), otherRoots.root("video", E2eRoots.PC_TO_VIEWER))
+        assertRefusedAtTheEnd("tampered", E2eeCheck.OPEN, listOf(open, tampered))
+        assertRefusedAtTheEnd("tampered-prefix", E2eeCheck.COUNTER, listOf(open, movedCounter))
+        assertRefusedAtTheEnd("replayed", E2eeCheck.COUNTER, listOf(open, record(0), record(1), record(0)))
+        assertRefusedAtTheEnd("reordered", E2eeCheck.COUNTER, listOf(open, record(2)))
+        assertRefusedAtTheEnd("plain-when-agreed", E2eeCheck.PLAIN, listOf(open, plain(0)))
+        assertRefusedAtTheEnd("plain-before-open", E2eeCheck.PLAIN, listOf(plain(0)))
+        assertRefusedAtTheEnd("second-open", E2eeCheck.OPEN, listOf(open, record(0), open))
+        assertRefusedAtTheEnd("wrong-channel", E2eeCheck.OPEN, listOf(open, wrongChannel))
+        assertRefusedAtTheEnd("cross-session", E2eeCheck.OPEN, listOf(open, record(0)), session(otherRoots))
+
+        // The good path. Sealed records that arrive before this socket's open record belong to the host's previous
+        // socket: dropped without a refusal. Then every record opens, in order, to its message.
+        val session = session()
+        val reader = session.mediaReader()!!
+        assertTrue(reader.sealed)
+        assertEquals(MediaRead.Skip, reader.read(record(0)))
+        assertEquals(MediaRead.Skip, reader.read(record(1)))
+        assertEquals(MediaRead.Skip, reader.read(open))
+        for (index in records.indices) {
+            assertArrayEquals("record $index", plain(index), (reader.read(record(index)) as MediaRead.Message).bytes)
+        }
+
+        // The same salt on a second media socket of the session is refused; another handshake has its own salt set.
+        assertRefusedAtTheEnd("salt-reused", E2eeCheck.SALT, listOf(open), session)
+        assertEquals(MediaRead.Skip, session().mediaReader()!!.read(open))
+    }
+
+    @Test
+    fun theFirstCapsFixTheModeAndAnOldHostStillPlays() {
+        // No media byte is accepted before the host's caps: there is no reader.
+        val first = SessionWireTest.Script(announceMediaAead = true).apply { authenticate() }
+        assertNull(first.wire.mediaReader())
+        val announced = JSONObject(first.pcChannel.open(first.sent.last()).text()).getJSONArray("caps")
+        assertTrue((0 until announced.length()).any { announced.getString(it) == E2eeSession.CAP })
+
+        // A host that lists the cap: sealed, and a later caps without it does not lower the mode.
+        first.wire.receive(first.pcCaps(listOf("control-aead-v1", E2eeSession.CAP)))
+        first.wire.receive(first.pcCaps())
+        val sealed = first.wire.mediaReader()!!
+        assertTrue(sealed.sealed)
+        assertEquals(E2eeCheck.PLAIN, check(sealed.read(plain(0))))
+
+        // An old host: plain frames keep playing, and a later caps with the cap does not raise the mode.
+        val old = SessionWireTest.Script(announceMediaAead = true).apply { authenticate() }
+        old.wire.receive(old.pcCaps())
+        old.wire.receive(old.pcCaps(listOf("control-aead-v1", E2eeSession.CAP)))
+        val plainReader = old.wire.mediaReader()!!
+        assertFalse(plainReader.sealed)
+        assertArrayEquals(plain(0), (plainReader.read(plain(0)) as MediaRead.Message).bytes)
+
+        // The app announces nothing until the whole path is released: whatever the host lists, media stays plain.
+        assertFalse(SessionWire.ANNOUNCE_MEDIA_AEAD)
+        val today = SessionWireTest.Script().apply { authenticate() }
+        val caps = JSONObject(today.pcChannel.open(today.sent.last()).text()).getJSONArray("caps")
+        assertFalse((0 until caps.length()).any { caps.getString(it) == E2eeSession.CAP })
+        today.wire.receive(today.pcCaps(listOf("control-aead-v1", E2eeSession.CAP)))
+        assertFalse(today.wire.mediaReader()!!.sealed)
+    }
+
+    @Test
+    fun threeRefusalsAcrossAutomaticReconnectsEndTheSessionAndOnlyAUserStartedConnectResetsTheCount() {
+        val logged = mutableListOf<Pair<String, Map<String, Any?>>>()
+        val refusals = E2eeRefusals { message, fields -> logged.add(message to fields) }
+        fun refusedOnANewHandshake(): Boolean {
+            // Each automatic reconnect authenticates afresh: a new handshake and session, the same Session's count.
+            val reader = session().mediaReader()!!
+            return refusals.refused((reader.read(plain(0)) as MediaRead.Refused).check)
+        }
+        assertFalse(refusedOnANewHandshake())
+        assertFalse(refusedOnANewHandshake())
+        assertTrue("the third refusal ends the session", refusedOnANewHandshake())
+
+        refusals.userStarted()
+        assertFalse(refusedOnANewHandshake())
+        assertEquals(1, refusals.count)
+
+        // The log names the check and the running count; nothing of the message.
+        assertEquals(4, logged.size)
+        for ((index, line) in logged.withIndex()) {
+            assertEquals("media socket refused", line.first)
+            assertEquals(setOf("check", "count"), line.second.keys)
+            assertEquals(E2eeCheck.PLAIN.logName, line.second["check"])
+            assertEquals(if (index < 3) index + 1 else 1, line.second["count"])
+        }
+    }
+}

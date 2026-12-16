@@ -156,6 +156,9 @@ pub struct NetConfig {
     /// Lists `media-aead-v1` in the viewer's caps: the WSS media socket is sealed end to end
     /// when the host lists it too. Defaults to [`super::media_e2e::ANNOUNCE_MEDIA_AEAD`].
     pub media_aead: bool,
+    /// Lists `file-aead-v1`: file chunks are sealed end to end when the host lists it too.
+    /// Defaults to [`super::media_e2e::ANNOUNCE_FILE_AEAD`].
+    pub file_aead: bool,
 }
 
 impl NetConfig {
@@ -175,6 +178,7 @@ impl NetConfig {
             ice_checking_timeout: AUTO_ICE_CHECKING_TIMEOUT,
             headless_decoded_ready: false,
             media_aead: super::media_e2e::ANNOUNCE_MEDIA_AEAD,
+            file_aead: super::media_e2e::ANNOUNCE_FILE_AEAD,
         }
     }
 }

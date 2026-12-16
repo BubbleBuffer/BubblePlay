@@ -10,6 +10,7 @@ use crate::model::files::{FileDirection, FilePurpose, FileState};
 use super::dest::Dest;
 use super::engine::Engine;
 use super::hash::Sha256;
+use super::sealed::{self, Sealing};
 use super::upload::{ActiveUp, UpJob};
 use super::{wire, Seed};
 
@@ -41,7 +42,14 @@ impl Engine {
         };
         self.shared
             .update(job.row, |row| row.state = FileState::Connecting);
-        let offer = wire::encode_json(wire::OFFER, tid, &meta.to_json());
+        // Sealed: the OFFER carries placeholders; the PC has the real values from `file-batch`.
+        let seal = self.seal.as_ref();
+        let sealing = Sealing::start(seal, &job.batch, job.index as u64, job.size);
+        let offered = match sealing {
+            Sealing::Plain => meta,
+            _ => sealed::placeholder(&meta),
+        };
+        let offer = wire::encode_json(wire::OFFER, tid, &offered.to_json());
         let active = ActiveUp {
             job,
             tid,
@@ -51,9 +59,11 @@ impl Engine {
             done_at: None,
             file: None,
             seq: 0,
+            read: 0,
             sent: 0,
             acked: 0,
             hasher: Some(hasher),
+            sealing,
         };
         (active, offer)
     }

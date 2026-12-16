@@ -198,6 +198,9 @@
     <string name="settings_diag_fps">Frames/s</string>
     <string name="settings_diag_bitrate">Bitrate</string>
     <string name="settings_diag_rtt">Relay round trip</string>
+    <string name="settings_diag_encryption">Encryption</string>
+    <string name="settings_diag_encryption_e2e">End to end</string>
+    <string name="settings_diag_encryption_relay">Relay can read</string>
     <string name="settings_diag_none">—</string>
     <string name="settings_copy_report">Copy report</string>
     <string name="settings_report_label">BubblePlay report</string>

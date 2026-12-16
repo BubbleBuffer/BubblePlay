@@ -1401,6 +1401,11 @@ impl Signaling {
         self.device_protocol.media_wire()
     }
 
+    /// The same for file transfers.
+    pub fn file_wire(&self) -> crate::dk_host::MediaWire {
+        self.device_protocol.file_wire()
+    }
+
     /// Why the device protocol last parked the viewer, for the host's park log.
     pub fn park_cause(&self) -> &'static str {
         self.device_protocol.park_cause()
@@ -4311,32 +4316,9 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn monitor_list_carries_follow_as_in_the_fixture() {
-        let fixture = follow_fixture();
-        let text = fixture["signaling"]["monitorList"]["text"]
-            .as_str()
-            .unwrap();
-        let parsed: SignalMsg = serde_json::from_str(text).unwrap();
-        let SignalMsg::MonitorList { monitors, follow } = parsed else {
-            panic!("not a monitor-list");
-        };
-        assert_eq!(follow, Some(true));
-        let message = SignalMsg::MonitorList {
-            monitors: monitors.clone(),
-            follow: Some(true),
-        };
-        assert_eq!(serde_json::to_string(&message).unwrap(), text);
-        // Without the capability the list is serialized as before.
-        let legacy = serde_json::to_value(SignalMsg::MonitorList {
-            monitors,
-            follow: None,
-        })
-        .unwrap();
-        assert!(!legacy.as_object().unwrap().contains_key("follow"));
-    }
-
     mod more_tests;
+
+    mod more_tests2;
 }
 
 #[cfg(test)]

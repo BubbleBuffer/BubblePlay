@@ -35,6 +35,7 @@ use tungstenite::{Message, WebSocket};
 
 mod offers;
 mod requests;
+mod sealed;
 mod upload_batch;
 
 use crate::file_auth::Authorizations;
@@ -215,6 +216,8 @@ struct Shared {
     own_clipboard_seq: Option<u32>,
     stats: FileStats,
     connected: bool,
+    /// How transfers go over the socket for the current viewer.
+    wire: sealed::Wire,
 }
 
 pub struct FileService {
@@ -241,6 +244,7 @@ impl FileService {
             own_clipboard_seq: None,
             stats: FileStats::default(),
             connected: false,
+            wire: sealed::Wire::NotReady,
         }));
         let stop = Arc::new(AtomicBool::new(false));
         let mut threads = Vec::new();
@@ -283,6 +287,12 @@ impl FileService {
         for request in stale {
             request.reject("viewer-changed");
         }
+    }
+
+    /// How file transfers go for the current viewer: plain, sealed end to end, or not yet known.
+    /// Each transfer takes its mode from this when it starts.
+    pub fn set_wire(&self, wire: crate::dk_host::MediaWire) {
+        self.lock().wire.follow(wire);
     }
 
     /// File bytes per second allowed now (0 = no cap).
@@ -610,6 +620,8 @@ struct Receiving {
     started: Instant,
     /// The SHA-256 the viewer announced for this file; the bytes must match it.
     announced: [u8; ft::SHA256_BYTES],
+    /// Present when this upload is sealed end to end.
+    open: Option<sealed::Open>,
 }
 
 /// Saved files of the batch being uploaded, placed on the clipboard together.
@@ -638,6 +650,10 @@ struct Sending {
     window: SendWindow,
     hasher: Option<Sha256>,
     seq: u32,
+    /// File bytes sent so far (the window counts wire bytes, which sealing makes more).
+    read: u64,
+    /// Present when this download is sealed end to end.
+    seal: Option<sealed::Seal>,
     last_progress: Instant,
     started: Instant,
 }
@@ -655,6 +671,8 @@ struct Session {
     clock: Instant,
     send_wait_until: Option<Instant>,
     drop_upload: Option<DropUpload>,
+    /// The keys of the OFFER being handled, when it is sealed.
+    offer_seal: Option<sealed::FileKeys>,
     set_files: fn(&[PathBuf]) -> Result<u32>,
 }
 
@@ -667,6 +685,8 @@ struct DropUpload {
     receiving: HashMap<u32, Receiving>,
     batch: Option<DropBatch>,
     started: Instant,
+    /// The drop's keys when it is sealed end to end.
+    seal: Option<sealed::FileKeys>,
 }
 
 impl Session {
@@ -683,6 +703,7 @@ impl Session {
             clock: Instant::now(),
             send_wait_until: None,
             drop_upload: None,
+            offer_seal: None,
             set_files: crate::clipboard::set_files,
         }
     }
@@ -810,8 +831,8 @@ impl Session {
         };
         let id = packet.transfer_id;
         match packet.body {
-            Body::Offer(meta) => self.on_offer(ws, id, meta, shared),
-            Body::Data(data) => self.on_data(ws, id, packet.seq, data, shared),
+            Body::Offer(meta) => self.on_offer_packet(ws, id, meta, shared),
+            Body::Data(_) => self.on_data_packet(ws, id, packet.seq, bytes, shared),
             Body::Done(hash) => self.on_done(ws, id, &hash, shared),
             Body::Cancel(CancelPayload { reason }) => {
                 if self.drop_upload.as_ref().is_some_and(|d| {
@@ -900,6 +921,74 @@ impl Session {
 
     // --- uploads (client -> host) -----------------------------------------
 
+    /// An OFFER on the file socket: in a sealed session its real values are the announced ones.
+    fn on_offer_packet(
+        &mut self,
+        ws: &mut Socket,
+        id: u32,
+        meta: OfferMeta,
+        shared: &Mutex<Shared>,
+    ) -> Result<()> {
+        let (meta, seal) = match sealed::resolve_offer(shared, id, meta) {
+            Ok(resolved) => resolved,
+            Err(reason) => return refuse_offer(ws, id, reason),
+        };
+        self.offer_seal = seal;
+        let handled = self.on_offer(ws, id, meta, shared);
+        self.offer_seal = None;
+        handled
+    }
+
+    /// A DATA packet of an upload: opened first when its transfer is sealed.
+    fn on_data_packet(
+        &mut self,
+        ws: &mut Socket,
+        id: u32,
+        seq: u32,
+        packet: &[u8],
+        shared: &Mutex<Shared>,
+    ) -> Result<()> {
+        match self.unseal(id, packet) {
+            Ok(None) => self.on_data(ws, id, seq, &packet[ft::HEADER_BYTES..], shared),
+            Ok(Some(plain)) => self.on_data(ws, id, seq, &plain, shared),
+            Err(check) => self.refuse_data(ws, id, check, shared),
+        }
+    }
+
+    /// The file bytes of a sealed upload's DATA packet; `None` for a plain transfer.
+    fn unseal(&mut self, id: u32, packet: &[u8]) -> Result<Option<Vec<u8>>, &'static str> {
+        let receiving = match self
+            .drop_upload
+            .as_mut()
+            .and_then(|d| d.receiving.get_mut(&id))
+        {
+            Some(receiving) => Some(receiving),
+            None => self
+                .receiving
+                .as_mut()
+                .filter(|r| r.state.transfer_id == id),
+        };
+        let Some(open) = receiving.and_then(|r| r.open.as_mut()) else {
+            return Ok(None);
+        };
+        open.chunk(id, packet).map(Some)
+    }
+
+    /// A sealed chunk that did not hold: the transfer ends with the name of the check.
+    fn refuse_data(
+        &mut self,
+        ws: &mut Socket,
+        id: u32,
+        check: &'static str,
+        shared: &Mutex<Shared>,
+    ) -> Result<()> {
+        if self.drop_upload.is_some() {
+            return self.cancel_drop(ws, check, shared);
+        }
+        self.fail_upload(Some(ws), id, check, shared);
+        Ok(())
+    }
+
     fn on_drop_offer(
         &mut self,
         ws: &mut Socket,
@@ -931,6 +1020,7 @@ impl Session {
                 receiving: HashMap::new(),
                 batch: None,
                 started: Instant::now(),
+                seal: self.offer_seal.clone(),
             });
         }
         let drop = self.drop_upload.as_mut().unwrap();
@@ -938,6 +1028,7 @@ impl Session {
             || drop.point != point
             || drop.offers.len() != meta.batch_count as usize
             || drop.batch.is_some()
+            || drop.seal.is_some() != self.offer_seal.is_some()
             || drop.offers[meta.batch_index as usize].is_some()
             || drop.offers.iter().flatten().any(|(prior, _)| *prior == id)
         {
@@ -981,6 +1072,8 @@ impl Session {
                         hasher: Some(Sha256::new()?),
                         started: Instant::now(),
                         announced: drop.hashes[index],
+                        open: sealed::open_for(drop.seal.as_ref(), meta)
+                            .map_err(|code| anyhow::anyhow!(code))?,
                     })
                 })();
                 match prepare {
@@ -1029,6 +1122,9 @@ impl Session {
         if let Err(error) = receiving.state.on_data(seq, data.len()) {
             return self.cancel_drop(ws, error.code(), shared);
         }
+        if let Some(open) = receiving.open.as_ref() {
+            receiving.state.add_wire(open.overhead());
+        }
         receiving.hasher.as_mut().unwrap().update(data);
         if let Err(error) = receiving.file.as_mut().unwrap().write_all(data) {
             warn!(%error, "native drop cache write failed");
@@ -1068,13 +1164,9 @@ impl Session {
             return self.cancel_drop(ws, "write-failed", shared);
         }
         std::mem::drop(file);
-        let verdict = if *expected != receiving.announced {
-            Err(TransferError::HashMismatch)
-        } else {
-            receiving.state.on_done(expected, &actual)
-        };
-        if let Err(error) = verdict {
-            return self.cancel_drop(ws, error.code(), shared);
+        let verdict = sealed::verdict(&receiving, id, expected, &actual);
+        if let Err(code) = verdict {
+            return self.cancel_drop(ws, code, shared);
         }
         drop.batch
             .as_ref()
@@ -1180,6 +1272,10 @@ impl Session {
             Ok(state) => state,
             Err(error) => return send_cancel(ws, id, error.code()),
         };
+        let open = match sealed::open_for(self.offer_seal.as_ref(), &meta) {
+            Ok(open) => open,
+            Err(code) => return send_cancel(ws, id, code),
+        };
         let announced = match lock(shared).auth.begin_file(&meta, Instant::now()) {
             Ok(hash) => hash,
             Err(reason) => return refuse_offer(ws, id, reason),
@@ -1214,6 +1310,7 @@ impl Session {
             hasher: Some(Sha256::new()?),
             started: Instant::now(),
             announced,
+            open,
         });
         send(
             ws,
@@ -1250,6 +1347,9 @@ impl Session {
         if let Err(error) = receiving.state.on_data(seq, data.len()) {
             self.fail_upload(Some(ws), id, error.code(), shared);
             return Ok(());
+        }
+        if let Some(open) = receiving.open.as_ref() {
+            receiving.state.add_wire(open.overhead());
         }
         receiving
             .hasher
@@ -1295,18 +1395,14 @@ impl Session {
             .sync_all()
             .is_ok();
         // The sender's DONE hash and the bytes received must both be what the viewer announced.
-        let verdict = if *expected != receiving.announced {
-            Err(TransferError::HashMismatch)
-        } else {
-            receiving.state.on_done(expected, &actual)
-        };
+        let verdict = sealed::verdict(&receiving, id, expected, &actual);
         lock(shared).auth.end_file(
             &receiving.meta.batch_id,
             receiving.meta.batch_index as usize,
             Instant::now(),
         );
         let result = match (verdict, flushed) {
-            (Err(error), _) => Err(error.code()),
+            (Err(code), _) => Err(code),
             (Ok(()), false) => Err("write-failed"),
             (Ok(()), true) => {
                 finalize_upload(&self.config.downloads_dir, &receiving).map_err(|error| {
@@ -1429,6 +1525,13 @@ impl Session {
                 send_cancel(ws, id, "size-mismatch")?;
                 continue;
             }
+            let seal = match sealed::start_download(shared, &request.offer_id, &item) {
+                Ok(seal) => seal,
+                Err(code) => {
+                    send_cancel(ws, id, code)?;
+                    continue;
+                }
+            };
             // Name, size, type and time are the ones sealed in the offer.
             let meta = OfferMeta {
                 name: item.name.clone(),
@@ -1452,7 +1555,10 @@ impl Session {
                 Packet {
                     transfer_id: id,
                     seq: 0,
-                    body: Body::Offer(meta.clone()),
+                    body: Body::Offer(match seal {
+                        Some(_) => sealed::placeholder(&meta),
+                        None => meta.clone(),
+                    }),
                 },
             )?;
             self.sending = Some(Sending {
@@ -1464,6 +1570,8 @@ impl Session {
                 window: SendWindow::default(),
                 hasher: Some(Sha256::new()?),
                 seq: 0,
+                read: 0,
+                seal,
                 last_progress: Instant::now(),
                 started: Instant::now(),
             });
@@ -1488,7 +1596,7 @@ impl Session {
             }
             return Ok(false);
         }
-        if sending.window.sent() < sending.size
+        if sending.read < sending.size
             && sending.window.sent() > sending.window.acked()
             && sending.last_progress.elapsed() >= ACK_STALL_LIMIT
         {
@@ -1511,9 +1619,14 @@ impl Session {
                 return Ok(sent_any);
             }
             let sending = self.sending.as_mut().expect("checked above");
-            let remaining = sending.size - sending.window.sent();
-            if remaining == 0 {
+            let remaining = sending.size - sending.read;
+            let finished = sending
+                .seal
+                .as_ref()
+                .map_or(remaining == 0, |seal| seal.complete(sending.seq));
+            if finished {
                 let hash = sending.hasher.take().expect("hasher until done").finish();
+                let hash = sealed::done_for(sending.seal.as_ref(), hash);
                 let id = sending.transfer_id;
                 sending.phase = SendPhase::AwaitResult;
                 sending.last_progress = Instant::now();
@@ -1527,8 +1640,8 @@ impl Session {
                 )?;
                 return Ok(true);
             }
-            let len = remaining.min(ft::MAX_DATA_BYTES as u64) as usize;
-            if !sending.window.can_send(len) {
+            let (len, wire_len) = sealed::lens(sending.seal.as_ref(), sending.seq, remaining);
+            if !sending.window.can_send(wire_len) {
                 break;
             }
             // Never let the socket buffer grow past one window either.
@@ -1568,14 +1681,27 @@ impl Session {
                 .expect("hasher until done")
                 .update(&chunk[..len]);
             let (id, seq) = (sending.transfer_id, sending.seq);
+            let sealed_chunk = match sending
+                .seal
+                .as_mut()
+                .map(|s| s.chunk(id, seq, &chunk[..len]))
+            {
+                Some(Err(check)) => {
+                    self.cancel_download(ws, check, shared)?;
+                    return Ok(sent_any);
+                }
+                Some(Ok(payload)) => Some(payload),
+                None => None,
+            };
             sending.seq = sending.seq.wrapping_add(1);
-            sending.window.on_sent(len);
+            sending.read += len as u64;
+            sending.window.on_sent(wire_len);
             write(
                 ws,
                 Packet {
                     transfer_id: id,
                     seq,
-                    body: Body::Data(&chunk[..len]),
+                    body: Body::Data(sealed_chunk.as_deref().unwrap_or(&chunk[..len])),
                 },
             )?;
             lock(shared).stats.bytes_out += len as u64;
@@ -1790,6 +1916,7 @@ mod tests {
     mod auth;
     mod batches;
     mod native;
+    mod sealed_files;
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -1873,6 +2000,7 @@ mod tests {
             hasher: Some(Sha256::new().unwrap()),
             started: Instant::now(),
             announced: [0; 32],
+            open: None,
         }
     }
 
@@ -1922,6 +2050,7 @@ mod tests {
             own_clipboard_seq: None,
             stats: FileStats::default(),
             connected: true,
+            wire: sealed::Wire::Plain,
         });
         (session, ws, client, shared, dir)
     }
@@ -1953,155 +2082,7 @@ mod tests {
             }
         }
     }
-    #[test]
-    fn partial_and_final_files_carry_the_mark_of_the_web() {
-        let dir = scratch("motw");
-        let mut upload = receiving(&dir, "report.pdf", 5);
-        upload.file.as_mut().unwrap().write_all(b"hello").unwrap();
-        drop(upload.file.take());
-        let motw = fs::read(format!("{}:Zone.Identifier", upload.partial.display())).unwrap();
-        assert_eq!(motw, MOTW);
-        let target = finalize_upload(&dir, &upload).unwrap();
-        assert_eq!(target, dir.join("report.pdf"));
-        assert_eq!(fs::read(&target).unwrap(), b"hello");
-        let motw = fs::read_to_string(format!("{}:Zone.Identifier", target.display())).unwrap();
-        assert!(motw.contains("ZoneId=3"), "{motw}");
-        assert!(!upload.partial.exists());
-        // A second upload of the same name gets " (1)".
-        let mut again = receiving(&dir, "report.pdf", 1);
-        again.file.as_mut().unwrap().write_all(b"x").unwrap();
-        drop(again.file.take());
-        assert_eq!(
-            finalize_upload(&dir, &again).unwrap(),
-            dir.join("report (1).pdf")
-        );
-        // Unsafe names never escape the directory.
-        let mut evil = receiving(&dir, "..\\..\\evil.exe", 1);
-        drop(evil.file.take());
-        assert_eq!(finalize_upload(&dir, &evil).unwrap(), dir.join("evil.exe"));
-        let _ = fs::remove_dir_all(&dir);
-    }
+    mod uploads_and_spool;
 
-    #[test]
-    fn failed_or_cancelled_uploads_leave_no_partial_file() {
-        let dir = scratch("partial");
-        let shared = Mutex::new(Shared {
-            epoch: None,
-            generation: 0,
-            rate_cap_bps: 0,
-            offer: None,
-            auth: Authorizations::default(),
-            outbox: FileOutbox::default(),
-            own_clipboard_seq: None,
-            stats: FileStats::default(),
-            connected: false,
-        });
-        let config = FileServiceConfig {
-            downloads_dir: dir.clone(),
-            sendto_dir: None,
-            clipboard: false,
-        };
-        let bound = Bound {
-            epoch: "e".into(),
-            generation: 0,
-        };
-        // Cancel mid-file.
-        let mut session = Session::new(config.clone(), bound);
-        session.receiving = Some(receiving(&dir, "a.bin", 10));
-        let partial = session.receiving.as_ref().unwrap().partial.clone();
-        assert!(partial.exists());
-        session.fail_upload(None, 7, "cancelled", &shared);
-        assert!(!partial.exists());
-        // Socket drop.
-        session.receiving = Some(receiving(&dir, "b.bin", 10));
-        let partial = session.receiving.as_ref().unwrap().partial.clone();
-        session.abort_all("socket-closed");
-        assert!(!partial.exists());
-        assert_eq!(lock(&shared).stats.uploads_failed, 1);
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn spool_requests_become_file_offers_and_replace_each_other() {
-        let dir = scratch("spool");
-        let files = scratch("spool-files");
-        let a = files.join("a.txt");
-        let b = files.join("b.bin");
-        fs::write(&a, b"aaa").unwrap();
-        fs::write(&b, b"bb").unwrap();
-        let sub = files.join("folder");
-        fs::create_dir_all(&sub).unwrap();
-        let shared = Mutex::new(Shared {
-            epoch: Some("e".into()),
-            generation: 1,
-            rate_cap_bps: 0,
-            offer: None,
-            auth: Authorizations::default(),
-            outbox: FileOutbox::default(),
-            own_clipboard_seq: None,
-            stats: FileStats::default(),
-            connected: false,
-        });
-        write_spool_request(&dir, &[a.clone(), sub.clone(), b.clone()]).unwrap();
-        poll_spool(&shared, &dir);
-        assert_eq!(
-            fs::read_dir(&dir).unwrap().count(),
-            0,
-            "spool files are consumed"
-        );
-        let first: serde_json::Value =
-            serde_json::from_str(&lock(&shared).outbox.signals[0]).unwrap();
-        assert_eq!(first["source"], "sendto");
-        let first_id = first["offerId"].as_str().unwrap().to_owned();
-        assert!(valid_id128(&first_id));
-        assert_eq!(
-            first["items"].as_array().unwrap().len(),
-            2,
-            "folders are skipped"
-        );
-        assert_eq!(first["items"][0]["name"], "a.txt");
-        assert_eq!(first["items"][0]["size"], 3);
-        // The sealed offer carries the hash, type and time the viewer verifies a download against.
-        assert_eq!(
-            first["items"][0]["sha256"],
-            "9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0"
-        );
-        assert_eq!(first["items"][0]["mime"], "text/plain");
-        assert!(first["items"][0]["mtimeMs"].as_u64().unwrap() > 0);
-        // A new request replaces the offer; an empty one withdraws it.
-        write_spool_request(&dir, std::slice::from_ref(&b)).unwrap();
-        poll_spool(&shared, &dir);
-        publish_offer(&shared, "clipboard", Vec::new());
-        let state = lock(&shared);
-        let messages: Vec<serde_json::Value> = state
-            .outbox
-            .signals
-            .iter()
-            .map(|text| serde_json::from_str(text).unwrap())
-            .collect();
-        assert_eq!(messages.len(), 3);
-        let second_id = messages[1]["offerId"].as_str().unwrap();
-        assert!(valid_id128(second_id));
-        assert_ne!(second_id, first_id, "every offer gets a fresh random id");
-        assert_eq!(messages[1]["items"].as_array().unwrap().len(), 1);
-        assert_eq!(messages[2]["items"].as_array().unwrap().len(), 0);
-        assert!(state.offer.is_none());
-        drop(state);
-        // Stale requests are dropped without an offer.
-        fs::write(
-            dir.join("1-1.json"),
-            serde_json::to_vec(&SpoolRequest {
-                protocol: 1,
-                created_ms: 1,
-                paths: vec![a.clone()],
-            })
-            .unwrap(),
-        )
-        .unwrap();
-        poll_spool(&shared, &dir);
-        assert_eq!(lock(&shared).outbox.signals.len(), 3);
-        let _ = fs::remove_dir_all(&dir);
-        let _ = fs::remove_dir_all(&files);
-    }
+    mod spool;
 }
