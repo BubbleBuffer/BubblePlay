@@ -42,6 +42,16 @@ The Devices window lists an **Ask first** check box in every device row. It show
 
 On Allow the host mints a random 128-bit resume token and binds it, in memory only, to the device ID and public key. It travels only inside the encrypted ctl channel. The viewer keeps it for its automatic reconnects of the same session and sends it in the first `caps`. The host accepts it while the session is live and for 60 seconds after it dropped, then forgets it. Each accepted resume rotates the token. A `bye` (the viewer leaving on purpose), a revoke, a Deny or no answer, any change of the device's access setting, a host restart or a different device ends the token. A new connection from the user (no token) asks again.
 
+### When the PC's own relay connection drops
+
+A relay restart or any other cut of the PC's connection to the relay makes the host open a new protocol state for the next connection. The resume token and the cool-down are handed over to it (in memory only, kept in the channel pair that the host and the Devices window share), so the approval survives under the same limits:
+
+- The 60 seconds count from the first cut. A reconnect does not restart the clock, and repeated cuts do not extend it.
+- The token is still bound to the device ID and public key, and the device must still be paired and set to ask when the new connection opens. Everything above that ends the token still ends it, including a revoke or a setting change that arrives while the relay is away (the command waits for the new connection and is applied before any viewer message).
+- An unanswered request does not survive: its popup closes with the connection and the device is asked again.
+- The cool-down survives, so a cut of the relay cannot make the popup appear again and again.
+- The relay learns nothing new and has no say: the token travels only inside the encrypted ctl channel and the host checks it against its own state.
+
 ## Windows viewer
 
 `client-win` lists `approval-v1` in its first ctl `caps` (not in `auth-hello`) and keeps the token in memory (`net/approval.rs`, `net/session/approval.rs`). After the PC's caps it waits for `approval` before the offer, media start, input or anything else leaves: `waiting` stretches the wait to the PC's seconds plus a 10 s grace, so no connect timer fails first. `denied` and `timeout` end the session at once without a reconnect, and the app shows them as `Flow::Approval` with `Outcome::Denied` or `Outcome::TimedOut` (panel "Not allowed" / "No answer", each with Try again). While the PC waits the app shows `Outcome::Waiting` with Cancel; Cancel and any other user stop send `bye`. The app state shape is unchanged.

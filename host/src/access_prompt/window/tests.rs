@@ -23,9 +23,12 @@ fn ended(id: &str) -> DevicesEvent {
     DevicesEvent::AccessEnded { id: id.into() }
 }
 
-fn open_ui(dark: Option<bool>) -> (Ui, Receiver<DevicesCommand>) {
+/// The windows keep a pointer to the `Ui`, so it lives on the heap: moving it out of this
+/// function would leave them with a stale address and the message pump (`settle`) would read
+/// whatever the stack holds there.
+fn open_ui(dark: Option<bool>) -> (Box<Ui>, Receiver<DevicesCommand>) {
     let (commands, received) = channel();
-    let ui = Ui::new(Arc::new(Shared::new(commands)));
+    let ui = Box::new(Ui::new(Arc::new(Shared::new(commands))));
     ui.offscreen.set(true);
     ui.force_dark.set(dark);
     // SAFETY: the windows are created and destroyed on this thread.
