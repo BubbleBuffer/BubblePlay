@@ -626,7 +626,7 @@ impl Session {
             )
             .await?;
         self.config.controls.epoch_registered(&wire);
-        self.stats.media_sealed.store(e2e.sealed(), Relaxed);
+        self.stats.set_sealed(e2e.sealed(), e2e.file_seal().is_some());
         self.stats.log_info(format!(
             "media {} for this session",
             if e2e.sealed() { "sealed end to end" } else { "not sealed" }
