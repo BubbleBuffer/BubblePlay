@@ -359,6 +359,356 @@ jobs:
             -InstallerV1 "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.1.exe" -InstallerV2 "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.2.exe" `
             -VersionV1 '0.1.0-ci.1' -VersionV2 '0.1.0-ci.2' `
             -InstallerElevationVariant "$PWD/installer-elevation-variant/BubblePlay-Setup-0.1.0-ci.1.exe"
+      - name: Update from an earlier release's installer in Admin mode (only when started by hand with legacy_installer_run)
+        # The shipped installer itself refuses to run on a hosted runner (the account is always elevated, and setup only
+        # runs elevated as its own machine child), so the old side is that release's own sources and installer script,
+        # taken from that run's CI package (the same code with the CI hooks and a ci version) and built with its own
+        # tools/build-installer.ps1. The new side is this run's CI installer.
+        if: ${{ inputs.legacy_installer_run != '' }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LEGACY_RUN: ${{ inputs.legacy_installer_run }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:LEGACY_RUN -notmatch '^\d+$') { throw 'legacy_installer_run must be a run id.' }
+          $sha = (gh run view $env:LEGACY_RUN --repo $env:GITHUB_REPOSITORY --json headSha --jq .headSha).Trim()
+          if ($sha -notmatch '^[0-9a-f]{40}$') { throw 'That run has no commit.' }
+          gh run download $env:LEGACY_RUN --repo $env:GITHUB_REPOSITORY --name bubbleplay-ci-packages --dir legacy-package
+          if ($LASTEXITCODE -ne 0) { throw 'The CI packages of that run could not be downloaded (expired?).' }
+          git fetch --depth 1 origin $sha
+          if ($LASTEXITCODE -ne 0) { throw 'The commit of that run could not be fetched.' }
+          git worktree add legacy-src $sha
+          if ($LASTEXITCODE -ne 0) { throw 'The old sources could not be checked out.' }
+          ./legacy-src/tools/build-installer.ps1 -Version 0.1.0-ci.1 -PackageZip "legacy-package/BubblePlay-0.1.0-ci.1-windows-x64.zip" -OutputDir legacy-installer
+          $old = "$PWD/legacy-installer/BubblePlay-Setup-0.1.0-ci.1.exe"
+          Write-Host "Old side: sources of $sha, installer $old"
+          ./tools/installer/test-legacy-update-ci.ps1 `
+            -InstallerOld $old -VersionOld '0.1.0-ci.1' `
+            -InstallerNew "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.2.exe" -VersionNew '0.1.0-ci.2'
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --no-self-update
+          rustup default 1.97.1
+          rustc --version
+          cargo --version
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: host -> target
+          cache-bin: "false"
+      - name: Fetch locked crates
+        run: cargo fetch --locked --manifest-path host/Cargo.toml
+      - name: Create NVENC and NVDEC import libraries
+        # The hosted runner has no NVIDIA driver, so there are no driver DLLs to dump.
+        # Import libraries are built from the export names (same lists as the local
+        # host/sdk-stub). Test binaries never load the DLLs: linking only records them.
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) { throw 'No Visual Studio with C++ tools found.' }
+          $msvc = Get-ChildItem (Join-Path $vsPath 'VC\Tools\MSVC') -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          $lib = Join-Path $msvc.FullName 'bin\Hostx64\x64\lib.exe'
+          $out = Join-Path $PWD 'host/sdk-stub'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $libraries = [ordered]@{
+            nvEncodeAPI = @{ dll = 'nvEncodeAPI64'; exports = 'NvEncodeAPICreateInstance NvEncodeAPIGetMaxSupportedVersion NvToolCreateInterface NvToolDestroyInterface NvToolGetApiFunctionCount NvToolGetApiID NvToolGetApiNames NvToolGetInterface NvToolSetApiID NvToolSetInterface' }
+            nvcuvid = @{ dll = 'nvcuvid'; exports = 'CreateEncoderInterface NvToolCreateInterface NvToolDestroyInterface NvToolGetApiFunctionCount NvToolGetApiID NvToolGetApiNames NvToolGetInterface NvToolSetApiID NvToolSetInterface __std_2U4S4U_X08 __std_4U4S4U_X04 cuvidConvertYUVToRGB cuvidConvertYUVToRGBArray cuvidCreateDecoder cuvidCreateVideoParser cuvidCreateVideoSource cuvidCreateVideoSourceW cuvidCtxLock cuvidCtxLockCreate cuvidCtxLockDestroy cuvidCtxUnlock cuvidDecodePicture cuvidDestroyDecoder cuvidDestroyVideoParser cuvidDestroyVideoSource cuvidGetDecodeStatus cuvidGetDecoderCaps cuvidGetSourceAudioFormat cuvidGetSourceVideoFormat cuvidGetVideoFrameSurface cuvidGetVideoSourceState cuvidMapVideoFrame cuvidMapVideoFrame64 cuvidParseVideoData cuvidPrivateOp cuvidReconfigureDecoder cuvidSetVideoSourceState cuvidUnmapVideoFrame cuvidUnmapVideoFrame64' }
+          }
+          foreach ($name in $libraries.Keys) {
+            $def = Join-Path $out "$name.def"
+            @("LIBRARY $($libraries[$name].dll)", 'EXPORTS') + ($libraries[$name].exports -split ' ') | Set-Content -Path $def -Encoding ascii
+            & $lib /def:$def /machine:x64 /nologo "/out:$(Join-Path $out "$name.lib")"
+            if ($LASTEXITCODE -ne 0) { throw "lib.exe failed for $name" }
+          }
+      - name: Build host binaries
+        # Cargo reads .cargo/config.toml (the +crt-static rustflag) from the working directory,
+        # not from the manifest's directory, so the build must run from host/.
+        working-directory: host
+        run: cargo build --locked --release
+      - name: Flutter SDK
+        # Not subosito/flutter-action: its cache step uses actions/cache@v5, which the repository's
+        # pin-to-SHA policy rejects.
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'flutter.zip'
+          Invoke-WebRequest -Uri "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_$($env:FLUTTER_VERSION)-stable.zip" -OutFile $zip
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant() -ne $env:FLUTTER_WINDOWS_SHA256) { throw 'The Flutter download does not match its pinned SHA-256.' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $env:RUNNER_TEMP -Force
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:RUNNER_TEMP 'flutter\bin')
+      - name: Build the Windows app
+        shell: pwsh
+        working-directory: app
+        run: |
+          $ErrorActionPreference = 'Stop'
+          flutter --version
+          flutter config --no-analytics
+          flutter pub get
+          flutter build windows --release
+          if ($LASTEXITCODE -ne 0) { throw "flutter build windows failed with $LASTEXITCODE" }
+          # A clean Windows has no VC++ runtime: ship the redistributable DLLs beside the app (root DLLs are packaged).
+          $release = Join-Path $PWD 'build\windows\x64\runner\Release'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $crt = @(Get-ChildItem (Join-Path $vsPath 'VC\Redist\MSVC') -Recurse -Include vcruntime140.dll, vcruntime140_1.dll, msvcp140.dll |
+              Where-Object { $_.FullName -match '\\x64\\Microsoft\.VC\d+\.CRT\\' })
+          if ($crt.Count -lt 3) { throw 'The VC++ redistributable DLLs were not found on the runner.' }
+          $crt | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $release -Force }
+          Get-ChildItem $release | Format-Table Name, Length
+      - name: Check the release app holds no agent bridge
+        # bb_agent is started only outside release mode; the constant guard in main.dart must let the
+        # compiler drop it. The live-test-kit workflow finds the same string in its profile build.
+        shell: pwsh
+        run: |
+          $so = Get-ChildItem app/build/windows/x64/runner/Release -Recurse -Filter app.so | Select-Object -First 1
+          if (-not $so) { throw 'No app.so in the release build.' }
+          $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($so.FullName))
+          if ($text.Contains('x-bb-token')) { throw 'The release app holds the agent bridge.' }
+          Write-Host 'The release app holds no agent bridge.'
+      - name: Check the release app holds no software decoder
+        # The soft-decode feature (test machines only) names its switch in the binary; the shipped
+        # build must not contain it, so there is no silent software fallback to find.
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem app/build/windows/x64/runner/Release -Recurse -Include *.dll, *.exe
+          if (-not $files) { throw 'No binaries in the release build.' }
+          foreach ($file in $files) {
+            $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($file.FullName))
+            if ($text.Contains('BUBBLEPLAY_SOFT_DECODE')) { throw "$($file.Name) holds the software decoder switch." }
+          }
+          Write-Host 'The release app holds no software decoder.'
+      - name: Check the release builds hold no end-to-end test hooks
+        # The test-hooks features (host and app core, used only by e2e/) name their switches in the binary; a shipped
+        # build must not contain them.
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem host/target/release -Filter *.exe) + @(Get-ChildItem app/build/windows/x64/runner/Release -Recurse -Include *.dll, *.exe)
+          if ($files.Count -lt 2) { throw 'No release binaries to check.' }
+          foreach ($file in $files) {
+            $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($file.FullName))
+            foreach ($name in 'BUBBLEPLAY_TEST_PAIR_WINDOW_S', 'BUBBLEPLAY_TEST_PIPE_SUFFIX', 'accessAllow', 'accessDeny', 'BUBBLEPLAY_TEST_INPUT_FILE') {
+              if ($text.Contains($name)) { throw "$($file.Name) holds the test hook $name." }
+            }
+          }
+          Write-Host "$($files.Count) release binaries hold no test hooks."
+      - name: Package release ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content VERSION -Raw).Trim()
+          $result = ./tools/package-release.ps1 -Version $version -SourceRevision $env:GITHUB_SHA -SourceState clean `
+            -AppDir "$PWD/app/build/windows/x64/runner/Release" `
+            -QuickstartPath docs/windows-quickstart.md -DependencyNoticesPath docs/THIRD-PARTY-NOTICES.md `
+            -OutputDir "$PWD/package-out"
+          $result | Format-List
+          Get-ChildItem package-out | Format-Table Name, Length
+          # The same binaries under two throwaway versions, the second with a changed document, so the installer
+          # scenarios have an older and a newer release to move between.
+          $quick = Get-Content docs/windows-quickstart.md -Raw
+          Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'quickstart-ci2.md') -Value ($quick + "`nCI upgrade marker.`n") -NoNewline
+          # The scenario packages run on a hosted runner (an elevated administrator account), so their copy of the setup
+          # scripts gets the test hooks inserted; the release package above does not. The difference is printed.
+          ./tools/ci-script-variant.ps1 -Out (Join-Path $env:RUNNER_TEMP 'scripts-ci')
+          foreach ($ci in @(@{ v = '0.1.0-ci.1'; q = 'docs/windows-quickstart.md' }, @{ v = '0.1.0-ci.2'; q = (Join-Path $env:RUNNER_TEMP 'quickstart-ci2.md') })) {
+            ./tools/package-release.ps1 -Version $ci.v -SourceRevision $env:GITHUB_SHA -SourceState clean `
+              -AppDir "$PWD/app/build/windows/x64/runner/Release" -ScriptDir (Join-Path $env:RUNNER_TEMP 'scripts-ci') `
+              -QuickstartPath $ci.q -DependencyNoticesPath docs/THIRD-PARTY-NOTICES.md `
+              -OutputDir "$PWD/package-ci" | Out-Null
+          }
+          Get-ChildItem package-ci | Format-Table Name, Length
+      - name: Package the elevation test variant (negative control, CI only, never released)
+        # The same package, except that the per-user setup script asks for administrator rights once at its start. The
+        # per-user scenarios must fail on exactly that. The package script computes the hashes of this variant itself.
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $scripts = Join-Path $env:RUNNER_TEMP 'scripts-elevation-variant'
+          ./tools/ci-script-variant.ps1 -Out $scripts -ElevationRequest
+          ./tools/package-release.ps1 -Version 0.1.0-ci.1 -SourceRevision $env:GITHUB_SHA -SourceState clean `
+            -AppDir "$PWD/app/build/windows/x64/runner/Release" -ScriptDir $scripts `
+            -QuickstartPath docs/windows-quickstart.md -DependencyNoticesPath docs/THIRD-PARTY-NOTICES.md `
+            -OutputDir "$PWD/package-elevation-variant" | Out-Null
+          ./tools/check-release-binaries.ps1 -ExpectMarker -Path "$PWD/package-elevation-variant/BubblePlay-0.1.0-ci.1-windows-x64.zip"
+      - name: Check the release ZIP and the CI packages hold no test code
+        # The update-test feature (a test key and a loopback source) is built only below, for the update end-to-end job; the
+        # elevation variant above is kept apart. No test marker may be in the release ZIP (no update-test build, no test
+        # hook in a script, no elevation variant). The scenario packages are test builds and must hold them, so the
+        # check is known to find them.
+        shell: pwsh
+        run: |
+          ./tools/check-release-binaries.ps1 -Path (Get-ChildItem package-out -Filter *.zip | Select-Object -First 1).FullName
+          foreach ($zip in Get-ChildItem package-ci -Filter *.zip) { ./tools/check-release-binaries.ps1 -ExpectMarker -Path $zip.FullName }
+      - name: Check packaged executables do not need the VC++ runtime
+        # A clean Windows has no VCRUNTIME140.dll / MSVCP140.dll: the host would exit 0xC0000135.
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $msvc = Get-ChildItem (Join-Path $vsPath 'VC\Tools\MSVC') -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          $dumpbin = Join-Path $msvc.FullName 'bin\Hostx64\x64\dumpbin.exe'
+          $zip = Get-ChildItem package-out -Filter *.zip | Select-Object -First 1
+          $dir = Join-Path $env:RUNNER_TEMP 'pkg-check'
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dir -Force
+          $exes = @(Get-ChildItem $dir -Recurse -Filter *.exe)
+          if ($exes.Count -eq 0) { throw 'No exe found in the package.' }
+          $bad = @()
+          foreach ($exe in $exes) {
+            $deps = & $dumpbin /dependents $exe.FullName | Out-String
+            if ($LASTEXITCODE -ne 0) { throw "dumpbin failed for $($exe.Name)" }
+            $hits = @($deps -split "`r?`n" | Where-Object { $_ -match '(?i)^\s*(VCRUNTIME140\w*|MSVCP140\w*)\.dll\s*$' })
+            # The Flutter app imports the runtime by design; its redistributable DLLs ship beside it instead.
+            if ($exe.Name -eq 'bubbleplay_app.exe') {
+              $hits = @($hits | Where-Object { -not (Test-Path -LiteralPath (Join-Path $exe.DirectoryName $_.Trim())) })
+            }
+            Write-Host "$($exe.Name): $(if ($hits) { $hits -join ', ' } else { 'no VC++ runtime import' })"
+            if ($hits) { $bad += $exe.Name }
+          }
+          if ($bad) { throw "These executables import the VC++ runtime DLLs: $($bad -join ', ')" }
+      - name: Check the package carries the app
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $manifest = Get-Content (Join-Path $env:RUNNER_TEMP 'pkg-check\release-manifest.json') -Raw | ConvertFrom-Json
+          $paths = @($manifest.files | ForEach-Object { $_.path })
+          foreach ($need in 'bubbleplay_app.exe', 'flutter_windows.dll', 'vcruntime140.dll', 'data/icudtl.dat') {
+            if ($paths -notcontains $need) { throw "release-manifest.json does not list $need" }
+          }
+          if (@($paths | Where-Object { $_ -like 'data/flutter_assets/*' }).Count -eq 0) { throw 'release-manifest.json lists no data/flutter_assets files' }
+          Write-Host "Package lists $($paths.Count) files, including the app."
+      - name: Build the update end-to-end packages (test build, never released)
+        # Same binaries as the release except the tray, built with the update-test feature. Last build step on purpose:
+        # it overwrites host/target/release/bubbleplay_tray.exe.
+        shell: pwsh
+        working-directory: host
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo build --locked --release --features update-test,admin-agent-dev --bin bubbleplay_tray
+          if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
+          $root = (Resolve-Path '..').Path
+          foreach ($v in '0.1.0-ci.1', '0.1.0-ci.2') {
+            & "$root/tools/package-release.ps1" -Version $v -SourceRevision $env:GITHUB_SHA -SourceState clean `
+              -AppDir "$root/app/build/windows/x64/runner/Release" -ScriptDir (Join-Path $env:RUNNER_TEMP 'scripts-ci') `
+              -QuickstartPath "$root/docs/windows-quickstart.md" -DependencyNoticesPath "$root/docs/THIRD-PARTY-NOTICES.md" `
+              -OutputDir "$root/package-update-test" | Out-Null
+            # The check finds the marker here, so a pass on the release ZIP above means something.
+            # This build also has admin-agent-dev: the check must find that setting's name here, or its absence from the
+            # release package above proves nothing.
+            & "$root/tools/check-release-binaries.ps1" -ExpectMarker -Require BUBBLEPLAY_ADMIN_AGENT_ALLOW_DEV -Path "$root/package-update-test/BubblePlay-$v-windows-x64.zip"
+          }
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: bubbleplay-windows-package
+          path: |
+            package-out/*.zip
+            package-out/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: bubbleplay-ci-packages
+          path: package-ci/*.zip
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: bubbleplay-elevation-variant
+          path: package-elevation-variant/*.zip
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: bubbleplay-update-test-packages
+          path: package-update-test/*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  installer:
+    needs: windows-package
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: bubbleplay-windows-package
+          path: package-out
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: bubbleplay-ci-packages
+          path: package-ci
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: bubbleplay-update-test-packages
+          path: package-update-test
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: bubbleplay-elevation-variant
+          path: package-elevation-variant
+      - name: Build the installers
+        shell: pwsh
+        env:
+          INNO_VERSION: "6.7.1"
+          # SHA-256 of innosetup-6.7.1.exe as the publisher's own GitHub release (jrsoftware/issrc, tag is-6_7_1) lists it for that asset.
+          INNO_SETUP_SHA256: "4d11e8050b6185e0d49bd9e8cc661a7a59f44959a621d31d11033124c4e8a7b0"
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # The compiler is the publisher's installer for the pinned version, checked against the published hash before it runs.
+          $setup = Join-Path $env:RUNNER_TEMP "innosetup-$env:INNO_VERSION.exe"
+          Invoke-WebRequest -Uri "https://github.com/jrsoftware/issrc/releases/download/is-$($env:INNO_VERSION.Replace('.', '_'))/innosetup-$env:INNO_VERSION.exe" -OutFile $setup
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $setup).Hash.ToLowerInvariant()
+          if ($hash -ne $env:INNO_SETUP_SHA256) { throw "innosetup-$env:INNO_VERSION.exe has SHA-256 $hash; expected $env:INNO_SETUP_SHA256." }
+          Start-Process -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-' -Wait
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          $installed = @('HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1') |
+            Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { (Get-ItemProperty -LiteralPath $_).DisplayVersion }
+          if ($installed -notcontains $env:INNO_VERSION) { throw "Inno Setup is registered as '$($installed -join ', ')'; expected $env:INNO_VERSION." }
+          $version = (Get-Content VERSION -Raw).Trim()
+          ./tools/build-installer.ps1 -PackageZip "package-out/BubblePlay-$version-windows-x64.zip" -OutputDir installer-out
+          foreach ($v in '0.1.0-ci.1', '0.1.0-ci.2') {
+            ./tools/build-installer.ps1 -Version $v -PackageZip "package-ci/BubblePlay-$v-windows-x64.zip" -OutputDir installer-ci
+          }
+          foreach ($v in '0.1.0-ci.1', '0.1.0-ci.2') {
+            ./tools/build-installer.ps1 -Version $v -PackageZip "package-update-test/BubblePlay-$v-windows-x64.zip" -OutputDir installer-update-test
+          }
+          ./tools/build-installer.ps1 -Version 0.1.0-ci.1 -PackageZip package-elevation-variant/BubblePlay-0.1.0-ci.1-windows-x64.zip -OutputDir installer-elevation-variant
+          Get-ChildItem installer-out, installer-ci, installer-update-test | Format-Table Name, Length
+      - name: Picture of the real setup page (the Admin mode choice)
+        continue-on-error: true
+        shell: pwsh
+        run: ./tools/installer/capture-setup-page.ps1 -Installer "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.2.exe" -OutFile "$PWD/setup-page/setup-page-admin-mode.png"
+      - name: Upload the setup page picture
+        continue-on-error: true
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: setup-page-picture
+          path: setup-page/*.png
+          if-no-files-found: warn
+          retention-days: 14
+      - name: The shipped scripts take the elevated check from the process token alone
+        shell: pwsh
+        run: ./tools/installer/test-elevation-env.ps1
+      - name: Installer scenarios (real install on this disposable runner)
+        shell: pwsh
+        run: |
+          ./tools/installer/test-installer-ci.ps1 `
+            -InstallerV1 "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.1.exe" -InstallerV2 "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.2.exe" `
+            -PackageV1 "$PWD/package-ci/BubblePlay-0.1.0-ci.1-windows-x64.zip" -VersionV1 '0.1.0-ci.1' -VersionV2 '0.1.0-ci.2'
+      - name: Per-user scenarios (a standard user installs, updates and uninstalls without elevation; Admin mode on and off)
+        shell: pwsh
+        run: |
+          ./tools/installer/test-peruser-ci.ps1 `
+            -InstallerV1 "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.1.exe" -InstallerV2 "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.2.exe" `
+            -VersionV1 '0.1.0-ci.1' -VersionV2 '0.1.0-ci.2' `
+            -InstallerElevationVariant "$PWD/installer-elevation-variant/BubblePlay-Setup-0.1.0-ci.1.exe"
       - name: Update from a shipped installer in Admin mode (only when started by hand with legacy_installer_run)
         if: ${{ inputs.legacy_installer_run != '' }}
         shell: pwsh

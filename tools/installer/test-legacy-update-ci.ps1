@@ -1,13 +1,13 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-    An update of a real, shipped installer (a protected install in Admin mode) by the installer built in this run.
+    An update of an earlier release's protected install (Admin mode) by the installer built in this run.
 .DESCRIPTION
     Not part of the permanent suite: the Package workflow runs it only when started by hand with the run id of the
-    earlier Package run that made the old installer (input legacy_installer_run). The old installer is the file that
-    run published, unchanged. The new installer is this run's CI copy (it carries the CI hooks that let a hosted runner,
-    which has no unelevated session, take the same path as a real PC), so the update itself runs the code of this
-    commit. DISPOSABLE GITHUB-HOSTED RUNNER ONLY: it installs and removes BubblePlay for real.
+    earlier Package run (input legacy_installer_run). A hosted runner has no unelevated session and the shipped installer
+    refuses an elevated start, so the old side is that release's own sources built with its own installer script from the
+    CI package of that run (CI hooks, a ci version). The new installer is this run's CI copy, so the update runs the
+    code of this commit. DISPOSABLE GITHUB-HOSTED RUNNER ONLY: it installs and removes BubblePlay for real.
 #>
 [CmdletBinding()]
 param(
@@ -61,7 +61,7 @@ function Assert-ProtectedInstall([string]$Version) {
 }
 
 try {
-    Step 'L1 the shipped installer makes the protected install'
+    Step 'L1 the old release installer makes the protected install'
     Assert ((Invoke-Installer $InstallerOld @("/RELAY=https://$relay") $token) -eq 0) 'The old installer failed on a clean machine.'
     Assert-ProtectedInstall $VersionOld
     [IO.File]::WriteAllText((Join-Path $data 'device-key.bin'), 'synthetic key material')
