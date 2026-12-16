@@ -30,7 +30,10 @@ fn name_from_env() -> Result<String> {
     let mut session = 0;
     unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) }
         .context("find current demand session")?;
-    let scope = std::env::var_os("BUBBLEPLAY_TRAY_DATA_DIR");
+    // A test host (sink active) gets its own event, so it never signals an installed host's admin agent.
+    let suffix = crate::test_input_sink::name_suffix();
+    let test_scope = (!suffix.is_empty()).then(|| std::ffi::OsString::from(suffix));
+    let scope = std::env::var_os("BUBBLEPLAY_TRAY_DATA_DIR").or(test_scope);
     Ok(scoped_name(
         &format!("{DEMAND_EVENT}.session-{session}"),
         scope.as_deref(),

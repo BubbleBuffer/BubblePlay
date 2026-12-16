@@ -17,6 +17,10 @@ function Add-Secret([string]$Value) {
   if ($Value -and $Value.Length -ge 8) { $script:Secrets.Add($Value) }
 }
 
+# The suffix of the test host's own pipe (and event) names, and of the pipe name the test's app and observer look for:
+# the host built with test-input-sink uses BUBBLEPLAY_TEST_PIPE_SUFFIX, so it never shares a name with an installed host.
+$script:HostPipeSuffix = 'e2ehost'
+
 # Refuses to run anywhere but a machine made for tests: never the owner's PC, never next to an installed BubblePlay.
 function Assert-TestMachine {
   $problems = [System.Collections.Generic.List[string]]::new()

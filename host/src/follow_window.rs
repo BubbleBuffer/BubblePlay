@@ -643,8 +643,7 @@ pub fn sample_move() -> Option<MoveSample> {
 
 /// Put the cursor at `(x, y)` in desktop coordinates (Win32).
 pub fn set_cursor(x: i32, y: i32) -> bool {
-    // SAFETY: plain Win32 call without pointers.
-    unsafe { windows::Win32::UI::WindowsAndMessaging::SetCursorPos(x, y).is_ok() }
+    crate::test_input_sink::set_cursor_pos(x, y)
 }
 
 #[cfg(test)]

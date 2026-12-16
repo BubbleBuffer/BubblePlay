@@ -126,7 +126,7 @@ impl HeadlessCursorSupport {
 
     pub fn set_active(&mut self, active: bool) {
         let now = Instant::now();
-        if !self.retry.take_attempt(active, now) {
+        if crate::test_input_sink::active() || !self.retry.take_attempt(active, now) {
             return;
         }
         let _lock = match CursorSupportLock::acquire() {

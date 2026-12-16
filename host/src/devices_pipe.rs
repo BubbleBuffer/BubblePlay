@@ -451,7 +451,7 @@ pub fn current_user_sid() -> io::Result<String> {
 
 /// The production pipe name for a user SID.
 pub fn pipe_name_for_sid(sid: &str) -> String {
-    format!("{PIPE_NAME_PREFIX}{sid}")
+    crate::test_input_sink::with_suffix(format!("{PIPE_NAME_PREFIX}{sid}"))
 }
 
 /// Spawns a thread that logs through the spawner's tracing dispatcher.

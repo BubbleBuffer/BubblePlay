@@ -72,8 +72,11 @@ pub fn normalize_newlines_for_windows(text: &str) -> String {
     out
 }
 
+/// Whether the host may use the user's desktop (the clipboard, a native file drop). Never while the test input
+/// sink is active: a test host leaves the real clipboard to the person at the machine.
 pub fn input_desktop_is_default() -> bool {
-    InputDesktop::open().is_ok_and(|desktop| desktop.kind() == DesktopKind::Default)
+    !crate::test_input_sink::active()
+        && InputDesktop::open().is_ok_and(|desktop| desktop.kind() == DesktopKind::Default)
 }
 
 pub fn sequence_number() -> u32 {

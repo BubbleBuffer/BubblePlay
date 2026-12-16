@@ -15,6 +15,12 @@ function Start-E2EHost([string]$KitDir, [string]$RunDir, [string]$LogDir, $Relay
     BUBBLEPLAY_LOG_DIR = (Join-Path $LogDir 'host-jsonl'); RUST_LOG = 'info'
   }
   $envv.BUBBLEPLAY_TEST_INPUT_FILE = (Join-Path $RunDir 'host-input.jsonl')
+  # With the input sink on, the host leaves the clipboard, cursor, other windows and the user's accessibility settings
+  # alone and suffixes its pipe and event names; its other shared folders are moved into the run folder too.
+  $envv.BUBBLEPLAY_TEST_PIPE_SUFFIX = $script:HostPipeSuffix
+  $envv.PROGRAMDATA = (Join-Path $RunDir 'host-programdata')
+  $envv.BUBBLEPLAY_DOWNLOADS_DIR = (Join-Path $RunDir 'host-downloads')
+  $envv.BUBBLEPLAY_SENDTO_DIR = (Join-Path $RunDir 'host-sendto')
   if ($PairWindowSeconds -gt 0) { $envv.BUBBLEPLAY_TEST_PAIR_WINDOW_S = "$PairWindowSeconds" }
   $argv = @('--mode', 'serve', '--worker', "ws://127.0.0.1:$($Relay.Port)/host-ws", '--token', $Relay.Token, '--encoder', 'mf-sw', '--no-audio')
   $null = Start-Tracked $Name $exe $argv $envv $LogDir $RunDir

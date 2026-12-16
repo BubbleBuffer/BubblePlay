@@ -35,6 +35,16 @@ Build flags: host `--features test-hooks,test-input-sink`, app cargokit `--featu
 
 The host's own `SendInput` would feed the viewer's capture. With the host feature `test-input-sink` and `BUBBLEPLAY_TEST_INPUT_FILE` set, the host appends every key and mouse record as a JSON line to that file and reports it delivered instead of calling `SendInput`. The suite checks that file. Two app instances run: `host-ui` (sees the host) and `viewer` (`-NoHost`, its own data folder and pipe suffix).
 
+### Beside an installed BubblePlay
+
+The host built with `test-input-sink` can run on a PC where a normal BubblePlay is installed and in use (the e2e runner itself still refuses to start there; this is about the host build). While `BUBBLEPLAY_TEST_INPUT_FILE` is set it:
+
+- never reads or writes the real clipboard, never moves the cursor (a move is recorded as `{"kind":"cursor"}` in the same file), starts no native file drop, focuses no other window, changes no MouseKeys or other accessibility setting, and does not use the admin agent;
+- adds `-<BUBBLEPLAY_TEST_PIPE_SUFFIX>` to its Devices pipe name and to its admin-demand event (`-test` when the variable is unset); the app in the test sets the same variable (it reads it in a test-hooks build) to find that pipe, and the observer in `e2e/lib/pipe.ps1` uses the same name;
+- keeps its data in the folders the harness gives it: `LOCALAPPDATA`, `PROGRAMDATA`, `BUBBLEPLAY_DOWNLOADS_DIR` and `BUBBLEPLAY_SENDTO_DIR` (set in `e2e/lib/host.ps1`).
+
+`host/tests/test_isolation.rs` holds one test per guarantee (clipboard untouched, cursor not moved, two hosts with separate pipe names); the Checks workflow runs it with `--features test-input-sink`. Not covered by the switch: the owner's pairing popup windows, which the host still shows on that desktop.
+
 ### What it cannot cover
 
 - The host's real `SendInput` call (the sink replaces it) and the secure-desktop (UAC) input path.
