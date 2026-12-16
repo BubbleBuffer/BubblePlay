@@ -36,11 +36,6 @@ Assert-TestMachine
 $suites = if ($Suite -eq 'all') { @('session', 'pairing' | Where-Object { Test-Path (Join-Path $here "suites/$_.ps1") }) } else { @($Suite) }
 
 try {
-  if ($suites -contains 'session') {
-    # The host only crops when its mode is smaller than the desktop (a 1024x768 desktop makes every quality "native", which
-    # cannot crop), so the desktop gets the size a user's PC usually has. Before the host starts: it reads the size once.
-    $script:Desktop = Set-DesktopSize 1920 1080
-  }
   Write-Step 'Relay'
   $Relay = Start-E2ERelay $Kit $RunDir $LogDir
   Write-Step 'Host'

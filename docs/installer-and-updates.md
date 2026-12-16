@@ -18,6 +18,7 @@ Run the installer. By default it installs for the current user and never asks fo
 - **Windows may warn** (SmartScreen) because the installer is not signed with a code-signing certificate. BubblePlay does not work around it. Compare the file's SHA-256 with `SHA256SUMS` on the release page. `tools/build-installer.ps1` runs the command in `BUBBLEPLAY_AUTHENTICODE_COMMAND` on the installer when it is set, so a certificate can be added without changing the build.
 
 The installer is a thin wrapper: it unpacks the release package and runs the same `setup-tray.ps1` as before, so all ACL, task and verification checks apply unchanged. It carries the SHA-256 of the package's `release-manifest.json`, and setup refuses a package that differs. Program files live in `%LocalAppData%\Programs\BubblePlay` (per-user) or `%ProgramFiles%\BubblePlay` (Admin mode); the installer's own uninstaller sits in `%LocalAppData%\Programs\BubblePlay Setup`.
+The package is unpacked into a fresh folder under the user's own BubblePlay data folder, created with access for only the user, SYSTEM and Administrators and with inheritance off, and removed when the installer ends (success, failure or cancel). It is not unpacked under `%TEMP%`, because setup's package-folder check (unchanged) also looks at the folders above the package, and a temp folder can grant other accounts the right to replace what is in it, which the check refuses.
 
 ### The per-user layout
 

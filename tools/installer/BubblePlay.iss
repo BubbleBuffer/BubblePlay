@@ -83,6 +83,8 @@ var
   SkipBox: TNewCheckBox;
   RelayUrl: String;      { normalised address from the check, empty = none }
   ViewerOnly: Boolean;
+  StageDir: String;      { the private folder the payload is unpacked into; removed when setup ends }
+  StageParentMade: Boolean;
 
 function PowerShellExe: String;
 begin
@@ -90,6 +92,54 @@ begin
     give the child the Windows PowerShell 5.1 default path. }
   SetEnvText('PSModulePath', ExpandConstant('{userdocs}\WindowsPowerShell\Modules;{pf64}\WindowsPowerShell\Modules;{sys}\WindowsPowerShell\v1.0\Modules'));
   Result := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
+end;
+
+{ The payload is unpacked into a folder only this user, SYSTEM and Administrators can change. Setup refuses a package
+  whose folders, or the folders above them, other accounts can replace; some tools give their sandbox accounts such
+  rights on %TEMP%. The folder is created with that access list in one step, inheritance off, so no file ever lies
+  there with inherited rights; no existing folder's permissions are touched. It sits under the user's own BubblePlay
+  data folder, which setup's own staging area uses too. An existing name is never reused. }
+function CreateStageDir(var Dir: String): Boolean;
+var
+  Parent: String;
+  Code, Attempt: Integer;
+begin
+  Result := False;
+  Parent := ExpandConstant('{localappdata}\BubblePlay');
+  StageParentMade := not DirExists(Parent);
+  if not ForceDirectories(Parent) then Exit;
+  for Attempt := 1 to 5 do
+  begin
+    Dir := GenerateUniqueName(Parent, '.stage');
+    SetEnvText('BUBBLEPLAY_STAGE_DIR', Dir);
+    if Exec(PowerShellExe,
+      '-NoProfile -ExecutionPolicy Bypass -Command "$p = $env:BUBBLEPLAY_STAGE_DIR; ' +
+      'if ([IO.Directory]::Exists($p) -or [IO.File]::Exists($p)) { exit 3 }; ' +
+      '$s = New-Object Security.AccessControl.DirectorySecurity; $s.SetAccessRuleProtection($true, $false); ' +
+      'foreach ($id in @(''S-1-5-18'', ''S-1-5-32-544'', [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)) { ' +
+      '$s.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier $id), ' +
+      '''FullControl'', ''ContainerInherit,ObjectInherit'', ''None'', ''Allow''))) }; ' +
+      '[void][IO.Directory]::CreateDirectory($p, $s)"', '', SW_HIDE, ewWaitUntilTerminated, Code) then
+    begin
+      if Code = 0 then begin Result := DirExists(Dir); UnsetEnv('BUBBLEPLAY_STAGE_DIR', 0); Exit; end;
+      if Code <> 3 then Break;
+    end
+    else Break;
+  end;
+  UnsetEnv('BUBBLEPLAY_STAGE_DIR', 0);
+end;
+
+procedure RemoveStageDir;
+begin
+  { DelTree does not follow a junction or symbolic link inside the folder. }
+  if StageDir <> '' then DelTree(StageDir, True, True, True);
+  StageDir := '';
+  if StageParentMade then RemoveDir(ExpandConstant('{localappdata}\BubblePlay'));  { only if empty }
+end;
+
+procedure DeinitializeSetup;
+begin
+  RemoveStageDir;
 end;
 
 function HostConfigured: Boolean;
@@ -241,10 +291,14 @@ var
   Payload, Status, Args, TokenText, Reason: String;
 begin
   Result := '';
-  Payload := ExpandConstant('{tmp}\payload');
   Status := ExpandConstant('{tmp}\setup-status.txt');
   DeleteFile(Status);
-  ForceDirectories(Payload);
+  if not CreateStageDir(StageDir) then
+  begin
+    Result := 'The installer could not create its private working folder. Nothing was changed.';
+    Exit;
+  end;
+  Payload := StageDir;
   ExtractTemporaryFile('payload.zip');
   if not Exec(ExpandConstant('{sys}\tar.exe'), '-xf "' + ExpandConstant('{tmp}\payload.zip') + '" -C "' + Payload + '"',
     '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) or not FileExists(Payload + '\setup-tray.ps1') then

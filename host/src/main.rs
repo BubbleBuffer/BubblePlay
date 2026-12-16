@@ -7,6 +7,7 @@
 //!   a browser offer, answer it, trickle srflx, stream video, apply input.
 
 mod host_capture;
+mod input_region;
 use host_capture::*;
 mod host_encode;
 use host_encode::*;
@@ -4314,15 +4315,10 @@ fn run_serve(
                 if is_new {
                     capture_watchdog.frame_captured();
                 }
+                if let Some(region) = frame.desktop_region() {
+                    input_region::follow(&mut input_sink, &mut cursor_tracker, region, recovered);
+                }
                 if recovered {
-                    if let Some(region) = frame.desktop_region() {
-                        refresh_input_geometry(
-                            &mut input_sink,
-                            &mut cursor_tracker,
-                            region,
-                            Instant::now(),
-                        );
-                    }
                     capture_available = true;
                     if display_wake.recovered() {
                         info!("desktop capture recovered after display wake");
