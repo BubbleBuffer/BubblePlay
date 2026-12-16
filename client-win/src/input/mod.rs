@@ -24,7 +24,7 @@ pub use state::{CaptureSnapshot, CaptureStatus, Mode};
 use std::{collections::BTreeSet, sync::{atomic::{AtomicBool, Ordering}, Arc}};
 use windows::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
-    Graphics::Gdi::{ClientToScreen, ScreenToClient},
+    Graphics::Gdi::ClientToScreen,
     UI::{
         Input::{
             KeyboardAndMouse::{GetAsyncKeyState, ReleaseCapture, SetCapture},
