@@ -27,6 +27,7 @@ Build flags: host `--features test-hooks,test-input-sink`, app cargokit `--featu
 | session | connect | a picture arrives and the session says Connected |
 | session | keys | 30 real key presses arrive on the host once each and in order |
 | session | click and wheel | a click lands at the same relative place on the PC; the wheel arrives |
+| session | clicks while zoomed | with Ctrl and the wheel the picture zooms to 2x and 4x and the host sends a crop; clicks at the centre and near two opposite corners, and right after a pan, land where the picture shows them; after zooming out a click lands as at 1x. The test fails when the host answers it cannot crop |
 | session | Settings | Settings, its dropdown, close and Escape react locally; nothing reaches the PC |
 | session | Leave | back to the main screen, the PC is remembered |
 | session | recovery | keys still arrive once and in order while the decoder fails every 40th access unit |

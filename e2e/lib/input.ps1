@@ -37,6 +37,13 @@ public static class E2eInput {
   public static void MoveTo(int x, int y) { SetProcessDPIAware(); SetCursorPos(x, y); }
   public static void Click(int x, int y) { MoveTo(x, y); System.Threading.Thread.Sleep(60); Mouse(2, 0); System.Threading.Thread.Sleep(40); Mouse(4, 0); }
   public static void Wheel(int notches) { Mouse(0x800, unchecked((uint)(notches * 120))); }
+  // Ctrl held and one wheel event per notch (the app zooms a tenth per event): positive notches zoom in.
+  public static void CtrlWheel(int notches, int gapMs) {
+    keybd_event(0x11, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(60);
+    int n = Math.Abs(notches); int sign = notches < 0 ? -1 : 1;
+    for (int i = 0; i < n; i++) { Mouse(0x800, unchecked((uint)(sign * 120))); System.Threading.Thread.Sleep(gapMs); }
+    System.Threading.Thread.Sleep(60); keybd_event(0x11, 0, 2, UIntPtr.Zero);
+  }
   // One key press with its scan code, as a keyboard sends it.
   public static void Key(ushort vk) {
     INP[] a = new INP[2];
@@ -94,6 +101,17 @@ function Send-ClickPx([int]$AppPid, [double]$X, [double]$Y) {
   [E2eInput]::Click([int]($c.X + $X), [int]($c.Y + $Y))
 }
 function Send-Wheel([int]$AppPid, [int]$Notches) { [E2eInput]::Wheel($Notches) }
+# Ctrl + wheel over the picture at the pointer's place: zoom in (positive) or out, one tenth per notch.
+function Send-CtrlWheel([int]$AppPid, [int]$Notches) {
+  $null = Wait-Until { [E2eInput]::Focus([uint32]$AppPid) } 15 'the app window comes to the front'
+  [E2eInput]::CtrlWheel($Notches, 40)
+}
+# Moves the real pointer to a client pixel of the app window (no click).
+function Move-PointerPx([int]$AppPid, [double]$X, [double]$Y) {
+  $null = Wait-Until { [E2eInput]::Focus([uint32]$AppPid) } 15 'the app window comes to the front'
+  $c = Get-AppClient $AppPid
+  [E2eInput]::MoveTo([int]($c.X + $X), [int]($c.Y + $Y))
+}
 function Send-Keys([int]$AppPid, [uint16[]]$Vks, [int]$GapMs = 15) {
   $null = Wait-Until { [E2eInput]::Focus([uint32]$AppPid) } 15 'the app window comes to the front'
   foreach ($vk in $Vks) { [E2eInput]::Key($vk); Start-Sleep -Milliseconds $GapMs }
