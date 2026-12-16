@@ -11,7 +11,7 @@ This is the quickstart for an unsigned Windows/browser alpha candidate. A public
 
 The Windows binaries link the C runtime statically, so no Visual C++ redistributable is needed. The host runs as the signed-in Windows user. Secure desktop capture, including lock screens and UAC prompts, needs the secure-desktop helper. The default install adds it, and `-SkipAgent` leaves it out. Live acceptance of that capture is pending.
 
-Use infrastructure you trust: TLS protects each WebSocket connection, but the relay can inspect stream, input, clipboard and file payloads. WebRTC media uses its own encrypted transport.
+Use infrastructure you trust: TLS protects each WebSocket connection and input and clipboard are sealed end to end, but the relay can read picture, sound and file payloads, including file names, until [relay end-to-end encryption](architecture/relay-e2ee.md) is in place. WebRTC media uses its own encrypted transport.
 
 ## Install with the installer
 
