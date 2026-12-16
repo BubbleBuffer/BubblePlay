@@ -4,7 +4,7 @@
 // Intent: docs/architecture/file-transfer.md; wire: fixtures/file-transfer-contract.json.
 //
 // API (FileTransferClient extends EventTarget, fires "change"):
-//   new FileTransferClient({ socketUrl, socketTicket, sendControl })   callbacks -> URL / optional session ticket / sealed control send
+//   new FileTransferClient({ socketUrl, socketTicket, sendControl, sealing })   callbacks -> URL / optional session ticket / sealed control send / how a transfer started now is sealed (dk-session.js fileSealing; null: no session)
 //   client.onBatchAck(message)              control `file-batch-ack` from the PC (see file-announce.js)
 //   client.transfers                        snapshot rows (see snapshot())
 //   client.offer                            { offerId, items, source } | null
@@ -15,15 +15,17 @@
 //   client.reset(reason)                    epoch or capability gone: fail everything, drop the offer
 import {
   FT, FT_IDLE_CLOSE_MS, FT_MAX_BATCH_FILES, FT_MAX_DATA_BYTES, FT_MAX_FILE_BYTES, FT_MAX_NAME_BYTES,
-  FT_ACK_EVERY_BYTES, FT_ACK_EVERY_MS, FT_BLOB_DOWNLOAD_MAX_BYTES, FT_WINDOW_BYTES,
+  FT_ACK_EVERY_BYTES, FT_ACK_EVERY_MS, FT_WINDOW_BYTES, bytesToHex, encodeFilePacket,
   FileIncoming, FileSendWindow, Sha256, decodeFilePacket, encodeAccept, encodeAck, encodeCancel, encodeData,
   encodeDone, encodeOffer, encodeRequest, encodeResult, validDropPoint, validFileOffer, validOfferMeta,
   FT_PROTOCOL, fileRequestMessage, randomId128, validBatchAck,
 } from "./file-transfer.js";
 import { ensureAnnounced, settleBatch } from "./file-announce.js";
 import { describeFileError } from "./file-errors.js";
+import { FILE_CHUNK_BYTES, isPlaceholderOffer, placeholderOffer, sealedWireBytes } from "./file-sealed.js";
 
 const PING_MS = 15_000;
+const HASH_BYTES = 32;
 const PEER_WAIT_MS = 10_000;
 const READ_BLOCK_BYTES = 1024 * 1024;
 /** Keep at most this much queued in the browser's socket buffer. */
@@ -36,9 +38,10 @@ class TransferAborted extends Error {}
 export { describeFileError, FT_PROTOCOL };
 
 export class FileTransferClient extends EventTarget {
-  constructor({ socketUrl, socketTicket = () => null, sendControl = () => false, WebSocketImpl = globalThis.WebSocket, now = () => Date.now() } = {}) {
+  constructor({ socketUrl, socketTicket = () => null, sendControl = () => false, sealing = () => ({ sealed: false }), WebSocketImpl = globalThis.WebSocket, now = () => Date.now() } = {}) {
     super();
     this.sendControl = sendControl;
+    this.sealing = sealing;
     this.batchAcks = new Map();
     this.announcing = new Map();
     this.socketUrl = socketUrl;
@@ -378,38 +381,50 @@ export class FileTransferClient extends EventTarget {
     row.state = "connecting";
     this.changed();
     await this.ensureSocket(row);
+    // Sealed or not is fixed here, from the session caps, for the whole transfer.
+    row.seal = this.sealing();
+    if (!row.seal) throw Object.assign(new Error(), { code: "disconnected" });
     row.transferId = this.takeTransferId();
     this.byTransferId.set(row.transferId, row);
     row.window = new FileSendWindow();
     row.accepted = false;
     row.result = null;
-    this.sendBinary(encodeOffer(row.transferId, row.meta));
+    this.sendBinary(encodeOffer(row.transferId, row.seal.sealed ? placeholderOffer(row.meta) : row.meta));
   }
 
   async sendUpload(row) {
     row.state = "active";
     row.startedAt = this.now();
     this.changed();
+    const sealed = row.seal.sealed;
+    const sender = sealed ? await row.seal.sender(row.meta.batchId, row.meta.batchIndex) : null;
+    const chunkBytes = sealed ? FILE_CHUNK_BYTES : FT_MAX_DATA_BYTES;
+    const blockBytes = Math.floor(READ_BLOCK_BYTES / chunkBytes) * chunkBytes;
     const hash = new Sha256();
     let seq = 0;
     let lastChange = 0;
-    for (let offset = 0; offset < row.size; offset += READ_BLOCK_BYTES) {
-      const block = new Uint8Array(await row.file.slice(offset, Math.min(row.size, offset + READ_BLOCK_BYTES)).arrayBuffer());
+    let plainSent = 0;
+    const sendChunk = async chunk => {
+      // A sealed DATA payload is the sealed chunk (salt first on chunk 0); the window counts wire bytes.
+      const payload = sealed ? await sender.seal(seq, encodeFilePacket(FT.DATA, row.transferId, seq), chunk) : chunk;
+      await this.until(row, () => row.window.canSend(payload.byteLength) &&
+        (this.ws?.bufferedAmount ?? 0) < SOCKET_BUFFER_BYTES);
+      if (!sealed) hash.update(chunk);
+      if (!this.sendBinary(encodeData(row.transferId, seq, payload))) throw Object.assign(new Error(), { code: "disconnected" });
+      seq += 1;
+      plainSent += chunk.byteLength;
+      row.window.onSent(payload.byteLength);
+    };
+    for (let offset = 0; offset < row.size; offset += blockBytes) {
+      const block = new Uint8Array(await row.file.slice(offset, Math.min(row.size, offset + blockBytes)).arrayBuffer());
       if (TERMINAL.has(row.state)) throw new TransferAborted();
-      for (let at = 0; at < block.byteLength; at += FT_MAX_DATA_BYTES) {
-        const chunk = block.subarray(at, Math.min(block.byteLength, at + FT_MAX_DATA_BYTES));
-        await this.until(row, () => row.window.canSend(chunk.byteLength) &&
-          (this.ws?.bufferedAmount ?? 0) < SOCKET_BUFFER_BYTES);
-        hash.update(chunk);
-        if (!this.sendBinary(encodeData(row.transferId, seq, chunk))) throw Object.assign(new Error(), { code: "disconnected" });
-        seq += 1;
-        row.window.onSent(chunk.byteLength);
-      }
+      for (let at = 0; at < block.byteLength; at += chunkBytes) await sendChunk(block.subarray(at, Math.min(block.byteLength, at + chunkBytes)));
       const now = this.now();
       if (now - lastChange > 100) { lastChange = now; this.changed(); }
     }
-    if (row.window.sent !== row.size) throw Object.assign(new Error(), { code: "size-mismatch" });
-    this.sendBinary(encodeDone(row.transferId, hash.finish()));
+    if (sealed && seq === 0) await sendChunk(new Uint8Array(0)); // a file has at least one chunk
+    if (plainSent !== row.size) throw Object.assign(new Error(), { code: "size-mismatch" });
+    this.sendBinary(encodeDone(row.transferId, sealed ? new Uint8Array(HASH_BYTES) : hash.finish()));
     row.state = "verifying";
     this.changed();
   }
@@ -425,7 +440,7 @@ export class FileTransferClient extends EventTarget {
       case FT.ACCEPT: row.accepted = true; break;
       case FT.ACK:
         if (!row.window?.onAck(packet.total)) { this.sendBinary(encodeCancel(row.transferId, "unexpected")); this.fail(row, "unexpected"); break; }
-        row.bytes = packet.total;
+        row.bytes = Math.min(row.size, packet.total); // sealed: the ACK counts wire bytes, a little more than the file
         break;
       case FT.RESULT: row.result = { ok: packet.json.ok, error: packet.json.error ?? null }; break;
       case FT.CANCEL: this.fail(row, packet.json.reason || "cancelled"); break;
@@ -462,6 +477,11 @@ export class FileTransferClient extends EventTarget {
     }
     if (TERMINAL.has(row.state)) throw new TransferAborted();
     await this.ensureSocket(row);
+    row.seal = this.sealing(); // fixed here for the whole transfer
+    if (!row.seal) throw Object.assign(new Error(), { code: "disconnected" });
+    row.sealRx = row.seal.sealed ? row.seal.receiver(row.offerId, row.itemId, row.size) : null;
+    row.ackTotal = row.seal.sealed ? sealedWireBytes(row.size) : row.size;
+    row.wireIn = 0;
     row.transferId = this.takeTransferId();
     this.byTransferId.set(row.transferId, row);
     row.incoming = null;
@@ -485,7 +505,7 @@ export class FileTransferClient extends EventTarget {
     if (row.writeError) throw Object.assign(new Error(), { code: "save-failed" });
     row.state = "verifying";
     this.changed();
-    const verdict = row.incoming.onDone(Array.from(row.doneHash), Array.from(row.hash.finish()), row.sealedSha256);
+    const verdict = row.seal.sealed ? this.sealedVerdict(row) : row.incoming.onDone(Array.from(row.doneHash), Array.from(row.hash.finish()), row.sealedSha256);
     if (verdict) {
       this.sendBinary(encodeResult(row.transferId, false, verdict));
       this.fail(row, verdict);
@@ -507,22 +527,26 @@ export class FileTransferClient extends EventTarget {
     switch (packet.type) {
       case FT.OFFER: {
         const meta = packet.json;
-        if (row.incoming || !validOfferMeta(meta) || meta.size !== row.size || meta.batchId !== row.offerId) {
+        // Sealed: the OFFER holds placeholders; name, size and type come from the sealed offer item.
+        const named = row.seal.sealed ? isPlaceholderOffer(meta, row.offerId) : meta?.size === row.size && meta.batchId === row.offerId;
+        if (row.incoming || !validOfferMeta(meta) || !named) {
           this.sendBinary(encodeCancel(row.transferId, "unexpected"));
           this.fail(row, "unexpected");
           return;
         }
-        row.incoming = new FileIncoming(row.transferId, meta);
+        row.incoming = new FileIncoming(row.transferId, { size: row.size });
         this.sendBinary(encodeAccept(row.transferId));
         break;
       }
       case FT.DATA: {
         if (!row.incoming || row.doneHash) return;
-        if (row.incoming.received - row.acked + packet.payload.byteLength > FT_WINDOW_BYTES) {
+        if (row.wireIn - row.acked + packet.payload.byteLength > FT_WINDOW_BYTES) {
           this.sendBinary(encodeCancel(row.transferId, "window-exceeded"));
           this.fail(row, "window-exceeded");
           return;
         }
+        row.wireIn += packet.payload.byteLength;
+        if (row.seal.sealed) { this.openSealedChunk(row, packet); break; }
         const error = row.incoming.onData(packet.seq, packet.payload.byteLength);
         if (error) { this.sendBinary(encodeCancel(row.transferId, error)); this.fail(row, error); return; }
         const bytes = packet.payload.slice();
@@ -543,11 +567,46 @@ export class FileTransferClient extends EventTarget {
     }
   }
 
+  /**
+   * A sealed chunk is opened in arrival order, then written; the ACK (wire bytes) follows the write,
+   * so a frame is acknowledged only after it authenticated. Anything that does not open ends the
+   * transfer and discards what was written.
+   */
+  openSealedChunk(row, packet) {
+    const payload = packet.payload.slice();
+    const header = encodeFilePacket(FT.DATA, packet.transferId, packet.seq);
+    const sink = row.sink;
+    row.writes = row.writes.then(async () => {
+      if (row.writeError || TERMINAL.has(row.state)) return;
+      let bytes;
+      try {
+        bytes = await row.sealRx.open(packet.seq, header, payload);
+        const error = row.incoming.onData(packet.seq, bytes.byteLength);
+        if (error) throw Object.assign(new Error(error), { code: error });
+      } catch (error) {
+        this.sendBinary(encodeCancel(row.transferId, "unexpected"));
+        this.fail(row, error?.code || "e2ee-refused");
+        return;
+      }
+      row.hash.update(bytes);
+      try { await sink.write(bytes); } catch (writeError) { row.writeError = writeError; this.wake(); return; }
+      row.written += payload.byteLength;
+      row.bytes = row.incoming.received;
+      this.maybeAck(row);
+    });
+  }
+
+  /** Sealed transfers have no DONE hash: every chunk must have opened, the size must match, and the bytes must match the sealed hash. */
+  sealedVerdict(row) {
+    if (!row.sealRx.complete || row.incoming.received !== row.size) return "size-mismatch";
+    return bytesToHex(row.hash.finish()) === row.sealedSha256 ? null : "hash-mismatch";
+  }
+
   /** ACK what is written (not just received), so a slow disk slows the PC. */
   maybeAck(row, force = false) {
     if (TERMINAL.has(row.state) || row.written === row.acked) return;
     const now = this.now();
-    if (force || row.written - row.acked >= FT_ACK_EVERY_BYTES || now - row.lastAckAt >= FT_ACK_EVERY_MS || row.written === row.size) {
+    if (force || row.written - row.acked >= FT_ACK_EVERY_BYTES || now - row.lastAckAt >= FT_ACK_EVERY_MS || row.written === row.ackTotal) {
       row.acked = row.written;
       row.lastAckAt = now;
       this.sendBinary(encodeAck(row.transferId, row.written));
@@ -578,76 +637,4 @@ function safeName(name) {
   while (nameEncoder.encode(out).byteLength > FT_MAX_NAME_BYTES) out = out.slice(0, -1);
   return out || "file";
 }
-
-// ---- download sinks (browser only) ---------------------------------------------
-
-/** True when the File System Access API can save straight to disk. */
-export function canSaveToDisk() {
-  return typeof globalThis.showSaveFilePicker === "function" && typeof globalThis.showDirectoryPicker === "function";
-}
-
-/**
- * Choose where downloads go, inside the click handler (pickers need a user
- * gesture). Returns `sinkFor(item)` for FileTransferClient.download, or null
- * when the user dismissed the picker.
- */
-export async function chooseDownloadTarget(items) {
-  if (canSaveToDisk()) {
-    try {
-      if (items.length === 1) {
-        const handle = await globalThis.showSaveFilePicker({ suggestedName: items[0].name });
-        return async () => fsaSink(handle);
-      }
-      const directory = await globalThis.showDirectoryPicker({ mode: "readwrite", id: "bubbleplay-downloads" });
-      return async item => fsaSink(await directory.getFileHandle(await freeName(directory, item.name), { create: true }));
-    } catch (error) {
-      if (error?.name === "AbortError") return null;
-      throw error;
-    }
-  }
-  return async item => {
-    if (item.size > FT_BLOB_DOWNLOAD_MAX_BYTES) throw Object.assign(new Error(), { code: "blob-too-large" });
-    return blobSink(item.name);
-  };
-}
-
-async function fsaSink(handle) {
-  const writable = await handle.createWritable();
-  return {
-    write: bytes => writable.write(bytes),
-    close: () => writable.close(),
-    // Discards the temporary file; nothing partial is left behind.
-    abort: () => writable.abort(),
-  };
-}
-
-async function freeName(directory, name) {
-  const dot = name.lastIndexOf(".");
-  const stem = dot > 0 ? name.slice(0, dot) : name;
-  const extension = dot > 0 ? name.slice(dot) : "";
-  for (let n = 0; n < 1000; n += 1) {
-    const candidate = n === 0 ? name : `${stem} (${n})${extension}`;
-    try { await directory.getFileHandle(candidate); } catch { return candidate; }
-  }
-  return name;
-}
-
-function blobSink(name) {
-  let parts = [];
-  return {
-    write: async bytes => { parts.push(bytes); },
-    close: async () => {
-      const url = URL.createObjectURL(new Blob(parts));
-      parts = [];
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = name;
-      link.rel = "noopener";
-      document.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    },
-    abort: async () => { parts = []; },
-  };
-}
+export { canSaveToDisk, chooseDownloadTarget } from "./file-sinks.js";
