@@ -47,8 +47,10 @@ internal class IncomingFile<P : Any>(
 
     val offered: Boolean get() = check != null
 
-    /** The file socket's OFFER: null when it is acceptable and the sink exists, else the error code. */
-    fun onOffer(meta: FileWire.Meta): String? {
+    /** The file socket's OFFER: null when it is acceptable and the sink exists, else the error code (the transfer is over). */
+    fun onOffer(meta: FileWire.Meta): String? = offer(meta)?.also { abort() }
+
+    private fun offer(meta: FileWire.Meta): String? {
         if (offered) return FileTransfers.ERR_PROTOCOL
         // Sealed: the OFFER holds placeholders only, and the name, type and size are the sealed offer item's. Plain: it has to agree on the size.
         val agrees = if (mode is FileMode.Sealed) isPlaceholder(meta) else FileWire.matchesOffer(item, offerId, meta)
@@ -61,8 +63,10 @@ internal class IncomingFile<P : Any>(
         return null
     }
 
-    /** One DATA packet's payload: null when it was taken, else the error code (the caller ends the transfer). */
-    fun onData(seq: Long, payload: ByteArray): String? {
+    /** One DATA packet's payload: null when it was taken, else the error code (the transfer is over and discarded). */
+    fun onData(seq: Long, payload: ByteArray): String? = data(seq, payload)?.also { abort() }
+
+    private fun data(seq: Long, payload: ByteArray): String? {
         val check = check ?: return FileTransfers.ERR_PROTOCOL
         val sink = sink ?: return FileTransfers.ERR_PROTOCOL
         val bytes = if (mode is FileMode.Sealed) {
