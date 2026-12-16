@@ -22,6 +22,7 @@ public static class E2eInput {
   [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
   [StructLayout(LayoutKind.Sequential)] struct RECT { public int l, t, r, b; }
   [StructLayout(LayoutKind.Sequential)] struct POINT { public int x, y; }
   // The client area of the app's window in screen pixels: x, y, width, height.
@@ -30,6 +31,11 @@ public static class E2eInput {
     IntPtr h = WindowOf(pid); if (h == IntPtr.Zero) return null;
     RECT r; GetClientRect(h, out r); POINT p = new POINT(); ClientToScreen(h, ref p);
     return new int[] { p.x, p.y, r.r - r.l, r.b - r.t };
+  }
+  // What the app's window shows (client area only), drawn into a bitmap's device context, also while another window covers it.
+  public static bool PrintClient(uint pid, IntPtr hdc) {
+    IntPtr h = WindowOf(pid); if (h == IntPtr.Zero) return false;
+    return PrintWindow(h, hdc, 1 | 2);
   }
   public static uint Scan(ushort vk) { return MapVirtualKey(vk, 0); }
   static void Send(INP i) { SendInput(1, new INP[] { i }, Marshal.SizeOf(typeof(INP))); }
