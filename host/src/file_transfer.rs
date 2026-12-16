@@ -394,6 +394,9 @@ pub struct Incoming {
     pub size: u64,
     next_seq: u32,
     received: u64,
+    /// Payload bytes that arrived: what ACK counts. More than `received` when sealed chunks
+    /// carry a tag, a salt or padding.
+    wire: u64,
     acked: u64,
     last_ack_ms: u64,
 }
@@ -408,6 +411,7 @@ impl Incoming {
             size: meta.size,
             next_seq: 0,
             received: 0,
+            wire: 0,
             acked: 0,
             last_ack_ms: 0,
         })
@@ -429,24 +433,30 @@ impl Incoming {
         }
         self.next_seq = self.next_seq.wrapping_add(1);
         self.received = received;
+        self.wire += len as u64;
         Ok(())
+    }
+
+    /// A sealed chunk took `extra` payload bytes more than the file bytes it held.
+    pub fn add_wire(&mut self, extra: u64) {
+        self.wire += extra;
     }
 
     /// The total to ACK now, if one is due (every 256 KiB, every 100 ms
     /// while bytes are un-ACKed, and once the whole file arrived).
     pub fn ack_due(&mut self, now_ms: u64) -> Option<u64> {
-        if self.received == self.acked {
+        if self.wire == self.acked {
             return None;
         }
-        let due = self.received - self.acked >= ACK_EVERY_BYTES
+        let due = self.wire - self.acked >= ACK_EVERY_BYTES
             || now_ms.saturating_sub(self.last_ack_ms) >= ACK_EVERY_MS
             || self.received == self.size;
         if !due {
             return None;
         }
-        self.acked = self.received;
+        self.acked = self.wire;
         self.last_ack_ms = now_ms;
-        Some(self.received)
+        Some(self.wire)
     }
 
     /// DONE arrived with `expected`; `actual` is the receiver's own hash.
@@ -886,44 +896,6 @@ mod tests {
         assert_eq!(collision_name(".env", 1), ".env (1)");
     }
 
-    #[test]
-    fn decoder_rejects_inconsistent_control_payloads() {
-        let offer = |json: &str| encode_raw(PacketType::Offer, 1, 0, json.as_bytes());
-        let ok = r#"{"name":"a","size":1,"mime":"","mtimeMs":0,"purpose":"save","batchId":"00000000000000000000000000000001","batchIndex":0,"batchCount":1}"#;
-        assert!(decode(&offer(ok)).is_ok());
-        for bad in [
-            r#"{"name":"","size":1,"mime":"","mtimeMs":0,"purpose":"save","batchId":"00000000000000000000000000000001","batchIndex":0,"batchCount":1}"#,
-            r#"{"name":"a","size":2147483649,"mime":"","mtimeMs":0,"purpose":"save","batchId":"00000000000000000000000000000001","batchIndex":0,"batchCount":1}"#,
-            r#"{"name":"a","size":1,"mime":"","mtimeMs":0,"purpose":"open","batchId":"00000000000000000000000000000001","batchIndex":0,"batchCount":1}"#,
-            r#"{"name":"a","size":1,"mime":"","mtimeMs":0,"purpose":"save","batchId":"00000000000000000000000000000001","batchIndex":1,"batchCount":1}"#,
-            r#"{"name":"a","size":1,"mime":"","mtimeMs":0,"purpose":"save","batchId":"00000000000000000000000000000001","batchIndex":0,"batchCount":65}"#,
-            r#"{"name":"a","size":1.5,"mime":"","mtimeMs":0,"purpose":"save","batchId":"00000000000000000000000000000001","batchIndex":0,"batchCount":1}"#,
-            r#"[1]"#,
-        ] {
-            assert_eq!(decode(&offer(bad)), Err(Reject::Json), "{bad}");
-        }
-        assert_eq!(
-            decode(&encode_raw(PacketType::Accept, 1, 0, b"x")),
-            Err(Reject::Payload)
-        );
-        assert_eq!(
-            decode(&encode_raw(PacketType::Ack, 1, 0, &[0; 7])),
-            Err(Reject::Payload)
-        );
-        assert_eq!(
-            decode(&encode_raw(PacketType::Done, 1, 0, &[0; 31])),
-            Err(Reject::Payload)
-        );
-        assert_eq!(
-            decode(&encode_raw(PacketType::Data, 1, 0, &[])),
-            Err(Reject::Payload)
-        );
-        assert_eq!(
-            decode(&encode_raw(PacketType::Ack, 1, 3, &[0; 8])),
-            Err(Reject::Seq)
-        );
-    }
-
     /// Prints the fixture body; run with
     /// `cargo test --lib file_transfer::tests::print_fixture -- --ignored --nocapture`.
     #[test]
@@ -1201,4 +1173,6 @@ mod tests {
         });
         println!("{}", serde_json::to_string_pretty(&out).unwrap());
     }
+
+    mod more_tests;
 }

@@ -152,6 +152,34 @@ impl Authorizations {
         Ok(sha256)
     }
 
+    /// The OFFER of file `index` of an announced batch, as the viewer sealed it. A sealed
+    /// transfer's OFFER on the file socket carries placeholders; this holds the real values.
+    pub fn announced_offer(
+        &self,
+        batch_id: &str,
+        index: u32,
+        count: u32,
+        now: Instant,
+    ) -> Option<OfferMeta> {
+        let batch = self
+            .batches
+            .iter()
+            .find(|batch| batch.announcement.batch_id == batch_id && batch.deadline > now)?;
+        let announcement = &batch.announcement;
+        let file = announcement.files.get(index as usize)?;
+        (announcement.files.len() == count as usize).then(|| OfferMeta {
+            name: file.name.clone(),
+            size: file.size,
+            mime: file.mime.clone(),
+            mtime_ms: file.mtime_ms,
+            purpose: announcement.purpose,
+            batch_id: batch_id.to_owned(),
+            batch_index: index,
+            batch_count: count,
+            drop: announcement.drop,
+        })
+    }
+
     /// The file started by `begin_file` finished (verified or not). Its batch is forgotten once
     /// no file of it can start any more.
     pub fn end_file(&mut self, batch_id: &str, index: usize, now: Instant) {

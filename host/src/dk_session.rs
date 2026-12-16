@@ -38,7 +38,7 @@ use base64::Engine as _;
 use bp_device_key::phase2::{
     sdp_sha256_fingerprint, sign_auth_bind, sign_auth_host, verify_auth_bind, verify_auth_finish,
     ChannelMode, CtlKeys, CtlOpener, CtlSealer, E2eKeys, EphemeralSecret, PairKey, PairingCode,
-    Sas, SessionCaps, Side, Transcript, CAP_MEDIA,
+    Sas, SessionCaps, Side, Transcript,
 };
 use bp_device_key::{DeviceId, DeviceIdentity, DeviceKeyError};
 use rand_core::{OsRng, RngCore};
@@ -704,9 +704,9 @@ impl Session {
     /// How the media socket is carried for this session: `None` until the viewer's first ctl
     /// `caps` has arrived (no media may be sent before it), then `Sealed` only when both sides
     /// list `media-aead-v1`. Decided from the first `caps` alone; a later one changes nothing.
-    pub fn media_channel(&self) -> Option<ChannelMode> {
+    pub fn channel_mode(&self, cap: &str) -> Option<ChannelMode> {
         match &self.state {
-            State::Established(channel) => channel.caps.mode(CAP_MEDIA),
+            State::Established(channel) => channel.caps.mode(cap),
             _ => None,
         }
     }

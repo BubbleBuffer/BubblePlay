@@ -5,7 +5,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-use bp_device_key::phase2::{ChannelMode, E2eKeys, PairingCode, CAP_MEDIA};
+use bp_device_key::phase2::{ChannelMode, E2eKeys, PairingCode, CAP_FILE, CAP_MEDIA};
 use serde_json::{json, Value};
 
 use crate::devices_ui_api::{pair_qr_uri, DeviceRow, DevicesCommand, DevicesEvent, HostEnds};
@@ -28,6 +28,20 @@ pub use access::{Carry as AccessCarry, CAP_APPROVAL};
 /// the viewers it serves handle it. Tests build sessions with the cap on through
 /// [`HostProtocol::with_store_options`].
 pub const ANNOUNCE_MEDIA_AEAD: bool = false;
+
+/// The same for `file-aead-v1`: off until the browser viewer and Android can seal files too.
+pub const ANNOUNCE_FILE_AEAD: bool = false;
+
+/// The sealed-channel caps this build lists in its ctl `caps`.
+fn announced_caps() -> Vec<&'static str> {
+    [
+        (ANNOUNCE_MEDIA_AEAD, CAP_MEDIA),
+        (ANNOUNCE_FILE_AEAD, CAP_FILE),
+    ]
+    .into_iter()
+    .filter_map(|(on, cap)| on.then_some(cap))
+    .collect()
+}
 
 /// How the host may carry media on the WSS socket for the current viewer.
 pub enum MediaWire {
@@ -194,7 +208,7 @@ impl HostProtocol {
             trusted,
             random,
             upload,
-            ANNOUNCE_MEDIA_AEAD,
+            &announced_caps(),
         )
     }
 
@@ -206,7 +220,7 @@ impl HostProtocol {
         trusted: TrustedDevices,
         random: Box<dyn Randomness>,
         upload: Option<LogUpload>,
-        announce_media_aead: bool,
+        announce: &[&str],
     ) -> Result<Self> {
         let pc_id = identity.id();
         let mut pc_caps = vec!["control-aead-v1".to_owned(), "dtls-bind-v1".to_owned()];
@@ -214,9 +228,7 @@ impl HostProtocol {
         pc_caps.push(crate::monitor_previews::CAPABILITY.to_owned());
         pc_caps.push(crate::window_list::CAPABILITY.to_owned());
         pc_caps.push(CAP_APPROVAL.to_owned());
-        if announce_media_aead {
-            pc_caps.push(CAP_MEDIA.to_owned());
-        }
+        pc_caps.extend(announce.iter().map(|cap| (*cap).to_owned()));
         let session = Session::new(
             SessionConfig {
                 identity,
@@ -278,7 +290,16 @@ impl HostProtocol {
     /// `media-control` start, which follows its `caps` in the ordered ctl stream; this still
     /// answers `NotReady` until that `caps` is in, so no unsealed frame can go out first.
     pub fn media_wire(&self) -> MediaWire {
-        match (self.session.media_channel(), self.session.e2e_keys()) {
+        self.wire(CAP_MEDIA)
+    }
+
+    /// What file transfers may carry now, the same way (`file-aead-v1`).
+    pub fn file_wire(&self) -> MediaWire {
+        self.wire(CAP_FILE)
+    }
+
+    fn wire(&self, cap: &str) -> MediaWire {
+        match (self.session.channel_mode(cap), self.session.e2e_keys()) {
             (Some(ChannelMode::Sealed), Some(keys)) => MediaWire::Sealed(keys),
             (Some(ChannelMode::Plain), _) => MediaWire::Plain,
             _ => MediaWire::NotReady,
@@ -1157,19 +1178,19 @@ mod tests {
         path: &Path,
         paired: bool,
     ) -> (HostProtocol, crate::devices_ui_api::UiEnds) {
-        controller_at(path, paired, SystemTime::now(), false)
+        controller_at(path, paired, SystemTime::now(), &[])
     }
     /// A host that lists `media-aead-v1` in its caps.
     pub(super) fn controller_with_media_cap(
         path: &Path,
     ) -> (HostProtocol, crate::devices_ui_api::UiEnds) {
-        controller_at(path, true, SystemTime::now(), true)
+        controller_at(path, true, SystemTime::now(), &[CAP_MEDIA])
     }
     fn controller_at(
         path: &Path,
         paired: bool,
         last_seen: SystemTime,
-        announce_media_aead: bool,
+        announce: &[&str],
     ) -> (HostProtocol, crate::devices_ui_api::UiEnds) {
         let f = fixture();
         let viewer = &f["handshake"]["viewer"];
@@ -1192,7 +1213,7 @@ mod tests {
             trusted,
             Box::new(FixtureRandom),
             None,
-            announce_media_aead,
+            announce,
         )
         .unwrap();
         (host, ui)
@@ -1844,7 +1865,7 @@ mod tests {
     #[test]
     fn last_seen_and_name_commits_republish_admission() {
         let scratch = Scratch::new();
-        let (mut host, _) = controller_at(&scratch.list(), true, SystemTime::UNIX_EPOCH, false);
+        let (mut host, _) = controller_at(&scratch.list(), true, SystemTime::UNIX_EPOCH, &[]);
         establish(&mut host);
         let messages = sent(&host.take_effects());
         assert_eq!(messages.last(), Some(&fixture()["phase2"]["admit"]));
@@ -2286,104 +2307,7 @@ mod tests {
         );
     }
 
-    #[test]
-    fn logs_state_batch_ack_and_feedback_round_trip_over_the_sealed_channel() {
-        let scratch = Scratch::new();
-        let logs = scratch.0.join("logs");
-        let mut host = logs_controller(&scratch.list(), &logs);
-        // Only the handshake: no transport latch yet, uploads work for any authenticated viewer.
-        handshake(&mut host);
-        let mut pc = pc_opener();
-        open_ctl(&mut pc, &host.take_effects());
-        let mut viewer = viewer_sealer();
-
-        // The viewer advertises the cap in its ctl caps; logs-state follows.
-        host.receive(&ctl_json(
-            &mut viewer,
-            json!({"type":"caps","caps":["control-aead-v1","client-logs-v1"],"name":"Phone"}),
-        ))
-        .unwrap();
-        host.take_effects();
-        let state = poll_ctl(&mut host, &mut pc, 1);
-        assert_eq!(state[0]["type"], "logs-state");
-        assert_eq!(state[0]["cursors"], json!({}));
-        assert_eq!(
-            state[0]["limits"],
-            upload_message("logs-state")["limits"],
-            "limits are the contract's"
-        );
-
-        // The fixture batch is stored under the authenticated device id and acked.
-        let batch = upload_message("logs-batch");
-        assert!(host
-            .receive(&ctl_json(&mut viewer, batch.clone()))
-            .unwrap()
-            .is_empty());
-        let ack = poll_ctl(&mut host, &mut pc, 1);
-        assert_eq!(ack[0], upload_message("logs-ack-ok"));
-        let stored = std::fs::read_to_string(
-            logs.join("clients")
-                .join(viewer_id())
-                .join("2026-11-02.jsonl"),
-        )
-        .unwrap();
-        assert_eq!(stored.lines().count(), 2);
-        assert!(stored.contains(&format!("\"device\":\"{}\"", viewer_id())));
-
-        // Feedback: begin, chunk, and an ack only once the file is on disk.
-        let mut begin = upload_message("feedback-begin");
-        let png: Vec<u8> = [
-            &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A][..],
-            &[7; 12][..],
-        ]
-        .concat();
-        begin["pngBytes"] = json!(png.len());
-        host.receive(&ctl_json(&mut viewer, begin)).unwrap();
-        let mut chunk = upload_message("feedback-chunk");
-        chunk["data"] = json!(base64::engine::general_purpose::STANDARD.encode(&png));
-        host.receive(&ctl_json(&mut viewer, chunk)).unwrap();
-        let ack = poll_ctl(&mut host, &mut pc, 1);
-        assert_eq!(ack[0], upload_message("feedback-ack-ok"));
-        let saved: Vec<_> = std::fs::read_dir(logs.join("feedback"))
-            .unwrap()
-            .flatten()
-            .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .collect();
-        assert_eq!(saved.len(), 2, "{saved:?}");
-        assert!(saved
-            .iter()
-            .all(|name| name.contains(&format!("-{}.", viewer_id()))));
-        assert!(
-            !host.application_ready(),
-            "uploads did not latch a transport"
-        );
-    }
-
-    #[test]
-    fn viewer_capabilities_are_known_only_for_the_authenticated_viewer_that_sent_them() {
-        let scratch = Scratch::new();
-        let logs = scratch.0.join("logs");
-        let mut host = logs_controller(&scratch.list(), &logs);
-        let cap = crate::monitor_previews::CAPABILITY;
-        assert!(!host.viewer_has_cap(cap), "no session yet");
-        handshake(&mut host);
-        let mut pc = pc_opener();
-        open_ctl(&mut pc, &host.take_effects());
-        let mut viewer = viewer_sealer();
-        assert!(!host.viewer_has_cap(cap), "the viewer did not offer it");
-        host.receive(&ctl_json(
-            &mut viewer,
-            json!({"type":"caps","caps":["monitor-previews-v1"]}),
-        ))
-        .unwrap();
-        assert!(host.viewer_has_cap(cap));
-        assert!(!host.viewer_has_cap("something-else"));
-        host.peer_left();
-        host.take_effects();
-        assert!(!host.viewer_has_cap(cap), "gone with the session");
-        handshake(&mut host);
-        assert!(!host.viewer_has_cap(cap), "a new viewer starts without it");
-    }
-
     mod more_tests;
+
+    mod extra_tests;
 }

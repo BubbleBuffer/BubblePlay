@@ -1,7 +1,7 @@
 //! Handlers for relay controls on the media socket, desktop-state messages and the native input
 //! controls (split out of `session.rs`).
 
-use bp_device_key::phase2::{E2eError, CAP_MEDIA};
+use bp_device_key::phase2::{E2eError, CAP_FILE, CAP_MEDIA};
 
 use super::*;
 use crate::net::media_e2e::{MAX_REFUSALS, REFUSED_TEXT};
@@ -11,10 +11,12 @@ impl Session {
     /// when this app announces it, sealed media.
     pub(super) fn ctl_caps<'a>(&self, caps: &[&'a str]) -> Vec<&'a str> {
         let media = self.config.media_aead.then_some(CAP_MEDIA);
+        let files = self.config.file_aead.then_some(CAP_FILE);
         caps.iter()
             .copied()
             .chain([super::super::approval::CAP_APPROVAL])
             .chain(media)
+            .chain(files)
             .collect()
     }
 
