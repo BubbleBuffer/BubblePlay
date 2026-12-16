@@ -22,6 +22,8 @@ public static class E2eInput {
   [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
   [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
   [StructLayout(LayoutKind.Sequential)] struct RECT { public int l, t, r, b; }
   [StructLayout(LayoutKind.Sequential)] struct POINT { public int x, y; }
@@ -65,7 +67,12 @@ public static class E2eInput {
     IntPtr h = WindowOf(pid); if (h == IntPtr.Zero) return false;
     if (GetForegroundWindow() == h) return true;
     ShowWindow(h, 9);
-    keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero); // Alt lets the foreground change through
+    // First without any key: joining the input queue of the window that has the focus lets the foreground change through.
+    // Only when that is refused does an Alt tap do it (the tap goes to the window that has the focus now).
+    if (SetForegroundWindow(h) && GetForegroundWindow() == h) return true;
+    IntPtr fg = GetForegroundWindow(); uint dummy; uint fgThread = GetWindowThreadProcessId(fg, out dummy); uint me = GetCurrentThreadId();
+    if (fg != IntPtr.Zero && fgThread != me && AttachThreadInput(me, fgThread, true)) { SetForegroundWindow(h); AttachThreadInput(me, fgThread, false); if (GetForegroundWindow() == h) return true; }
+    keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero);
     SetForegroundWindow(h);
     return GetForegroundWindow() == h;
   }

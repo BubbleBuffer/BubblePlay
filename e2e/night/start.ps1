@@ -130,7 +130,7 @@ finally {
   $cl = $res.cleanup
   # 1. everything the run started, by id (and start time, so a reused id is never touched), children included
   $killed = 0; $left = 0
-  if ($child -and -not $child.HasExited) { & taskkill.exe /PID $child.Id /T /F 2>&1 | Out-Null }
+  if ($child -and -not $child.HasExited) { & taskkill.exe /PID $child.Id /T /F 2>&1 | Out-Null; $null = $child.WaitForExit(5000) }
   if (Test-Path $pidFile) {
     foreach ($line in Get-Content $pidFile) {
       $f = $line -split ' '

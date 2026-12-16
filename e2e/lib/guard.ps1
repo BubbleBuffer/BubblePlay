@@ -23,6 +23,9 @@ public static class E2eGuard {
   [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
+  [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
   public static uint LastTick() { LII i = new LII(); i.size = 8; GetLastInputInfo(ref i); return i.time; }
   public static uint IdleMs() { return unchecked((uint)Environment.TickCount) - LastTick(); }
   public static int[] Cursor() { SetProcessDPIAware(); PT p; GetCursorPos(out p); return new int[] { p.x, p.y }; }
@@ -32,7 +35,15 @@ public static class E2eGuard {
   public static uint PidAt(int x, int y) { SetProcessDPIAware(); PT p = new PT(); p.x = x; p.y = y; IntPtr h = WindowFromPoint(p); if (h == IntPtr.Zero) return 0; return PidOf(GetAncestor(h, 2)); }
   public static uint ForegroundPid() { return PidOf(GetForegroundWindow()); }
   public static long Foreground() { return GetForegroundWindow().ToInt64(); }
-  public static bool RestoreForeground(long h) { IntPtr w = new IntPtr(h); return w != IntPtr.Zero && IsWindow(w) && SetForegroundWindow(w); }
+  public static bool RestoreForeground(long h) {
+    IntPtr w = new IntPtr(h); if (w == IntPtr.Zero || !IsWindow(w)) return false;
+    if (GetForegroundWindow() == w) return true;
+    if (SetForegroundWindow(w) && GetForegroundWindow() == w) return true;
+    IntPtr fg = GetForegroundWindow(); uint dummy; uint t = GetWindowThreadProcessId(fg, out dummy); uint me = GetCurrentThreadId();
+    if (fg != IntPtr.Zero && t != me && AttachThreadInput(me, t, true)) { SetForegroundWindow(w); AttachThreadInput(me, t, false); if (GetForegroundWindow() == w) return true; }
+    keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero);
+    return SetForegroundWindow(w) && GetForegroundWindow() == w;
+  }
 
   // The run's own state: the tick and pointer right after its last own input, and whether it is in the middle of one.
   static readonly object L = new object();
