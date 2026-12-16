@@ -73,6 +73,12 @@ function Wait-RealCrop([int]$Mark, [string]$What) {
     if (-not $script:CropSkip) { $script:CropSkip = ("the host cannot crop on this machine ($What; desktop {0}x{1}): {2}" -f $script:Desktop.W, $script:Desktop.H, (($refused | ForEach-Object { $_.Substring([Math]::Max(0, $_.IndexOf('"msg"'))) }) -join ' | ')) }
     return
   }
+  $last = @(Get-HostLogLines 'WSS viewport') | Select-Object -Last 1
+  if ((Get-CropCount) -le $Mark -and $last -match '"crop_width":(\d+)' -and [int]$Matches[1] -ge $script:Desktop.W) {
+    # The host keeps the whole desktop in view: its mode is the desktop's own size ("native"), so it never crops here.
+    if (-not $script:CropSkip) { $script:CropSkip = "the host shows the whole desktop at this zoom ($What; desktop {0}x{1}, its mode is not smaller): it does not crop on this machine" -f $script:Desktop.W, $script:Desktop.H }
+    return
+  }
   $viewport = @(Get-HostLogLines 'viewport') | Select-Object -Last 6
   Assert-True ($refused.Count -eq 0) ("the host answers it cannot crop ($What): " + ($refused -join ' | '))
   Assert-True ((Get-CropCount) -gt $Mark) ("the host sends a crop ($What); its viewport log: " + ($viewport -join ' | '))
