@@ -98,12 +98,12 @@ function Track-Pid([string]$Name, [int]$ProcessId) {
 
 # A run on a PC a person owns (-RealPc) lists every process it starts in a file, with the process's start time, so the launcher
 # can end exactly these if the run dies or is aborted. Nothing is written when no file was asked for.
-$script:PidFile = $null
+$script:PidList = $null
 function Write-PidFile([string]$Name, [int]$ProcessId) {
-  if (-not $script:PidFile) { return }
+  if (-not $script:PidList) { return }
   $p = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
   $start = if ($p) { $p.StartTime.ToFileTimeUtc() } else { 0 }
-  [IO.File]::AppendAllText($script:PidFile, "$Name $ProcessId $start`n")
+  [IO.File]::AppendAllText($script:PidList, "$Name $ProcessId $start`n")
 }
 
 # Ends the processes this run started, by id, children included. Never by image name.

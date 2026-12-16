@@ -127,6 +127,7 @@ Remove-Fixture
 
 # --- 4. a person moves the mouse
 Set-Fixture
+$person = @(-1, -1)
 $n = Start-Night 'person-mouse' @('-IdleMinutes', '0', '-Passes', '1')
 if (Wait-Trigger $n 'started viewer') {
   $moved = Get-Date; [E2eGuard]::SetCursor(611, 377); $person = [E2eGuard]::Cursor()

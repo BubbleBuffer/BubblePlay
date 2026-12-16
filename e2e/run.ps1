@@ -39,7 +39,7 @@ $script:Aborted = $null
 $script:Passes = $Passes
 $script:PassNo = 0
 $script:QualitySet = $false
-if ($PidFile) { $script:PidFile = $PidFile }
+if ($PidFile) { $script:PidList = $PidFile }
 $Kit = (Resolve-Path $Kit).Path
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
