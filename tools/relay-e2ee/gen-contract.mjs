@@ -156,7 +156,7 @@ const contract = {
 
 const text = `${JSON.stringify(contract, null, 2)}\n`;
 if (process.argv.includes("--check")) {
-  if (readFileSync(target, "utf8") !== text) {
+  if (readFileSync(target, "utf8").replace(/\r\n/g, "\n") !== text) {
     console.error("fixtures/relay-e2ee-contract.json is out of date; run node tools/relay-e2ee/gen-contract.mjs");
     process.exit(1);
   }
