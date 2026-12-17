@@ -283,7 +283,7 @@ impl RemoteClipboard {
         self.update(|state| {
             let had = state.pending.is_some();
             state.capable = false;
-            state.newest = Newest::default();
+            state.newest.reconnected();
             clear(state);
             ((), had)
         });

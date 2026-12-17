@@ -24,6 +24,13 @@ pub(super) struct Newest {
 }
 
 impl Newest {
+    /// The connection to the same PC restarted: the copy order stays, what the host advertised
+    /// is advertised again.
+    pub fn reconnected(&mut self) {
+        self.notice = false;
+        self.recency = false;
+    }
+
     /// A PC copy is known: the local clipboard as it is now is older.
     pub fn pc_copied(&mut self, sequence: u32) {
         self.remembered = Some(sequence);
@@ -117,6 +124,12 @@ mod tests {
             !old_host.local_is_newest(after(1500), 2),
             "no notices to wait for: kept"
         );
+        // A reconnect to the same PC keeps the order: older local text does not win over its copy.
+        let mut again = Newest { notice: true, ..Newest::default() };
+        again.pc_copied(4);
+        again.reconnected();
+        assert!(!again.local_is_newest(t0, 4) && again.local_is_newest(t0, 5));
+        assert!(!again.notice && !again.recency);
         // A host with notices ignores content that arrives after a copy made here.
         with_notice.content_seen(9);
         assert!(with_notice.local_is_newest(after(1500), 9));
