@@ -3,6 +3,11 @@
 # relay announces as its own, so the host and the apps (and the origin both sides sign) see one relay.
 # The web viewer the relay serves: the kit's own copy of worker/public, or (run.ps1 -Suite web -Variant oldviewer) the alpha.4 one.
 $script:RelayAssets = 'e2e-relay\assets'
+# Only the alpha.4 viewer of the web suite (run.ps1 -Suite web -Variant oldviewer) is served patched. That frozen copy asks for a hardware H.264 decoder
+# (prefer-hardware) and has no software fallback; a runner without a GPU answers "Unsupported configuration", the viewer never presents a picture and keeps
+# recycling its connection. The bug is fixed in the current viewer and is not what that case tests, so the old copy is served with that one word
+# changed to no-preference. The current viewer is always served unmodified.
+$script:RelayPatchDecoder = $false
 function Start-E2ERelay([string]$KitDir, [string]$RunDir, [string]$LogDir, [switch]$Tap) {
   $port = Get-FreePort
   $listen = $port
@@ -11,9 +16,21 @@ function Start-E2ERelay([string]$KitDir, [string]$RunDir, [string]$LogDir, [swit
   New-Item -ItemType Directory -Force $state | Out-Null
   $token = New-RandomHex 32; $admin = New-RandomHex 32
   Add-Secret $token; Add-Secret $admin
+  $assets = Join-Path $KitDir $script:RelayAssets
+  if ($script:RelayPatchDecoder) {
+    $copy = Join-Path $RunDir 'viewer-assets'
+    Copy-Item $assets $copy -Recurse -Force
+    $patched = 0
+    foreach ($f in Get-ChildItem $copy -Recurse -Filter *.js) {
+      $text = [IO.File]::ReadAllText($f.FullName)
+      if ($text.Contains('prefer-hardware')) { [IO.File]::WriteAllText($f.FullName, $text.Replace('prefer-hardware', 'no-preference'), [Text.UTF8Encoding]::new($false)); $patched++ }
+    }
+    Write-Info "alpha.4 viewer served from a copy with the hardware decoder preference lifted ($patched files)"
+    $assets = $copy
+  }
   $cfg = [ordered]@{
     public_origin = "http://127.0.0.1:$port"; listen = "127.0.0.1:$listen"
-    assets_dir = (Join-Path $KitDir $script:RelayAssets); state_dir = $state
+    assets_dir = $assets; state_dir = $state
     token = $token; admin_token = $admin
   }
   # A browser needs the relay's site gate cookie (there is no ntfy here to approve a visit): one random cookie, handed to the relay as its

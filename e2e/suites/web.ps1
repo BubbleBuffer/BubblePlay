@@ -126,17 +126,8 @@ function Invoke-Suite-web {
   Invoke-Test "$variant : the browser pairs with the host (key made here, number compared, Allow) and connects" {
     Pair-WebViewer
     Open-WebViewer
-    if ($variant -eq 'oldviewer') {
-      # The alpha.4 viewer asks for a hardware H.264 decoder and has no software fallback (that came later), so on a runner without a GPU it cannot
-      # show a picture: Chrome answers "Unsupported configuration". What can be shown is that the video reached the browser through the relay.
-      $null = Wait-Until { (Get-WebSnapshot).wssMedia.receivedPackets -ge 10 } 90 'the browser received 10 video packets from the relay'
-      Save-WebState 'oldviewer-no-fallback'
-      Write-Info 'alpha.4 viewer: video packets arrived; the picture is not decoded on this runner (no hardware decoder, no software fallback in that viewer)'
-    }
-    else {
-      try { Web-Wait 'document.body.classList.contains("has-presented-frame")' 90 'the browser presented a picture' }
-      catch { Save-WebState 'no-picture'; throw }
-    }
+    try { Web-Wait 'document.body.classList.contains("has-presented-frame")' 90 'the browser presented a picture' }
+    catch { Save-WebState 'no-picture'; throw }
     Assert-Equal (Get-WebSnapshot).route 'wss' 'the route of the browser (over the relay)'
     Assert-True (Test-RelayPresence $Relay $HostInfo.PcId) 'the relay still reports the PC online'
   }
@@ -165,21 +156,8 @@ function Invoke-Suite-web {
     $up = New-TestFile 'wup'
     $null = Web-Eval '(() => { const p = document.getElementById("pop-files"); if (p && p.hidden) document.getElementById("strip-files").click(); return true; })()'
     $nameJs = ConvertTo-Json $up.Name -Compress
-    # The alpha.4 viewer cannot decode video on the runner (no software fallback), so it keeps recycling its signaling connection every few seconds
-    # and says "The PC is not ready for files" while it is down. For that variant a failed row is offered again (the same file) until one attempt goes
-    # through; the others get one attempt.
-    $attempts = if ($variant -eq 'oldviewer') { 8 } else { 1 }
-    for ($try = 1; $try -le $attempts; $try++) {
-      $null = Invoke-WebDriver 'files' @{ selector = '#file-picker'; paths = @($up.Path) }
-      try { $null = Wait-Until { [bool](Web-Eval "(window.__rows[$nameJs]?.states ?? []).some(x => x === 'done' || x === 'failed')") } 90 'the upload row of the browser says done or failed' } catch { Save-WebState 'file-up'; throw }
-      if ([bool](Web-Eval "window.__rows[$nameJs].states.includes('done')")) { break }
-      Write-Info "upload attempt $try failed: $(Web-Eval "window.__rows[$nameJs].status")"
-      # dismiss the failed row (the page keeps it otherwise) and forget what the recorder saw of it
-      $null = Web-Eval "(() => { for (const li of document.querySelectorAll('li.file-row[data-state=failed]')) li.querySelector('button')?.click(); window.__rows[$nameJs] = { states: [], status: '' }; return true; })()"
-      $null = Wait-Until { -not [bool](Web-Eval "document.querySelector('li.file-row[data-state=failed]')") } 10 'the failed upload row is dismissed'
-      $null = Web-Eval "window.__rows[$nameJs] = { states: [], status: '' }; true"
-    }
-    if (-not [bool](Web-Eval "(window.__rows[$nameJs]?.states ?? []).includes('done')")) { Save-WebState 'file-up'; throw "the upload never went through in $attempts attempts" }
+    $null = Invoke-WebDriver 'files' @{ selector = '#file-picker'; paths = @($up.Path) }
+    try { $null = Wait-Until { [bool](Web-Eval "(window.__rows[$nameJs]?.states ?? []).includes('done')") } 90 'the upload row of the browser says done' } catch { Save-WebState 'file-up'; throw }
     Assert-Equal (Web-Eval "window.__rows[$nameJs].status") 'Saved in Downloads\BubblePlay' 'the status of the upload'
     $got = @(Get-PcReceivedFiles | Where-Object { $_.Name -eq $up.Name })
     Assert-Equal $got.Count 1 'copies of the uploaded file under its name on the PC'
