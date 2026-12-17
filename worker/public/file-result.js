@@ -25,8 +25,8 @@ export function sendResult(client, row, ok, error) {
   client.sendBinary(encodeResult(row.transferId, ok, error));
 }
 
-/** Sender: no sealed result 30 seconds after the clear ok (or the socket's close after DONE) is "Not confirmed". */
-function armResultTimer(client, row) {
+/** Sender: no sealed result 30 seconds after the clear ok (counted from DONE) is "Not confirmed". */
+export function armResultTimer(client, row) {
   if (row.resultTimer || row.result) return;
   row.resultTimer = setTimeout(() => {
     if (row.result) return;
