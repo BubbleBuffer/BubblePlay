@@ -42,6 +42,13 @@ export function nonce(counter) {
 // A sealed-looking record: BPE1 prefix, type video or audio. Not the open record, not plain.
 const isRecord = bytes => bytes.length >= PREFIX_BYTES && MAGIC.every((value, index) => bytes[index] === value);
 
+// The open key is HKDF(ikm = the pc-to-viewer video root, salt = empty, info = OPEN_INFO); the tag is HMAC-SHA256 over prefix and salt.
+async function openTagValid(videoRoot, bytes) {
+  const key = await subtle().deriveKey({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: OPEN_INFO }, videoRoot,
+    { name: "HMAC", hash: "SHA-256", length: KEY_BITS }, false, ["verify"]);
+  return subtle().verify("HMAC", key, bytes.subarray(OPEN_SIGNED_BYTES), bytes.subarray(0, OPEN_SIGNED_BYTES));
+}
+
 /**
  * The state of one handshake session. `roots` are the non-extractable HKDF root keys the handshake
  * derived ("video pc-to-viewer", "audio pc-to-viewer"); `sealed` is fixed here, once.
@@ -75,10 +82,7 @@ export function createMediaE2e({ roots, sealed, refusals = { count: 0 }, onRefus
     async function openSocket(bytes) {
       // The tag is checked first, in constant time (WebCrypto verify), before anything in the record is read.
       if (bytes.length !== OPEN_SIGNED_BYTES + OPEN_TAG_BYTES) refuse("e2ee-open");
-      const openKey = await subtle().deriveKey({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: OPEN_INFO },
-        roots["video pc-to-viewer"], { name: "HMAC", hash: "SHA-256", length: KEY_BITS }, false, ["verify"]);
-      const okTag = await subtle().verify("HMAC", openKey, bytes.subarray(OPEN_SIGNED_BYTES), bytes.subarray(0, OPEN_SIGNED_BYTES));
-      if (!okTag) refuse("e2ee-open");
+      if (!await openTagValid(roots["video pc-to-viewer"], bytes)) refuse("e2ee-open");
       if (bytes[5] || bytes[6] || bytes[7]) refuse("e2ee-open");
       if (counterOf(bytes) !== FIRST_COUNTER) refuse("e2ee-counter");
       const salt = bytes.slice(PREFIX_BYTES, OPEN_SIGNED_BYTES);
