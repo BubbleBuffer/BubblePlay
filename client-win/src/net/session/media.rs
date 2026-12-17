@@ -59,6 +59,24 @@ impl Session {
         }
     }
 
+    /// A message arrived on the media socket: it proves the socket is alive, unless it is a
+    /// sealed record left over from before the open record.
+    pub(super) fn media_seen(&self, link: &mut Link, inbound: &Inbound) {
+        let leftover = matches!(inbound, Inbound::Binary(data) if link.e2e.is_leftover(data));
+        if let Some(media) = link.media.as_mut().filter(|_| !leftover) {
+            media.last_seen = Instant::now();
+        }
+    }
+
+    /// A media socket that has gone five seconds without a valid open record is refused as
+    /// `e2ee-open`, like a bad one.
+    pub(super) fn check_pre_open(&mut self, link: &Link) -> Result<(), Halt> {
+        if link.e2e.pre_open_expired(Instant::now()) {
+            return Err(self.refuse_media(E2eError::Open));
+        }
+        Ok(())
+    }
+
     pub(super) fn input_control(&mut self, text: &str) -> bool {
         if self.config.input.is_none() || text.len() > 16384 {
             return false;

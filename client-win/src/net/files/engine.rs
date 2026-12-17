@@ -70,6 +70,8 @@ pub(super) struct Engine {
     pub(super) accepts_due: usize,
     pub(super) down: Option<ActiveDown>,
     pub(super) batches: HashMap<String, Batch>,
+    /// Uploads that wait for the PC's sealed result.
+    pub(super) confirm: super::confirm::Confirm,
     next_tid: u32,
     failures: u32,
     reconnect_at: Option<Instant>,
@@ -126,6 +128,7 @@ impl Engine {
             accepts_due: 0,
             down: None,
             batches: HashMap::new(),
+            confirm: Default::default(),
             next_tid: 1,
             failures: 0,
             reconnect_at: None,
@@ -165,6 +168,7 @@ impl Engine {
             }
             Cmd::Cancel(row) => self.cancel(row).await,
             Cmd::BatchAck(ack) => self.on_batch_ack(ack).await,
+            Cmd::FileResult(result) => self.on_file_result(result),
         }
     }
 
@@ -365,6 +369,7 @@ impl Engine {
             self.close_socket();
             return;
         }
+        self.confirm_timers(now);
         self.batch_timers(now).await;
         self.ack_if_due(now).await;
         if self.host_silent(now) {

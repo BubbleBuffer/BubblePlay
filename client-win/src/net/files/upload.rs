@@ -53,6 +53,13 @@ pub(super) struct ActiveUp {
     pub(super) sealing: Sealing,
 }
 
+impl ActiveUp {
+    /// Its chunks are sealed, so only the PC's sealed result counts it as delivered.
+    pub(super) fn is_sealed(&self) -> bool {
+        !matches!(self.sealing, Sealing::Plain)
+    }
+}
+
 /// What to do next with the running upload.
 enum Step {
     Stop,
@@ -173,6 +180,13 @@ impl Engine {
             wire::RESULT => match wire::parse_result(&packet.payload) {
                 Some((true, _)) if self.up.as_ref().is_some_and(|a| !a.finishing) => {
                     self.abort_upload("unexpected").await;
+                }
+                // Sealed: the clear `ok` is a hint, the PC's sealed result decides.
+                Some((true, _)) if self.up.as_ref().is_some_and(ActiveUp::is_sealed) => {
+                    if let Some(active) = self.up.take() {
+                        self.wait_for_result(active);
+                    }
+                    self.pump().await;
                 }
                 Some((ok, error)) => {
                     if !ok {
@@ -366,7 +380,7 @@ impl Engine {
     }
 
     /// One file of a batch is over; a failed or cancelled one takes the rest of the batch with it.
-    fn finish_batch_item(&mut self, id: &str, ok: bool) {
+    pub(super) fn finish_batch_item(&mut self, id: &str, ok: bool) {
         if !ok {
             self.abandon_batch(id, "cancelled");
         } else {
@@ -399,16 +413,27 @@ impl Engine {
     pub(super) fn fail_active(&mut self, code: &str) {
         // The files waiting behind the running one end with the same code: ending the running
         // one first would take them down as "cancelled".
-        let queued: Vec<ActiveUp> = self
-            .offered
-            .drain(..)
-            .chain(self.settling.drain(..))
-            .collect();
+        let queued: Vec<ActiveUp> = self.offered.drain(..).collect();
         for item in queued {
             self.finish_row(item.job.row, false, Some(code));
             self.batches.remove(&item.job.batch);
         }
-        self.finish_up(false, Some(code));
+        // Sealed files whose DONE is out wait for the PC's sealed result; the rest fail.
+        for item in std::mem::take(&mut self.settling) {
+            if item.is_sealed() {
+                self.wait_for_result(item);
+            } else {
+                self.finish_row(item.job.row, false, Some(code));
+                self.batches.remove(&item.job.batch);
+            }
+        }
+        match self.up.take() {
+            Some(active) if active.finishing && active.is_sealed() => self.wait_for_result(active),
+            other => {
+                self.up = other;
+                self.finish_up(false, Some(code));
+            }
+        }
         self.finish_down(false, Some(code));
     }
 

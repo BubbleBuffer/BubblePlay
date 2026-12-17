@@ -48,6 +48,7 @@ pub(super) fn is_host_message(kind: &str) -> bool {
             | "clipboard-image"
             | "file-offer"
             | "file-batch-ack"
+            | "file-result"
             | "media-view"
     )
 }
@@ -65,6 +66,7 @@ pub(super) fn host_message(controls: &SessionControls, kind: &str, value: &Value
         "media-view" => controls.sharp_media_view(value),
         "file-offer" => controls.live().files().on_offer(value),
         "file-batch-ack" => controls.live().files().on_batch_ack(value),
+        "file-result" => controls.live().files().on_file_result(value),
         "clipboard" | "clipboard-image" => controls.live().clipboard().receive(value),
         _ if value["action"] == "deny" => {
             let ok = value["ok"].as_bool().unwrap_or(false);
@@ -147,7 +149,7 @@ mod tests {
     fn every_message_host_message_reads_is_routed_to_it() {
         for kind in [
             "host-capabilities", "secure-action-result", "media-view", "file-offer",
-            "file-batch-ack", "clipboard", "clipboard-image",
+            "file-batch-ack", "file-result", "clipboard", "clipboard-image",
         ] {
             assert!(is_host_message(kind), "{kind}");
         }

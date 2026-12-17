@@ -145,3 +145,33 @@ fn worker_budget_refuses_when_full_and_frees_on_release() {
     drop((second, third));
     assert_eq!(LIVE.load(Ordering::Acquire), 0);
 }
+
+#[test]
+fn shutdown_returns_while_a_connect_is_stuck() {
+    let (entered_tx, entered_rx) = mpsc::sync_channel(1);
+    let (release_tx, release_rx) = mpsc::sync_channel(1);
+    let ended = Arc::new(AtomicBool::new(false));
+    let connector = blocked_connector(entered_tx, release_rx, ended.clone(), Mutex::new(None));
+    let link = V4Link::spawn(connector, 2_000_000, 6_000_000).expect("spawn link");
+    entered_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("connector entered");
+
+    let started = Instant::now();
+    link.shutdown();
+    let waited = started.elapsed();
+    let ended_before_release = ended.load(Ordering::Acquire);
+    // Let the abandoned worker's connect fail now, so the test ends cleanly.
+    release_tx.send(()).unwrap_or_default();
+    assert!(
+        !ended_before_release,
+        "shutdown must return before the blocked connector finishes"
+    );
+    assert!(
+        // Allow scheduling slack around the 400 ms shutdown wait while
+        // still rejecting the old join's two-second connector wait.
+        waited < Duration::from_millis(1200),
+        "shutdown waited {waited:?} for a stuck connect"
+    );
+    assert!(wait_for_flag(&ended), "abandoned worker never ended");
+}

@@ -537,7 +537,7 @@
     "clippy::unwrap_used": 3,
     "clippy::cognitive_complexity": 1,
     "clippy::too_many_lines": 1,
-    "clippy::let_underscore_must_use": 6
+    "clippy::let_underscore_must_use": 5
   },
   "host/tests/admin_agent_e2e.rs": {
     "clippy::let_underscore_must_use": 8,

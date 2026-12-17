@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use crate::model::files::FileState;
 
+use super::confirm;
 use super::engine::Engine;
 use super::hash::Sha256;
 use super::names::{collision_name, sanitize_file_name};
@@ -391,6 +392,9 @@ impl Engine {
         match published {
             Some(Ok(_)) => {
                 let tid = active.tid;
+                if active.sealed.is_some() {
+                    confirm::tell_download_result(&self.shared, &active.job, None);
+                }
                 self.send_bytes(wire::encode_json(
                     wire::RESULT,
                     tid,
@@ -407,6 +411,9 @@ impl Engine {
     /// The PC is told why (RESULT), then the download ends and nothing is kept.
     async fn fail_download(&mut self, code: &str) {
         if let Some(tid) = self.down.as_ref().map(|active| active.tid) {
+            if let Some(active) = self.down.as_ref().filter(|a| a.sealed.is_some()) {
+                confirm::tell_download_result(&self.shared, &active.job, Some(code));
+            }
             let result = wire::result_json(false, Some(code));
             self.send_bytes(wire::encode_json(wire::RESULT, tid, &result))
                 .await;

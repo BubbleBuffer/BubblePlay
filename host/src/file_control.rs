@@ -2,6 +2,9 @@
 //! `file-request`, host -> viewer `file-batch-ack`) and the id helpers they share with the
 //! file packets. The host enforces them in `file_auth`; see `docs/architecture/file-transfer.md`.
 
+mod result;
+pub use result::{file_result_message, SealedResult};
+
 use serde::{Deserialize, Serialize};
 
 use crate::file_transfer::{
@@ -89,6 +92,8 @@ pub enum ClientControl {
     Request(DownloadRequest),
     /// `file-batch-cancel`: the viewer gave up on this batch.
     Cancel(String),
+    /// The viewer's sealed `file-result` for a download it received.
+    Result(SealedResult),
     /// A `file-batch` announced under another protocol version: refused with `version-mismatch`,
     /// answered in the viewer's own version so that viewer can read the refusal.
     Mismatch(VersionMismatch),
@@ -216,6 +221,7 @@ pub fn parse_client_control(text: &str) -> Option<ClientControl> {
                 .collect::<Option<Vec<u32>>>()?;
             Some(ClientControl::Request(DownloadRequest { offer_id, ids }))
         }
+        "file-result" => result::parse(object),
         _ => None,
     }
 }
@@ -300,6 +306,32 @@ mod tests {
 
     fn fixture() -> Value {
         serde_json::from_str(include_str!("../../fixtures/file-transfer-contract.json")).unwrap()
+    }
+
+    #[test]
+    fn a_sealed_file_result_parses_only_when_well_formed() {
+        let id = test_id(7);
+        let good = file_result_message(&id, 2, None);
+        let failed = file_result_message(&id, 2, Some("hash-mismatch"));
+        let parse = |text: &str| match parse_client_control(text) {
+            Some(ClientControl::Result(result)) => Some((result.id, result.index, result.verdict)),
+            _ => None,
+        };
+        assert_eq!(parse(&good), Some((id.clone(), 2, Ok(()))));
+        assert_eq!(
+            parse(&failed),
+            Some((id.clone(), 2, Err("hash-mismatch".into())))
+        );
+        for bad in [
+            good.replace(&id, "short"),
+            good.replace("\"protocol\":3", "\"protocol\":2"),
+            failed.replace("\"ok\":false", "\"ok\":true"),
+            failed.replace("hash-mismatch", "Not Valid!"),
+            good.replace("\"index\":2", "\"index\":-1"),
+            good.replace("}", ",\"extra\":1}"),
+        ] {
+            assert_eq!(parse(&bad), None, "{bad}");
+        }
     }
 
     #[test]
