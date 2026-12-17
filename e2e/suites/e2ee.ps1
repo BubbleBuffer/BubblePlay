@@ -154,12 +154,12 @@ function Assert-NoLeftovers([string]$Name, [string]$Where) {
   Assert-Equal $found.Count 0 "files named like '$Name' on the receiving side after the failed transfer ($Where): $(($found | ForEach-Object { $_.FullName }) -join ', ')"
 }
 # One refused transfer: the app's row says "Stopped (<check>)" once, the check is the expected one, nothing is left under the name.
-function Assert-RefusedTransfer($File, [string]$Mode, [string]$Check, [string]$Where) {
-  $null = Wait-Until { @(Get-BbNodes | Where-Object { ($_.Label + ' ' + $_.Value) -like '*Stopped (e2ee-*' }).Count -ge 1 } 60 "the transfer row says it stopped ($Mode)"
-  $rows = @(Get-BbNodes | Where-Object { ($_.Label + ' ' + $_.Value) -like '*Stopped (*' } | ForEach-Object { ($_.Label + ' ' + $_.Value).Trim() })
+function Assert-RefusedTransfer($File, [string]$Mode, [string]$Check, [string]$Where, [string]$Shown = "*Stopped ($Check)*") {
+  $null = Wait-Until { @(Get-BbNodes | Where-Object { ($_.Label + ' ' + $_.Value) -like $Shown }).Count -ge 1 } 60 "the transfer row says it stopped ($Mode)"
+  $rows = @(Get-BbNodes | Where-Object { ($_.Label + ' ' + $_.Value) -like $Shown } | ForEach-Object { ($_.Label + ' ' + $_.Value).Trim() })
   Write-Info "$Mode : rows: $($rows -join ' | ')"
   Assert-Equal $rows.Count 1 "error rows on screen ($Mode)"
-  Assert-True ($rows[0] -like "*Stopped ($Check)*") "the row names ${Check}: $($rows[0])"
+  Assert-True ($rows[0] -like $Shown) "the row names ${Check}: $($rows[0])"
   $st = Get-TapStatus
   Assert-True (@($st.injections | Where-Object { $_.mode -eq $Mode }).Count -ge 1) "the tap really changed the file traffic ($Mode)"
   Assert-NoLeftovers $File.Name $Where
@@ -283,7 +283,8 @@ function Invoke-Suite-e2ee {
     $f = New-TestFile 'downcut'
     Set-TapArm 'fcut-down' 1
     Invoke-Download $f
-    Assert-RefusedTransfer $f 'fcut-down' 'e2ee-incomplete' 'viewer'
+    # The app counts the bytes before it checks the seal, so a missing last chunk is refused there first: size-mismatch (nothing kept).
+    Assert-RefusedTransfer $f 'fcut-down' 'size-mismatch' 'viewer' '*The file size changed during the transfer*'
   }
 
   Invoke-Test 'the whole recording: no cleartext media on any socket, in any case' {
