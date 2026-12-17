@@ -19,6 +19,18 @@ function Get-ViewerLogLines([string]$Text) {
       Select-String -Pattern $Text -SimpleMatch -ErrorAction SilentlyContinue | ForEach-Object { $_.Line })
 }
 
+# The Encryption row of the viewer app: Settings, Stream metrics ("Encryption", value "End to end" or "Relay can read"; the label text is
+# the only handle it has). Opens Settings, reads, closes it again.
+function Get-ViewerEncryption {
+  Use-App 'viewer'
+  Ensure-Strip; Click-Node 'session-settings'; Wait-BbContains 'Stream metrics' 10
+  $null = Wait-Until { Test-BbContains 'Encryption' } 15 'Stream metrics shows an Encryption row'
+  $value = if (Test-BbContains 'End to end') { 'End to end' } elseif (Test-BbContains 'Relay can read') { 'Relay can read' } else { '(not shown)' }
+  Send-Escape (Get-ViewerPid)
+  $null = Wait-Until { -not (Test-BbContains 'Stream metrics') } 10 'Escape closes Settings'
+  $value
+}
+
 # A fresh viewer process (the refusal count and the media state of one case never leak into the next; the paired PC stays).
 function Restart-Viewer {
   $null = Start-E2EApp $Kit $RunDir $LogDir 'viewer' -NoHost
@@ -191,6 +203,7 @@ function Invoke-Suite-e2ee {
     $st = Get-TapStatus
     Assert-True (@($st.conns | Where-Object { $_.path -eq '/media-ws' }).Count -ge 1) 'the session uses the WSS media socket'
     Invoke-RecordingCheck 10 'connect'
+    Assert-Equal (Get-ViewerEncryption) 'End to end' 'the Encryption row of the app'
   }
 
   Invoke-Test 'sound through the real host: sealed type-2 records with rising counters, a constant record size, and the app takes them without a refusal' {
@@ -199,6 +212,11 @@ function Invoke-Suite-e2ee {
     Assert-True (@(Get-HostLogLines 'test tone replaces the loopback capture').Count -ge 1) 'the host says its test tone feeds the capture path (assembler, Opus, sealing, send)'
     Invoke-RecordingCheck 10 'sound' @('--audio-min', '150', '--audio-constant')
     Assert-Equal @(Get-ViewerLogLines 'media refused').Count 0 'refusals of media in the viewer log before any attack'
+    # The app counts the sealed audio packets it opened and handed to the decoder (logged for the first packet and every 512th).
+    $counted = Wait-Until { $n = @(Get-ViewerLogLines 'audio packets delivered to the decoder: ' | ForEach-Object { [int](($_ -split 'decoder: ')[-1] -replace '\D.*$', '') } | Measure-Object -Maximum).Maximum; if ($n -ge 512) { $n } } 120 'the app logs 512 audio packets delivered to the decoder'
+    $sent = (Get-TapStatus).conns | Where-Object { $_.path -eq '/host-media-ws' } | Measure-Object -Property c2sBinary -Sum
+    Write-Info "audio packets delivered to the decoder: $counted (all media messages the PC sent: $($sent.Sum))"
+    Assert-True ($counted -le $sent.Sum) 'the app did not count more audio packets than the PC sent'
   }
 
   Invoke-Test '(a) one changed byte in a sealed record: e2ee-open, socket closed, recovery' { Invoke-RefusalCase 'flip' @('e2ee-open') }

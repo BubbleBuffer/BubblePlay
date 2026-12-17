@@ -2,8 +2,8 @@
 # build, which announces media-aead-v1 and file-aead-v1. run.ps1 -Variant picks the pair:
 #   oldhost  this app, the alpha.4 host        (the host does not list the capability, so the new app must fall back)
 #   oldapp   the alpha.4 app, this host        (the app does not announce it, so the new host must send plain)
-# Each pair must still give a picture, sound and a file each way, and the relay carries everything unsealed (the app's log says
-# so: the same value feeds the stats panel's Encryption row of the native client; the Flutter app has no such row).
+# Each pair must still give a picture, sound and a file each way, and the relay carries everything unsealed (the new app's Encryption row
+# says Relay can read; the alpha.4 app has no such row).
 # The alpha.4 host build gets the same test tone as the new one (tools/add-test-tone.mjs), because the runner has no sound device.
 . "$PSScriptRoot/e2ee.ps1"   # the tap helpers and the file helpers; session.ps1 and pairing.ps1 come with it
 
@@ -24,9 +24,8 @@ function Invoke-Suite-compat {
   }
 
   if ($variant -eq 'oldhost') {
-    Invoke-Test 'oldhost : the new app says the media is not sealed (the value behind the Encryption row: Relay can read)' {
-      $null = Wait-Until { @(Get-ViewerLogLines 'media not sealed for this session').Count -ge 1 } 30 "the viewer logs 'media not sealed for this session'"
-      Assert-Equal @(Get-ViewerLogLines 'media sealed end to end').Count 0 "viewer log lines saying the media is sealed"
+    Invoke-Test 'oldhost : the Encryption row of the new app says Relay can read' {
+      Assert-Equal (Get-ViewerEncryption) 'Relay can read' 'the Encryption row of the app'
       Assert-Equal @(Get-ViewerLogLines 'media refused').Count 0 'refusals of media'
     }
   }
