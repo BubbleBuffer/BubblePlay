@@ -90,7 +90,7 @@ fn a_clear_result_ok_alone_ends_not_confirmed_and_a_sealed_ok_delivers() {
     engine.confirm_timers(Instant::now() + WAIT + Duration::from_secs(1));
     assert_eq!(
         row_of(&engine, row),
-        (FileState::Failed, Some("Not confirmed".to_owned()))
+        (FileState::Failed, Some("not-confirmed".to_owned()))
     );
 
     // The clear RESULT then a sealed ok, and a sealed ok then the clear RESULT, both deliver.

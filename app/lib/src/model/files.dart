@@ -342,6 +342,8 @@ String describeFileError(String? code) {
           'transfer was stopped.';
     case 'timeout':
       return 'The transfer stalled.';
+    case 'not-confirmed':
+      return 'Not confirmed';
     case 'no-peer':
     case 'not-ready':
       return 'The PC is not ready for files. Try again in a moment.';

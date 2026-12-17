@@ -16,8 +16,9 @@ use super::upload::ActiveUp;
 use super::state::Shared;
 use super::wire;
 
-/// What the transfer's status shows when no sealed result came: exactly this text.
-pub(super) const NOT_CONFIRMED: &str = "Not confirmed";
+/// The error code of a transfer no sealed result confirmed; the panel words it "Not confirmed"
+/// (`describeFileError`), as the web viewer and Android do.
+pub(super) const NOT_CONFIRMED: &str = "not-confirmed";
 /// How long a sealed result is awaited after the clear RESULT `ok`.
 pub(super) const WAIT: Duration = Duration::from_secs(30);
 /// Sealed results kept for uploads whose clear RESULT has not come yet.

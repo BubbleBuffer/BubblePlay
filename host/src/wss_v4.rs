@@ -1442,9 +1442,6 @@ impl V4Link {
 
     pub fn take_events(&self) -> V4Events {
         let mut state = self.lock();
-        if let Some(reason) = state.policy.due_keyframe(Instant::now()) {
-            state.events.keyframe = Some(reason);
-        }
         std::mem::take(&mut state.events)
     }
 
@@ -2161,12 +2158,14 @@ fn serve_socket(
             state.stats.ack_timeouts += 1;
             state.capacity.forget_inflight();
         }
+        keyframe_gate::wake_when_due(&mut state, now);
         if state.peer_present {
             apply_capacity(&mut state, now);
             let decision = state.rate.tick(now);
             record_rate_decision(&mut state, decision);
         }
         let deadline = link_deadline(&state, now, last_ping, last_inbound);
+        let deadline = state.policy.wake_before(deadline);
         drop(state);
         // A full audio pass may have left packets ready: don't wait on them.
         if audio.more {
