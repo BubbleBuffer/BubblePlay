@@ -1,4 +1,5 @@
 import { annexBHasIdr, createLatestRenderSlot, createWorkerTimeline, decodeTimestampPatternBits, normalizeEncodedTimestamp } from "/latency.js";
+import { createDecoderAccel, decoderConfig, fallBackToSoftware, hardwareConfigSupported, noteDecoded, probeHardware } from "/decoder-accel.js";
 import { transitionKeyframeVerdict } from "/monitor-selection.js";
 
 let transformer, canvas, ctx, decoder, renderTimer = 0;
@@ -54,9 +55,11 @@ function enqueue(frame) {
   // intentional playout delay.
   if (arm) renderTimer = setTimeout(render, Math.min(MAX_PACING_DELAY_MS, Math.max(0, due - now)));
 }
+const accel = createDecoderAccel();
 function ensureDecoder() {
   if (decoder) return true;
-  try { decoder = new VideoDecoder({ output: (frame) => { decodePending = Math.max(0, decodePending - 1); stats.framesReceived++; enqueue(frame); }, error: () => reset("decoder-error") }); decoder.configure({ codec: pendingCodec || "avc1.64002A", optimizeForLatency: true, hardwareAcceleration: "prefer-hardware" }); return true; }
+  const codec = pendingCodec || "avc1.64002A", config = { codec, optimizeForLatency: true };
+  try { decoder = new VideoDecoder({ output: (frame) => { noteDecoded(accel); decodePending = Math.max(0, decodePending - 1); stats.framesReceived++; enqueue(frame); }, error: () => reset(fallBackToSoftware(accel, codec) ? "decoder-software" : "decoder-error") }); decoder.configure(decoderConfig(accel, config)); probeHardware(accel, config, hardwareConfigSupported(), () => reset("decoder-software")); return true; }
   catch { reset("decoder-configure"); return false; }
 }
 let pendingCodec = null;

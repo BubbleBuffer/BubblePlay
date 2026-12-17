@@ -8,6 +8,7 @@ import { CODEC, prepareHybridWssFrame } from "../public/media.js";
 import { detectAnnexBCodec, encodeFrameV4, parseFrameV4, V4ReceiveGate } from "../public/media-v4.js";
 import { createCodecSession } from "../public/transport.js";
 import { avcCodecFromSps } from "../public/wss-pipeline.js";
+import { createDecoderAccel, decoderConfig, fallBackToSoftware, hardwareConfigSupported, noteDecoded, probeHardware } from "../public/decoder-accel.js";
 
 const source = readFileSync(new URL("../public/receiver.js", import.meta.url), "utf8");
 const annexB = (nals, startBytes = 4) => Uint8Array.from(nals.flatMap(nal =>
@@ -59,7 +60,8 @@ function harness(usingWssMedia = true) {
     Uint8Array, WeakMap, Map, VideoDecoder: Decoder, V4_DECODE_BACKLOG_LIMIT_FRAMES: 30,
     EncodedVideoChunk: class { constructor(chunk) { Object.assign(this, chunk); } },
     performance: { now: () => 100 }, usingWssMedia, decoder: null,
-    detectAnnexBCodec, prepareHybridWssFrame, CODEC, avcCodecFromSps, wssWorker: null, codecSession: createCodecSession({ transport: "wss" }),
+    detectAnnexBCodec, prepareHybridWssFrame, CODEC, avcCodecFromSps,
+    decoderAccel: createDecoderAccel(), decoderConfig, fallBackToSoftware, hardwareConfigSupported, noteDecoded, probeHardware, wssWorker: null, codecSession: createCodecSession({ transport: "wss" }),
     latencyGuard: createLatencyGuard({ onReset: () => assert.fail("codec switch must not reset the admitted generation") }),
     rtcStartupFallback: null, firstFrameHandshake: { requireAdmission: false },
     wssDecoderEpoch: 0, wssKeyframeTimer: null, wssNoOutputFailures: 0,

@@ -13,7 +13,7 @@ function fakeCanvas() {
   return { width: 0, height: 0, draws, getContext: () => context };
 }
 
-function harness({ queue = 0, sharp = false } = {}) {
+function harness({ queue = 0, sharp = false, isConfigSupported = null } = {}) {
   const posts = [];
   const decoders = [];
   const chunks = [];
@@ -32,6 +32,7 @@ function harness({ queue = 0, sharp = false } = {}) {
       return decoder;
     },
     createChunk: (init) => init,
+    isConfigSupported,
   });
   const canvas = fakeCanvas();
   const sharpCanvas = fakeCanvas();
@@ -135,6 +136,27 @@ test("frames from before a resync are ignored and the decoder is closed", () => 
   const stale = h.output(h.decoders[0], 111);
   assert.equal(stale.closed, true);
   assert.equal(h.canvas.draws.length, 0);
+});
+
+test("an H.264 decoder that fails before its first frame is retried once without the hardware preference; HEVC and later errors are not", async () => {
+  for (const how of ["error", "probe"]) {
+    const h = harness({ isConfigSupported: how === "probe" ? async () => ({ supported: false }) : null });
+    const h264 = (sequence) => h.frame({ codec: 0, data: H264_KEY, sequence, timestampUs: sequence });
+    h.pipeline.handleFrame(h264(1));
+    assert.equal(h.decoders[0].config.hardwareAcceleration, "prefer-hardware", how);
+    if (how === "error") h.decoders[0].init.error(new Error("no hardware decoder")); else await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(h.decoders[0].closed, true, how);
+    assert.ok(h.posts.some(m => m.type === "failure" && m.reason === "decoder-software"), `${how}: the main thread is told to request a keyframe`);
+    h.pipeline.handleFrame(h264(2));
+    assert.equal(h.decoders[1].config.hardwareAcceleration, "no-preference", how);
+    h.output(h.decoders[1], 2);
+    h.decoders[1].init.error(new Error("later"));
+    assert.equal(h.posts.filter(m => m.type === "failure").at(-1).reason, "decode-error", `${how}: after a decoded frame the error is real`);
+  }
+  const hevc = harness();
+  hevc.pipeline.handleFrame(hevc.frame());
+  hevc.decoders[0].init.error(new Error("no hevc"));
+  assert.equal(hevc.posts.find(m => m.type === "failure").reason, "decode-error", "HEVC keeps its H.264 fallback");
 });
 
 test("a decoder error and a decode throw are reported as failures", () => {
