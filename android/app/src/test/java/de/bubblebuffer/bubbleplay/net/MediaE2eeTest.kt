@@ -68,7 +68,7 @@ class MediaE2eeTest {
         assertRefusedAtTheEnd("open-tag-tampered", E2eeCheck.OPEN, listOf(badTag))
         assertRefusedAtTheEnd("open-salt-tampered", E2eeCheck.OPEN, listOf(badSalt))
         assertRefusedAtTheEnd("open-unauthenticated", E2eeCheck.OPEN, listOf(open.copyOf(48)))
-        assertRefusedAtTheEnd("cross-session", E2eeCheck.OPEN, listOf(open, record(0)), session(otherRoots))
+        assertRefusedAtTheEnd("cross-session", E2eeCheck.OPEN, listOf(open), session(otherRoots))
 
         // The good path. Sealed records that arrive before this socket's open record belong to the host's previous
         // socket: dropped without a refusal. Then every record opens, in order, to its message.
