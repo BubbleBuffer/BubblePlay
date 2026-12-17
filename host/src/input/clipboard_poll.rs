@@ -67,8 +67,7 @@ impl InputSink {
                         }
                     }
                     Completion::Written { epoch, id, success } if epoch == sync.epoch => {
-                        if sync.paste.as_ref().is_some_and(|pending| pending.id == id) {
-                            let pending = sync.paste.take().unwrap();
+                        if let Some(pending) = sync.paste.take_if(|pending| pending.id == id) {
                             paste = success
                                 && Instant::now() < pending.expires
                                 && pending.foreground.0 != 0
