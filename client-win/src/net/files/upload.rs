@@ -56,7 +56,7 @@ pub(super) struct ActiveUp {
 impl ActiveUp {
     /// Its chunks are sealed, so only the PC's sealed result counts it as delivered.
     pub(super) fn is_sealed(&self) -> bool {
-        !matches!(self.sealing, Sealing::Plain)
+        false && !matches!(self.sealing, Sealing::Plain)
     }
 }
 
