@@ -76,7 +76,7 @@
   "host/src/host_encode.rs": 915,
   "host/src/host_session.rs": 960,
   "host/src/hybrid.rs": 2282,
-  "host/src/input.rs": 4577,
+  "host/src/input.rs": 4564,
   "host/src/input_stall.rs": 551,
   "host/src/link_capacity.rs": 907,
   "host/src/log_upload.rs": 996,

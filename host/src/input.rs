@@ -41,6 +41,7 @@ pub use crate::input_diagnostics::{
     InputDiagnosticCounters, InputDropReason, InputRoute, InputRoutingStatus, InputStatusReason,
 };
 use crate::input_diagnostics::{InputFlowTransitions, InputStatusChanges};
+use physical_mouse::{mouse_attached, read_mouse_keys, write_mouse_keys, ReleaseHold};
 use windows::Win32::Foundation::{
     CloseHandle, SetLastError, ERROR_INVALID_PARAMETER, HANDLE, POINT, WAIT_ABANDONED,
     WAIT_OBJECT_0, WIN32_ERROR,
@@ -58,11 +59,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOUSEEVENTF_XUP, MOUSEINPUT, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorInfo, GetCursorPos, GetSystemMetrics, LoadCursorW, SystemParametersInfoW, CURSORINFO,
-    CURSOR_SHOWING, IDC_APPSTARTING, IDC_ARROW, IDC_CROSS, IDC_HAND, IDC_HELP, IDC_IBEAM, IDC_NO,
-    IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, IDC_UPARROW, IDC_WAIT,
-    MKF_MOUSEKEYSON, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_MOUSEPRESENT, SM_XVIRTUALSCREEN,
-    SM_YVIRTUALSCREEN, SPI_GETMOUSEKEYS, SPI_SETMOUSEKEYS, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    GetCursorInfo, GetCursorPos, GetSystemMetrics, LoadCursorW, CURSORINFO, CURSOR_SHOWING,
+    IDC_APPSTARTING, IDC_ARROW, IDC_CROSS, IDC_HAND, IDC_HELP, IDC_IBEAM, IDC_NO, IDC_SIZEALL,
+    IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, IDC_UPARROW, IDC_WAIT, MKF_MOUSEKEYSON,
+    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_MOUSEPRESENT, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
 };
 
 const TYPE_KEY_DOWN: u8 = 0;
@@ -117,6 +117,7 @@ pub struct HeadlessCursorSupport {
     state: HeadlessCursorState,
     marker: Option<PathBuf>,
     retry: HeadlessCursorRetry,
+    hold: ReleaseHold,
 }
 
 impl HeadlessCursorSupport {
@@ -126,7 +127,16 @@ impl HeadlessCursorSupport {
 
     pub fn set_active(&mut self, active: bool) {
         let now = Instant::now();
-        if crate::test_input_sink::active() || !self.retry.take_attempt(active, now) {
+        if crate::test_input_sink::active() {
+            return;
+        }
+        let owned = self.state.owned.is_some();
+        if owned {
+            self.state.active = active;
+        }
+        if self.hold.holds(active, owned, now, mouse_attached)
+            || !self.retry.take_attempt(active, now)
+        {
             return;
         }
         let _lock = match CursorSupportLock::acquire() {
@@ -224,8 +234,10 @@ impl HeadlessCursorRetry {
 impl Drop for HeadlessCursorSupport {
     fn drop(&mut self) {
         // One final restoration/marker cleanup attempt after bounded retries.
-        // A process that never acquired ownership does no settings API work.
-        if self.state.owned.is_some() || self.marker.is_some() {
+        // A process that never acquired ownership does no settings API work. With a mouse attached
+        // the marker stays, for a later start without one.
+        let held = self.state.owned.is_some() && mouse_attached();
+        if !held && (self.state.owned.is_some() || self.marker.is_some()) {
             if let Ok(_lock) = CursorSupportLock::acquire() {
                 self.state.restore_with(read_mouse_keys, write_mouse_keys);
                 self.remove_released_marker();
@@ -410,6 +422,9 @@ fn recover_cursor_marker(expected_owner: Option<u32>) {
         }
         let lease = record.lease()?;
         if let Some(restored) = mouse_keys_restoration(lease, read_mouse_keys()?) {
+            if mouse_attached() {
+                return Ok(());
+            }
             write_mouse_keys(&restored)?;
         }
         if !remove_cursor_marker(&path, record.owner_pid) {
@@ -582,35 +597,6 @@ fn mouse_keys_restoration(lease: MouseKeysLease, current: MOUSEKEYS) -> Option<M
     let mut restored = current;
     restored.dwFlags &= !MKF_MOUSEKEYSON;
     Some(restored)
-}
-
-fn read_mouse_keys() -> windows::core::Result<MOUSEKEYS> {
-    let mut settings = MOUSEKEYS {
-        cbSize: std::mem::size_of::<MOUSEKEYS>() as u32,
-        ..Default::default()
-    };
-    unsafe {
-        SystemParametersInfoW(
-            SPI_GETMOUSEKEYS,
-            settings.cbSize,
-            Some((&raw mut settings).cast()),
-            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
-        )?;
-    }
-    Ok(settings)
-}
-
-fn write_mouse_keys(settings: &MOUSEKEYS) -> windows::core::Result<()> {
-    let mut settings = *settings;
-    unsafe {
-        SystemParametersInfoW(
-            SPI_SETMOUSEKEYS,
-            settings.cbSize,
-            Some((&raw mut settings).cast()),
-            // No SPIF_UPDATEINIFILE: the change is limited to this login session.
-            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
-        )
-    }
 }
 
 /// Stable native cursor semantics shared by browser and Android clients.
@@ -1462,6 +1448,7 @@ pub struct InputSink {
 /// (the local host). Elsewhere clipboard packets are
 /// ignored.
 mod clipboard_poll;
+mod physical_mouse;
 
 struct ClipboardSync {
     assembly: ClipboardAssembly,
