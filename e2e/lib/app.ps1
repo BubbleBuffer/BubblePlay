@@ -3,6 +3,7 @@
 # Several instances can run at once, each with its own data folder (its own key and PC list); Use-App picks the one
 # the bb commands go to. An instance started with -NoHost cannot see the host's Devices pipe (the test hook of the app
 # core), so it acts as a viewer on another PC and shows none of this machine's host dialogs.
+$script:AppKit = 'e2e-app'   # run.ps1 -Variant oldapp points it at the alpha.4 build
 $script:BbExe = $null
 $script:BbInfo = $null
 $script:Apps = @{}
@@ -10,14 +11,14 @@ $script:Apps = @{}
 function Start-E2EApp([string]$KitDir, [string]$RunDir, [string]$LogDir, [string]$Name = 'app', [switch]$NoHost, [ValidateSet('min', 'noactivate')][string]$Mode = 'noactivate', [hashtable]$ExtraEnv = @{}) {
   # An instance still running under this name is closed first; its data folder stays (a reopened app keeps its key and PCs).
   if ($script:Apps.ContainsKey($Name)) { Stop-E2EApp $Name }
-  $tools = Join-Path $KitDir 'e2e-app\tools'
+  $tools = Join-Path $KitDir "$script:AppKit\tools"
   $script:BbExe = Join-Path $tools 'bb.exe'
   $info = Join-Path $RunDir "$Name-bb-agent.json"
   Remove-Item $info -ErrorAction SilentlyContinue
   $data = Join-Path $RunDir "$Name-data"
   New-Item -ItemType Directory -Force $data | Out-Null
-  $exe = Join-Path $KitDir 'e2e-app\app\bubbleplay_app.exe'
-  if (-not (Test-Path $exe)) { $exe = (Get-ChildItem (Join-Path $KitDir 'e2e-app\app') -Filter *.exe | Where-Object Name -notlike 'vc*' | Select-Object -First 1).FullName }
+  $exe = Join-Path $KitDir "$script:AppKit\app\bubbleplay_app.exe"
+  if (-not (Test-Path $exe)) { $exe = (Get-ChildItem (Join-Path $KitDir "$script:AppKit\app") -Filter *.exe | Where-Object Name -notlike 'vc*' | Select-Object -First 1).FullName }
   $vars = @{ LOCALAPPDATA = $data; BUBBLEPLAY_SOFT_DECODE = '1' }
   $vars.BUBBLEPLAY_TEST_PIPE_SUFFIX = if ($NoHost) { $Name } else { $script:HostPipeSuffix }
   foreach ($k in $ExtraEnv.Keys) { $vars[$k] = $ExtraEnv[$k] }

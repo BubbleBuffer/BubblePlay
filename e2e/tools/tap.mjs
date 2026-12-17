@@ -210,8 +210,11 @@ const server = net.createServer((client) => {
         return;
       }
       case 'swap': {
-        if (idx === 2 && sealed) { att.held = f.raw; return; }
-        if (idx === 3 && att.held) { toClient(f.raw); toClient(att.held); att.held = null; inject('swap', idx, 'records 2 and 3 exchanged'); return; }
+        // The first two sealed VIDEO records (type 1 in the clear prefix) exchange places; audio records pass (with sound on the
+        // second and third record of a socket can be of different types, whose counters are separate).
+        const video = f.payload.length > 4 && f.payload[4] === 1;
+        if (sealed && video && !att.held && !att.swapped && idx >= 2) { att.held = f.raw; att.heldIdx = idx; return; }
+        if (sealed && video && att.held) { toClient(f.raw); toClient(att.held); att.held = null; att.swapped = true; inject('swap', idx, 'video records ' + att.heldIdx + ' and ' + idx + ' exchanged'); return; }
         return toClient(f.raw);
       }
       case 'plain': {

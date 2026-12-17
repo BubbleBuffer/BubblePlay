@@ -31,6 +31,9 @@ Build flags: host `--features test-hooks,test-input-sink`, app cargokit `--featu
 | session | Settings | Settings, its dropdown, close and Escape react locally; nothing reaches the PC |
 | session | Leave | back to the main screen, the PC is remembered |
 | session | recovery | keys still arrive once and in order while the decoder fails every 40th access unit |
+| e2ee | sealed media and files | a recording tap between the host, the viewer and the relay (`tools/tap.mjs`, checked by `tools/check-recording.mjs`) shows that with sealing on the relay carries only sealed records: the open record, then video and audio records with rising counters, constant-size audio, no cleartext header. The tap then changes the traffic toward the viewer (one byte, a replayed record, two swapped, an unsealed message, records of an earlier session, a reused open record) and the app must name the failed check, close the socket, recover, and end the session at the third refusal. Files each way arrive intact; the relay sees no content run, name or size and every DONE is 32 zero bytes; a changed chunk or a cut-off transfer stops with nothing kept |
+| compat-oldhost, compat-oldapp | the alpha.4 build against this one | this app against the alpha.4 host, and the alpha.4 app against this host: picture, sound (a host test tone, `BUBBLEPLAY_TEST_AUDIO_TONE`, because the runner has no sound device) and a file each way work, and the relay carries everything unsealed. The old builds are made from the alpha.4 source in the workflow |
+| latency | delay, sealed and not sealed | how long a colour change on the PC takes to show in the viewer window's pixels (`tools/flash-window.ps1`), with the media sealed and not (a host built from the same source without the announcement); p50, p95 and the count are in `delay.txt` |
 
 ### Host and viewer on one desktop
 

@@ -185,6 +185,14 @@ function Invoke-Suite-e2ee {
     Invoke-RecordingCheck 10 'connect'
   }
 
+  Invoke-Test 'sound through the real host: sealed type-2 records with rising counters, a constant record size, and the app takes them without a refusal' {
+    $tool = Join-Path $PSScriptRoot '..\tools\check-recording.mjs'
+    $null = Wait-Until { $null = & node $tool $Relay.Tap.Recording --min 10 --audio-min 150 2>&1; $LASTEXITCODE -eq 0 } 90 'the PC sent 150 sealed audio records'
+    Assert-True (@(Get-HostLogLines 'test tone replaces the loopback capture').Count -ge 1) 'the host says its test tone feeds the capture path (assembler, Opus, sealing, send)'
+    Invoke-RecordingCheck 10 'sound' @('--audio-min', '150', '--audio-constant')
+    Assert-Equal @(Get-ViewerLogLines 'media refused').Count 0 'refusals of media in the viewer log before any attack'
+  }
+
   Invoke-Test '(a) one changed byte in a sealed record: e2ee-open, socket closed, recovery' { Invoke-RefusalCase 'flip' @('e2ee-open') }
   Invoke-Test '(b) a replayed record: e2ee-counter, socket closed, recovery' { Invoke-RefusalCase 'replay' @('e2ee-counter') }
   Invoke-Test '(c) two records swapped: e2ee-counter, socket closed, recovery' { Invoke-RefusalCase 'swap' @('e2ee-counter') }

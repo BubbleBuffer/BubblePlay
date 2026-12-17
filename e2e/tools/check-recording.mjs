@@ -17,6 +17,25 @@ const min = Number(process.argv[process.argv.indexOf('--min') + 1] || 0);
 const rows = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
 const msgs = rows.filter((r) => r.ev === 'msg');
 const bad = [];
+const arg = (name, dflt) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : dflt);
+// The length of the open record: 48 today (prefix 16 + salt 32); the v2 spec makes it 80 (salt plus tag): pass --open-len 80 then.
+const OPEN_LEN = Number(arg('--open-len', 48));
+// --expect-plain: the other way round, for a pair without sealing (an old host or app): the PC's media socket must carry BPV4 and BPA1
+// messages in the clear and no BPE1 record; --min is the least number of BPV4 messages, --audio-min the least number of BPA1 ones.
+if (process.argv.includes('--expect-plain')) {
+  const out = { bpv4: 0, bpa1: 0, bpe1: 0, other: 0 };
+  for (const m of msgs.filter((x) => x.path === '/host-media-ws' && x.dir === 'c2s')) {
+    const magic = Buffer.from(m.hdr, 'hex').subarray(0, 4).toString('latin1');
+    if (magic === 'BPV4') out.bpv4++; else if (magic === 'BPA1') out.bpa1++; else if (magic === 'BPE1') out.bpe1++; else out.other++;
+  }
+  console.log(JSON.stringify(out));
+  if (out.bpe1) bad.push(out.bpe1 + ' sealed records on a pair that should not seal');
+  if (out.bpv4 < Number(arg('--min', 1))) bad.push('only ' + out.bpv4 + ' BPV4 messages');
+  if (out.bpa1 < Number(arg('--audio-min', 0))) bad.push('only ' + out.bpa1 + ' BPA1 messages');
+  if (bad.length) { console.error('VIOLATIONS:\n' + bad.join('\n')); process.exit(1); }
+  console.log('OK (plain): ' + out.bpv4 + ' BPV4 and ' + out.bpa1 + ' BPA1 messages in the clear, no sealed record');
+  process.exit(0);
+}
 const socks = new Map();
 for (const m of msgs) {
   const k = `${m.conn} ${m.path} ${m.dir}`;
@@ -32,6 +51,7 @@ for (const [k, list] of socks) {
   totals[name] += list.length;
   const last = { 1: -1, 2: -1 };
   const kinds = { open: 0, video: 0, audio: 0 };
+  const audioSizes = {};
   list.forEach((m, i) => {
     const where = `conn ${conn} ${name} #${m.idx}`;
     const magic = Buffer.from(m.hdr, 'hex').subarray(0, 4).toString('latin1');
@@ -44,7 +64,7 @@ for (const [k, list] of socks) {
     const type = hdr[4], counter = Number(hdr.readBigUInt64BE(8));
     if (hdr[5] || hdr[6] || hdr[7]) bad.push(`${where}: prefix bytes 5-7 are not zero`);
     if (i === 0) {
-      if (type !== 0 || counter !== 0 || m.len !== 48) bad.push(`${where}: the first message is not the 48-byte open record (type ${type}, counter ${counter}, ${m.len} bytes)`);
+      if (type !== 0 || counter !== 0 || m.len !== OPEN_LEN) bad.push(`${where}: the first message is not the ${OPEN_LEN}-byte open record (type ${type}, counter ${counter}, ${m.len} bytes)`);
       kinds.open++; return;
     }
     if (type !== 1 && type !== 2) { bad.push(`${where}: record type ${type}`); return; }
@@ -52,8 +72,9 @@ for (const [k, list] of socks) {
     if (counter <= last[type]) bad.push(`${where}: counter ${counter} after ${last[type]} (type ${type})`);
     last[type] = counter;
     kinds[type === 1 ? 'video' : 'audio']++;
+    if (type === 2) audioSizes[m.len] = (audioSizes[m.len] || 0) + 1;
   });
-  summary.sockets.push({ conn: Number(conn), path: p, dir: name, messages: list.length, ...kinds, firstPrefix: list[0].hdr, lastCounter: { video: last[1], audio: last[2] } });
+  summary.sockets.push({ conn: Number(conn), path: p, dir: name, messages: list.length, ...kinds, firstPrefix: list[0].hdr, lastCounter: { video: last[1], audio: last[2] }, audioSizes });
 }
 summary.totals = totals;
 const fmsgs = rows.filter((r) => r.ev === 'fmsg');
@@ -76,6 +97,13 @@ for (const m of fmsgs) {
 summary.files = files;
 const minData = Number(process.argv.includes('--min-data') ? process.argv[process.argv.indexOf('--min-data') + 1] : 0);
 if (minData && (files.data.c2s < minData || files.data.s2c < minData)) bad.push(`file DATA messages: ${files.data.c2s} client to relay, ${files.data.s2c} relay to client (need ${minData} each)`);
+const audioTotal = summary.sockets.filter((x) => x.dir === 'pc>relay').reduce((n, x) => n + x.audio, 0);
+const audioSizes = {};
+for (const x of summary.sockets.filter((y) => y.dir === 'pc>relay')) for (const [len, n] of Object.entries(x.audioSizes)) audioSizes[len] = (audioSizes[len] || 0) + n;
+summary.audio = { records: audioTotal, sizes: audioSizes };
+if (audioTotal < Number(arg('--audio-min', 0))) bad.push('only ' + audioTotal + ' sealed audio records (need ' + arg('--audio-min', 0) + ')');
+// --audio-constant: Opus runs at a constant rate when the media is sealed, so every audio record has one size (the sizes seen are in the summary).
+if (process.argv.includes('--audio-constant') && Object.keys(audioSizes).length > 1) bad.push('audio record sizes are not constant: ' + JSON.stringify(audioSizes));
 for (const name of ['pc>relay', 'relay>viewer']) if (totals[name] < min) bad.push(`only ${totals[name]} binary messages ${name} (need ${min})`);
 console.log(JSON.stringify(summary, null, 1));
 if (bad.length) { console.error('VIOLATIONS:\n' + bad.join('\n')); process.exit(1); }
