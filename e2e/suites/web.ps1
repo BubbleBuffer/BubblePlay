@@ -126,7 +126,7 @@ function Invoke-Suite-web {
     Open-WebViewer
     try { Web-Wait 'document.body.classList.contains("has-presented-frame")' 90 'the browser presented a picture' }
     catch { Save-WebState 'no-picture'; throw }
-    Assert-True ((Web-Text '#connection-status') -match 'WSS') 'the browser says it is connected over the relay (WSS)'
+    Assert-Equal (Get-WebSnapshot).route 'wss' 'the route of the browser (over the relay)'
     Assert-True (Test-RelayPresence $Relay $HostInfo.PcId) 'the relay still reports the PC online'
   }
 
