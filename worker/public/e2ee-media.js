@@ -59,6 +59,8 @@ export function createMediaE2e({ roots, sealed, refusals = { count: 0 }, onRefus
     return true;
   }
 
+  const hasSalt = salt => seenSalts.has(hexOf(salt));
+
   function noteRefusal(check) {
     refusals.count += 1;
     onRefused(check, refusals.count);
@@ -129,6 +131,7 @@ export function createMediaE2e({ roots, sealed, refusals = { count: 0 }, onRefus
   return {
     get sealed() { return sealed; },
     claimSalt,
+    hasSalt,
     get refusals() { return refusals.count; },
     /** A handler for one media socket; deliver(arrayBuffer) gets each BPV4 or BPA1 message. */
     packetHandler({ deliver, refuse: closeSocket }) {
