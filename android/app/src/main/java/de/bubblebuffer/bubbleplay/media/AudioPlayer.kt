@@ -19,7 +19,7 @@ import java.nio.ByteBuffer
  * media leg. Muting and backgrounding set the track volume to 0; packets keep
  * being decoded so the queue stays short.
  */
-class AudioPlayer(audible: Boolean) {
+class AudioPlayer(audible: Boolean, private val onDecoded: () -> Unit = {}) {
     private val thread = HandlerThread("bp-audio").apply { start() }
     private val handler = Handler(thread.looper)
     private var audible = audible
@@ -72,7 +72,10 @@ class AudioPlayer(audible: Boolean) {
             val out = c.dequeueOutputBuffer(info, 0)
             if (out == MediaCodec.INFO_TRY_AGAIN_LATER) return
             if (out < 0) continue // output format or buffers changed
-            if (info.size > 0) c.getOutputBuffer(out)?.let { write(it, info.offset, info.size) }
+            if (info.size > 0) {
+                c.getOutputBuffer(out)?.let { write(it, info.offset, info.size) }
+                onDecoded()
+            }
             c.releaseOutputBuffer(out, false)
         }
     }

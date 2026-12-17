@@ -152,6 +152,10 @@ class SealedRunTest {
             val before = s.decoder.decodedFrames
             await("pictures again on the reconnected media socket") { s.decoder.decodedFrames >= before + 30 }
             assertEquals("still sealed after the reconnect", true, s.diagnostics.sealed)
+
+            // 5. Sound was opened and decoded, not only the decoder created: the stand-in sent 189 in the reference run.
+            await("at least 120 sealed sound packets decoded") { s.audioPacketsDecoded >= 120 }
+            android.util.Log.i("SealedRun", "audio packets opened and decoded: ${s.audioPacketsDecoded}")
         } finally {
             s.stop()
             files.shutdown()
