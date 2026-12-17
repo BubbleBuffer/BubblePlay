@@ -296,7 +296,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 40
     env:
-      NVIDIA_VIDEO_CODEC_SDK_PATH: ${{ github.workspace }}/old/host/sdk-stub/
+      NVIDIA_VIDEO_CODEC_SDK_PATH: ${{ github.workspace }}/host/sdk-stub/
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
