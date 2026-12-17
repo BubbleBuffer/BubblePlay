@@ -133,6 +133,8 @@ fn a_sealed_download_is_saved_and_a_cut_off_one_leaves_nothing() {
             .await;
     });
     assert_eq!(std::fs::read(dir.join("whole.bin")).unwrap(), content());
+    // Only the final file remains: the temporary one is gone.
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
 
     // DONE after the first chunk: the file is not complete, and nothing is left behind.
     let tid = start(&mut engine, 2, "cut.bin");
@@ -155,6 +157,7 @@ fn a_sealed_download_is_saved_and_a_cut_off_one_leaves_nothing() {
         .filter(|name| name.starts_with("cut"))
         .collect();
     assert!(left.is_empty(), "left behind: {left:?}");
+    assert!(!dir.join("cut.bin").exists(), "not even an empty file");
     let rows = engine.shared.rows();
     assert_eq!(rows[1].state, FileState::Failed);
     drop(std::fs::remove_dir_all(dir));

@@ -33,8 +33,8 @@ fn viewer_keys() -> E2eKeys {
     E2eKeys::derive(&shared, &hex32(&handshake["transcriptHashHex"])).expect("keys")
 }
 
-/// The wire mode of a host after the handshake and, when `caps` is given, the viewer's first and
-/// then a later `caps` message.
+/// The wire mode of a host after the handshake and the viewer's ctl messages: `caps` lists, with
+/// an empty-named entry standing for a `ping` that is not caps.
 fn wire_after(host_lists_cap: bool, caps: &[&[&str]]) -> (HostProtocol, Scratch, &'static str) {
     let scratch = Scratch::new();
     let (mut host, _ui) = if host_lists_cap {
@@ -45,11 +45,11 @@ fn wire_after(host_lists_cap: bool, caps: &[&[&str]]) -> (HostProtocol, Scratch,
     handshake(&mut host);
     let mut viewer = viewer_sealer();
     for list in caps {
-        host.receive(&ctl_json(
-            &mut viewer,
-            json!({"type": "caps", "caps": list}),
-        ))
-        .unwrap();
+        let message = match list.first() {
+            Some(&"ping") => json!({"type": "ping"}),
+            _ => json!({"type": "caps", "caps": list}),
+        };
+        host.receive(&ctl_json(&mut viewer, message)).unwrap();
     }
     let label = match host.media_wire() {
         MediaWire::NotReady => "not-ready",
@@ -61,12 +61,13 @@ fn wire_after(host_lists_cap: bool, caps: &[&[&str]]) -> (HostProtocol, Scratch,
 
 /// The mode follows the first `caps` of the viewer and the host's own list: sealed only when
 /// both list `media-aead-v1`, nothing before the viewer's `caps`, and a later `caps` changes
-/// nothing.
+/// nothing, and neither does a `caps` that is not the first ctl message.
 #[test]
 fn media_is_sealed_only_when_both_sides_list_the_cap() {
     let with: &[&str] = &["control-aead-v1", CAP];
     let without: &[&str] = &["control-aead-v1"];
-    let cases: [(bool, &[&[&str]], &str); 7] = [
+    let ping: &[&str] = &["ping"];
+    let cases: [(bool, &[&[&str]], &str); 9] = [
         (true, &[], "not-ready"),
         (false, &[], "not-ready"),
         (true, &[with], "sealed"),
@@ -75,6 +76,9 @@ fn media_is_sealed_only_when_both_sides_list_the_cap() {
         // The first `caps` fixes the viewer's caps: neither a lowering nor a raising counts.
         (true, &[with, without], "sealed"),
         (true, &[without, with], "plain"),
+        // The first ctl message must be the `caps`: a ping first means no caps, whatever follows.
+        (true, &[ping], "plain"),
+        (true, &[ping, with], "plain"),
     ];
     for (host_lists_cap, caps, want) in cases {
         let (_host, _scratch, got) = wire_after(host_lists_cap, caps);

@@ -811,21 +811,10 @@ fn open_ctl(
     let Ok(plain) = channel.opener.open(kind, seq, &data) else {
         return fail(End::Ctl("ctl did not open"));
     };
-    if kind == "caps" {
-        // The first `caps` fixes the viewer's caps for the session. A shape that is not a list of
-        // strings counts as no caps, which is the safe side: nothing is sealed.
-        let listed = serde_json::from_slice::<Value>(&plain)
-            .ok()
-            .and_then(|value| {
-                value
-                    .get("caps")?
-                    .as_array()?
-                    .iter()
-                    .map(|cap| cap.as_str().map(str::to_owned))
-                    .collect::<Option<Vec<_>>>()
-            })
-            .unwrap_or_default();
-        channel.caps.set_peer(&listed);
+    // The viewer's caps are its first ctl message (seq 0). A first message of another kind means
+    // no caps for the session, as for an old viewer: plain. A `caps` later on changes nothing.
+    if seq == 0 {
+        channel.caps.set_peer(&caps::listed(kind, &plain));
     }
     if kind == "input" {
         if !channel.media_ready() {
@@ -1065,6 +1054,8 @@ fn decode_fixed<const N: usize>(text: &str) -> Result<[u8; N], &'static str> {
 fn b64(bytes: &[u8]) -> String {
     URL_SAFE_NO_PAD.encode(bytes)
 }
+
+mod caps;
 
 #[cfg(test)]
 mod tests {

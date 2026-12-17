@@ -6,7 +6,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, ErrorKind, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::model::files::FileState;
@@ -119,7 +119,10 @@ impl Target {
     }
 
     /// Give the finished file its name: the first of "name", "name (1)", "name (2)"... that is
-    /// free. The name is claimed with a new empty file first, so nothing is ever overwritten.
+    /// free. The complete temporary file is linked under the name, which fails if the name is
+    /// taken, so nothing is overwritten and no empty or partial file ever stands under the final
+    /// name. A folder without hard links claims the name with an empty file for the rename
+    /// instead, and removes the claim on every failure.
     fn publish(self) -> io::Result<PathBuf> {
         let Self {
             file,
@@ -128,31 +131,55 @@ impl Target {
             name,
         } = self;
         drop(file);
+        let result = Self::name_it(&temp, &dir, &name);
+        drop(std::fs::remove_file(&temp));
+        result
+    }
+
+    fn name_it(temp: &Path, dir: &Path, name: &str) -> io::Result<PathBuf> {
         for n in 0..1000 {
             let candidate = dir.join(if n == 0 {
-                name.clone()
+                name.to_owned()
             } else {
-                collision_name(&name, n)
+                collision_name(name, n)
             });
-            match OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&candidate)
-            {
-                Ok(claim) => {
-                    drop(claim);
-                    if let Err(error) = std::fs::rename(&temp, &candidate) {
-                        drop(std::fs::remove_file(&candidate));
-                        return Err(error);
-                    }
+            match std::fs::hard_link(temp, &candidate) {
+                Ok(()) => {
                     mark_of_the_web(&candidate);
                     return Ok(candidate);
                 }
                 Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
-                Err(error) => return Err(error),
+                Err(_) => match Self::claim_and_rename(temp, &candidate) {
+                    Ok(true) => {
+                        mark_of_the_web(&candidate);
+                        return Ok(candidate);
+                    }
+                    Ok(false) => continue,
+                    Err(error) => return Err(error),
+                },
             }
         }
         Err(ErrorKind::AlreadyExists.into())
+    }
+
+    /// `Ok(false)` when the name is taken. The claim is gone again if the rename fails.
+    fn claim_and_rename(temp: &Path, candidate: &Path) -> io::Result<bool> {
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(candidate)
+        {
+            Ok(claim) => {
+                drop(claim);
+                if let Err(error) = std::fs::rename(temp, candidate) {
+                    drop(std::fs::remove_file(candidate));
+                    return Err(error);
+                }
+                Ok(true)
+            }
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(false),
+            Err(error) => Err(error),
+        }
     }
 
     fn discard(self) {
