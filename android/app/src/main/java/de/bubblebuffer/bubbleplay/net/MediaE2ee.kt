@@ -4,6 +4,7 @@ import de.bubblebuffer.bubbleplay.auth.AuthCrypto
 import de.bubblebuffer.bubbleplay.auth.E2eRoots
 import java.nio.ByteBuffer
 import java.security.GeneralSecurityException
+import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -72,8 +73,8 @@ internal class SeenSalts {
 
 /**
  * The opener of one sealed media socket. In arrival order: a sealed video or audio record before the open record
- * is left over from the host's previous socket and is dropped without a refusal; the open record comes once and
- * carries a salt not seen before in the session; every later message is a video or audio record with exactly the
+ * is left over from the host's previous socket and is dropped without a refusal; the open record comes once, carries a valid tag and a salt not seen before in the session;
+ * every later message is a video or audio record with exactly the
  * next counter of its type that opens under this socket's key. The first refusal ends the reader: later messages
  * give [MediaRead.Skip] (the socket is closing, and they must not count again).
  */
@@ -131,16 +132,33 @@ internal class SealedMediaReader(roots: E2eRoots, private val salts: SeenSalts) 
     }
 
     private fun openSocket(message: ByteArray) {
-        if (message.size != PREFIX_BYTES + SALT_BYTES || reservedBytesSet(message)) refuse(E2eeCheck.OPEN)
-        if (counterOf(message) != 0L) refuse(E2eeCheck.COUNTER)
-        val salt = message.copyOfRange(PREFIX_BYTES, message.size)
-        if (!salts.add(salt)) refuse(E2eeCheck.SALT)
         val held = roots ?: refuse(E2eeCheck.OPEN)
+        // The tag comes first, compared in constant time, before the salt or anything else in the record is read.
+        if (message.size != OPEN_SIGNED_BYTES + OPEN_TAG_BYTES) refuse(E2eeCheck.OPEN)
+        val signed = message.copyOfRange(0, OPEN_SIGNED_BYTES)
+        if (!openTagValid(held, signed, message.copyOfRange(OPEN_SIGNED_BYTES, message.size))) refuse(E2eeCheck.OPEN)
+        if (reservedBytesSet(message)) refuse(E2eeCheck.OPEN)
+        if (counterOf(message) != 0L) refuse(E2eeCheck.COUNTER)
+        val salt = signed.copyOfRange(PREFIX_BYTES, OPEN_SIGNED_BYTES)
+        if (!salts.add(salt)) refuse(E2eeCheck.SALT)
         video = stream(held, "video", salt)
         audio = stream(held, "audio", salt)
         held.wipe()
         roots = null
         opened = true
+    }
+
+    /** The open key is HKDF(ikm = the pc-to-viewer video root, salt = empty, info = OPEN_INFO); the tag is HMAC-SHA256 over prefix and salt. */
+    private fun openTagValid(roots: E2eRoots, signed: ByteArray, tag: ByteArray): Boolean {
+        val root = roots.root("video", E2eRoots.PC_TO_VIEWER) ?: refuse(E2eeCheck.OPEN)
+        val key = AuthCrypto.hkdf32(root, ByteArray(0), OPEN_INFO)
+        try {
+            val expected = AuthCrypto.hmacSha256(key, signed)
+            return MessageDigest.isEqual(expected, tag)
+        } finally {
+            key.fill(0)
+            root.fill(0)
+        }
     }
 
     private fun stream(roots: E2eRoots, channel: String, salt: ByteArray): StreamOpener {
@@ -191,6 +209,8 @@ internal class SealedMediaReader(roots: E2eRoots, private val salts: SeenSalts) 
         const val MAX_COUNTER = (1L shl 53) - 1
         const val TAG_BYTES = 16
         const val SALT_BYTES = 32
+        const val OPEN_TAG_BYTES = 32
+        const val OPEN_SIGNED_BYTES = PREFIX_BYTES + SALT_BYTES
         const val TYPE_AT = 4
         const val TYPE_OPEN = 0
         const val TYPE_VIDEO = 1
@@ -200,6 +220,7 @@ internal class SealedMediaReader(roots: E2eRoots, private val salts: SeenSalts) 
         const val NONCE_BYTES = 12
         const val NONCE_COUNTER_AT = 4
         val MAGIC = byteArrayOf('B'.code.toByte(), 'P'.code.toByte(), 'E'.code.toByte(), '1'.code.toByte())
+        val OPEN_INFO = AuthCrypto.utf8("bubbleplay-e2e-v1 media-open")
         val STREAM_INFO = AuthCrypto.utf8("bubbleplay-e2e-v1 media-stream")
 
         fun refuse(check: E2eeCheck): Nothing = throw Refusal(check)

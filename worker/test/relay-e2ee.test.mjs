@@ -37,6 +37,10 @@ test("the sealed media socket opens the contract's records in order and refuses 
   movedCounter[15] = 1;
   const asVideo = new Uint8Array(record(1));
   asVideo[4] = 1;
+  const badTag = buf(media.tamperedTagOpenRecordHex);
+  const badSalt = new Uint8Array(open.slice(0));
+  badSalt[20] ^= 1;
+  const unauthenticated = open.slice(0, 48);
 
   // Delivered back to back, so the ordered chain is what keeps the counters straight.
   const good = await run([open, record(0), record(1), record(2)]);
@@ -52,6 +56,9 @@ test("the sealed media socket opens the contract's records in order and refuses 
     ["plain-before-open", [buf(plain(0))], "e2ee-plain"],
     ["second-open", [open, record(0), open], "e2ee-open"],
     ["wrong-channel", [open, asVideo.buffer], "e2ee-open"],
+    ["open-tag-tampered", [badTag], "e2ee-open"],
+    ["open-salt-tampered", [badSalt.buffer], "e2ee-open"],
+    ["open-unauthenticated", [unauthenticated], "e2ee-open"],
   ];
   for (const [name, messages, check] of cases) {
     const result = await run(messages);
