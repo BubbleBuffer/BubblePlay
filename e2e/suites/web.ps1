@@ -52,6 +52,8 @@ function Save-WebState([string]$Name) {
 })()
 '@
     [IO.File]::WriteAllText((Join-Path $LogDir "web-state-$Name.json"), [string]$state)
+    $rows = Web-Eval 'JSON.stringify({ rows: window.__rows ?? null, transfer: document.getElementById("file-transfer")?.outerHTML?.slice(0, 3000) ?? null })'
+    [IO.File]::WriteAllText((Join-Path $LogDir "web-rows-$Name.json"), [string]$rows)
     $null = Web-Eval '(() => { const o = document.getElementById("diagnostics-output"); if (o && o.hidden) document.getElementById("open-diagnostics").click(); return true; })()'
     [IO.File]::WriteAllText((Join-Path $LogDir "web-report-$Name.txt"), [string](Web-Eval 'document.getElementById("diagnostics-output")?.innerText ?? ""'))
   } catch { Write-Host "(no web state: $_)" }
@@ -164,7 +166,7 @@ function Invoke-Suite-web {
     $null = Web-Eval '(() => { const p = document.getElementById("pop-files"); if (p && p.hidden) document.getElementById("strip-files").click(); return true; })()'
     $null = Invoke-WebDriver 'files' @{ selector = '#file-picker'; paths = @($up.Path) }
     $nameJs = ConvertTo-Json $up.Name -Compress
-    $null = Wait-Until { [bool](Web-Eval "(window.__rows[$nameJs]?.states ?? []).includes('done')") } 90 'the upload row of the browser says done'
+    try { $null = Wait-Until { [bool](Web-Eval "(window.__rows[$nameJs]?.states ?? []).includes('done')") } 90 'the upload row of the browser says done' } catch { Save-WebState 'file-up'; throw }
     Assert-Equal (Web-Eval "window.__rows[$nameJs].status") 'Saved in Downloads\BubblePlay' 'the status of the upload'
     $got = @(Get-PcReceivedFiles | Where-Object { $_.Name -eq $up.Name })
     Assert-Equal $got.Count 1 'copies of the uploaded file under its name on the PC'
