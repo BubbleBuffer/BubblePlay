@@ -48,7 +48,12 @@
     "saltHex": "cdbf20e78daa9c2f74c5795c6ee4062acc5089273661d2b655d3d35042fd8cda",
     "videoKeyHex": "634f7f200a5ac9d529f057133b31686b6e8bf7fc754174510379daaa0374be8d",
     "audioKeyHex": "bf651bf2d9fe405345990e75a5953fee247abce0ebb2be5e5658f5cae683c873",
-    "openRecordHex": "42504531000000000000000000000000cdbf20e78daa9c2f74c5795c6ee4062acc5089273661d2b655d3d35042fd8cda",
+    "openKeyInfo": "bubbleplay-e2e-v1 media-open",
+    "openKeyHex": "3b5a1b35bb50b6b8dc37424c23f8fd8041b7f59fd92f6ea540d62f26fb21a575",
+    "openTagHex": "58ce00437c187edf396540e88b9a3c36eeb6a74152de1e0ba8629a3179ff1dce",
+    "openRecordBytes": 80,
+    "openRecordHex": "42504531000000000000000000000000cdbf20e78daa9c2f74c5795c6ee4062acc5089273661d2b655d3d35042fd8cda58ce00437c187edf396540e88b9a3c36eeb6a74152de1e0ba8629a3179ff1dce",
+    "tamperedTagOpenRecordHex": "42504531000000000000000000000000cdbf20e78daa9c2f74c5795c6ee4062acc5089273661d2b655d3d35042fd8cda58ce00437c187edf396540e88b9a3c36eeb6a74152de1e0ba8629a3179ff1dcf",
     "records": [
       {
         "type": "video",
@@ -140,6 +145,26 @@
       "case": "second-open",
       "base": "media.openRecordHex",
       "change": "send the open record again after record 0"
+    },
+    {
+      "case": "open-tag-tampered",
+      "base": "media.tamperedTagOpenRecordHex",
+      "change": "flip the last byte of the tag: refused as e2ee-open before the salt is read"
+    },
+    {
+      "case": "open-salt-tampered",
+      "base": "media.openRecordHex",
+      "change": "flip a salt byte: the tag no longer matches, refused as e2ee-open"
+    },
+    {
+      "case": "open-unauthenticated",
+      "base": "media.openRecordHex",
+      "change": "the 48-byte record without a tag: refused as e2ee-open"
+    },
+    {
+      "case": "pre-open-timeout",
+      "base": "media.records[0]",
+      "change": "a sealed record before the open record starts a 5-second timer; no valid open record by then closes the socket as e2ee-open (app level)"
     },
     {
       "case": "salt-reused",

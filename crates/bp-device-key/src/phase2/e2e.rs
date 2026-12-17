@@ -283,6 +283,16 @@ pub fn file_stream_key(
     )
 }
 
+/// The key that authenticates the media open record:
+/// `HKDF(ikm = the pc-to-viewer video root, salt = empty, info = "bubbleplay-e2e-v1 media-open")`.
+pub fn media_open_key(root: &[u8; 32]) -> Result<Zeroizing<[u8; 32]>, E2eError> {
+    let mut key = Zeroizing::new([0u8; 32]);
+    Hkdf::<Sha256>::new(None, root)
+        .expand(format!("{INFO_ROOT} media-open").as_bytes(), &mut key[..])
+        .map_err(|_| E2eError::Internal)?;
+    Ok(key)
+}
+
 fn stream_key(
     root: &[u8; 32],
     salt: &[u8; SALT_LEN],

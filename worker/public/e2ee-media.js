@@ -11,7 +11,8 @@ export const MAX_E2EE_REFUSALS = 3;
 
 const PREFIX_BYTES = 16;
 const TAG_BYTES = 16;
-const SALT_BYTES = 32;
+const SALT_BYTES = 32, OPEN_TAG_BYTES = 32;
+const OPEN_SIGNED_BYTES = PREFIX_BYTES + SALT_BYTES;
 const TYPE_OPEN = 0, TYPE_VIDEO = 1, TYPE_AUDIO = 2;
 const FIRST_COUNTER = 0n;
 const COUNTER_AT = 8; // u64 big-endian in the prefix
@@ -19,6 +20,7 @@ const NONCE_BYTES = 12, NONCE_COUNTER_AT = 4; // 4 zero bytes, then the counter
 const KEY_BYTES = 32, KEY_BITS = 256;
 const HEX_RADIX = 16, HEX_DIGITS = 2;
 const STREAM_INFO = new TextEncoder().encode("bubbleplay-e2e-v1 media-stream");
+const OPEN_INFO = new TextEncoder().encode("bubbleplay-e2e-v1 media-open");
 const MAGIC = new TextEncoder().encode("BPE1");
 
 class Refusal extends Error {
@@ -39,6 +41,13 @@ export function nonce(counter) {
 
 // A sealed-looking record: BPE1 prefix, type video or audio. Not the open record, not plain.
 const isRecord = bytes => bytes.length >= PREFIX_BYTES && MAGIC.every((value, index) => bytes[index] === value);
+
+// The open key is HKDF(ikm = the pc-to-viewer video root, salt = empty, info = OPEN_INFO); the tag is HMAC-SHA256 over prefix and salt.
+async function openTagValid(videoRoot, bytes) {
+  const key = await subtle().deriveKey({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: OPEN_INFO }, videoRoot,
+    { name: "HMAC", hash: "SHA-256", length: KEY_BITS }, false, ["verify"]);
+  return subtle().verify("HMAC", key, bytes.subarray(OPEN_SIGNED_BYTES), bytes.subarray(0, OPEN_SIGNED_BYTES));
+}
 
 /**
  * The state of one handshake session. `roots` are the non-extractable HKDF root keys the handshake
@@ -71,9 +80,12 @@ export function createMediaE2e({ roots, sealed, refusals = { count: 0 }, onRefus
     const next = { video: 0, audio: 0 };
 
     async function openSocket(bytes) {
-      if (bytes.length !== PREFIX_BYTES + SALT_BYTES || bytes[5] || bytes[6] || bytes[7]) refuse("e2ee-open");
+      // The tag is checked first, in constant time (WebCrypto verify), before anything in the record is read.
+      if (bytes.length !== OPEN_SIGNED_BYTES + OPEN_TAG_BYTES) refuse("e2ee-open");
+      if (!await openTagValid(roots["video pc-to-viewer"], bytes)) refuse("e2ee-open");
+      if (bytes[5] || bytes[6] || bytes[7]) refuse("e2ee-open");
       if (counterOf(bytes) !== FIRST_COUNTER) refuse("e2ee-counter");
-      const salt = bytes.slice(PREFIX_BYTES);
+      const salt = bytes.slice(PREFIX_BYTES, OPEN_SIGNED_BYTES);
       if (!claimSalt(salt)) refuse("e2ee-salt");
       const stream = root => subtle().deriveKey({ name: "HKDF", hash: "SHA-256", salt, info: STREAM_INFO }, root,
         { name: "AES-GCM", length: KEY_BITS }, false, ["decrypt"]);

@@ -52,7 +52,9 @@ class MediaE2eeTest {
         val tampered = record(0).also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() }
         val movedCounter = record(0).also { it[15] = 1 }
         val wrongChannel = record(1).also { it[4] = 1 }
-        // Keys of another handshake: the open record is fine, no record opens.
+        val badTag = Fixtures.hex(media.getString("tamperedTagOpenRecordHex"))
+        val badSalt = open.copyOf().also { it[20] = (it[20].toInt() xor 1).toByte() }
+        // Keys of another handshake: its open key rejects this session's open record.
         val otherRoots = E2eRoots.derive(hex(inputs.getString("sharedSecretHex")), hex(inputs.getString("otherSessionTranscriptHashHex")))
         assertArrayEquals(Fixtures.hex(fixture.getString("otherSessionVideoRootKeyHex")), otherRoots.root("video", E2eRoots.PC_TO_VIEWER))
         assertRefusedAtTheEnd("tampered", E2eeCheck.OPEN, listOf(open, tampered))
@@ -63,7 +65,10 @@ class MediaE2eeTest {
         assertRefusedAtTheEnd("plain-before-open", E2eeCheck.PLAIN, listOf(plain(0)))
         assertRefusedAtTheEnd("second-open", E2eeCheck.OPEN, listOf(open, record(0), open))
         assertRefusedAtTheEnd("wrong-channel", E2eeCheck.OPEN, listOf(open, wrongChannel))
-        assertRefusedAtTheEnd("cross-session", E2eeCheck.OPEN, listOf(open, record(0)), session(otherRoots))
+        assertRefusedAtTheEnd("open-tag-tampered", E2eeCheck.OPEN, listOf(badTag))
+        assertRefusedAtTheEnd("open-salt-tampered", E2eeCheck.OPEN, listOf(badSalt))
+        assertRefusedAtTheEnd("open-unauthenticated", E2eeCheck.OPEN, listOf(open.copyOf(48)))
+        assertRefusedAtTheEnd("cross-session", E2eeCheck.OPEN, listOf(open), session(otherRoots))
 
         // The good path. Sealed records that arrive before this socket's open record belong to the host's previous
         // socket: dropped without a refusal. Then every record opens, in order, to its message.

@@ -338,31 +338,24 @@ fn media_refusals() {
         );
     }
 
-    // The same bytes under another session's keys do not open.
-    let (mut other, _seen) = media_socket(&world.other, &world);
+    // Another session's keys neither accept this open record nor open these records.
+    let mut seen = SeenSalts::new();
+    let foreign = MediaOpener::open_socket(&world.other, &open_record(&world), &mut seen);
+    assert_eq!(
+        foreign.map(|_| ()),
+        Err(E2eError::Open),
+        "cross-session open"
+    );
+    let salt = salt_of(&world.fixture["media"]["saltHex"]);
+    let (_, open) = ok(MediaSealer::new(&world.other, salt), "other sealer");
+    let mut other = ok(
+        MediaOpener::open_socket(&world.other, &open, &mut seen),
+        "other socket",
+    );
     assert_eq!(
         other.open(&r0).map(|_| ()),
         Err(E2eError::Open),
         "cross-session"
-    );
-
-    // The first record must be a well-formed open record.
-    let mut seen = SeenSalts::new();
-    let mut open_with =
-        |record: &[u8]| MediaOpener::open_socket(&world.keys, record, &mut seen).map(|_| ());
-    assert_eq!(open_with(&r0), Err(E2eError::Open), "sealed record first");
-    assert_eq!(open_with(&media_plaintext(&world, 0)), Err(E2eError::Plain));
-    assert_eq!(
-        open_with(&flipped(&open_record(&world), 15)),
-        Err(E2eError::Open)
-    );
-    assert_eq!(open_with(&open_record(&world)[..40]), Err(E2eError::Open));
-    // A salt seen on one media socket is refused on the next, unless the first was refused.
-    assert_eq!(open_with(&open_record(&world)), Ok(()));
-    assert_eq!(
-        open_with(&open_record(&world)),
-        Err(E2eError::Salt),
-        "salt-reused"
     );
 }
 

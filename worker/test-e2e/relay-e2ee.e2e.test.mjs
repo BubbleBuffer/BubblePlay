@@ -4,7 +4,7 @@
 // and searched for what must not be there; tampering is injected from the PC side, since the relay forwards blindly.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes } from "node:crypto";
 import WebSocket from "ws";
 import { FileTransferClient } from "../public/file-client.js";
 import { FT, decodeFilePacket, encodeAccept, encodeAck, encodeData, encodeDone, encodeOffer, encodeResult } from "../public/file-transfer.js";
@@ -100,13 +100,19 @@ function openGcm(key, counter, aad, sealed) {
   return Buffer.concat([decipher.update(sealed.subarray(0, sealed.length - TAG)), decipher.final()]);
 }
 
+// The authenticated open record: prefix, salt, then HMAC-SHA256 under the open key from the video root.
+function signedOpen(root, head, salt) {
+  const signed = Buffer.concat([head, salt]);
+  return Buffer.concat([signed, createHmac("sha256", hkdf(root("video", "pc-to-viewer"), Buffer.alloc(0), "bubbleplay-e2e-v1 media-open")).update(signed).digest()]);
+}
+
 // One media socket's records: the open record with a fresh salt, then video and audio with their own counters.
 function mediaSealer(root, salt = randomBytes(SALT)) {
   const keys = { video: hkdf(root("video", "pc-to-viewer"), salt, "bubbleplay-e2e-v1 media-stream"), audio: hkdf(root("audio", "pc-to-viewer"), salt, "bubbleplay-e2e-v1 media-stream") };
   const next = { video: 0, audio: 0 };
   const prefix = (type, counter) => { const out = Buffer.alloc(PREFIX); out.write("BPE1"); out[4] = type; out.writeBigUInt64BE(BigInt(counter), 8); return out; };
   return {
-    open: Buffer.concat([prefix(0, 0), salt]),
+    open: signedOpen(root, prefix(0, 0), salt),
     seal(kind, plain, counter = next[kind]++) {
       const header = prefix(kind === "video" ? 1 : 2, counter);
       return Buffer.concat([header, sealGcm(keys[kind], counter, header, plain)]);
@@ -203,7 +209,7 @@ test("an unsealed BPV4 when sealing is agreed and a record of an earlier session
     }, "e2ee-plain", 0);
     // The open record is this session's; the frame is sealed under the earlier session's root with the same salt.
     await refusalCase(s, "record of an earlier session", (media, sealer) => {
-      const salt = sealer.open.subarray(PREFIX);
+      const salt = sealer.open.subarray(PREFIX, PREFIX + SALT);
       media.send(sealer.open); media.send(mediaSealer(earlierRoot, salt).seal("video", video(0, randomBytes(300))));
     }, "e2ee-open", 0);
   } finally { await s.close(); }
