@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { ClipboardReceiver, clipboardPackets } from "../public/input.js";
-import { RemoteClipboardWriter, pasteHostClipboard } from "../public/remote-clipboard.js";
+import { RemoteClipboardWriter, freshnessFlags, pasteHostClipboard } from "../public/remote-clipboard.js";
+import { CopyOrder, watchCopies, filesContent } from "../public/clipboard-order.js";
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const receiver = readFileSync(new URL("../public/receiver.js", import.meta.url), "utf8");
@@ -28,19 +29,40 @@ test("manual mode keeps only the latest PC snapshot armed across focus until a c
   assert.equal(writer.pending, null); assert.equal(pending.at(-1), false);
 });
 
-test("text sent to the PC says whether it is a new copy or one the PC already had", () => {
-  const { writer } = writerHarness();
-  assert.equal(writer.freshnessFlags("a", true), 2, "first send is a fresh copy");
-  assert.equal(writer.freshnessFlags("a", true), 4, "pasting the same text again is not");
-  writer.receive("from pc", true);
-  assert.equal(writer.freshnessFlags("a", true), 4, "a PC copy made since does not make old text fresh");
-  assert.equal(writer.freshnessFlags("from pc", true), 4, "the PC's own text coming back is not fresh");
-  assert.equal(writer.freshnessFlags("b", true), 2);
-  writer.clear();
-  assert.equal(writer.freshnessFlags("b", true), 2, "a copy made in this page starts over");
-  assert.equal(writer.freshnessFlags("b", false), 0, "a host without freshness support gets no flags");
+test("the later copy wins by time, whichever side made it and whatever it holds", () => {
+  const run = (options, steps) => {
+    let clock = 0;
+    const order = new CopyOrder({ now: () => clock, ...options });
+    let last;
+    for (const step of steps) { clock += 100; last = step(order) ?? last; }
+    return last;
+  };
+  const paste = text => order => order.judge(text), wait = order => { order.now = (now => () => now() + 5000)(order.now); };
+  const key = order => order.pcCopyKey(), notice = order => order.pcCopied(), here = order => order.copiedHere();
+  const back = order => order.returned(), files = order => order.pcOffered({ source: "clipboard", items: [{}] }), reports = order => { order.hostReports = true; };
+  const events = { changeEvents: true };
+  const PC = { newer: false, fresh: false }, HERE = { newer: true, fresh: true }, REPEAT = { newer: true, fresh: false };
+  const table = [
+    ["nothing copied on the PC", {}, [paste("a")], HERE],
+    ["old text, then a file copied on the PC with Ctrl+C", {}, [key, paste("a")], PC],
+    ["same, after the text was pasted once", {}, [paste("a"), key, paste("a")], PC],
+    ["same, the PC announces the file late", {}, [key, wait, files, paste("a")], PC],
+    ["a PC copy reported without a key, such as a folder from a menu", events, [reports, notice, paste("a")], PC],
+    ["text copied in another application after the PC's copy", events, [key, back, here, paste("b")], HERE],
+    ["only switched applications, copied nothing", events, [key, back, paste("a")], PC],
+    ["the same before the first click in the page", events, [notice, order => order.returned(false), paste("a")], HERE],
+    ["a large file announced after a newer copy here", events, [key, here, files, paste("b")], HERE],
+    ["no change events: new text after coming back", {}, [paste("a"), key, back, paste("b")], HERE],
+    ["no change events: old text after coming back", {}, [paste("a"), key, back, paste("a")], PC],
+    ["Ctrl+C that copied nothing on the PC", events, [reports, here, key, wait, paste("a")], HERE],
+    ["Ctrl+C right before Ctrl+V, the PC's report still on its way", events, [reports, here, key, paste("a")], PC],
+    ["the PC's own text coming back", events, [order => order.pcCopied("x\r\ny"), here, paste("x\ny")], PC],
+    ["pasting the same text twice", {}, [paste("a"), paste("a")], REPEAT],
+  ];
+  for (const [name, options, steps, expected] of table) assert.deepEqual(run(options, steps), expected, name);
+  assert.equal(filesContent([{ name: "image.png", size: 5, lastModified: 1 }]), filesContent([{ name: "image.png", size: 5, lastModified: 2 }]));
+  assert.deepEqual([freshnessFlags(true, true), freshnessFlags(false, true), freshnessFlags(true, false)], [2, 4, 0]);
   assert.equal(clipboardPackets("hi", 1, { flags: 4 })[0][1], 1 | 4, "flags travel next to the paste bit");
-  assert.equal(clipboardPackets("hi", 1)[0][1], 1, "no flags by default");
 });
 
 test("turning automatic copying off suppresses a newer snapshot queued behind an active write", async () => {
@@ -80,16 +102,16 @@ test("local paste discards a deferred PC snapshot and prevents its queued write"
 });
 
 function receiverHarness({ autoCopy = false, clipboard = {}, compare = async () => true } = {}) {
-  const documentEvents = new Map(), windowEvents = new Map(), sent = [], uploads = [], button = { hidden: true }, setting = {};
+  const documentEvents = new Map(), windowEvents = new Map(), sent = [], flags = [], uploads = [], button = { hidden: true }, setting = {};
   const context = {
-    ClipboardReceiver, RemoteClipboardWriter, pasteHostClipboard, sameClipboardImage: compare,
+    ClipboardReceiver, RemoteClipboardWriter, watchCopies, filesContent, freshnessFlags, pasteHostClipboard, sameClipboardImage: compare,
     navigator: { clipboard }, globalThis: {}, settings: { clipboardAutoCopy: autoCopy },
     document: { hasFocus: () => true, getElementById: id => id === "setting-clipboard-auto-copy" ? setting : button,
       addEventListener: (name, handler) => documentEvents.set(name, handler) },
     window: { addEventListener: (name, handler) => windowEvents.set(name, handler) },
     desktopKind: "default", inputReady: true, mediaEpoch: 1, inputSurface: { focus() {} }, held: new Set(),
     keyboardActive: () => true, keyDescriptor: () => true,
-    input: { physicalKey: (...args) => sent.push(args), clipboard: text => { sent.push(text); return true; } },
+    input: { physicalKey: (...args) => sent.push(args), clipboard: (text, id, options) => { sent.push(text); flags.push(options.flags); return true; } },
     fileTransferAvailable: () => true, filesFromPaste: event => event.files ?? [],
     fileClient: { upload: (...args) => uploads.push(args) },
     setTimeout, clearTimeout, persistSettings: () => { context.saved = { ...context.settings }; },
@@ -99,14 +121,14 @@ function receiverHarness({ autoCopy = false, clipboard = {}, compare = async () 
   const keydownBlock = receiver.slice(keydownStart, receiver.indexOf('document.addEventListener("keyup",', keydownStart));
   const settingStart = receiver.indexOf('const clipboardAutoCopySwitch =');
   const settingBlock = receiver.slice(settingStart, receiver.indexOf('const scrollSpeedSelect =', settingStart));
-  runInNewContext(`${clipboardBlock}\n${keydownBlock}\n${settingBlock}\nthis.writer = remoteClipboardWriter; this.receive = receiveRemoteClipboard; applyInputCapabilities({ protocol: 1, clipboard: true });`, sessionSandbox(context));
+  runInNewContext(`${clipboardBlock}\n${keydownBlock}\n${settingBlock}\nthis.writer = remoteClipboardWriter; this.receive = receiveRemoteClipboard; this.order = copyOrder; applyInputCapabilities({ protocol: 1, clipboard: true, recency: true });`, sessionSandbox(context));
   const key = (key = "v", modifier = "ctrlKey") => {
     let prevented = false;
     documentEvents.get("keydown")({ key, code: `Key${key.toUpperCase()}`, [modifier]: true, preventDefault() { prevented = true; } });
     return prevented;
   };
-  const paste = (text = "local", files = []) => documentEvents.get("paste")({ files, clipboardData: { getData: () => text }, preventDefault() {} });
-  return { context, writer: context.writer, receive: context.receive, key, paste, documentEvents, windowEvents, sent, uploads, button, setting };
+  const paste = (text = "local", files = []) => documentEvents.get("paste")({ files, clipboardData: { files, getData: () => text }, preventDefault() {} });
+  return { context, writer: context.writer, receive: context.receive, key, paste, documentEvents, windowEvents, sent, flags, uploads, button, setting };
 }
 
 test("receiver Settings opt-out persists and host updates arm the chip until clicked", async () => {
@@ -127,13 +149,20 @@ test("receiver automatic mode writes host text by default", async () => {
   assert.deepEqual(writes, ["PC text"]); assert.equal(h.button.hidden, true);
 });
 
-test("Ctrl and Cmd paste use local text even when a host snapshot is pending", () => {
+test("Ctrl+V after Ctrl+C on the PC keeps the PC's copy, for local text, files and images alike", () => {
   for (const modifier of ["ctrlKey", "metaKey"]) {
     const h = receiverHarness();
-    h.writer.receive("PC pending", true);
+    h.key("v", modifier); h.paste("old text");
+    h.sent.length = h.flags.length = 0;
+    h.key("c", modifier); h.sent.length = 0;
     assert.equal(h.key("v", modifier), false, "browser must raise the local paste event");
-    assert.equal(h.writer.pending, null); assert.equal(h.button.hidden, true);
-    h.paste("local text"); assert.deepEqual(h.sent, ["local text"]);
+    h.paste("old text");
+    assert.deepEqual([h.sent, h.flags], [["old text"], [4]], "marked as older, so the PC keeps its own");
+    h.sent.length = 0; h.key("v", modifier); h.paste("", [{ name: "old.txt", size: 1, lastModified: 1 }]);
+    assert.equal(h.uploads.length, 0); assert.ok(h.sent.some(([code]) => code === "KeyV"), "the PC pastes its own");
+    h.documentEvents.get("copy")();
+    h.key("v", modifier); h.paste("", [{ name: "new.txt", size: 1, lastModified: 1 }]);
+    assert.equal(h.uploads.length, 1, "a copy made here since then goes to the PC");
   }
 });
 
@@ -147,15 +176,6 @@ test("copy, cut and their local keyboard shortcuts invalidate pending PC snapsho
     h.writer.receive("PC pending", true); h.documentEvents.get(event)();
     assert.equal(h.writer.pending, null); assert.equal(h.button.hidden, true);
   }
-});
-
-test("a not-yet-written PC image cannot substitute for a local pasted image", () => {
-  let comparisons = 0;
-  const h = receiverHarness({ compare: async () => { comparisons++; return true; } });
-  const image = { mimeType: "image/png", data: new Uint8Array([1]) }, localFile = { type: "image/png" };
-  h.writer.receive(image, true); h.key(); h.paste("", [localFile]);
-  assert.equal(comparisons, 0); assert.deepEqual(h.uploads[0], [[localFile], "paste"]);
-  assert.deepEqual(h.sent, []);
 });
 
 test("a successfully copied PC image still uses native host paste when unchanged", async () => {

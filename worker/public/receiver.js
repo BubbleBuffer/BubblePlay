@@ -1,5 +1,6 @@
 import { describeConnectionStatus } from "/connection-status.js";
-import { RemoteClipboardWriter, sameClipboardImage, pasteHostClipboard } from "/remote-clipboard.js";
+import { RemoteClipboardWriter, freshnessFlags, sameClipboardImage, pasteHostClipboard } from "/remote-clipboard.js";
+import { watchCopies, filesContent } from "/clipboard-order.js";
 "use strict";
 import { createLatencyGuard, decodeTimestampPatternBits, normalizeEncodedTimestamp, summarizeRtcStats, computeQosRxWindow, createQosPayload, parseHostQuality } from "/latency.js";
 import { deriveCandidateRoute, parseIceTransportPolicy, validateIceServers, wantsTurn } from "/turn.js";
@@ -1123,7 +1124,8 @@ async function handleEndpointSignal(socket, generation, msg) {
       renderSoundSlot();
       if (sessionState.wssSelected && !sessionState.usingWssMedia) requestWssMediaStart();
       break;
-    case "file-offer": fileClient.setOffer(msg); break;
+    case "clipboard-copied": copyOrder.pcCopied(); break;
+    case "file-offer": if (fileClient.setOffer(msg)) copyOrder.pcOffered(msg); break;
     case "file-batch-ack": fileClient.onBatchAck(msg); break; case "file-result": fileClient.onFileResult(msg); break;
     case "first-frame":
       handleFirstFrameMessage(msg);
@@ -3069,11 +3071,12 @@ const remoteClipboardButton = document.getElementById("remote-clipboard");
 const remoteClipboardWriter = new RemoteClipboardWriter({ clipboard: navigator.clipboard, ClipboardItem: globalThis.ClipboardItem,
   autoCopy: settings.clipboardAutoCopy,
   onPending: pending => { if (remoteClipboardButton) remoteClipboardButton.hidden = !pending; } });
-let pasteArmed = null;
-let clipboardTransferId = 0;
+const copyOrder = watchCopies(navigator.clipboard, () => remoteClipboardWriter.writing());
+let pasteArmed = null, clipboardTransferId = 0;
 function applyInputCapabilities(msg) {
   hostInputCapabilities = { scancode: msg?.protocol === 1 && msg.scancode === true, clipboard: msg?.protocol === 1 && msg.clipboard === true, recency: msg?.protocol === 1 && msg.recency === true };
   input.scancode = hostInputCapabilities.scancode;
+  copyOrder.hostReports = msg?.protocol === 1 && msg.copyNotice === true;
   if (!hostInputCapabilities.clipboard) clearRemoteClipboard();
 }
 // Clipboard sync is text-only and never runs on the Windows secure desktop.
@@ -3084,48 +3087,45 @@ function receiveRemoteClipboard(msg) {
   if (!hostInputCapabilities.clipboard || sessionState.desktopKind === "secure") return;
   const content = remoteClipboard.push(msg);
   if (content === null) return;
+  copyOrder.pcCopied(typeof content === "string" ? content : null);
   remoteClipboardWriter.receive(content, document.hasFocus());
 }
 remoteClipboardButton.onclick = e => { e.stopPropagation(); remoteClipboardWriter.write(); inputSurface.focus?.(); };
-window.addEventListener("focus", () => { if (sessionState.desktopKind !== "secure") remoteClipboardWriter.writeAutomatically(true); });
+window.addEventListener("focus", () => { copyOrder.returned(navigator.userActivation?.hasBeenActive); if (sessionState.desktopKind !== "secure") remoteClipboardWriter.writeAutomatically(true); });
 window.addEventListener("blur", () => remoteClipboardWriter.writeAutomatically(false));
-document.addEventListener("copy", clearRemoteClipboard, true);
-document.addEventListener("cut", clearRemoteClipboard, true);
+for (const name of ["copy", "cut"]) document.addEventListener(name, () => { copyOrder.copiedHere(); clearRemoteClipboard(); }, true);
 function isPasteShortcut(e) { return (e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "v" || e.key === "V"); }
-// Ctrl/Cmd+V: let the browser raise a paste event carrying the local
-// clipboard, then set the host clipboard and paste there. Without clipboard
-// text (or permission) the plain key goes through and pastes the host's own.
+// Ctrl/Cmd+V pastes the newest copy (clipboard-order.js): the local clipboard from the browser's paste
+// event when that is newer, else (or without text or permission) the PC pastes its own.
 function armBrowserPaste() {
-  discardPendingClipboard();
   clearTimeout(pasteArmed);
   pasteArmed = setTimeout(() => { pasteArmed = null; sendPhysicalTap("KeyV"); }, 300);
 }
-function sendHostClipboardPaste() {
-  if (!sessionState.inputReady) return;
-  pasteHostClipboard(input, held);
-}
+function sendHostClipboardPaste() { if (sessionState.inputReady) pasteHostClipboard(input, held); }
 function sendPhysicalTap(code) { if (!sessionState.inputReady) return; input.physicalKey(code, false); input.physicalKey(code, true); }
 document.addEventListener("paste", e => {
-  discardPendingClipboard();
   if (pasteArmed === null) return;
   clearTimeout(pasteArmed); pasteArmed = null;
   e.preventDefault();
   // File transfer hook (4/5): pasted files or an image upload and paste on the PC.
   const pastedFiles = fileTransferAvailable() ? filesFromPaste(e) : [];
   if (pastedFiles.length) {
-    const snapshot = remoteClipboardWriter.latest, pasteEpoch = sessionState.mediaEpoch;
-    if (pastedFiles.length === 1 && snapshot?.mimeType === "image/png") {
-      sameClipboardImage(snapshot, pastedFiles[0]).then(matches => {
-        if (!sessionState.inputReady || sessionState.desktopKind === "secure" || sessionState.mediaEpoch !== pasteEpoch) return;
-        if (matches && remoteClipboardWriter.latest === snapshot && remoteClipboardWriter.pending === null) sendHostClipboardPaste();
-        else fileClient.upload(pastedFiles, "paste");
-      });
-    } else fileClient.upload(pastedFiles, "paste");
+    if (!copyOrder.judge(filesContent(Array.from(e.clipboardData.files))).newer) { sendHostClipboardPaste(); return; }
+    discardPendingClipboard();
+    const snapshot = remoteClipboardWriter.latest, pasteEpoch = sessionState.mediaEpoch, upload = () => { fileClient.upload(pastedFiles, "paste"); };
+    if (pastedFiles.length !== 1 || snapshot?.mimeType !== "image/png") { upload(); return; }
+    sameClipboardImage(snapshot, pastedFiles[0]).then(matches => {
+      if (!sessionState.inputReady || sessionState.desktopKind === "secure" || sessionState.mediaEpoch !== pasteEpoch) return;
+      if (matches && remoteClipboardWriter.latest === snapshot && remoteClipboardWriter.pending === null) sendHostClipboardPaste(); else upload();
+    });
     return;
   }
   const text = e.clipboardData?.getData("text/plain") || "";
+  const order = text ? copyOrder.judge(text) : { newer: false, fresh: false };
+  if (order.newer) discardPendingClipboard();
   clipboardTransferId = (clipboardTransferId + 1) & 0xffff;
-  if (!text || !clipboardSyncEnabled() || !input.clipboard(text, clipboardTransferId, { flags: remoteClipboardWriter.freshnessFlags(text, hostInputCapabilities.recency) })) sendPhysicalTap("KeyV");
+  if (!text || !clipboardSyncEnabled() || (!order.newer && !hostInputCapabilities.recency) ||
+      !input.clipboard(text, clipboardTransferId, { flags: freshnessFlags(order.fresh, hostInputCapabilities.recency) })) sendPhysicalTap("KeyV");
 }, true);
 // ---- file transfer (hook 5/5) ----------------------------------------------
 // Protocol and state: file-transfer.js / file-client.js; rendering: file-ui.js.
@@ -3216,9 +3216,8 @@ document.addEventListener("keydown", (e) => {
   if (!e.repeat) setPointerMode(pointerMode === "desktop" ? "game" : "desktop");
 }, true);
 document.addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && !e.altKey && ["c", "C", "x", "X"].includes(e.key)) clearRemoteClipboard();
-  if (isPasteShortcut(e)) discardPendingClipboard();
   if (!sessionState.inputReady || !keyboardActive()) return;
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && ["c", "C", "x", "X"].includes(e.key)) { copyOrder.pcCopyKey(); clearRemoteClipboard(); }
   if (e.target?.id === "keyboard-input") {
     // Let the native field own text editing. Its resulting value is mirrored
     // by the reconciliation listener below, which avoids duplicate Backspace

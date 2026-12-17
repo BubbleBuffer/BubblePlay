@@ -1,6 +1,10 @@
 // Browser clipboard permissions may require a click. Keep the latest host
 // snapshot available and serialize writes so an older image cannot win later.
 const CLIPBOARD_FLAG_FRESH = 2, CLIPBOARD_FLAG_STALE = 4;
+const OWN_WRITE_SETTLE_MS = 500;
+// Flags for text sent to the PC: 2 = a copy newer than the PC's, 4 = not newer as far as this page
+// knows, so a PC copy made since is kept. 0 = the host cannot tell.
+export function freshnessFlags(fresh, supported) { return supported ? (fresh ? CLIPBOARD_FLAG_FRESH : CLIPBOARD_FLAG_STALE) : 0; }
 export class RemoteClipboardWriter {
   constructor({ clipboard, ClipboardItem, onPending, autoCopy = true }) {
     this.clipboard = clipboard;
@@ -13,10 +17,9 @@ export class RemoteClipboardWriter {
     this.autoCopy = autoCopy;
     this.focused = false;
     this.requestedVersion = 0;
-    this.sentText = null; // text last sent to the PC
-    this.hostText = null; // text the PC last sent here
+    this.wroteAt = -Infinity;
   }
-  clear() { this.version++; this.pending = null; this.latest = null; this.sentText = this.hostText = null; this.onPending(false); }
+  clear() { this.version++; this.pending = null; this.latest = null; this.onPending(false); }
   discardPending() {
     if (this.pending !== null) this.latest = null;
     this.version++; this.pending = null; this.onPending(false);
@@ -26,15 +29,9 @@ export class RemoteClipboardWriter {
     this.focused = focused;
     if (this.autoCopy && focused) this.write(true);
   }
-  // Flags for text sent to the PC: 2 = a copy not seen by the PC before, 4 = text it already
-  // had (a repeat, or its own text coming back), so a newer PC copy is kept. 0 = host cannot tell.
-  freshnessFlags(text, supported) {
-    const fresh = text !== this.sentText && text !== this.hostText;
-    this.sentText = text;
-    return supported ? (fresh ? CLIPBOARD_FLAG_FRESH : CLIPBOARD_FLAG_STALE) : 0;
-  }
+  /** Whether a change of this computer's clipboard right now is this page's own write. */
+  writing() { return this.active !== null || performance.now() - this.wroteAt < OWN_WRITE_SETTLE_MS; }
   receive(content, focused) {
-    if (typeof content === "string") this.hostText = content;
     this.version++;
     this.pending = content;
     this.latest = content;
@@ -58,6 +55,7 @@ export class RemoteClipboardWriter {
       }
     } catch { return; }
     this.active = Promise.resolve(operation).then(() => {
+      this.wroteAt = performance.now();
       if (this.version === version) { this.pending = null; this.onPending(false); }
     }, () => {}).finally(() => {
       this.active = null;
