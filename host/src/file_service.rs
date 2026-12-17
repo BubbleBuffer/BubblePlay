@@ -33,6 +33,7 @@ use tracing::{debug, info, warn};
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Message, WebSocket};
 
+mod confirm;
 mod offers;
 mod requests;
 mod sealed;
@@ -318,6 +319,10 @@ impl FileService {
                 self.cancel_batch(&batch_id);
                 None
             }
+            ClientControl::Result(result) => {
+                sealed::result_arrived(&self.shared, result);
+                None
+            }
         }
     }
 
@@ -345,6 +350,7 @@ impl FileService {
     }
 
     pub fn take_outbox(&self) -> FileOutbox {
+        sealed::expire(&self.shared, Instant::now());
         std::mem::take(&mut self.lock().outbox)
     }
 
@@ -598,6 +604,7 @@ fn socket_loop(
         debug!("file socket connected");
         let mut session = Session::new(config.clone(), bound);
         let result = session.serve(&mut ws, shared, stop);
+        session.closing(shared);
         session.abort_all("socket-closed");
         lock(shared).connected = false;
         let _ = ws.close(None);
@@ -654,6 +661,8 @@ struct Sending {
     read: u64,
     /// Present when this download is sealed end to end.
     seal: Option<sealed::Seal>,
+    /// Its sealed `file-result` key (offer id, item id), when it is sealed.
+    confirm: Option<confirm::Key>,
     last_progress: Instant,
     started: Instant,
 }
@@ -851,9 +860,9 @@ impl Session {
                     info!(transfer = id, reason, "upload cancelled by the client");
                     self.fail_upload(None, id, "cancelled", shared);
                 }
-                if self.sending.as_ref().is_some_and(|s| s.transfer_id == id) {
+                if let Some(sending) = self.sending.take_if(|s| s.transfer_id == id) {
                     info!(transfer = id, reason, "download cancelled by the client");
-                    self.sending = None;
+                    sealed::end_download(shared, sending.confirm.as_ref());
                     lock(shared).stats.downloads_failed += 1;
                 }
                 self.requests.retain(|(request_id, _, _)| *request_id != id);
@@ -887,26 +896,18 @@ impl Session {
                 let Some(sending) = self.sending.take_if(|s| s.transfer_id == id) else {
                     return Ok(());
                 };
-                let elapsed = sending.started.elapsed().as_secs_f64().max(0.001);
-                let mut state = lock(shared);
-                if ok {
-                    state.stats.downloads_ok += 1;
-                    info!(
-                        transfer = id,
-                        name = sending.name,
-                        bytes = sending.size,
-                        ms = (elapsed * 1000.0) as u64,
-                        mbps = format!("{:.1}", sending.size as f64 * 8.0 / elapsed / 1e6),
-                        "file download delivered"
-                    );
+                let clear = if ok {
+                    Ok(())
                 } else {
-                    state.stats.downloads_failed += 1;
-                    warn!(
-                        transfer = id,
-                        error = error.unwrap_or_default(),
-                        "file download failed on the client"
-                    );
-                }
+                    Err(error.unwrap_or_default())
+                };
+                let key = sending.confirm.as_ref();
+                let Some(verdict) = sealed::settle_download(shared, key, clear, Instant::now())
+                else {
+                    return Ok(());
+                };
+                let detail = (id, sending.name.as_str(), sending.size, sending.started);
+                sealed::record_download(shared, &verdict, Some(detail));
                 Ok(())
             }
             Body::Request(request) => {
@@ -1214,7 +1215,8 @@ impl Session {
             state.stats.uploads_ok += drop.offers.len() as u64;
             state.auth.forget_batch(&drop.id);
         }
-        for (id, _) in drop.offers.into_iter().flatten() {
+        for (id, meta) in drop.offers.into_iter().flatten() {
+            sealed::tell_result(shared, &meta, None);
             send(
                 ws,
                 Packet {
@@ -1423,6 +1425,7 @@ impl Session {
                     "file upload saved"
                 );
                 lock(shared).stats.uploads_ok += 1;
+                sealed::tell_result(shared, &receiving.meta, None);
                 send_result(ws, id, None)?;
                 self.batch.saved.push(path);
             }
@@ -1435,6 +1438,7 @@ impl Session {
                     error = code,
                     "file upload rejected; partial file removed"
                 );
+                sealed::tell_result(shared, &receiving.meta, Some(code));
                 send_result(ws, id, Some(code))?;
             }
         }
@@ -1532,6 +1536,8 @@ impl Session {
                     continue;
                 }
             };
+            let confirm = seal.as_ref().map(|_| (request.offer_id.clone(), item.id));
+            sealed::begin_download(shared, confirm.as_ref());
             // Name, size, type and time are the ones sealed in the offer.
             let meta = OfferMeta {
                 name: item.name.clone(),
@@ -1572,6 +1578,7 @@ impl Session {
                 seq: 0,
                 read: 0,
                 seal,
+                confirm,
                 last_progress: Instant::now(),
                 started: Instant::now(),
             });
@@ -1717,10 +1724,20 @@ impl Session {
         shared: &Mutex<Shared>,
     ) -> Result<()> {
         if let Some(sending) = self.sending.take() {
+            sealed::end_download(shared, sending.confirm.as_ref());
             lock(shared).stats.downloads_failed += 1;
             send_cancel(ws, sending.transfer_id, reason)?;
         }
         Ok(())
+    }
+
+    /// The socket is gone: a sealed download whose DONE went out still waits for its sealed
+    /// result; any other one ends.
+    fn closing(&mut self, shared: &Mutex<Shared>) {
+        if let Some(sending) = &self.sending {
+            let done = matches!(sending.phase, SendPhase::AwaitResult);
+            sealed::socket_closed(shared, sending.confirm.as_ref(), done);
+        }
     }
 
     /// Socket gone or a new peer: drop everything, delete partial uploads.
@@ -1913,175 +1930,14 @@ fn mime_for(name: &str) -> &'static str {
 mod tests {
     use super::*;
     use crate::file_control::{valid_id128, AnnouncedFile};
+    use helpers::*;
     mod auth;
     mod batches;
+    mod helpers;
     mod native;
     mod sealed_files;
+    mod sealed_results;
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "bubbleplay-file-test-{name}-{}-{}",
-            std::process::id(),
-            unix_ms()
-        ));
-        fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    fn meta(name: &str, size: u64) -> OfferMeta {
-        OfferMeta {
-            name: name.into(),
-            size,
-            mime: String::new(),
-            mtime_ms: 0,
-            purpose: Purpose::Save,
-            batch_id: format!("{:032x}", 1),
-            batch_index: 0,
-            batch_count: 1,
-            drop: None,
-        }
-    }
-
-    fn digest(bytes: &[u8]) -> [u8; 32] {
-        let mut hash = Sha256::new().unwrap();
-        hash.update(bytes);
-        hash.finish()
-    }
-
-    /// What the viewer sends over the sealed control channel before the offers.
-    fn announce(shared: &Mutex<Shared>, metas: &[OfferMeta], sha256: [u8; 32]) {
-        let first = &metas[0];
-        lock(shared)
-            .auth
-            .announce(
-                BatchAnnouncement {
-                    batch_id: first.batch_id.clone(),
-                    purpose: first.purpose,
-                    drop: first.drop,
-                    files: metas
-                        .iter()
-                        .map(|m| AnnouncedFile {
-                            name: m.name.clone(),
-                            size: m.size,
-                            mime: m.mime.clone(),
-                            mtime_ms: m.mtime_ms,
-                            sha256,
-                        })
-                        .collect(),
-                },
-                Instant::now(),
-            )
-            .unwrap();
-    }
-
-    fn offer_packet(id: u32, meta: &OfferMeta) -> Vec<u8> {
-        ft::encode(&Packet {
-            transfer_id: id,
-            seq: 0,
-            body: Body::Offer(meta.clone()),
-        })
-    }
-
-    fn cancel_reason(client: &mut WebSocket<TcpStream>) -> String {
-        match ft::decode(&read_packet(client)).unwrap().body {
-            Body::Cancel(payload) => payload.reason,
-            other => panic!("unexpected {other:?}"),
-        }
-    }
-
-    fn receiving(dir: &Path, name: &str, size: u64) -> Receiving {
-        let meta = meta(name, size);
-        let (file, partial) = create_partial(dir, 7, name).unwrap();
-        Receiving {
-            state: Incoming::new(7, &meta).unwrap(),
-            meta,
-            file: Some(file),
-            partial,
-            hasher: Some(Sha256::new().unwrap()),
-            started: Instant::now(),
-            announced: [0; 32],
-            open: None,
-        }
-    }
-
-    fn native_test_session() -> (
-        Session,
-        Socket,
-        WebSocket<TcpStream>,
-        Mutex<Shared>,
-        PathBuf,
-    ) {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-        client
-            .set_read_timeout(Some(Duration::from_secs(2)))
-            .unwrap();
-        let (server, _) = listener.accept().unwrap();
-        let ws = WebSocket::from_raw_socket(
-            MaybeTlsStream::Plain(server),
-            tungstenite::protocol::Role::Server,
-            None,
-        );
-        let client = WebSocket::from_raw_socket(client, tungstenite::protocol::Role::Client, None);
-        static NEXT_NATIVE_TEST: std::sync::atomic::AtomicUsize =
-            std::sync::atomic::AtomicUsize::new(1);
-        let dir = scratch(&format!(
-            "native-socket-{}",
-            NEXT_NATIVE_TEST.fetch_add(1, Ordering::Relaxed)
-        ));
-        let session = Session::new(
-            FileServiceConfig {
-                downloads_dir: dir.clone(),
-                sendto_dir: None,
-                clipboard: false,
-            },
-            Bound {
-                epoch: "test".into(),
-                generation: 1,
-            },
-        );
-        let shared = Mutex::new(Shared {
-            epoch: Some("test".into()),
-            generation: 1,
-            rate_cap_bps: 0,
-            offer: None,
-            auth: Authorizations::default(),
-            outbox: FileOutbox::default(),
-            own_clipboard_seq: None,
-            stats: FileStats::default(),
-            connected: true,
-            wire: sealed::Wire::Plain,
-        });
-        (session, ws, client, shared, dir)
-    }
-    fn drop_meta(index: u32, count: u32) -> OfferMeta {
-        OfferMeta {
-            purpose: Purpose::Drop,
-            batch_index: index,
-            batch_count: count,
-            drop: Some(ft::DropPoint {
-                x: 12,
-                y: 34,
-                generation: 1,
-                viewport_revision: 2,
-            }),
-            ..meta("synthetic.txt", 3)
-        }
-    }
-    fn read_packet(client: &mut WebSocket<TcpStream>) -> Vec<u8> {
-        match client.read().unwrap() {
-            Message::Binary(bytes) => bytes.to_vec(),
-            other => panic!("unexpected {other:?}"),
-        }
-    }
-    fn read_non_ack(client: &mut WebSocket<TcpStream>) -> Vec<u8> {
-        loop {
-            let bytes = read_packet(client);
-            if !matches!(ft::decode(&bytes).unwrap().body, Body::Ack(_)) {
-                return bytes;
-            }
-        }
-    }
     mod uploads_and_spool;
 
     mod spool;

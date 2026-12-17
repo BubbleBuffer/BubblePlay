@@ -6,6 +6,7 @@
 //! that opens under that socket's key; nothing reaches the BPV4 or BPA1 parsers unopened.
 
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use bp_device_key::phase2::{
     ChannelMode, E2eError, E2eKeys, MediaOpener, SeenSalts, SessionCaps, CAP_FILE, CAP_MEDIA,
@@ -23,6 +24,10 @@ pub const ANNOUNCE_FILE_AEAD: bool = false;
 /// the ordinary reconnect follows.
 pub const MAX_REFUSALS: u32 = 3;
 
+/// How long a media socket may go on delivering sealed records without a valid open record
+/// before it is closed as `e2ee-open`.
+pub const PRE_OPEN_LIMIT: Duration = Duration::from_secs(5);
+
 /// The plain error that ends a session after [`MAX_REFUSALS`] refusals.
 pub const REFUSED_TEXT: &str = "The media from the relay failed its encryption checks";
 
@@ -35,6 +40,8 @@ pub struct MediaE2e {
     mode: ChannelMode,
     files: ChannelMode,
     opener: Option<MediaOpener>,
+    /// When the first sealed record arrived before the open record on this socket.
+    pre_open: Option<Instant>,
 }
 
 /// What a file transfer needs to seal or open its chunks: the handshake's keys and salt set.
@@ -68,6 +75,7 @@ impl MediaE2e {
             mode,
             files,
             opener: None,
+            pre_open: None,
         }
     }
 
@@ -93,6 +101,11 @@ impl MediaE2e {
     /// consumes the open record (`Ok(None)`), then returns the BPV4 or BPA1 message a record
     /// holds. An error ends the socket: the caller closes it.
     pub fn open(&mut self, message: Vec<u8>) -> Result<Option<Vec<u8>>, E2eError> {
+        self.open_at(message, Instant::now())
+    }
+
+    /// [`Self::open`] with the time of arrival.
+    pub fn open_at(&mut self, message: Vec<u8>, now: Instant) -> Result<Option<Vec<u8>>, E2eError> {
         if self.mode == ChannelMode::Plain {
             return Ok(Some(message));
         }
@@ -100,20 +113,39 @@ impl MediaE2e {
             // A sealed video or audio record before the open record is left over from the
             // previous socket of the host; without the salt it cannot be accepted, so it is
             // dropped without counting as a refusal.
-            None if is_sealed_media_record(&message) => Ok(None),
+            // The first one starts the clock for the open record.
+            None if is_sealed_media_record(&message) => {
+                self.pre_open.get_or_insert(now);
+                Ok(None)
+            }
             None => {
                 let mut seen = self.seen.lock().unwrap_or_else(|p| p.into_inner());
                 self.opener = Some(MediaOpener::open_socket(&self.keys, &message, &mut seen)?);
+                self.pre_open = None;
                 Ok(None)
             }
             Some(opener) => opener.open(&message).map(|(_, plain)| Some(plain)),
         }
     }
 
+    /// Whether this message is a leftover before the open record: it proves nothing about the
+    /// socket, so it must not count as liveness or reach the stats.
+    pub fn is_leftover(&self, message: &[u8]) -> bool {
+        self.mode == ChannelMode::Sealed && self.opener.is_none() && is_sealed_media_record(message)
+    }
+
+    /// Whether the socket has gone [`PRE_OPEN_LIMIT`] since its first record without an open
+    /// record; the caller closes it as `e2ee-open`.
+    pub fn pre_open_expired(&self, now: Instant) -> bool {
+        self.pre_open
+            .is_some_and(|since| now.saturating_duration_since(since) >= PRE_OPEN_LIMIT)
+    }
+
     /// A new media socket in the same session (the same salts stay refused).
     #[cfg(test)]
     pub fn new_socket(&mut self) {
         self.opener = None;
+        self.pre_open = None;
     }
 }
 
@@ -213,6 +245,8 @@ pub(crate) mod tests {
         moved_counter[15] = 1;
         let mut wrong_channel = fixture.record(1);
         wrong_channel[4] = 1;
+        let mut bad_salt = open.clone();
+        bad_salt[16] ^= 1;
         let cases: Vec<(&str, Vec<Vec<u8>>, &str)> = vec![
             ("tampered", vec![open.clone(), tampered], "e2ee-open"),
             ("tampered-prefix", vec![open.clone(), moved_counter], "e2ee-counter"),
@@ -242,6 +276,14 @@ pub(crate) mod tests {
                 "e2ee-open",
             ),
             ("wrong-channel", vec![open.clone(), wrong_channel], "e2ee-open"),
+            // The open record itself: a wrong tag, a changed salt and the old 48-byte form.
+            (
+                "open-tag-tampered",
+                vec![fixture.bytes(&["media", "tamperedTagOpenRecordHex"])],
+                "e2ee-open",
+            ),
+            ("open-salt-tampered", vec![bad_salt], "e2ee-open"),
+            ("open-unauthenticated", vec![open[..48].to_vec()], "e2ee-open"),
         ];
         for (name, messages, check) in cases {
             let mut session = fixture.session(&[CAP_MEDIA]);
@@ -254,7 +296,7 @@ pub(crate) mod tests {
             assert_eq!(error.log_name(), check, "{name}");
             // The opener is dead: not even a good record opens after a refusal.
             // (Before the open record there is no opener yet; the caller closes that socket.)
-            if !name.contains("before-the-open") {
+            if !name.contains("before-the-open") && !name.starts_with("open-") {
                 assert!(session.open(fixture.record(0)).is_err(), "{name}: closed");
             }
         }
@@ -278,6 +320,32 @@ pub(crate) mod tests {
             session.open(open).expect_err("salt-reused").log_name(),
             "e2ee-salt"
         );
+    }
+
+    /// Records before the open record start a 5 second clock; no valid open record by then ends
+    /// the socket, and they never count as liveness.
+    #[test]
+    fn a_socket_without_an_open_record_times_out_and_leftovers_are_no_liveness() {
+        let fixture = Fixture::load();
+        let open = fixture.bytes(&["media", "openRecordHex"]);
+        let start = Instant::now();
+        let mut session = fixture.session(&[CAP_MEDIA]);
+        assert!(session.is_leftover(&fixture.record(0)));
+        assert!(!session.is_leftover(&open), "the open record is no leftover");
+        assert!(!session.pre_open_expired(start + PRE_OPEN_LIMIT), "no clock before a record");
+        assert_eq!(session.open_at(fixture.record(0), start), Ok(None));
+        // Later leftovers do not move the start.
+        let later = start + Duration::from_secs(3);
+        assert_eq!(session.open_at(fixture.record(1), later), Ok(None));
+        assert!(!session.pre_open_expired(start + PRE_OPEN_LIMIT - Duration::from_millis(1)));
+        assert!(session.pre_open_expired(start + PRE_OPEN_LIMIT));
+
+        // A valid open record stops the clock, and what follows is no leftover.
+        let mut session = fixture.session(&[CAP_MEDIA]);
+        assert_eq!(session.open_at(fixture.record(0), start), Ok(None));
+        assert_eq!(session.open_at(open, later), Ok(None));
+        assert!(!session.pre_open_expired(start + PRE_OPEN_LIMIT * 2));
+        assert!(!session.is_leftover(&fixture.record(0)));
     }
 
     /// The mode is fixed by the host's first caps: a later `caps` can neither lower nor raise

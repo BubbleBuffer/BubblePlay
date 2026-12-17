@@ -7,6 +7,7 @@
 //! and the UI. The engine (its own thread and runtime) owns the socket and the files.
 
 mod batch;
+mod confirm;
 mod dest;
 mod download;
 mod drop_batch;
@@ -82,6 +83,7 @@ pub(crate) enum Cmd {
     },
     Cancel(u64),
     BatchAck(wire::BatchAck),
+    FileResult(confirm::FileResult),
 }
 
 #[derive(Clone, Default)]
@@ -152,6 +154,18 @@ impl FileHub {
             }
         }
         self.shared.wake();
+    }
+
+    /// The PC's sealed `file-result` for an upload.
+    pub(crate) fn on_file_result(&self, message: &Value) {
+        if let Some(result) = confirm::parse_file_result(message) {
+            self.send(Cmd::FileResult(result));
+        }
+    }
+
+    /// Log lines the engine wants written.
+    pub(crate) fn take_notes(&self) -> Vec<String> {
+        self.shared.take_notes()
     }
 
     pub(crate) fn on_batch_ack(&self, message: &Value) {

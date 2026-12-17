@@ -109,8 +109,12 @@ impl Engine {
                 Some((true, _)) => {
                     if let Some(at) = self.settling.iter().position(|a| a.tid == tid) {
                         let done = self.settling.remove(at);
-                        self.finish_row(done.job.row, true, None);
-                        self.retire_batch(&done.job.batch);
+                        if done.is_sealed() {
+                            self.wait_for_result(done);
+                        } else {
+                            self.finish_row(done.job.row, true, None);
+                            self.retire_batch(&done.job.batch);
+                        }
                     }
                     self.pump().await;
                 }

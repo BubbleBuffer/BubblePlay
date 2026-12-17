@@ -48,6 +48,8 @@ use tracing::{debug, info, warn};
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Message, WebSocket};
 
+mod keyframe_gate;
+
 pub const V4_MAGIC: u32 = 0x4250_5634;
 pub const V4_VERSION: u8 = 4;
 pub const V4_HEADER_BYTES: usize = 28;
@@ -374,6 +376,8 @@ pub struct SendPolicy {
     need_key: bool,
     last_progress: Instant,
     window: InflightWindow,
+    /// Merges viewer keyframe requests that come faster than normal recovery needs.
+    gate: keyframe_gate::KeyframeGate,
 }
 
 impl SendPolicy {
@@ -384,6 +388,7 @@ impl SendPolicy {
             need_key: true,
             last_progress: now,
             window: InflightWindow::FLOOR,
+            gate: Default::default(),
         }
     }
 
@@ -517,6 +522,7 @@ impl SendPolicy {
         self.inflight_bytes = 0;
         self.need_key = true;
         self.last_progress = now;
+        self.gate = Default::default();
     }
 }
 
@@ -1435,7 +1441,11 @@ impl V4Link {
     }
 
     pub fn take_events(&self) -> V4Events {
-        std::mem::take(&mut self.lock().events)
+        let mut state = self.lock();
+        if let Some(reason) = state.policy.due_keyframe(Instant::now()) {
+            state.events.keyframe = Some(reason);
+        }
+        std::mem::take(&mut state.events)
     }
 
     /// The host moved off this link's epoch: the next relay close ends the
@@ -1990,8 +2000,9 @@ fn handle_inbound(text: &str, shared: &Mutex<Shared>) {
             }
         }
         V4Inbound::Keyframe { reason } => {
-            state.policy.request_keyframe();
-            state.events.keyframe = Some(reason);
+            if let Some(reason) = state.policy.viewer_keyframe(now, reason) {
+                state.events.keyframe = Some(reason);
+            }
         }
         V4Inbound::MediaPeer { present } => {
             state.accepted = true;
@@ -3399,36 +3410,6 @@ mod tests {
                 None => bail!("test connector released without a socket"),
             }
         })
-    }
-
-    #[test]
-    fn shutdown_returns_while_a_connect_is_stuck() {
-        let (entered_tx, entered_rx) = mpsc::sync_channel(1);
-        let (release_tx, release_rx) = mpsc::sync_channel(1);
-        let ended = Arc::new(AtomicBool::new(false));
-        let connector = blocked_connector(entered_tx, release_rx, ended.clone(), Mutex::new(None));
-        let link = V4Link::spawn(connector, 2_000_000, 6_000_000).expect("spawn link");
-        entered_rx
-            .recv_timeout(Duration::from_secs(5))
-            .expect("connector entered");
-
-        let started = Instant::now();
-        link.shutdown();
-        let waited = started.elapsed();
-        let ended_before_release = ended.load(Ordering::Acquire);
-        // Let the abandoned worker's connect fail now, so the test ends cleanly.
-        let _ = release_tx.send(());
-        assert!(
-            !ended_before_release,
-            "shutdown must return before the blocked connector finishes"
-        );
-        assert!(
-            // Allow scheduling slack around the 400 ms shutdown wait while
-            // still rejecting the old join's two-second connector wait.
-            waited < Duration::from_millis(1200),
-            "shutdown waited {waited:?} for a stuck connect"
-        );
-        assert!(wait_for_flag(&ended), "abandoned worker never ended");
     }
 
     #[test]

@@ -41,6 +41,8 @@ pub(crate) struct State {
     next_id: u64,
     /// Sealed control messages the session thread sends on the `/ws` socket.
     pub(super) outbound: Vec<String>,
+    /// Log lines for the session thread, which owns the log.
+    notes: Vec<String>,
     /// Files being dragged over the window, for the drop veil.
     pub(super) drag: Option<DragVeil>,
     /// The rows of the last large drop, for its progress card.
@@ -78,6 +80,14 @@ impl Shared {
         if let Some(wake) = wake {
             wake();
         }
+    }
+
+    pub(crate) fn note(&self, line: String) {
+        self.lock().notes.push(line);
+    }
+
+    pub(crate) fn take_notes(&self) -> Vec<String> {
+        std::mem::take(&mut self.lock().notes)
     }
 
     pub(crate) fn push_outbound(&self, message: String) {

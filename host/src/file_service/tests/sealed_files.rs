@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::dk_host::MediaWire;
+use crate::file_control::file_result_message;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
 use bp_device_key::phase2::{
@@ -24,7 +25,7 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// The viewer's root keys of the fixture handshake, as the viewer derives them.
-fn keys() -> Arc<E2eKeys> {
+pub(super) fn keys() -> Arc<E2eKeys> {
     let f: Value = serde_json::from_str(HANDSHAKE).unwrap();
     let h = &f["handshake"];
     let secret =
@@ -274,6 +275,9 @@ fn sealed_uploads_open_and_every_refusal_ends_the_transfer() {
         let saved = fs::read(dir.join("report.bin")).ok();
         if want == "ok" {
             assert_eq!(saved, Some(content(SIZE)), "{name}");
+            // The viewer hears its sealed result as well, over the sealed control channel.
+            let told = lock(&shared).outbox.signals.clone();
+            assert_eq!(told, [file_result_message(batch, 1, None)], "{name}");
         } else {
             assert_eq!(
                 fs::read_dir(&dir).unwrap().count(),

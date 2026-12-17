@@ -100,6 +100,9 @@ impl Session {
         for message in files.take_outbound() {
             link.signal.send(message).await?;
         }
+        for line in files.take_notes() {
+            self.stats.log_info(line);
+        }
         Ok(())
     }
 

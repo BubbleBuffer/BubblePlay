@@ -829,10 +829,10 @@ impl Session {
                     _=async {if let Some(input)=&self.config.input {input.notify.notified().await;} else {std::future::pending::<()>().await;}}=>Wake::Input,
                 };
                 match wake {
-                    Wake::Media(item)=> {let inbound=classify(item,"media",&self.stats)?;if let Some(media)=&mut link.media {media.last_seen=Instant::now();}self.on_media(link,inbound).await?;},
+                    Wake::Media(item)=> {let inbound=classify(item,"media",&self.stats)?;self.media_seen(link,&inbound);self.on_media(link,inbound).await?;self.check_pre_open(link)?;},
                     Wake::Signal(item)=> {let inbound=classify(item,"signal",&self.stats)?;link.signal.last_seen=Instant::now();self.on_signal(link,inbound)?;},
                     Wake::Udp(bytes,source)=> {if let Some(peer)=&mut link.rtc {if !peer.datagram(&bytes,source)? {self.stats.webrtc.lock().unwrap().rejected_datagrams+=1;}}},
-                    Wake::Tick|Wake::Input=>{},
+                    Wake::Tick|Wake::Input=>self.check_pre_open(link)?,
                 }
                 if let Some(peer)=&mut link.rtc {
                     let events=peer.pump().await?;

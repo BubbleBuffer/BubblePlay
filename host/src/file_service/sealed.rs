@@ -16,8 +16,10 @@ use bp_device_key::phase2::{
 use rand_core::{OsRng, RngCore};
 use tracing::warn;
 
+use super::confirm::{Confirm, Key, Verdict};
 use super::{lock, OfferedFile, Receiving, Shared};
 use crate::dk_host::MediaWire;
+use crate::file_control::SealedResult;
 use crate::file_transfer::{
     self as ft, Body, OfferMeta, Packet, Purpose, TransferError, SHA256_BYTES,
 };
@@ -28,6 +30,8 @@ pub(super) struct FileKeys {
     keys: Arc<E2eKeys>,
     /// Salts seen on this handshake's file channels, whichever socket carried them.
     pub(super) seen: Arc<Mutex<SeenSalts>>,
+    /// The sealed results the viewer's downloads wait for, kept as long as the keys.
+    results: Arc<Mutex<Confirm>>,
 }
 
 /// How file transfers go over the socket for the current viewer.
@@ -55,6 +59,7 @@ impl Wire {
             (MediaWire::Sealed(keys), _) => Self::Sealed(FileKeys {
                 keys,
                 seen: Arc::new(Mutex::new(SeenSalts::new())),
+                results: Arc::new(Mutex::new(Confirm::default())),
             }),
         };
     }
@@ -322,4 +327,127 @@ pub(super) fn lens(seal: Option<&Seal>, seq: u32, remaining: u64) -> (usize, usi
             len
         },
     )
+}
+
+// --- the sealed file-result ------------------------------------------------------------------
+
+/// Tells the viewer, over the sealed control channel, that an upload passed its final check
+/// (`error` is `None`) or failed it. Only in a sealed session; the clear RESULT follows.
+pub(super) fn tell_result(shared: &Mutex<Shared>, meta: &OfferMeta, error: Option<&str>) {
+    let mut state = lock(shared);
+    if matches!(state.wire, Wire::Sealed(_)) {
+        let message =
+            crate::file_control::file_result_message(&meta.batch_id, meta.batch_index, error);
+        state.outbox.signals.push(message);
+    }
+}
+
+/// Runs `f` on the confirmations of this session's file channel; `None` when it is not sealed.
+fn with_results<T>(shared: &Mutex<Shared>, f: impl FnOnce(&mut Confirm) -> T) -> Option<T> {
+    let state = lock(shared);
+    let Wire::Sealed(keys) = &state.wire else {
+        return None;
+    };
+    let mut results = keys.results.lock().unwrap_or_else(|p| p.into_inner());
+    Some(f(&mut results))
+}
+
+/// A sealed download starts: its sealed result will be needed.
+pub(super) fn begin_download(shared: &Mutex<Shared>, key: Option<&Key>) {
+    if let Some(key) = key {
+        with_results(shared, |results| results.begin(key.clone()));
+    }
+}
+
+/// A sealed download ended without needing a sealed result.
+pub(super) fn end_download(shared: &Mutex<Shared>, key: Option<&Key>) {
+    if let Some(key) = key {
+        with_results(shared, |results| results.end(key));
+    }
+}
+
+/// What the clear RESULT of a download means. Sealed, a clear `ok` is only a hint: the verdict
+/// is the sealed one, here already or `None` while the 30 seconds run; a clear failure ends it.
+pub(super) fn settle_download(
+    shared: &Mutex<Shared>,
+    key: Option<&Key>,
+    clear: Verdict,
+    now: Instant,
+) -> Option<Verdict> {
+    match (key, clear) {
+        (Some(key), Ok(())) => {
+            with_results(shared, |results| results.wait_for(key.clone(), now)).flatten()
+        }
+        (Some(key), Err(code)) => {
+            end_download(shared, Some(key));
+            Some(Err(code))
+        }
+        (None, clear) => Some(clear),
+    }
+}
+
+/// The file socket closed. A sealed download whose DONE went out waits for its sealed result;
+/// any other one ends.
+pub(super) fn socket_closed(shared: &Mutex<Shared>, key: Option<&Key>, done: bool) {
+    let Some(key) = key else { return };
+    if !done {
+        return end_download(shared, Some(key));
+    }
+    let now = Instant::now();
+    if let Some(Some(verdict)) = with_results(shared, |results| results.wait_for(key.clone(), now))
+    {
+        record_download(shared, &verdict, None);
+    }
+}
+
+/// A viewer's sealed `file-result` arrived. It ends the download waiting for it; one for a
+/// download still under way is kept for its clear RESULT; an unmatched or duplicate one is ignored.
+pub(super) fn result_arrived(shared: &Mutex<Shared>, result: SealedResult) {
+    let key = (result.id, result.index);
+    let verdict = with_results(shared, |results| results.arrive(key, result.verdict)).flatten();
+    match verdict {
+        Some(verdict) => record_download(shared, &verdict, None),
+        None => tracing::debug!("sealed file-result kept or ignored"),
+    }
+}
+
+/// Downloads that got no sealed result within 30 seconds end as failed, logged `e2ee-result`.
+pub(super) fn expire(shared: &Mutex<Shared>, now: Instant) {
+    let count = with_results(shared, |results| results.expired(now)).unwrap_or(0);
+    if count > 0 {
+        warn!(count, check = "e2ee-result", "download not confirmed");
+        lock(shared).stats.downloads_failed += count as u64;
+    }
+}
+
+/// Counts a download the viewer's verdict ended: delivered, or failed with the viewer's code.
+/// `detail` (transfer id, name, size, start) is there when the clear RESULT is at hand.
+pub(super) fn record_download(
+    shared: &Mutex<Shared>,
+    verdict: &Verdict,
+    detail: Option<(u32, &str, u64, Instant)>,
+) {
+    let mut state = lock(shared);
+    match verdict {
+        Ok(()) => {
+            state.stats.downloads_ok += 1;
+            if let Some((transfer, name, bytes, started)) = detail {
+                let elapsed = started.elapsed().as_secs_f64().max(0.001);
+                tracing::info!(
+                    transfer,
+                    name,
+                    bytes,
+                    ms = (elapsed * 1000.0) as u64,
+                    mbps = format!("{:.1}", bytes as f64 * 8.0 / elapsed / 1e6),
+                    "file download delivered"
+                );
+            } else {
+                tracing::info!("file download delivered (sealed result)");
+            }
+        }
+        Err(code) => {
+            state.stats.downloads_failed += 1;
+            warn!(error = code.as_str(), "file download failed on the client");
+        }
+    }
 }
