@@ -388,6 +388,10 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    test('a transfer no sealed result confirmed reads exactly "Not confirmed"', () {
+      expect(describeFileError('not-confirmed'), 'Not confirmed');
+    });
+
     test('error codes and sizes read as in the web viewer', () {
       expect(describeFileError('too-large'), 'Larger than 2 GB, the limit per file.');
       expect(describeFileError('no-peer'), 'The PC is not ready for files. Try again in a moment.');
