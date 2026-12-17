@@ -26,6 +26,18 @@
     "chunkBytes": 32768,
     "maxChunks": 64
   },
+  "hostClipboardCopiedMessage": {
+    "type": "clipboard-copied",
+    "protocol": 1
+  },
+  "inputCapabilities": {
+    "flags": [
+      "scancode",
+      "clipboard",
+      "recency",
+      "copyNotice"
+    ]
+  },
   "mustBeExtended": [
     "ArrowUp",
     "ArrowDown",

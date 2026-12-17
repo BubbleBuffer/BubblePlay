@@ -26,7 +26,9 @@ use windows::Win32::System::Memory::{
     GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE,
 };
 
-use crate::clipboard_recency::{current_copy_kind, is_own_write, own_write, Recency};
+use crate::clipboard_recency::{
+    clipboard_copy_kind, current_copy_kind, is_own_write, own_write, LocalCopy, Recency,
+};
 use crate::desktop_session::{DesktopKind, InputDesktop};
 
 /// Maximum clipboard text (UTF-8 bytes) carried in either direction.
@@ -355,6 +357,8 @@ pub struct ClipboardWatcher {
     last_sequence: Option<u32>,
     /// Host copies (any format) against the client text applied since.
     pub recency: Recency,
+    /// A copy the host did not make was seen by the last poll: the worker tells the viewer.
+    pub copied: bool,
 }
 
 impl ClipboardWatcher {
@@ -378,16 +382,35 @@ impl ClipboardWatcher {
         !reset && sequence != 0 && previous.is_some_and(|previous| previous != sequence)
     }
 
-    /// Return changed text or a bounded PNG since the last poll, if any.
-    pub fn poll(&mut self, reset: bool) -> Option<ClipboardContent> {
-        let sequence = sequence_number();
+    /// Start a poll at `sequence`: whether it is a copy to read and report (the previous
+    /// sequence, to restore if the read fails). A poll after a reset only moves the baseline, but
+    /// a copy made before it (while no viewer was connected, or before the first poll) still
+    /// counts as the host's latest copy: the content is not sent, yet a client's older text must
+    /// not replace it. A copy seen here is flagged for the viewer before anything is read.
+    fn begin_poll(
+        &mut self,
+        sequence: u32,
+        reset: bool,
+        kind: impl FnOnce() -> LocalCopy,
+    ) -> Option<Option<u32>> {
         if is_own_write(sequence) {
             self.last_sequence = Some(sequence);
         }
         let previous = self.last_sequence;
+        if reset && sequence != 0 && !is_own_write(sequence) && previous != Some(sequence) {
+            self.recency.note_local_copy(kind());
+        }
         if !self.observe(sequence, reset) {
             return None;
         }
+        self.copied = true;
+        Some(previous)
+    }
+
+    /// Return changed text or a bounded PNG since the last poll, if any.
+    pub fn poll(&mut self, reset: bool) -> Option<ClipboardContent> {
+        let sequence = sequence_number();
+        let previous = self.begin_poll(sequence, reset, clipboard_copy_kind)?;
         let result = read_content();
         if sequence_number() != sequence {
             self.last_sequence = previous;
@@ -417,77 +440,7 @@ impl ClipboardWatcher {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+mod tests;
 
-    #[test]
-    fn watcher_retries_busy_reads_but_consumes_unsupported_formats() {
-        let mut watcher = ClipboardWatcher::default();
-        assert!(!watcher.observe(5, true));
-        assert!(watcher.observe(6, false));
-        assert_eq!(
-            watcher.finish_read(Some(5), Err(anyhow::anyhow!("busy"))),
-            None
-        );
-        assert!(watcher.observe(6, false), "busy copy gets another attempt");
-        assert_eq!(watcher.finish_read(Some(5), Ok(None)), None);
-        assert!(
-            !watcher.observe(6, false),
-            "unsupported image does not spin"
-        );
-    }
-
-    #[test]
-    fn chunks_respect_byte_limit_and_code_points() {
-        let text = "aé€😀".repeat(1000);
-        let chunks = chunk_text(&text, 7);
-        assert!(chunks
-            .iter()
-            .all(|chunk| chunk.len() <= 7 && !chunk.is_empty()));
-        assert_eq!(chunks.concat(), text);
-        assert_eq!(chunk_text("", 32), vec![""]);
-        assert_eq!(chunk_text("abc", 32), vec!["abc"]);
-        let full = "x".repeat(MAX_CLIPBOARD_BYTES);
-        assert_eq!(chunk_text(&full, HOST_CHUNK_BYTES).len(), 32);
-    }
-
-    #[test]
-    fn newlines_are_normalized_without_doubling_crlf() {
-        assert_eq!(
-            normalize_newlines_for_windows("a\nb\r\nc\n"),
-            "a\r\nb\r\nc\r\n"
-        );
-        assert_eq!(normalize_newlines_for_windows("plain"), "plain");
-    }
-
-    #[test]
-    fn hdrop_payload_is_a_wide_double_nul_list() {
-        let bytes = hdrop_bytes(&[
-            std::path::PathBuf::from(r"C:\a.txt"),
-            std::path::PathBuf::from("b"),
-        ]);
-        assert_eq!(&bytes[0..4], &20u32.to_le_bytes());
-        assert_eq!(&bytes[16..20], &1i32.to_le_bytes());
-        let units: Vec<u16> = bytes[20..]
-            .chunks(2)
-            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
-            .collect();
-        let expected: Vec<u16> = "C:\\a.txt\0b\0\0".encode_utf16().collect();
-        assert_eq!(units, expected);
-    }
-
-    #[test]
-    fn watcher_reports_only_foreign_changes_after_a_baseline() {
-        let mut watcher = ClipboardWatcher::default();
-        assert!(
-            !watcher.observe(5, false),
-            "first observation is a baseline"
-        );
-        assert!(!watcher.observe(5, false));
-        assert!(watcher.observe(6, false));
-        watcher.note_own_change(9);
-        assert!(!watcher.observe(9, false), "own writes are not echoed");
-        assert!(!watcher.observe(10, true), "reset re-baselines");
-        assert!(!watcher.observe(0, false), "no clipboard access");
-    }
-}
+#[cfg(test)]
+mod newest_tests;

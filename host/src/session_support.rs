@@ -1,6 +1,7 @@
 //! Small per-session helpers of the serve loop: local clipboard polling and the session log
 //! markers. Moved out of `main.rs` unchanged.
 use super::{info, Duration, InputSink, Instant, Signaling};
+use bubbleplay_host::clipboard::{chunk_text, ClipboardContent, HOST_CHUNK_BYTES};
 
 /// Host-to-browser clipboard sync for the unprivileged local host. Text
 /// copied while no viewer is live is never sent: each gap re-baselines.
@@ -26,24 +27,75 @@ impl LocalClipboardPoll {
             return;
         }
         if self.live && self.next_poll.is_some_and(|at| now < at) {
+            // Between polls only the notice goes: the viewer hears of a copy as soon as the
+            // worker has seen it. The content waits for the next poll.
+            let copied = input.take_clipboard_copied();
+            let out = self.outgoing(copied, None);
+            Self::send(out, signaling);
             return;
         }
         let reset = !std::mem::replace(&mut self.live, true);
         self.next_poll = Some(now + Self::INTERVAL);
-        let Some(text) = input.poll_clipboard(reset) else {
-            return;
-        };
-        self.id = self.id.wrapping_add(1);
-        let (png, text) = text.wire();
-        let chunks = bubbleplay_host::clipboard::chunk_text(
-            &text,
-            bubbleplay_host::clipboard::HOST_CHUNK_BYTES,
-        );
-        let count = chunks.len() as u16;
-        for (index, chunk) in chunks.into_iter().enumerate() {
-            signaling.send_clipboard_content_chunk(self.id, index as u16, count, chunk, png);
+        let content = input.poll_clipboard(reset);
+        let copied = input.take_clipboard_copied();
+        let out = self.outgoing(copied, content);
+        Self::send(out, signaling);
+    }
+
+    fn send(outgoing: Vec<Outgoing>, signaling: &mut Signaling) {
+        for out in outgoing {
+            match out {
+                Outgoing::Copied => signaling.send_clipboard_copied(),
+                Outgoing::Chunk {
+                    id,
+                    index,
+                    count,
+                    text,
+                    png,
+                } => {
+                    signaling.send_clipboard_content_chunk(id, index, count, &text, png);
+                }
+            }
         }
     }
+
+    /// What one poll sends: the copy notice first, before the content's chunks (and alone for a
+    /// copy that has no text or image, such as files).
+    fn outgoing(&mut self, copied: bool, content: Option<ClipboardContent>) -> Vec<Outgoing> {
+        let mut out = Vec::new();
+        if copied {
+            out.push(Outgoing::Copied);
+        }
+        let Some(content) = content else {
+            return out;
+        };
+        self.id = self.id.wrapping_add(1);
+        let (png, text) = content.wire();
+        let chunks = chunk_text(&text, HOST_CHUNK_BYTES);
+        let count = chunks.len() as u16;
+        for (index, chunk) in chunks.into_iter().enumerate() {
+            out.push(Outgoing::Chunk {
+                id: self.id,
+                index: index as u16,
+                count,
+                text: chunk.to_owned(),
+                png,
+            });
+        }
+        out
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Outgoing {
+    Copied,
+    Chunk {
+        id: u32,
+        index: u16,
+        count: u16,
+        text: String,
+        png: bool,
+    },
 }
 
 /// Clears the log's active session id when the serve loop ends, however it ends.
@@ -105,5 +157,31 @@ impl Drop for ViewerSessionLog {
                 bubbleplay_host::admin_agent::client::VIEWER_ENDED_MARKER
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The viewer hears of a PC copy before its content, and a copy without text or image (files)
+    /// is still announced.
+    #[test]
+    fn the_copy_notice_comes_before_the_content_and_files_get_only_the_notice() {
+        let mut poll = LocalClipboardPoll::default();
+        let out = poll.outgoing(true, Some(ClipboardContent::Text("hi".into())));
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0], Outgoing::Copied);
+        assert!(matches!(
+            &out[1],
+            Outgoing::Chunk {
+                index: 0,
+                count: 1,
+                png: false,
+                ..
+            }
+        ));
+        assert_eq!(poll.outgoing(true, None), vec![Outgoing::Copied]);
+        assert!(poll.outgoing(false, None).is_empty());
     }
 }

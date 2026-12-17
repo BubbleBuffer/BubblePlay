@@ -132,6 +132,7 @@ fn input_capabilities_message() -> SignalMsg {
         scancode: true,
         clipboard: true,
         recency: true,
+        copy_notice: true,
         clipboard_max_bytes: crate::clipboard::MAX_CLIPBOARD_BYTES as u32,
     }
 }
@@ -793,6 +794,9 @@ pub enum SignalMsg {
         clipboard: bool,
         /// Clipboard text packets may carry the fresh/stale flags.
         recency: bool,
+        /// The host sends `clipboard-copied` whenever the PC clipboard gets a copy it did not make.
+        #[serde(rename = "copyNotice")]
+        copy_notice: bool,
         #[serde(rename = "clipboardMaxBytes")]
         clipboard_max_bytes: u32,
     },
@@ -804,6 +808,11 @@ pub enum SignalMsg {
         index: u16,
         count: u16,
         text: String,
+    },
+    /// A copy was made on the PC (no content, kind or name): the viewer's own copy is older.
+    #[serde(rename = "clipboard-copied")]
+    ClipboardCopied {
+        protocol: u8,
     },
     #[serde(rename = "clipboard-image")]
     ClipboardImage {
@@ -2301,6 +2310,11 @@ impl Signaling {
                 text: text.to_owned(),
             }
         };
+        self.send_text(&serde_json::to_string(&msg).unwrap_or_default());
+    }
+
+    pub fn send_clipboard_copied(&mut self) {
+        let msg = SignalMsg::ClipboardCopied { protocol: 1 };
         self.send_text(&serde_json::to_string(&msg).unwrap_or_default());
     }
 
@@ -3805,38 +3819,6 @@ mod tests {
     }
 
     #[test]
-    fn input_capabilities_and_clipboard_messages_match_the_contract() {
-        let contract: serde_json::Value =
-            serde_json::from_str(include_str!("../../fixtures/input-contract.json")).unwrap();
-        let encoded = serde_json::to_value(super::input_capabilities_message()).unwrap();
-        assert_eq!(encoded["type"], "input-capabilities");
-        assert_eq!(encoded["protocol"], 1);
-        for key in ["scancode", "clipboard", "recency"] {
-            assert_eq!(encoded[key], true, "{key}");
-        }
-        assert_eq!(
-            encoded["clipboardMaxBytes"],
-            contract["clipboardPacket"]["maxBytes"]
-        );
-        let chunk = serde_json::to_value(SignalMsg::Clipboard {
-            protocol: 1,
-            id: 3,
-            index: 0,
-            count: 1,
-            text: "hé".into(),
-        })
-        .unwrap();
-        assert_eq!(
-            chunk,
-            serde_json::json!({"type":"clipboard","protocol":1,"id":3,"index":0,"count":1,"text":"hé"})
-        );
-        assert_eq!(
-            contract["hostClipboardMessage"]["type"],
-            serde_json::json!("clipboard")
-        );
-    }
-
-    #[test]
     fn host_capabilities_carry_no_media_protocol_negotiation() {
         let message = SignalMsg::HostCapabilities {
             service_mode: true,
@@ -4319,6 +4301,8 @@ mod tests {
     mod more_tests;
 
     mod more_tests2;
+
+    mod clipboard_contract;
 }
 
 #[cfg(test)]

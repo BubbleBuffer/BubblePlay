@@ -11,7 +11,9 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use windows::Win32::System::DataExchange::{IsClipboardFormatAvailable, RegisterClipboardFormatW};
+use windows::Win32::System::DataExchange::{
+    CountClipboardFormats, IsClipboardFormatAvailable, RegisterClipboardFormatW,
+};
 
 pub(crate) const FLAG_FRESH: u8 = 2;
 pub(crate) const FLAG_STALE: u8 = 4;
@@ -100,6 +102,16 @@ pub fn own_write(sequence: u32) -> u32 {
 
 pub fn is_own_write(sequence: u32) -> bool {
     sequence != 0 && LAST_OWN_SEQUENCE.load(Ordering::Acquire) == sequence
+}
+
+/// The kind of content the clipboard holds, `None` when it holds nothing (an empty clipboard is
+/// not a copy).
+pub fn clipboard_copy_kind() -> LocalCopy {
+    if unsafe { CountClipboardFormats() } == 0 {
+        LocalCopy::None
+    } else {
+        current_copy_kind()
+    }
 }
 
 /// The kind of content the clipboard holds now (no clipboard open needed).

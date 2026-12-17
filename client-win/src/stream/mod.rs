@@ -9,6 +9,7 @@ pub mod file_drop;
 pub mod live_input;
 pub mod order;
 pub mod paste_image;
+pub mod paste_text;
 pub mod player;
 mod presented;
 mod session_view;

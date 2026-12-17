@@ -46,6 +46,7 @@ pub(super) fn is_host_message(kind: &str) -> bool {
             | "secure-action-result"
             | "clipboard"
             | "clipboard-image"
+            | "clipboard-copied"
             | "file-offer"
             | "file-batch-ack"
             | "file-result"
@@ -64,10 +65,18 @@ pub(super) fn host_message(controls: &SessionControls, kind: &str, value: &Value
             files.set_capable(&value["fileTransfer"], &value["fileDrop"], &value["fileDropPreview"]);
         }
         "media-view" => controls.sharp_media_view(value),
-        "file-offer" => controls.live().files().on_offer(value),
+        "file-offer" => {
+            let offered = value["source"] == "clipboard"
+                && value["items"].as_array().is_some_and(|i| !i.is_empty());
+            if offered {
+                controls.live().clipboard().pc_offered();
+            }
+            controls.live().files().on_offer(value);
+        }
         "file-batch-ack" => controls.live().files().on_batch_ack(value),
         "file-result" => controls.live().files().on_file_result(value),
         "clipboard" | "clipboard-image" => controls.live().clipboard().receive(value),
+        "clipboard-copied" if value["protocol"] == 1 => controls.live().clipboard().pc_copied(),
         _ if value["action"] == "deny" => {
             let ok = value["ok"].as_bool().unwrap_or(false);
             controls.secure_deny_answer(ok, value["reason"].as_str());
@@ -85,6 +94,11 @@ pub(super) fn input_capabilities(
     let version_1 = value["protocol"] == 1;
     let clipboard = version_1 && value["clipboard"] == true;
     controls.live().clipboard().set_capable(clipboard);
+    let flag = |name: &str| clipboard && value[name] == true;
+    controls
+        .live()
+        .clipboard()
+        .set_copy_flags(flag("copyNotice"), flag("recency"));
     if let Some(input) = input {
         input.capabilities(version_1 && value["scancode"] == true);
     }
@@ -149,7 +163,7 @@ mod tests {
     fn every_message_host_message_reads_is_routed_to_it() {
         for kind in [
             "host-capabilities", "secure-action-result", "media-view", "file-offer",
-            "file-batch-ack", "file-result", "clipboard", "clipboard-image",
+            "file-batch-ack", "file-result", "clipboard", "clipboard-image", "clipboard-copied",
         ] {
             assert!(is_host_message(kind), "{kind}");
         }

@@ -1461,6 +1461,8 @@ pub struct InputSink {
 /// Clipboard state exists only where the sink runs as the interactive user
 /// (the local host). Elsewhere clipboard packets are
 /// ignored.
+mod clipboard_poll;
+
 struct ClipboardSync {
     assembly: ClipboardAssembly,
     worker: Option<ClipboardWorker>,
@@ -1469,6 +1471,8 @@ struct ClipboardSync {
     poll_pending: bool,
     reset_pending: bool,
     content: Option<clipboard::ClipboardContent>,
+    /// The poll saw a PC copy the viewer has not been told about yet.
+    copied: bool,
     paste: Option<PendingClipboardPaste>,
 }
 
@@ -1509,6 +1513,7 @@ impl ClipboardSync {
             poll_pending: false,
             reset_pending: true,
             content: None,
+            copied: false,
             paste: None,
         }
     }
@@ -1522,6 +1527,7 @@ impl ClipboardSync {
         self.poll_pending = false;
         self.reset_pending = true;
         self.content = None;
+        self.copied = false;
         self.paste = None;
     }
 }
@@ -3271,77 +3277,6 @@ impl InputSink {
         self
     }
 
-    /// New host clipboard text since the previous poll (never echoes text
-    /// this sink set from the browser). `reset` starts a new baseline.
-    pub fn poll_clipboard(&mut self, reset: bool) -> Option<clipboard::ClipboardContent> {
-        if self.secure_desktop {
-            return None;
-        }
-        if reset {
-            // Establish an outgoing baseline without cancelling clipboard
-            // writes already accepted from this viewer. Session/release gates
-            // invalidate their own epochs separately.
-            let sync = self.clipboard.as_mut()?;
-            sync.content = None;
-            sync.reset_pending = true;
-        }
-        self.finish_clipboard();
-        let sync = self.clipboard.as_mut()?;
-        if !sync.poll_pending {
-            sync.poll_pending = sync.worker.as_ref().is_some_and(|worker| {
-                worker.submit(ClipboardCommand::Poll {
-                    epoch: sync.epoch,
-                    reset: sync.reset_pending,
-                })
-            });
-            if sync.poll_pending {
-                sync.reset_pending = false;
-            }
-        }
-        sync.content.take()
-    }
-
-    /// Only nonblocking queue reads run on the input owner. A delayed clipboard
-    /// renderer must never prevent clicking another window or pressing Alt+Tab.
-    pub fn finish_clipboard(&mut self) {
-        self.finish_clipboard_with_identity(foreground_identity);
-    }
-
-    fn finish_clipboard_with_identity(&mut self, foreground: impl Fn() -> (isize, u32)) {
-        let mut paste = false;
-        if let Some(sync) = self.clipboard.as_mut() {
-            while let Some(completion) = sync.worker.as_ref().and_then(ClipboardWorker::try_recv) {
-                match completion {
-                    Completion::Polled { epoch, content } if epoch == sync.epoch => {
-                        sync.poll_pending = false;
-                        if !sync.reset_pending {
-                            sync.content = content;
-                        }
-                    }
-                    Completion::Written { epoch, id, success } if epoch == sync.epoch => {
-                        if sync.paste.as_ref().is_some_and(|pending| pending.id == id) {
-                            let pending = sync.paste.take().unwrap();
-                            paste = success
-                                && Instant::now() < pending.expires
-                                && pending.foreground.0 != 0
-                                && foreground() == pending.foreground;
-                            if !paste {
-                                debug!("delayed clipboard paste cancelled (write, expiry or focus changed)");
-                            }
-                        }
-                        if !success {
-                            warn!("host clipboard write failed; paste cancelled");
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
-        if paste && !self.secure_desktop && !crate::native_file_drop::drag_active() {
-            self.paste_with_operation("clipboard-paste");
-        }
-    }
-
     pub fn set_absolute_region(&mut self, region: DesktopRegion) {
         if let Some(sync) = self.clipboard.as_mut() {
             sync.paste = None;
@@ -4587,6 +4522,7 @@ mod clipboard_responsiveness_tests {
             .send(Completion::Polled {
                 epoch: 0,
                 content: Some(clipboard::ClipboardContent::Text("old session".into())),
+                copied: false,
             })
             .unwrap_or_else(|_| panic!("completion receiver gone"));
         assert_eq!(sink.poll_clipboard(false), None);

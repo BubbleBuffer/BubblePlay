@@ -21,19 +21,16 @@ pub const TYPE_BUTTONS_AT: u8 = 9;
 pub const TYPE_CURSOR_SYNC: u8 = 10;
 #[cfg(test)]
 pub const TYPE_TEXT: u8 = 11;
-#[cfg(test)]
 pub const TYPE_CLIPBOARD: u8 = 12;
 pub const TYPE_SCAN_KEY: u8 = 13;
 
 pub const SCAN_FLAG_UP: u8 = 1;
 pub const SCAN_FLAG_EXTENDED: u8 = 2;
-#[cfg(test)]
 pub const CLIPBOARD_FLAG_PASTE: u8 = 1;
-#[cfg(test)]
+/// The text is newer than the PC's own last copy (sent only to a host that advertised `recency`).
+pub const CLIPBOARD_FLAG_FRESH: u8 = 2;
 pub const CLIPBOARD_HEADER_BYTES: usize = 8;
-#[cfg(test)]
 pub const CLIPBOARD_CHUNK_BYTES: usize = 8 * 1024;
-#[cfg(test)]
 pub const CLIPBOARD_MAX_CHUNKS: u16 = 128;
 #[cfg(test)]
 pub const MAX_TEXT_BYTES: usize = 512;
@@ -198,22 +195,24 @@ pub fn scan_key(key: PhysicalKey, up: bool) -> [u8; 6] {
     [TYPE_SCAN_KEY, flags, s0, s1, v0, v1]
 }
 
-/// One clipboard chunk (type 12). Test-only: runtime clipboard is outside this module.
+/// One clipboard chunk (type 12) with the paste flag set or clear.
 #[cfg(test)]
 pub fn clipboard_chunk(id: u16, index: u16, count: u16, bytes: &[u8], paste: bool) -> Vec<u8> {
+    clipboard_chunk_flags(
+        id,
+        index,
+        count,
+        bytes,
+        if paste { CLIPBOARD_FLAG_PASTE } else { 0 },
+    )
+}
+
+/// One clipboard chunk (type 12) with these `CLIPBOARD_FLAG_*` bits.
+pub fn clipboard_chunk_flags(id: u16, index: u16, count: u16, bytes: &[u8], flags: u8) -> Vec<u8> {
     let [i0, i1] = id.to_le_bytes();
     let [x0, x1] = index.to_le_bytes();
     let [c0, c1] = count.to_le_bytes();
-    let mut out = vec![
-        TYPE_CLIPBOARD,
-        if paste { CLIPBOARD_FLAG_PASTE } else { 0 },
-        i0,
-        i1,
-        x0,
-        x1,
-        c0,
-        c1,
-    ];
+    let mut out = vec![TYPE_CLIPBOARD, flags, i0, i1, x0, x1, c0, c1];
     out.extend_from_slice(bytes);
     out
 }
@@ -339,7 +338,7 @@ fn parse_clipboard(data: &[u8]) -> Result<Packet<'_>, PacketError> {
         });
     }
     let flags = data[1];
-    if flags & !CLIPBOARD_FLAG_PASTE != 0 {
+    if flags & !(CLIPBOARD_FLAG_PASTE | CLIPBOARD_FLAG_FRESH) != 0 {
         return Err(PacketError::Flags {
             kind: TYPE_CLIPBOARD,
             flags,
