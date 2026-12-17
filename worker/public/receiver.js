@@ -1,6 +1,6 @@
 import { describeConnectionStatus } from "/connection-status.js";
 import { RemoteClipboardWriter, freshnessFlags, sameClipboardImage, pasteHostClipboard } from "/remote-clipboard.js";
-import { CopyOrder, filesContent } from "/clipboard-order.js";
+import { watchCopies, filesContent } from "/clipboard-order.js";
 "use strict";
 import { createLatencyGuard, decodeTimestampPatternBits, normalizeEncodedTimestamp, summarizeRtcStats, computeQosRxWindow, createQosPayload, parseHostQuality } from "/latency.js";
 import { deriveCandidateRoute, parseIceTransportPolicy, validateIceServers, wantsTurn } from "/turn.js";
@@ -1125,9 +1125,7 @@ async function handleEndpointSignal(socket, generation, msg) {
       if (sessionState.wssSelected && !sessionState.usingWssMedia) requestWssMediaStart();
       break;
     case "clipboard-copied": copyOrder.pcCopied(); break;
-    case "file-offer":
-      if (fileClient.setOffer(msg) && msg.source === "clipboard" && msg.items.length) copyOrder.pcOfferedFiles();
-      break;
+    case "file-offer": if (fileClient.setOffer(msg)) copyOrder.pcOffered(msg); break;
     case "file-batch-ack": fileClient.onBatchAck(msg); break; case "file-result": fileClient.onFileResult(msg); break;
     case "first-frame":
       handleFirstFrameMessage(msg);
@@ -3073,10 +3071,8 @@ const remoteClipboardButton = document.getElementById("remote-clipboard");
 const remoteClipboardWriter = new RemoteClipboardWriter({ clipboard: navigator.clipboard, ClipboardItem: globalThis.ClipboardItem,
   autoCopy: settings.clipboardAutoCopy,
   onPending: pending => { if (remoteClipboardButton) remoteClipboardButton.hidden = !pending; } });
-const copyOrder = new CopyOrder({ changeEvents: Boolean(navigator.clipboard && "onclipboardchange" in navigator.clipboard) });
-navigator.clipboard?.addEventListener?.("clipboardchange", () => { if (!remoteClipboardWriter.writing()) copyOrder.copiedHere(); });
-let pasteArmed = null;
-let clipboardTransferId = 0;
+const copyOrder = watchCopies(navigator.clipboard, () => remoteClipboardWriter.writing());
+let pasteArmed = null, clipboardTransferId = 0;
 function applyInputCapabilities(msg) {
   hostInputCapabilities = { scancode: msg?.protocol === 1 && msg.scancode === true, clipboard: msg?.protocol === 1 && msg.clipboard === true, recency: msg?.protocol === 1 && msg.recency === true };
   input.scancode = hostInputCapabilities.scancode;
@@ -3095,23 +3091,17 @@ function receiveRemoteClipboard(msg) {
   remoteClipboardWriter.receive(content, document.hasFocus());
 }
 remoteClipboardButton.onclick = e => { e.stopPropagation(); remoteClipboardWriter.write(); inputSurface.focus?.(); };
-window.addEventListener("focus", () => { copyOrder.returned(); if (sessionState.desktopKind !== "secure") remoteClipboardWriter.writeAutomatically(true); });
+window.addEventListener("focus", () => { copyOrder.returned(navigator.userActivation?.hasBeenActive); if (sessionState.desktopKind !== "secure") remoteClipboardWriter.writeAutomatically(true); });
 window.addEventListener("blur", () => remoteClipboardWriter.writeAutomatically(false));
-function copiedInPage() { copyOrder.copiedHere(); clearRemoteClipboard(); }
-document.addEventListener("copy", copiedInPage, true);
-document.addEventListener("cut", copiedInPage, true);
+for (const name of ["copy", "cut"]) document.addEventListener(name, () => { copyOrder.copiedHere(); clearRemoteClipboard(); }, true);
 function isPasteShortcut(e) { return (e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "v" || e.key === "V"); }
-// Ctrl/Cmd+V pastes the newest copy (clipboard-order.js). The browser raises a paste event with the
-// local clipboard; when that is the newest, it goes to the PC and is pasted there. Otherwise, or
-// without clipboard text (or permission), the PC pastes its own.
+// Ctrl/Cmd+V pastes the newest copy (clipboard-order.js): the local clipboard from the browser's paste
+// event when that is newer, else (or without text or permission) the PC pastes its own.
 function armBrowserPaste() {
   clearTimeout(pasteArmed);
   pasteArmed = setTimeout(() => { pasteArmed = null; sendPhysicalTap("KeyV"); }, 300);
 }
-function sendHostClipboardPaste() {
-  if (!sessionState.inputReady) return;
-  pasteHostClipboard(input, held);
-}
+function sendHostClipboardPaste() { if (sessionState.inputReady) pasteHostClipboard(input, held); }
 function sendPhysicalTap(code) { if (!sessionState.inputReady) return; input.physicalKey(code, false); input.physicalKey(code, true); }
 document.addEventListener("paste", e => {
   if (pasteArmed === null) return;
@@ -3122,14 +3112,12 @@ document.addEventListener("paste", e => {
   if (pastedFiles.length) {
     if (!copyOrder.judge(filesContent(Array.from(e.clipboardData.files))).newer) { sendHostClipboardPaste(); return; }
     discardPendingClipboard();
-    const snapshot = remoteClipboardWriter.latest, pasteEpoch = sessionState.mediaEpoch;
-    if (pastedFiles.length === 1 && snapshot?.mimeType === "image/png") {
-      sameClipboardImage(snapshot, pastedFiles[0]).then(matches => {
-        if (!sessionState.inputReady || sessionState.desktopKind === "secure" || sessionState.mediaEpoch !== pasteEpoch) return;
-        if (matches && remoteClipboardWriter.latest === snapshot && remoteClipboardWriter.pending === null) sendHostClipboardPaste();
-        else fileClient.upload(pastedFiles, "paste");
-      });
-    } else fileClient.upload(pastedFiles, "paste");
+    const snapshot = remoteClipboardWriter.latest, pasteEpoch = sessionState.mediaEpoch, upload = () => { fileClient.upload(pastedFiles, "paste"); };
+    if (pastedFiles.length !== 1 || snapshot?.mimeType !== "image/png") { upload(); return; }
+    sameClipboardImage(snapshot, pastedFiles[0]).then(matches => {
+      if (!sessionState.inputReady || sessionState.desktopKind === "secure" || sessionState.mediaEpoch !== pasteEpoch) return;
+      if (matches && remoteClipboardWriter.latest === snapshot && remoteClipboardWriter.pending === null) sendHostClipboardPaste(); else upload();
+    });
     return;
   }
   const text = e.clipboardData?.getData("text/plain") || "";

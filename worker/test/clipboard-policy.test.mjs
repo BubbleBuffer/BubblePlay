@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { ClipboardReceiver, clipboardPackets } from "../public/input.js";
 import { RemoteClipboardWriter, freshnessFlags, pasteHostClipboard } from "../public/remote-clipboard.js";
-import { CopyOrder, filesContent } from "../public/clipboard-order.js";
+import { CopyOrder, watchCopies, filesContent } from "../public/clipboard-order.js";
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const receiver = readFileSync(new URL("../public/receiver.js", import.meta.url), "utf8");
@@ -39,7 +39,7 @@ test("the later copy wins by time, whichever side made it and whatever it holds"
   };
   const paste = text => order => order.judge(text), wait = order => { order.now = (now => () => now() + 5000)(order.now); };
   const key = order => order.pcCopyKey(), notice = order => order.pcCopied(), here = order => order.copiedHere();
-  const back = order => order.returned(), files = order => order.pcOfferedFiles(), reports = order => { order.hostReports = true; };
+  const back = order => order.returned(), files = order => order.pcOffered({ source: "clipboard", items: [{}] }), reports = order => { order.hostReports = true; };
   const events = { changeEvents: true };
   const PC = { newer: false, fresh: false }, HERE = { newer: true, fresh: true }, REPEAT = { newer: true, fresh: false };
   const table = [
@@ -50,6 +50,7 @@ test("the later copy wins by time, whichever side made it and whatever it holds"
     ["a PC copy reported without a key, such as a folder from a menu", events, [reports, notice, paste("a")], PC],
     ["text copied in another application after the PC's copy", events, [key, back, here, paste("b")], HERE],
     ["only switched applications, copied nothing", events, [key, back, paste("a")], PC],
+    ["the same before the first click in the page", events, [notice, order => order.returned(false), paste("a")], HERE],
     ["a large file announced after a newer copy here", events, [key, here, files, paste("b")], HERE],
     ["no change events: new text after coming back", {}, [paste("a"), key, back, paste("b")], HERE],
     ["no change events: old text after coming back", {}, [paste("a"), key, back, paste("a")], PC],
@@ -103,7 +104,7 @@ test("local paste discards a deferred PC snapshot and prevents its queued write"
 function receiverHarness({ autoCopy = false, clipboard = {}, compare = async () => true } = {}) {
   const documentEvents = new Map(), windowEvents = new Map(), sent = [], flags = [], uploads = [], button = { hidden: true }, setting = {};
   const context = {
-    ClipboardReceiver, RemoteClipboardWriter, CopyOrder, filesContent, freshnessFlags, pasteHostClipboard, sameClipboardImage: compare,
+    ClipboardReceiver, RemoteClipboardWriter, watchCopies, filesContent, freshnessFlags, pasteHostClipboard, sameClipboardImage: compare,
     navigator: { clipboard }, globalThis: {}, settings: { clipboardAutoCopy: autoCopy },
     document: { hasFocus: () => true, getElementById: id => id === "setting-clipboard-auto-copy" ? setting : button,
       addEventListener: (name, handler) => documentEvents.set(name, handler) },

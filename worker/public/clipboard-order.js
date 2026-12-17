@@ -23,13 +23,14 @@ export class CopyOrder {
     this.pcAt = this.now(); this.pcKeyAt = null;
   }
   /** Files are announced only after they were read in full: the key press is the better time. */
-  pcOfferedFiles() {
-    if (this.hostReports) return;
+  pcOffered({ source, items }) {
+    if (this.hostReports || source !== "clipboard" || !items.length) return;
     this.pcAt = Math.max(this.pcAt, this.pcKeyAt ?? this.now()); this.pcKeyAt = null;
   }
   pcCopyKey() { this.pcKeyAt = this.now(); }
   copiedHere() { this.hereAt = this.now(); }
-  returned() { this.returnedAt = this.now(); }
+  /** The page is in front again. Before its first click (`clicked`) no copy here is reported: assume one. */
+  returned(clicked = true) { this.returnedAt = this.now(); if (!clicked) this.copiedHere(); }
   lastPcCopy() {
     const key = this.pcKeyAt;
     const counts = key !== null && !(this.hostReports && this.now() - key > UNCONFIRMED_COPY_MS);
@@ -50,6 +51,13 @@ export class CopyOrder {
     const newer = at > pc;
     return { newer, fresh: newer && (unseen || this.hereAt > firstSeen) };
   }
+}
+
+/** The order of copies for this page; `writing` says the page itself is writing to `clipboard`. */
+export function watchCopies(clipboard, writing) {
+  const order = new CopyOrder({ changeEvents: Boolean(clipboard && "onclipboardchange" in clipboard) });
+  clipboard?.addEventListener?.("clipboardchange", () => { if (!writing()) order.copiedHere(); });
+  return order;
 }
 
 function plainLines(text) { return text.replaceAll("\r\n", "\n"); }
