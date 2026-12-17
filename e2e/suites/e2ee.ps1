@@ -25,6 +25,8 @@ function Get-ViewerEncryption {
   Use-App 'viewer'
   Ensure-Strip; Click-Node 'session-settings'; Wait-BbContains 'Stream metrics' 10
   Click-Node 'session-diagnostics-toggle'   # the rows are behind Show
+  # the rows open below the visible part of the panel: scroll until the row is in the tree
+  for ($i = 0; $i -lt 8 -and -not (Test-BbContains 'Encryption'); $i++) { Move-PointerPx (Get-ViewerPid) 630 400; Send-Wheel (Get-ViewerPid) -5 }
   $null = Wait-Until { Test-BbContains 'Encryption' } 15 'Stream metrics shows an Encryption row'
   $value = if (Test-BbContains 'End to end') { 'End to end' } elseif (Test-BbContains 'Relay can read') { 'Relay can read' } else { '(not shown)' }
   Send-Escape (Get-ViewerPid)
