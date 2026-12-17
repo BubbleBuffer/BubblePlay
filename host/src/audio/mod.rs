@@ -367,6 +367,27 @@ impl Filler {
     }
 }
 
+/// E2E only (feature `test-hooks`): a 440 Hz tone replaces the loopback device, so a runner with no
+/// sound device still sends audio through the real assembler, silence gate, Opus encoder, sink and sealing.
+#[cfg(feature = "test-hooks")]
+fn run_test_tone(pipe: &mut Pipeline, stop: &AtomicBool) {
+    info!("test tone replaces the loopback capture");
+    let mut phase = 0.0f32;
+    let mut tone: Vec<[f32; 2]> = Vec::new();
+    let mut next = Instant::now();
+    while !stop.load(Ordering::Acquire) {
+        tone.clear();
+        for _ in 0..480 {
+            let sample = 0.25 * (phase * std::f32::consts::TAU).sin();
+            phase = (phase + 440.0 / 48_000.0).fract();
+            tone.push([sample, sample]);
+        }
+        pipe.push_stereo(&tone, Instant::now());
+        next += Duration::from_millis(10);
+        thread::sleep(next.saturating_duration_since(Instant::now()));
+    }
+}
+
 /// The capture loop. Every failure leads to a retry, never to thread exit,
 /// except when `stop` is set.
 fn run(
@@ -384,26 +405,9 @@ fn run(
     if constant_bit_rate {
         pipe.open_encoder = OpusEncoder::new_constant_rate;
     }
-    // E2E only (feature `test-hooks`): a 440 Hz tone replaces the loopback device, so a runner with no
-    // sound device still sends audio through the real assembler, silence gate, Opus encoder, sink and sealing.
     #[cfg(feature = "test-hooks")]
     if std::env::var_os("BUBBLEPLAY_TEST_AUDIO_TONE").is_some_and(|value| value == "1") {
-        info!("test tone replaces the loopback capture");
-        let mut phase = 0.0f32;
-        let mut tone: Vec<[f32; 2]> = Vec::new();
-        let mut next = Instant::now();
-        while !stop.load(Ordering::Acquire) {
-            tone.clear();
-            for _ in 0..480 {
-                let sample = 0.25 * (phase * std::f32::consts::TAU).sin();
-                phase = (phase + 440.0 / 48_000.0).fract();
-                tone.push([sample, sample]);
-            }
-            pipe.push_stereo(&tone, Instant::now());
-            next += Duration::from_millis(10);
-            thread::sleep(next.saturating_duration_since(Instant::now()));
-        }
-        return;
+        return run_test_tone(&mut pipe, &stop);
     }
     let mut device: Option<Device> = None;
     let mut device_warn = WarnOnce::default();
