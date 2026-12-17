@@ -164,9 +164,22 @@ function Invoke-Suite-web {
   Invoke-Test "$variant : a file each way, intact" {
     $up = New-TestFile 'wup'
     $null = Web-Eval '(() => { const p = document.getElementById("pop-files"); if (p && p.hidden) document.getElementById("strip-files").click(); return true; })()'
-    $null = Invoke-WebDriver 'files' @{ selector = '#file-picker'; paths = @($up.Path) }
     $nameJs = ConvertTo-Json $up.Name -Compress
-    try { $null = Wait-Until { [bool](Web-Eval "(window.__rows[$nameJs]?.states ?? []).includes('done')") } 90 'the upload row of the browser says done' } catch { Save-WebState 'file-up'; throw }
+    # The alpha.4 viewer cannot decode video on the runner (no software fallback), so it keeps recycling its signaling connection every few seconds
+    # and says "The PC is not ready for files" while it is down. For that variant a failed row is offered again (the same file) until one attempt goes
+    # through; the others get one attempt.
+    $attempts = if ($variant -eq 'oldviewer') { 8 } else { 1 }
+    for ($try = 1; $try -le $attempts; $try++) {
+      $null = Invoke-WebDriver 'files' @{ selector = '#file-picker'; paths = @($up.Path) }
+      try { $null = Wait-Until { [bool](Web-Eval "(window.__rows[$nameJs]?.states ?? []).some(x => x === 'done' || x === 'failed')") } 90 'the upload row of the browser says done or failed' } catch { Save-WebState 'file-up'; throw }
+      if ([bool](Web-Eval "window.__rows[$nameJs].states.includes('done')")) { break }
+      Write-Info "upload attempt $try failed: $(Web-Eval "window.__rows[$nameJs].status")"
+      # dismiss the failed row (the page keeps it otherwise) and forget what the recorder saw of it
+      $null = Web-Eval "(() => { for (const li of document.querySelectorAll('li.file-row[data-state=failed]')) li.querySelector('button')?.click(); window.__rows[$nameJs] = { states: [], status: '' }; return true; })()"
+      $null = Wait-Until { -not [bool](Web-Eval "document.querySelector('li.file-row[data-state=failed]')") } 10 'the failed upload row is dismissed'
+      $null = Web-Eval "window.__rows[$nameJs] = { states: [], status: '' }; true"
+    }
+    if (-not [bool](Web-Eval "(window.__rows[$nameJs]?.states ?? []).includes('done')")) { Save-WebState 'file-up'; throw "the upload never went through in $attempts attempts" }
     Assert-Equal (Web-Eval "window.__rows[$nameJs].status") 'Saved in Downloads\BubblePlay' 'the status of the upload'
     $got = @(Get-PcReceivedFiles | Where-Object { $_.Name -eq $up.Name })
     Assert-Equal $got.Count 1 'copies of the uploaded file under its name on the PC'
