@@ -132,6 +132,10 @@ class Session(
     val decoder = VideoDecoder(this)
     // Host sound: created on the first BPA1 packet and released with the media leg.
     private var audio: AudioPlayer? = null
+    private val audioDecoded = java.util.concurrent.atomic.AtomicLong()
+
+    /** Sound packets the audio decoder turned into PCM since this session started (counted for tests). */
+    val audioPacketsDecoded: Long get() = audioDecoded.get()
     /** Local mute of the host's sound. Not persisted: each session starts unmuted. */
     @Volatile var soundMuted = false
         private set
@@ -1185,7 +1189,7 @@ class Session(
     private fun onAudioPacket(packet: ByteArray) {
         val parsed = AudioWire.parse(packet) ?: return
         if (!AudioPlayer.decoderAvailable) return
-        val player = audio ?: AudioPlayer(soundAudible()).also { audio = it }
+        val player = audio ?: AudioPlayer(soundAudible()) { audioDecoded.incrementAndGet() }.also { audio = it }
         player.offer(parsed)
     }
 
