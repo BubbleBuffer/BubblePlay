@@ -38,6 +38,12 @@ impl KeyframeGate {
         Some(reason)
     }
 
+    /// When the merged request becomes due; `None` when nothing is merged.
+    fn deadline(&self) -> Option<Instant> {
+        self.deferred.as_ref()?;
+        self.last_forced.map(|at| at + MERGE_INTERVAL)
+    }
+
     /// The merged request, once the interval after the last forced keyframe has ended.
     fn due(&mut self, now: Instant) -> Option<String> {
         if self.deferred.is_some() && self.interval_over(now) {
@@ -57,11 +63,29 @@ impl SendPolicy {
         Some(reason)
     }
 
+    /// The wake deadline, moved up to the end of the interval a merged request waits for.
+    pub fn wake_before(&self, deadline: Instant) -> Instant {
+        self.gate
+            .deadline()
+            .map_or(deadline, |due| deadline.min(due))
+    }
+
     /// The merged viewer request, once its interval has ended.
     pub fn due_keyframe(&mut self, now: Instant) -> Option<String> {
         let reason = self.gate.due(now)?;
         self.need_key = true;
         Some(reason)
+    }
+}
+
+/// Force the merged request once its interval has ended and wake the producer for it: on a
+/// still screen nothing else would, so the delay stays bounded by the interval.
+pub(super) fn wake_when_due(state: &mut super::Shared, now: Instant) {
+    if let Some(reason) = state.policy.due_keyframe(now) {
+        state.events.keyframe = Some(reason);
+        if let Some(activity) = &state.producer_activity {
+            activity.notify();
+        }
     }
 }
 
@@ -94,6 +118,9 @@ mod tests {
         }
         assert!(!policy.need_key, "merged requests force nothing yet");
         assert_eq!(policy.due_keyframe(at(start, 199)), None);
+        // The link wakes the producer at that moment, so the wait is bounded by the interval.
+        let later = at(start, 5_000);
+        assert_eq!(policy.wake_before(later), at(start, 200));
         // One keyframe when the interval ends, with the first merged reason.
         assert_eq!(
             policy.due_keyframe(at(start, 200)).as_deref(),
@@ -101,6 +128,11 @@ mod tests {
         );
         assert!(policy.need_key);
         assert_eq!(policy.due_keyframe(at(start, 201)), None, "merged into one");
+        assert_eq!(
+            policy.wake_before(later),
+            later,
+            "nothing merged, no early wake"
+        );
 
         // A viewer's own retry every 250 ms is never delayed.
         let mut policy = SendPolicy::new(start);
