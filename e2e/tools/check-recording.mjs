@@ -1,7 +1,7 @@
 // Checks the relay recording of the sealed-media proof (tap.mjs: recording.jsonl).
 //   node check-recording.mjs <recording.jsonl> [--min <n>]
 // Rules, per socket and direction, over every binary message the relay carried on /host-media-ws and /media-ws:
-//  - the first binary message is the 48-byte open record: BPE1, type 0, counter 0;
+//  - the first binary message is the 80-byte open record (prefix 16, salt 32, tag 32; --open-len): BPE1, type 0, counter 0;
 //  - every later one from the PC is a BPE1 record of type 1 (video) or 2 (audio) with a length for a sealed BPV4/BPA1
 //    message (prefix 16 + header 28 + tag 16), and its counter is strictly greater than the one before of the same type;
 //  - nothing is fragmented or compressed, and no message starts with BPV4 or BPA1 or has one at byte 16.
@@ -18,8 +18,8 @@ const rows = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) =
 const msgs = rows.filter((r) => r.ev === 'msg');
 const bad = [];
 const arg = (name, dflt) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : dflt);
-// The length of the open record: 48 today (prefix 16 + salt 32); the v2 spec makes it 80 (salt plus tag): pass --open-len 80 then.
-const OPEN_LEN = Number(arg('--open-len', 48));
+// The length of the open record: 80 (prefix 16 + salt 32 + HMAC tag 32; it was 48 before the tag).
+const OPEN_LEN = Number(arg('--open-len', 80));
 // --expect-plain: the other way round, for a pair without sealing (an old host or app): the PC's media socket must carry BPV4 and BPA1
 // messages in the clear and no BPE1 record; --min is the least number of BPV4 messages, --audio-min the least number of BPA1 ones.
 if (process.argv.includes('--expect-plain')) {
