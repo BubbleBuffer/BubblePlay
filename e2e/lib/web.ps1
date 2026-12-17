@@ -16,7 +16,7 @@ function Start-WebBrowser([string]$RunDir, [string]$LogDir) {
   New-Item -ItemType Directory -Force $profile | Out-Null
   # autoplay: the sound must start without a click; mDNS off: WebRTC offers its real local address, so a peer on this machine can reach it.
   $chromeArgs = @('--headless=new', "--remote-debugging-port=$cdp", '--remote-allow-origins=*', "--user-data-dir=$profile", '--no-first-run', '--no-default-browser-check',
-    '--autoplay-policy=no-user-gesture-required', '--window-size=1280,720', '--disable-features=WebRtcHideLocalIpsWithMdns', 'about:blank')
+    '--autoplay-policy=no-user-gesture-required', '--window-size=1280,720', '--disable-features=WebRtcHideLocalIpsWithMdns', '--disable-gpu', '--disable-accelerated-video-decode', 'about:blank')
   $null = Start-Tracked 'chrome' $exe $chromeArgs @{} $LogDir $RunDir
   $null = Wait-Until { (Invoke-RestMethod "http://127.0.0.1:$cdp/json/version" -TimeoutSec 2) -ne $null } 60 'Chrome answers on its debugging port'
   $listen = Get-FreePort

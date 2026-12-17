@@ -30,7 +30,17 @@ $script:WebRowRecorder = @'
 # What the page says about itself (the diagnostics snapshot, its report and the body classes), kept next to the logs when a case fails.
 function Save-WebState([string]$Name) {
   try {
-    $state = Web-Eval '(() => { const d = window.__bubbleplayDiagnostics; return JSON.stringify({ body: document.body.className, status: document.getElementById("connection-status")?.innerText, snapshot: d ? d.snapshot() : null, decoder: typeof VideoDecoder, audioDecoder: typeof AudioDecoder, rtc: typeof RTCPeerConnection }); })()'
+    # The decoder support is asked in the page itself: what this Chrome says it can decode, hardware or software.
+    $state = Web-Eval @'
+(async () => {
+  const d = window.__bubbleplayDiagnostics;
+  const ask = async config => { try { return (await VideoDecoder.isConfigSupported(config)).supported; } catch (e) { return String(e); } };
+  const support = {};
+  for (const hw of ['prefer-hardware', 'prefer-software', 'no-preference']) support['avc1.64002A ' + hw] = await ask({ codec: 'avc1.64002A', hardwareAcceleration: hw, optimizeForLatency: true });
+  support['avc1.42E01F no-preference'] = await ask({ codec: 'avc1.42E01F' });
+  return JSON.stringify({ body: document.body.className, status: document.getElementById('connection-status')?.innerText, snapshot: d ? d.snapshot() : null, ua: navigator.userAgent, support });
+})()
+'@
     [IO.File]::WriteAllText((Join-Path $LogDir "web-state-$Name.json"), [string]$state)
     $null = Web-Eval '(() => { const o = document.getElementById("diagnostics-output"); if (o && o.hidden) document.getElementById("open-diagnostics").click(); return true; })()'
     [IO.File]::WriteAllText((Join-Path $LogDir "web-report-$Name.txt"), [string](Web-Eval 'document.getElementById("diagnostics-output")?.innerText ?? ""'))
@@ -158,7 +168,7 @@ function Invoke-Suite-web {
     }
     Invoke-Test 'sealed : over WebRTC the Encryption row says End to end' {
       Open-WebViewer 'transport=webrtc&diag=1'
-      $null = Wait-Until { (Web-Text '#connection-status') -match 'WebRTC' } 90 'the browser is connected over WebRTC'
+      try { $null = Wait-Until { (Web-Text '#connection-status') -match 'WebRTC' } 90 'the browser is connected over WebRTC' } catch { Save-WebState 'no-webrtc'; throw }
       Web-Wait 'document.body.classList.contains("has-presented-frame")' 60 'the browser presented a picture over WebRTC'
       $row = Get-WebEncryption
       Write-Info "encryption row over WebRTC: '$row'"
