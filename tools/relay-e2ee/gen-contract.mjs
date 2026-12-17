@@ -61,7 +61,15 @@ for (const [channel, direction] of [["video", "pc-to-viewer"], ["audio", "pc-to-
 const mediaSalt = sha256(utf8("relay-e2ee test media salt"));
 const videoKey = mediaKey(roots["video pc-to-viewer"], mediaSalt);
 const audioKey = mediaKey(roots["audio pc-to-viewer"], mediaSalt);
-const open = Buffer.concat([prefix(TYPE.open, 0), mediaSalt]);
+// The open record is authenticated: tag = HMAC-SHA256(open key, prefix || salt), where the open
+// key is HKDF(ikm = the pc-to-viewer video root, salt = empty, info = OPEN_INFO).
+const OPEN_INFO = "bubbleplay-e2e-v1 media-open";
+const openKey = hkdf(roots["video pc-to-viewer"], Buffer.alloc(0), OPEN_INFO);
+const openHead = Buffer.concat([prefix(TYPE.open, 0), mediaSalt]);
+const openTag = crypto.createHmac("sha256", openKey).update(openHead).digest();
+const open = Buffer.concat([openHead, openTag]);
+const tamperedOpen = Buffer.from(open);
+tamperedOpen[open.length - 1] ^= 1;
 const videoPlain = [
   // BPV4 header (keyframe, H.264, generation 1, seq 0, 1920x1080) and a short Annex-B payload.
   hex("4250563404010100000000010000000000000000000f424007800438" + "0000000167640028acd940780227e5c0"),
@@ -120,7 +128,12 @@ const contract = {
     saltHex: mediaSalt.toString("hex"),
     videoKeyHex: videoKey.toString("hex"),
     audioKeyHex: audioKey.toString("hex"),
+    openKeyInfo: OPEN_INFO,
+    openKeyHex: openKey.toString("hex"),
+    openTagHex: openTag.toString("hex"),
+    openRecordBytes: open.length,
     openRecordHex: open.toString("hex"),
+    tamperedTagOpenRecordHex: tamperedOpen.toString("hex"),
     records: mediaRecords,
   },
   file: {
@@ -146,6 +159,10 @@ const contract = {
     { case: "reordered", base: "media.records[2]", change: "deliver records 2 before 0" },
     { case: "plain-when-agreed", base: "media.records[0].plaintextHex", change: "send the BPV4 message without a record" },
     { case: "second-open", base: "media.openRecordHex", change: "send the open record again after record 0" },
+    { case: "open-tag-tampered", base: "media.tamperedTagOpenRecordHex", change: "flip the last byte of the tag: refused as e2ee-open before the salt is read" },
+    { case: "open-salt-tampered", base: "media.openRecordHex", change: "flip a salt byte: the tag no longer matches, refused as e2ee-open" },
+    { case: "open-unauthenticated", base: "media.openRecordHex", change: "the 48-byte record without a tag: refused as e2ee-open" },
+    { case: "pre-open-timeout", base: "media.records[0]", change: "a sealed record before the open record starts a 5-second timer; no valid open record by then closes the socket as e2ee-open (app level)" },
     { case: "salt-reused", base: "media.openRecordHex", change: "open a second media socket in the session with the same salt" },
     { case: "cross-session", base: "media.records[0]", change: "open with otherSessionVideoRootKeyHex" },
     { case: "wrong-channel", base: "media.records[1]", change: "type byte 1 (video key) on the audio record" },

@@ -338,8 +338,16 @@ fn media_refusals() {
         );
     }
 
-    // The same bytes under another session's keys do not open.
-    let (mut other, _seen) = media_socket(&world.other, &world);
+    // Another session's keys neither accept this open record nor open these records.
+    let mut seen = SeenSalts::new();
+    let foreign = MediaOpener::open_socket(&world.other, &open_record(&world), &mut seen);
+    assert_eq!(foreign.map(|_| ()), Err(E2eError::Open), "cross-session open");
+    let salt = salt_of(&world.fixture["media"]["saltHex"]);
+    let (_, open) = ok(MediaSealer::new(&world.other, salt), "other sealer");
+    let mut other = ok(
+        MediaOpener::open_socket(&world.other, &open, &mut seen),
+        "other socket",
+    );
     assert_eq!(
         other.open(&r0).map(|_| ()),
         Err(E2eError::Open),

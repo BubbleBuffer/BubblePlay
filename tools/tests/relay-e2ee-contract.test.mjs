@@ -55,8 +55,9 @@ test("root and stream keys follow the HKDF labels", async () => {
 
 test("media records open in order and refuse tamper, replay, reorder and other sessions", async () => {
   const open0 = hex(media.openRecordHex);
-  assert.equal(open0.length, media.prefixBytes + 32);
-  assert.equal(toHex(open0.subarray(media.prefixBytes)), media.saltHex);
+  assert.equal(open0.length, 80);
+  assert.equal(media.openRecordBytes, 80);
+  assert.equal(toHex(open0.subarray(media.prefixBytes, media.prefixBytes + 32)), media.saltHex);
   const keys = { video: hex(media.videoKeyHex), audio: hex(media.audioKeyHex) };
   const next = { video: 0, audio: 0 };
   for (const record of media.records) {
@@ -77,6 +78,30 @@ test("media records open in order and refuse tamper, replay, reorder and other s
   const otherKey = await derive(hex(fixture.otherSessionVideoRootKeyHex), hex(media.saltHex), media.streamInfo);
   await assert.rejects(open(otherKey, 0, hex(first).subarray(0, 16), hex(first).subarray(16)), "other session");
   await assert.rejects(openRecord(media.records[1].recordHex, keys.video, 0), "audio record under the video key");
+});
+
+// The receiver checks the tag over prefix || salt before it looks at the salt.
+async function openTagValid(record, openKey) {
+  const bytes = hex(record);
+  if (bytes.length !== 80) return false;
+  const key = await subtle.importKey("raw", openKey, { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+  return subtle.verify("HMAC", key, bytes.subarray(48), bytes.subarray(0, 48));
+}
+
+test("the open record is authenticated with the open key", async () => {
+  const openKey = await derive(videoRoot, new Uint8Array(0), media.openKeyInfo);
+  assert.equal(media.openKeyInfo, "bubbleplay-e2e-v1 media-open");
+  assert.equal(toHex(openKey), media.openKeyHex);
+  const record = hex(media.openRecordHex);
+  assert.equal(toHex(record.subarray(48)), media.openTagHex);
+  assert.equal(await openTagValid(media.openRecordHex, openKey), true);
+  assert.equal(await openTagValid(media.tamperedTagOpenRecordHex, openKey), false, "tampered tag");
+  const salt = Uint8Array.from(record);
+  salt[20] ^= 1;
+  assert.equal(await openTagValid(toHex(salt), openKey), false, "tampered salt");
+  assert.equal(await openTagValid(toHex(record.subarray(0, 48)), openKey), false, "48 bytes, no tag");
+  const other = await derive(hex(fixture.otherSessionVideoRootKeyHex), new Uint8Array(0), media.openKeyInfo);
+  assert.equal(await openTagValid(media.openRecordHex, other), false, "other session");
 });
 
 test("file chunks carry the salt once, pad to the chunk size and bind the file", async () => {

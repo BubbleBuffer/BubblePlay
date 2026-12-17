@@ -4,17 +4,23 @@
 use std::fmt;
 
 use aes_gcm::Aes256Gcm;
+use hmac::{Hmac, Mac};
+use sha2::Sha256;
 
 use super::{
-    aead_open, aead_seal, cipher_for, media_stream_key, E2eChannel, E2eDirection, E2eError,
-    E2eKeys, SeenSalts, SALT_LEN, TAG_LEN,
+    aead_open, aead_seal, cipher_for, media_open_key, media_stream_key, E2eChannel, E2eDirection,
+    E2eError, E2eKeys, SeenSalts, SALT_LEN, TAG_LEN,
 };
 use crate::phase2::MAX_CTL_SEQ;
 
 /// The clear prefix of every media record: `BPE1`, type u8, three zero bytes, counter u64 BE.
 pub const MEDIA_PREFIX_LEN: usize = 16;
-/// The open record: a prefix with counter 0, then the 32-byte salt.
-pub const MEDIA_OPEN_LEN: usize = MEDIA_PREFIX_LEN + SALT_LEN;
+/// The tag of the open record: HMAC-SHA256 over the prefix and the salt.
+pub const MEDIA_OPEN_TAG_LEN: usize = 32;
+/// The open record: a prefix with counter 0, the 32-byte salt, then the 32-byte tag.
+pub const MEDIA_OPEN_LEN: usize = MEDIA_PREFIX_LEN + SALT_LEN + MEDIA_OPEN_TAG_LEN;
+/// The bytes the open tag covers: the prefix and the salt.
+const OPEN_SIGNED_LEN: usize = MEDIA_PREFIX_LEN + SALT_LEN;
 
 const MAGIC: &[u8] = b"BPE1";
 const TYPE_OPEN: u8 = 0;
@@ -90,7 +96,11 @@ impl MediaSealer {
         };
         let mut open = [0u8; MEDIA_OPEN_LEN];
         open[..MEDIA_PREFIX_LEN].copy_from_slice(&prefix(TYPE_OPEN, 0));
-        open[MEDIA_PREFIX_LEN..].copy_from_slice(&salt);
+        open[MEDIA_PREFIX_LEN..OPEN_SIGNED_LEN].copy_from_slice(&salt);
+        let tag = open_mac(keys, &open[..OPEN_SIGNED_LEN])?
+            .finalize()
+            .into_bytes();
+        open[OPEN_SIGNED_LEN..].copy_from_slice(&tag);
         Ok((sealer, open))
     }
 
@@ -140,7 +150,7 @@ impl MediaOpener {
         first_record: &[u8],
         seen: &mut SeenSalts,
     ) -> Result<Self, E2eError> {
-        let salt = parse_open(first_record)?;
+        let salt = parse_open(keys, first_record)?;
         let video = Lane::new(keys, MediaKind::Video, &salt)?;
         let audio = Lane::new(keys, MediaKind::Audio, &salt)?;
         seen.admit(&salt)?;
@@ -216,13 +226,27 @@ fn counter_of(head: &[u8]) -> u64 {
     u64::from_be_bytes(bytes)
 }
 
-/// The salt of an open record: exactly 48 bytes, type 0, reserved bytes zero, counter 0.
-fn parse_open(record: &[u8]) -> Result<[u8; SALT_LEN], E2eError> {
+/// An HMAC-SHA256 under the open key over `signed` (the prefix and the salt).
+fn open_mac(keys: &E2eKeys, signed: &[u8]) -> Result<Hmac<Sha256>, E2eError> {
+    let key = media_open_key(keys.root(E2eChannel::Video, E2eDirection::PcToViewer))?;
+    let mut mac =
+        <Hmac<Sha256> as Mac>::new_from_slice(&key[..]).map_err(|_| E2eError::Internal)?;
+    mac.update(signed);
+    Ok(mac)
+}
+
+/// The salt of an open record: exactly 80 bytes, a tag that verifies (checked in constant time
+/// before anything else is read), type 0, reserved bytes zero, counter 0.
+fn parse_open(keys: &E2eKeys, record: &[u8]) -> Result<[u8; SALT_LEN], E2eError> {
     check_magic(record)?;
     if record.len() != MEDIA_OPEN_LEN {
         return Err(E2eError::Open);
     }
-    let (head, body) = record.split_at(MEDIA_PREFIX_LEN);
+    let (signed, tag) = record.split_at(OPEN_SIGNED_LEN);
+    open_mac(keys, signed)?
+        .verify_slice(tag)
+        .map_err(|_| E2eError::Open)?;
+    let (head, body) = signed.split_at(MEDIA_PREFIX_LEN);
     if head[4] != TYPE_OPEN || head[5..8] != [0; 3] || counter_of(head) != 0 {
         return Err(E2eError::Open);
     }
