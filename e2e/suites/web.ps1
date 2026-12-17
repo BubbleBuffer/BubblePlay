@@ -27,6 +27,15 @@ $script:WebRowRecorder = @'
 })()
 '@
 
+# What the page says about itself (the diagnostics snapshot, its report and the body classes), kept next to the logs when a case fails.
+function Save-WebState([string]$Name) {
+  try {
+    $state = Web-Eval '(() => { const d = window.__bubbleplayDiagnostics; return JSON.stringify({ body: document.body.className, status: document.getElementById("connection-status")?.innerText, snapshot: d ? d.snapshot() : null, decoder: typeof VideoDecoder, audioDecoder: typeof AudioDecoder, rtc: typeof RTCPeerConnection }); })()'
+    [IO.File]::WriteAllText((Join-Path $LogDir "web-state-$Name.json"), [string]$state)
+    $null = Web-Eval '(() => { const o = document.getElementById("diagnostics-output"); if (o && o.hidden) document.getElementById("open-diagnostics").click(); return true; })()'
+    [IO.File]::WriteAllText((Join-Path $LogDir "web-report-$Name.txt"), [string](Web-Eval 'document.getElementById("diagnostics-output")?.innerText ?? ""'))
+  } catch { Write-Host "(no web state: $_)" }
+}
 function Open-WebViewer([string]$Query = 'transport=wss&diag=1') {
   Web-Navigate "$($Relay.Origin)/?pc=$($script:WebPc)&$Query"
   Web-Wait 'document.getElementById("strip-files") !== null && !document.getElementById("strip-files").hidden' 60 'the viewer shows its strip (it is connecting to the PC)'
@@ -95,7 +104,8 @@ function Invoke-Suite-web {
   Invoke-Test "$variant : the browser pairs with the host (key made here, number compared, Allow) and connects" {
     Pair-WebViewer
     Open-WebViewer
-    Web-Wait 'document.body.classList.contains("has-presented-frame")' 90 'the browser presented a picture'
+    try { Web-Wait 'document.body.classList.contains("has-presented-frame")' 90 'the browser presented a picture' }
+    catch { Save-WebState 'no-picture'; throw }
     Assert-True ((Web-Text '#connection-status') -match 'WSS') 'the browser says it is connected over the relay (WSS)'
     Assert-True (Test-RelayPresence $Relay $HostInfo.PcId) 'the relay still reports the PC online'
   }
