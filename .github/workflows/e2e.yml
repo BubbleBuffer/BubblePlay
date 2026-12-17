@@ -434,7 +434,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(inputs.night && '["pairing","session","e2ee","compat-oldhost","compat-oldapp","latency","web-sealed","web-oldhost","web-oldviewer","night"]' || '["pairing","session","e2ee","compat-oldhost","compat-oldapp","latency","web-sealed","web-oldhost","web-oldviewer"]') }}
+        suite: ${{ fromJSON(inputs.night && '["pairing","session","e2ee","compat-oldhost","compat-oldapp","latency","web-sealed","web-oldhost","web-oldviewer","night"]' || '["pairing","session","e2ee","compat-oldhost","compat-oldapp","latency","web-sealed","web-oldhost","web-oldviewer","web-oldboth"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

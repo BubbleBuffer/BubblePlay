@@ -117,6 +117,9 @@ function Pair-WebViewer {
 
 function Invoke-Suite-web {
   $variant = $script:Variant
+  # oldboth (diagnostic): the alpha.4 viewer against the alpha.4 host, one upload attempt, to show that the viewer's trouble comes from the runner
+  $both = $variant -eq 'oldboth'
+  if ($both) { $variant = 'oldviewer' }
   Assert-True ($variant -in 'sealed', 'oldhost', 'oldviewer') "a variant (sealed, oldhost or oldviewer), got '$variant'"
   $sealed = $variant -eq 'sealed'
   $hasRow = $variant -ne 'oldviewer'   # the alpha.4 viewer has no Encryption row
@@ -168,7 +171,7 @@ function Invoke-Suite-web {
     # The alpha.4 viewer cannot decode video on the runner (no software fallback), so it keeps recycling its signaling connection every few seconds
     # and says "The PC is not ready for files" while it is down. For that variant a failed row is offered again (the same file) until one attempt goes
     # through; the others get one attempt.
-    $attempts = if ($variant -eq 'oldviewer') { 8 } else { 1 }
+    $attempts = if ($variant -eq 'oldviewer' -and -not $both) { 8 } else { 1 }
     for ($try = 1; $try -le $attempts; $try++) {
       $null = Invoke-WebDriver 'files' @{ selector = '#file-picker'; paths = @($up.Path) }
       try { $null = Wait-Until { [bool](Web-Eval "(window.__rows[$nameJs]?.states ?? []).some(x => x === 'done' || x === 'failed')") } 90 'the upload row of the browser says done or failed' } catch { Save-WebState 'file-up'; throw }
