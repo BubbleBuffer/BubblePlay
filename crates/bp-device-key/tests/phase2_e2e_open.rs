@@ -41,7 +41,11 @@ fn session_keys(fixture: &Value) -> E2eKeys {
     let handshake = &load("../../fixtures/device-keys-contract.json")["handshake"];
     let private = array(unhex(&handshake["pc"]["ephemeralPrivateHex"]));
     let public = URL_SAFE_NO_PAD
-        .decode(handshake["viewer"]["ephemeral"].as_str().unwrap_or_default())
+        .decode(
+            handshake["viewer"]["ephemeral"]
+                .as_str()
+                .unwrap_or_default(),
+        )
         .unwrap_or_default();
     let shared = EphemeralSecret::from_bytes(private).diffie_hellman(&array(public));
     let h = array(unhex(&fixture["inputs"]["transcriptHashHex"]));
@@ -81,8 +85,16 @@ fn the_open_record_is_authenticated() {
     let mut bad_salt = record.clone();
     bad_salt[20] ^= 1;
     let untagged = &record[..48];
-    for (name, case) in [("tag", &bad_tag[..]), ("salt", &bad_salt[..]), ("none", untagged)] {
-        assert_eq!(open_socket(&keys, case).map(|_| ()), Err(E2eError::Open), "{name}");
+    for (name, case) in [
+        ("tag", &bad_tag[..]),
+        ("salt", &bad_salt[..]),
+        ("none", untagged),
+    ] {
+        assert_eq!(
+            open_socket(&keys, case).map(|_| ()),
+            Err(E2eError::Open),
+            "{name}"
+        );
     }
 
     // A valid tag with a salt seen before is a salt refusal, not an open refusal.
