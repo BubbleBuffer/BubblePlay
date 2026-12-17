@@ -1123,7 +1123,7 @@ async function handleEndpointSignal(socket, generation, msg) {
       if (sessionState.wssSelected && !sessionState.usingWssMedia) requestWssMediaStart();
       break;
     case "file-offer": fileClient.setOffer(msg); break;
-    case "file-batch-ack": fileClient.onBatchAck(msg); break;
+    case "file-batch-ack": fileClient.onBatchAck(msg); break; case "file-result": fileClient.onFileResult(msg); break;
     case "first-frame":
       handleFirstFrameMessage(msg);
       break;

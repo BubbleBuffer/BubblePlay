@@ -8,6 +8,8 @@ export const MEDIA_AEAD_CAP = "media-aead-v1";
 // Refusals one handshake session may take; each earlier one closes the media socket (the usual
 // reconnect follows), the last one ends the session.
 export const MAX_E2EE_REFUSALS = 3;
+// A sealed record that arrives before the open record starts this clock (ms); the open record must come within it.
+export const PRE_OPEN_MS = 5_000;
 
 const PREFIX_BYTES = 16;
 const TAG_BYTES = 16;
@@ -49,6 +51,19 @@ async function openTagValid(videoRoot, bytes) {
   return subtle().verify("HMAC", key, bytes.subarray(OPEN_SIGNED_BYTES), bytes.subarray(0, OPEN_SIGNED_BYTES));
 }
 
+// Opens one sealed video or audio record under the socket's keys, in exact counter order.
+async function openRecord(keys, next, bytes, kind) {
+  if (bytes[5] || bytes[6] || bytes[7] || bytes.length < PREFIX_BYTES + TAG_BYTES) refuse("e2ee-open");
+  if (counterOf(bytes) !== BigInt(next[kind])) refuse("e2ee-counter");
+  let plain;
+  try {
+    plain = await subtle().decrypt({ name: "AES-GCM", iv: nonce(next[kind]), additionalData: bytes.subarray(0, PREFIX_BYTES) },
+      keys[kind], bytes.subarray(PREFIX_BYTES));
+  } catch { refuse("e2ee-open"); }
+  next[kind] += 1;
+  return plain;
+}
+
 /**
  * The state of one handshake session. `roots` are the non-extractable HKDF root keys the handshake
  * derived ("video pc-to-viewer", "audio pc-to-viewer"); `sealed` is fixed here, once.
@@ -75,8 +90,8 @@ export function createMediaE2e({ roots, sealed, refusals = { count: 0 }, onRefus
     onRefused(check, refusals.count);
   }
 
-  function sealedHandler({ deliver, refuse: closeSocket }) {
-    let chain = Promise.resolve(), dead = false, keys = null;
+  function sealedHandler({ deliver, refuse: closeSocket, active = () => true, setTimer = setTimeout, clearTimer = clearTimeout }) {
+    let chain = Promise.resolve(), dead = false, keys = null, preOpenTimer = null;
     const next = { video: 0, audio: 0 };
 
     async function openSocket(bytes) {
@@ -90,18 +105,17 @@ export function createMediaE2e({ roots, sealed, refusals = { count: 0 }, onRefus
       const stream = root => subtle().deriveKey({ name: "HKDF", hash: "SHA-256", salt, info: STREAM_INFO }, root,
         { name: "AES-GCM", length: KEY_BITS }, false, ["decrypt"]);
       keys = { video: await stream(roots["video pc-to-viewer"]), audio: await stream(roots["audio pc-to-viewer"]) };
+      clearTimer(preOpenTimer);
     }
 
-    async function openRecord(bytes, kind) {
-      if (bytes[5] || bytes[6] || bytes[7] || bytes.length < PREFIX_BYTES + TAG_BYTES) refuse("e2ee-open");
-      if (counterOf(bytes) !== BigInt(next[kind])) refuse("e2ee-counter");
-      let plain;
-      try {
-        plain = await subtle().decrypt({ name: "AES-GCM", iv: nonce(next[kind]), additionalData: bytes.subarray(0, PREFIX_BYTES) },
-          keys[kind], bytes.subarray(PREFIX_BYTES));
-      } catch { refuse("e2ee-open"); }
-      next[kind] += 1;
-      return plain;
+    // The first leftover record starts a clock: no valid open record within PRE_OPEN_MS is a refusal.
+    function startPreOpenTimer() {
+      preOpenTimer ??= setTimer(() => {
+        if (keys || dead || !active()) return;
+        dead = true;
+        noteRefusal("e2ee-open");
+        closeSocket("e2ee-open");
+      }, PRE_OPEN_MS);
     }
 
     async function step(data) {
@@ -111,13 +125,13 @@ export function createMediaE2e({ roots, sealed, refusals = { count: 0 }, onRefus
       if (!keys) {
         // A sealed record before this socket's open record is left over from the host's previous
         // socket; without its salt it cannot be opened, and it is not an attack. Dropped quietly.
-        if (type === TYPE_VIDEO || type === TYPE_AUDIO) return;
+        if (type === TYPE_VIDEO || type === TYPE_AUDIO) { startPreOpenTimer(); return; }
         if (type !== TYPE_OPEN) refuse("e2ee-open");
         await openSocket(bytes);
         return;
       }
       if (type !== TYPE_VIDEO && type !== TYPE_AUDIO) refuse("e2ee-open"); // a second open record, or an unknown type
-      deliver(await openRecord(bytes, type === TYPE_VIDEO ? "video" : "audio"));
+      deliver(await openRecord(keys, next, bytes, type === TYPE_VIDEO ? "video" : "audio"));
     }
 
     return {
@@ -131,6 +145,7 @@ export function createMediaE2e({ roots, sealed, refusals = { count: 0 }, onRefus
           if (dead) return;
           try { await step(data); } catch (error) {
             dead = true;
+            clearTimer(preOpenTimer);
             const check = error instanceof Refusal ? error.check : "e2ee-open";
             noteRefusal(check);
             closeSocket(check);
@@ -146,8 +161,8 @@ export function createMediaE2e({ roots, sealed, refusals = { count: 0 }, onRefus
     hasSalt,
     get refusals() { return refusals.count; },
     /** A handler for one media socket; deliver(arrayBuffer) gets each BPV4 or BPA1 message. */
-    packetHandler({ deliver, refuse: closeSocket }) {
-      return sealed ? sealedHandler({ deliver, refuse: closeSocket }) : { sealed: false, whenIdle: () => Promise.resolve(), receive: data => deliver(data) };
+    packetHandler({ deliver, refuse: closeSocket, ...clock }) {
+      return sealed ? sealedHandler({ deliver, refuse: closeSocket, ...clock }) : { sealed: false, whenIdle: () => Promise.resolve(), receive: data => deliver(data) };
     },
   };
 }

@@ -21,10 +21,10 @@ const plain = index => media.records[index].plaintextHex;
 const rootsFor = (transcriptHex = fx.inputs.transcriptHashHex) => deriveE2eRoots(hex(fx.inputs.sharedSecretHex), hex(transcriptHex));
 
 // Runs messages through one sealed handler. Returns what was delivered and the check that refused.
-async function run(messages, e2e) {
+async function run(messages, e2e, clock = {}) {
   e2e ??= createMediaE2e({ roots: await rootsFor(), sealed: true });
   const out = { delivered: [], refused: null, e2e };
-  const handler = e2e.packetHandler({ deliver: data => out.delivered.push(toHex(new Uint8Array(data))), refuse: check => { out.refused = check; } });
+  const handler = e2e.packetHandler({ deliver: data => out.delivered.push(toHex(new Uint8Array(data))), refuse: check => { out.refused = check; }, ...clock });
   for (const message of messages) handler.receive(message);
   await handler.whenIdle();
   return out;
@@ -76,6 +76,16 @@ test("the sealed media socket opens the contract's records in order and refuses 
   const early = await run([record(0), record(1), open, record(0), record(1), record(2)]);
   assert.equal(early.refused, null);
   assert.deepEqual(early.delivered, [plain(0), plain(1), plain(2)]);
+
+  // The first leftover starts a 5 s clock: no valid open record by then is refused, one in time stops it.
+  const clockOf = () => { const clock = { delays: [], setTimer: (fn, ms) => { clock.fire = fn; clock.delays.push(ms); return 1; }, clearTimer: () => { clock.fire = () => {}; } }; return clock; };
+  const silent = clockOf(), slow = await run([record(0)], undefined, silent);
+  assert.deepEqual([slow.refused, silent.delays], [null, [5000]]);
+  silent.fire();
+  assert.equal(slow.refused, "e2ee-open", "pre-open timeout");
+  const timely = clockOf(), opened = await run([record(0), open], undefined, timely);
+  timely.fire();
+  assert.equal(opened.refused, null, "an open record in time stops the clock");
 
   // The same salt on another media socket of the session is refused.
   const first = await run([open, record(0)]);

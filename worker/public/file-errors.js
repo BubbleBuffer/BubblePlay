@@ -5,6 +5,7 @@ export function describeFileError(code) {
   switch (code) {
     case "hash-mismatch": return "The file arrived damaged; nothing was kept.";
     case "size-mismatch": return "The file size changed during the transfer; nothing was kept.";
+    case "not-confirmed": return "Not confirmed";
     case "e2ee-refused": return "The file failed its encryption checks; nothing was kept.";
     case "seq-gap": case "unexpected": return "The transfer got out of step; nothing was kept.";
     case "too-large": return "Larger than 2 GB, the limit per file.";
