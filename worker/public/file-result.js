@@ -40,7 +40,7 @@ function armResultTimer(client, row) {
 export function clearResult(client, row, json) {
   if (!row.seal?.sealed) row.result = { ok: json.ok, error: json.error ?? null };
   else if (!json.ok) row.result = { ok: false, error: json.error ?? null };
-  else armResultTimer(client, row);
+  else row.result = { ok: true, error: null };
 }
 
 /** Sender: a socket that closed after DONE of a sealed upload keeps the row, waiting for the sealed result. */
