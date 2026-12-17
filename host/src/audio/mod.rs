@@ -367,6 +367,21 @@ impl Filler {
     }
 }
 
+/// Applies the constant bit rate choice. True when the E2E test tone (feature `test-hooks`, env
+/// `BUBBLEPLAY_TEST_AUDIO_TONE=1`) ran instead of the loopback capture and the capture thread is done.
+#[cfg_attr(not(feature = "test-hooks"), allow(unused_variables))]
+fn apply_options(pipe: &mut Pipeline, constant_bit_rate: bool, stop: &AtomicBool) -> bool {
+    if constant_bit_rate {
+        pipe.open_encoder = OpusEncoder::new_constant_rate;
+    }
+    #[cfg(feature = "test-hooks")]
+    if std::env::var_os("BUBBLEPLAY_TEST_AUDIO_TONE").is_some_and(|value| value == "1") {
+        run_test_tone(pipe, stop);
+        return true;
+    }
+    false
+}
+
 /// E2E only (feature `test-hooks`): a 440 Hz tone replaces the loopback device, so a runner with no
 /// sound device still sends audio through the real assembler, silence gate, Opus encoder, sink and sealing.
 #[cfg(feature = "test-hooks")]
@@ -402,12 +417,8 @@ fn run(
     // Declared first so it is dropped last, after the COM objects.
     let _com = ComApartment::enter();
     let mut pipe = Pipeline::new(clock_start, activity, pending, sink, frame_samples);
-    if constant_bit_rate {
-        pipe.open_encoder = OpusEncoder::new_constant_rate;
-    }
-    #[cfg(feature = "test-hooks")]
-    if std::env::var_os("BUBBLEPLAY_TEST_AUDIO_TONE").is_some_and(|value| value == "1") {
-        return run_test_tone(&mut pipe, &stop);
+    if apply_options(&mut pipe, constant_bit_rate, &stop) {
+        return;
     }
     let mut device: Option<Device> = None;
     let mut device_warn = WarnOnce::default();
