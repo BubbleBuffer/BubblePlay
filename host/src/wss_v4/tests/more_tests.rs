@@ -162,7 +162,7 @@ fn shutdown_returns_while_a_connect_is_stuck() {
     let waited = started.elapsed();
     let ended_before_release = ended.load(Ordering::Acquire);
     // Let the abandoned worker's connect fail now, so the test ends cleanly.
-    let _ = release_tx.send(());
+    release_tx.send(()).unwrap_or_default();
     assert!(
         !ended_before_release,
         "shutdown must return before the blocked connector finishes"

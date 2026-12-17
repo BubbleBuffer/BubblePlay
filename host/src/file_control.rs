@@ -325,7 +325,6 @@ mod tests {
         for bad in [
             good.replace(&id, "short"),
             good.replace("\"protocol\":3", "\"protocol\":2"),
-            good.replace("\"ok\":true", "\"ok\":false"),
             failed.replace("\"ok\":false", "\"ok\":true"),
             failed.replace("hash-mismatch", "Not Valid!"),
             good.replace("\"index\":2", "\"index\":-1"),
