@@ -18,6 +18,9 @@ class UploadResultTest {
         val forged = UploadResult(sealed = true)
         assertEquals(UploadResult.Outcome.Pending, forged.onClear(true, null))
         assertEquals(UploadResult.Outcome.NotConfirmed, forged.onTimeout())
+        // A relay that drops both the clear RESULT and the close: DONE alone starts the wait, so the timeout still ends it.
+        assertEquals(UploadResult.Outcome.Pending, UploadResult(sealed = true).onDoneSent())
+        assertNull(UploadResult(sealed = false).onDoneSent())
         // The same after a close that follows DONE.
         assertEquals(UploadResult.Outcome.Pending, UploadResult(sealed = true).onClosedAfterDone())
 

@@ -61,6 +61,9 @@ class UploadResult(private val sealed: Boolean) {
         else -> Outcome.Failed(error ?: FileTransfers.ERR_REFUSED)
     }
 
+    /** DONE went out: a sealed upload starts waiting for its sealed result (the 30 seconds run from here); an unsealed one waits for the clear RESULT as before. */
+    fun onDoneSent(): Outcome? = if (sealed) Outcome.Pending else null
+
     /** The socket closed after DONE. */
     fun onClosedAfterDone(): Outcome = if (sealed) Outcome.Pending else Outcome.Failed(FileTransfers.ERR_CONNECTION)
 
