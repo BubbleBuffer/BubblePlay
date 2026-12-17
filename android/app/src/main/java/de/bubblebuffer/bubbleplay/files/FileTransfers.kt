@@ -12,6 +12,10 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.util.Log
 import android.webkit.MimeTypeMap
+import de.bubblebuffer.bubbleplay.net.FileMode
+import de.bubblebuffer.bubbleplay.net.FileRefusal
+import de.bubblebuffer.bubbleplay.net.FileSender
+import de.bubblebuffer.bubbleplay.net.FileSeal
 import de.bubblebuffer.bubbleplay.net.ViewerGrant
 import de.bubblebuffer.bubbleplay.protocol.FileWire
 import okhttp3.HttpUrl
@@ -39,7 +43,7 @@ import java.util.concurrent.TimeUnit
  * socket. All state lives on one background thread; [Listener] callbacks
  * arrive on the main thread.
  */
-class FileTransfers(
+class FileTransfers internal constructor(
     context: Context,
     private val urlProvider: () -> HttpUrl?,
     private val listener: Listener,
@@ -47,6 +51,8 @@ class FileTransfers(
     private val grantProvider: () -> ViewerGrant = { ViewerGrant.NONE },
     /** Sends a file-channel control message over the sealed signaling channel; false when it could not go out. */
     private val sendControl: (org.json.JSONObject) -> Boolean = { false },
+    /** How a transfer starting now is sealed, fixed by the session caps; null before the host's caps or without a session. */
+    private val modeProvider: () -> FileMode? = { FileMode.Plain },
 ) {
     enum class Direction { UP, DOWN }
 
@@ -102,8 +108,12 @@ class FileTransfers(
 
     private class Download(val offerId: String, val item: FileWire.Item)
 
-    private class ActiveUp(val job: Upload, val tid: Long) {
+    private class ActiveUp(val job: Upload, val tid: Long, val mode: FileMode) {
         var accepted = false
+        /** Set at ACCEPT when the transfer is sealed. */
+        var sender: FileSender? = null
+        /** File bytes read and sent so far (the window counts wire bytes, a little more when sealed). */
+        var plainSent = 0L
         var finishing = false
         val window = SendWindow()
         val digest: MessageDigest = MessageDigest.getInstance("SHA-256")
@@ -111,10 +121,8 @@ class FileTransfers(
         var seq = 0L
     }
 
-    private class ActiveDown(val job: Download, val tid: Long) {
-        var meta: FileWire.Meta? = null
-        var target: DownloadStore.Target? = null
-        var check: ReceiveCheck? = null
+    private class ActiveDown(val job: Download, val tid: Long, val mode: FileMode) {
+        var incoming: IncomingFile<DownloadStore.Published>? = null
         val acks = AckSchedule()
     }
 
@@ -522,9 +530,18 @@ class FileTransfers(
     // ---- upload ---------------------------------------------------------------------------------
 
     private fun startUpload(socket: WebSocket, job: Upload) {
-        val active = ActiveUp(job, allocTid())
+        val mode = modeProvider()
+        if (mode == null) {
+            finishBatchItem(job, false); job.staged?.delete(); fail(Direction.UP, job.name, ERR_UNAVAILABLE)
+            progress(force = true)
+            return startNext()
+        }
+        val active = ActiveUp(job, allocTid(), mode)
         up = active
-        val meta = FileWire.Meta(job.name, job.size, job.mime, job.mtimeMs, job.purpose, job.batch.id, job.batchIndex, job.batch.count)
+        // Sealed: the OFFER carries placeholders only; the PC has the real name, size, type and hash from the sealed announcement.
+        val meta = if (mode is FileMode.Sealed) {
+            FileWire.Meta(FileSeal.PLACEHOLDER_NAME, 0, "", 0, FileWire.PURPOSE_SAVE, job.batch.id, job.batchIndex, job.batch.count)
+        } else FileWire.Meta(job.name, job.size, job.mime, job.mtimeMs, job.purpose, job.batch.id, job.batchIndex, job.batch.count)
         send(socket, FileWire.encodeJson(FileWire.OFFER, active.tid, meta.toJson()))
         progress(force = true)
     }
@@ -534,26 +551,39 @@ class FileTransfers(
         val socket = ws ?: return
         if (!active.accepted || active.finishing) return
         val stream = active.stream ?: return
-        val buffer = ByteArray(FileWire.MAX_CHUNK)
-        while (active.window.canSend(FileWire.MAX_CHUNK) || active.window.room() >= active.job.size - active.window.sent) {
+        val sender = active.sender
+        val buffer = ByteArray(if (sender != null) FileSeal.CHUNK else FileWire.MAX_CHUNK)
+        while (active.window.canSend(FileWire.MAX_CHUNK) || (sender == null && active.window.room() >= active.job.size - active.plainSent)) {
             val n = try { readUpTo(stream, buffer) } catch (e: IOException) {
                 Log.w(TAG, "upload read failed: ${e.message}")
                 abortUpload(active, ERR_UNREADABLE); return
             }
             if (n < 0) {
-                if (active.window.sent != active.job.size) { abortUpload(active, ERR_SIZE_CHANGED); return }
+                if (active.plainSent != active.job.size) { abortUpload(active, ERR_SIZE_CHANGED); return }
+                if (sender != null && active.seq == 0L && !sendChunk(socket, active, sender, buffer, 0)) return // a sealed file has at least one chunk
                 active.finishing = true
-                send(socket, FileWire.encode(FileWire.DONE, active.tid, 0, active.digest.digest()))
+                // Sealed: DONE carries zeros, the PC checks the hash it was announced.
+                send(socket, FileWire.encode(FileWire.DONE, active.tid, 0, if (sender != null) ByteArray(FileWire.SHA256) else active.digest.digest()))
                 progress(force = true)
                 return
             }
-            if (active.window.sent + n > active.job.size) { abortUpload(active, ERR_SIZE_CHANGED); return }
-            active.digest.update(buffer, 0, n)
-            if (!send(socket, FileWire.encode(FileWire.DATA, active.tid, active.seq, buffer.copyOf(n)))) return
-            active.seq++
-            active.window.onSent(n)
+            if (active.plainSent + n > active.job.size) { abortUpload(active, ERR_SIZE_CHANGED); return }
+            if (sender == null) active.digest.update(buffer, 0, n)
+            if (!sendChunk(socket, active, sender, buffer, n)) return
+            active.plainSent += n
             progress()
         }
+    }
+
+    /** Sends the next DATA packet: the first [length] bytes of [buffer], sealed when [sender] is there. False when the socket refused. */
+    private fun sendChunk(socket: WebSocket, active: ActiveUp, sender: FileSender?, buffer: ByteArray, length: Int): Boolean {
+        val payload = if (sender != null) {
+            sender.seal(active.seq, FileWire.encode(FileWire.DATA, active.tid, active.seq), buffer, length)
+        } else buffer.copyOf(length)
+        if (!send(socket, FileWire.encode(FileWire.DATA, active.tid, active.seq, payload))) return false
+        active.seq++
+        active.window.onSent(payload.size)
+        return true
     }
 
     /** Reads until [buffer] is full or the stream ends; -1 only at the end with nothing read. */
@@ -567,7 +597,8 @@ class FileTransfers(
         return if (filled == 0) -1 else filled
     }
 
-    private fun abortUpload(active: ActiveUp, error: String) {
+    private fun abortUpload(active: ActiveUp, error: String, check: String? = null) {
+        if (check != null) Log.w(TAG, "file refused: $check")
         ws?.send(FileWire.encodeJson(FileWire.CANCEL, active.tid, FileWire.cancelJson(error)).toByteString())
         finishUp(active, ok = false, error = error)
         startNext()
@@ -576,6 +607,7 @@ class FileTransfers(
     private fun finishUp(active: ActiveUp, ok: Boolean, error: String? = null, report: Boolean = true) {
         if (up !== active) return
         up = null
+        active.mode.wipe()
         try { active.stream?.close() } catch (_: IOException) {}
         active.job.staged?.delete()
         if (!ok && report) fail(Direction.UP, active.job.name, error ?: ERR_PROTOCOL)
@@ -601,13 +633,18 @@ class FileTransfers(
             fail(Direction.DOWN, job.item.name, ERR_UNAVAILABLE)
             return startNext()
         }
-        val active = ActiveDown(job, allocTid())
+        val mode = modeProvider() ?: run {
+            fail(Direction.DOWN, job.item.name, ERR_UNAVAILABLE)
+            return startNext()
+        }
+        val active = ActiveDown(job, allocTid(), mode)
         down = active
         send(socket, FileWire.encodeJson(FileWire.REQUEST, active.tid, FileWire.requestJson(job.offerId, job.item.id)))
         progress(force = true)
     }
 
     private fun abortDownload(active: ActiveDown, error: String) {
+        active.incoming?.refusal?.let { Log.w(TAG, "file refused: ${it.logName}") }
         ws?.send(FileWire.encodeJson(FileWire.CANCEL, active.tid, FileWire.cancelJson(error)).toByteString())
         finishDown(active, ok = false, error = error)
         startNext()
@@ -618,8 +655,9 @@ class FileTransfers(
         down = null
         handler.removeCallbacks(ackTimer)
         // Partial files never stay behind.
-        if (!ok) active.target?.let { store.discard(it) }
-        if (!ok && report) fail(Direction.DOWN, active.meta?.name ?: active.job.item.name, error ?: ERR_PROTOCOL)
+        if (!ok) active.incoming?.abort()
+        active.mode.wipe()
+        if (!ok && report) fail(Direction.DOWN, active.job.item.name, error ?: ERR_PROTOCOL)
         progress(force = true)
     }
 
@@ -662,6 +700,11 @@ class FileTransfers(
             FileWire.ACCEPT -> {
                 if (active.accepted) return abortUpload(active, ERR_PROTOCOL)
                 active.accepted = true
+                if (active.mode is FileMode.Sealed) {
+                    active.sender = try { active.mode.sender(active.job.batch.id, active.job.batchIndex.toLong()) } catch (r: FileRefusal) {
+                        return abortUpload(active, ERR_E2EE, r.check.logName)
+                    }
+                }
                 active.stream = try {
                     (active.job.staged?.inputStream() ?: resolver.openInputStream(active.job.source)) ?: throw IOException("no stream")
                 } catch (e: Exception) {
@@ -692,50 +735,32 @@ class FileTransfers(
     private fun onDownloadPacket(active: ActiveDown, packet: FileWire.Packet) {
         when (packet.type) {
             FileWire.OFFER -> {
-                if (active.meta != null) return abortDownload(active, ERR_PROTOCOL)
+                if (active.incoming != null) return abortDownload(active, ERR_PROTOCOL)
+                val meta = FileWire.parseMeta(packet.payload) ?: return abortDownload(active, ERR_PROTOCOL)
                 val item = active.job.item
-                val meta = FileWire.parseMeta(packet.payload)?.takeIf { FileWire.matchesOffer(item, active.job.offerId, it) } ?: return abortDownload(active, ERR_PROTOCOL)
-                active.meta = meta
-                // Name, type and size come from the sealed offer item; the file socket's OFFER only has to agree on size.
-                val name = FileNames.forDownload(item.name)
-                val mime = FileNames.mime(name, null) { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it) }
-                active.target = try { store.create(name, mime) } catch (e: Exception) {
-                    Log.w(TAG, "download create failed: ${e.message}")
-                    return abortDownload(active, ERR_STORAGE)
-                }
-                active.check = ReceiveCheck(item.size, item.sha256)
+                val incoming = IncomingFile(item, active.job.offerId, active.tid, active.mode) { createSink(item) }
+                active.incoming = incoming
+                incoming.onOffer(meta)?.let { return abortDownload(active, it) }
                 ws?.let { send(it, FileWire.encode(FileWire.ACCEPT, active.tid)) }
                 progress(force = true)
             }
             FileWire.DATA -> {
-                val check = active.check ?: return abortDownload(active, ERR_PROTOCOL)
-                val target = active.target ?: return abortDownload(active, ERR_PROTOCOL)
-                check.onData(packet.seq, packet.payload)?.let { return abortDownload(active, it) }
-                try { target.stream.write(packet.payload) } catch (e: IOException) {
-                    Log.w(TAG, "download write failed: ${e.message}")
-                    return abortDownload(active, ERR_STORAGE)
-                }
+                val incoming = active.incoming ?: return abortDownload(active, ERR_PROTOCOL)
+                incoming.onData(packet.seq, packet.payload)?.let { return abortDownload(active, it) }
+                // The ACK counts the bytes that came over the wire, and goes out only for a chunk that was taken.
                 if (active.acks.onData(packet.payload.size, SystemClock.uptimeMillis())) sendAck(active) else scheduleAck(active)
                 progress()
             }
             FileWire.DONE -> {
-                val check = active.check ?: return abortDownload(active, ERR_PROTOCOL)
-                val target = active.target ?: return abortDownload(active, ERR_PROTOCOL)
+                val incoming = active.incoming ?: return abortDownload(active, ERR_PROTOCOL)
                 if (active.acks.received > active.acks.lastAcked) sendAck(active)
-                val error = check.onDone(packet.payload)
+                val verdict = incoming.onDone(packet.payload)
                 val socket = ws
-                if (error != null) {
+                val published = verdict.published
+                if (published == null) {
+                    val error = verdict.error ?: ERR_PROTOCOL
                     socket?.let { send(it, FileWire.encodeJson(FileWire.RESULT, active.tid, FileWire.resultJson(false, error))) }
                     finishDown(active, ok = false, error = error)
-                    return startNext()
-                }
-                val published = try { store.publish(target) } catch (e: Exception) {
-                    Log.w(TAG, "download publish failed: ${e.message}")
-                    null
-                }
-                if (published == null) {
-                    socket?.let { send(it, FileWire.encodeJson(FileWire.RESULT, active.tid, FileWire.resultJson(false, ERR_STORAGE))) }
-                    finishDown(active, ok = false, error = ERR_STORAGE)
                     return startNext()
                 }
                 socket?.let { send(it, FileWire.encodeJson(FileWire.RESULT, active.tid, FileWire.resultJson(true))) }
@@ -748,6 +773,29 @@ class FileTransfers(
                 startNext()
             }
             else -> abortDownload(active, ERR_PROTOCOL)
+        }
+    }
+
+    /** The place a download is written to: the saved name, type and size come from the sealed offer item. */
+    private fun createSink(item: FileWire.Item): IncomingFile.Sink<DownloadStore.Published> {
+        val name = FileNames.forDownload(item.name)
+        val mime = FileNames.mime(name, null) { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it) }
+        val target = try { store.create(name, mime) } catch (e: Exception) {
+            Log.w(TAG, "download create failed: ${e.message}")
+            throw e
+        }
+        return object : IncomingFile.Sink<DownloadStore.Published> {
+            override fun write(bytes: ByteArray) {
+                try { target.stream.write(bytes) } catch (e: IOException) {
+                    Log.w(TAG, "download write failed: ${e.message}")
+                    throw e
+                }
+            }
+            override fun publish(): DownloadStore.Published? = try { store.publish(target) } catch (e: Exception) {
+                Log.w(TAG, "download publish failed: ${e.message}")
+                null
+            }
+            override fun discard() = store.discard(target)
         }
     }
 
@@ -777,12 +825,11 @@ class FileTransfers(
         lastProgressAt = now
         val upRow = up?.let {
             val phase = when { !it.accepted -> Phase.WAITING; it.finishing -> Phase.VERIFYING; else -> Phase.ACTIVE }
-            Row(Direction.UP, it.job.name, it.window.acked, it.job.size, phase, ups.size)
+            Row(Direction.UP, it.job.name, minOf(it.window.acked, it.job.size), it.job.size, phase, ups.size)
         } ?: ups.peekFirst()?.let { Row(Direction.UP, it.name, 0, it.size, Phase.WAITING, ups.size - 1) }
         val downRow = down?.let {
-            val total = it.meta?.size ?: it.job.item.size
-            val phase = if (it.meta == null) Phase.WAITING else Phase.ACTIVE
-            Row(Direction.DOWN, it.meta?.name ?: it.job.item.name, it.check?.received ?: 0, total, phase, downs.size)
+            val phase = if (it.incoming?.offered != true) Phase.WAITING else Phase.ACTIVE
+            Row(Direction.DOWN, it.job.item.name, it.incoming?.received ?: 0, it.job.item.size, phase, downs.size)
         } ?: downs.peekFirst()?.let { Row(Direction.DOWN, it.item.name, 0, it.item.size, Phase.WAITING, downs.size - 1) }
         main.post { listener.onProgress(upRow, downRow) }
     }
@@ -810,5 +857,7 @@ class FileTransfers(
         const val ERR_REFUSED = "refused"
         const val ERR_TIMEOUT = "timeout"
         const val ERR_BATCH = "batch-failed"
+        /** A sealed chunk failed its checks (the log names which). */
+        const val ERR_E2EE = "e2ee-refused"
     }
 }

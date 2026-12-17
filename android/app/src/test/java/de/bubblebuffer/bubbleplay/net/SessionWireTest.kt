@@ -28,7 +28,7 @@ import java.security.MessageDigest
 
 class SessionWireTest {
     /** Fixture keys/nonces, with the relay's opaque hex epoch and a freshly signed transcript. */
-    internal class Script(val epoch: String = "f".repeat(32), resume: String? = null, announceMediaAead: Boolean = false) {
+    internal class Script(val epoch: String = "f".repeat(32), resume: String? = null, announceMediaAead: Boolean = false, announceFileAead: Boolean = false) {
         val sent = mutableListOf<String>()
         var rejectType: String? = null
         val viewer = viewerKey()
@@ -38,7 +38,7 @@ class SessionWireTest {
                 val accepted = JSONObject(text).getString("type") != rejectType
                 if (accepted) sent.add(text)
                 accepted
-            }, random = fixtureRandom(), resume = resume, announceMediaAead = announceMediaAead)
+            }, random = fixtureRandom(), resume = resume, announceMediaAead = announceMediaAead, announceFileAead = announceFileAead)
         private val transcript = Handshake.start(viewer, origin, epoch, normalMode(), fixtureRandom()).transcriptFor(
             pcId(), pcPublic(), b64(handshakeVectors.getJSONObject("pc").getString("nonce")),
             b64(handshakeVectors.getJSONObject("pc").getString("ephemeral")),

@@ -215,9 +215,10 @@ internal class SealedMediaReader(roots: E2eRoots, private val salts: SeenSalts) 
  * salts its media sockets have used. The mode is fixed by the host's first `caps`; a later one changes nothing.
  * Until the first `caps` there is no reader, so no media bytes are accepted.
  */
-internal class E2eeSession(roots: E2eRoots, private val announced: Boolean) {
+internal class E2eeSession(roots: E2eRoots, private val announced: Boolean, private val announcedFiles: Boolean = false) {
     private var roots: E2eRoots? = roots
     private var mode: Boolean? = null
+    private var fileSealed: Boolean? = null
     private val salts = SeenSalts()
 
     /** Sealed or not; null until the host's first caps. */
@@ -226,7 +227,21 @@ internal class E2eeSession(roots: E2eRoots, private val announced: Boolean) {
     /** The host's caps list. Only the first call counts. */
     @Synchronized
     fun onPcCaps(caps: Collection<String>) {
-        if (mode == null) mode = announced && CAP in caps
+        if (mode == null) {
+            mode = announced && CAP in caps
+            fileSealed = announcedFiles && FILE_CAP in caps
+        }
+    }
+
+    /** The mode of a file transfer starting now, or null before the host's caps or after the session ended. The salts are shared with the media sockets. */
+    @Synchronized
+    fun fileMode(): FileMode? {
+        val held = roots ?: return null
+        return when (fileSealed) {
+            null -> null
+            true -> FileMode.Sealed(held.copy(), salts)
+            false -> FileMode.Plain
+        }
     }
 
     /** A reader for a new media socket of this session, or null before the host's caps or after the session ended. */
@@ -248,6 +263,7 @@ internal class E2eeSession(roots: E2eRoots, private val announced: Boolean) {
 
     companion object {
         const val CAP = "media-aead-v1"
+        const val FILE_CAP = "file-aead-v1"
     }
 }
 
