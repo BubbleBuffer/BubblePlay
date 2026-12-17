@@ -17,10 +17,11 @@ import {
   FT, FT_IDLE_CLOSE_MS, FT_MAX_BATCH_FILES, FT_MAX_DATA_BYTES, FT_MAX_FILE_BYTES, FT_MAX_NAME_BYTES,
   FT_ACK_EVERY_BYTES, FT_ACK_EVERY_MS, FT_WINDOW_BYTES, bytesToHex, encodeFilePacket,
   FileIncoming, FileSendWindow, Sha256, decodeFilePacket, encodeAccept, encodeAck, encodeCancel, encodeData,
-  encodeDone, encodeOffer, encodeRequest, encodeResult, validDropPoint, validFileOffer, validOfferMeta,
+  encodeDone, encodeOffer, encodeRequest, validDropPoint, validFileOffer, validOfferMeta,
   FT_PROTOCOL, fileRequestMessage, randomId128, validBatchAck,
 } from "./file-transfer.js";
 import { ensureAnnounced, settleBatch } from "./file-announce.js";
+import { RESULT_WAIT_MS, clearResult, keepForResult, onSealedResult, sendResult } from "./file-result.js";
 import { describeFileError } from "./file-errors.js";
 import { FILE_CHUNK_BYTES, FileRefusal, isPlaceholderOffer, placeholderOffer, sealedWireBytes } from "./file-sealed.js";
 
@@ -38,9 +39,9 @@ class TransferAborted extends Error {}
 export { describeFileError, FT_PROTOCOL };
 
 export class FileTransferClient extends EventTarget {
-  constructor({ socketUrl, socketTicket = () => null, sendControl = () => false, sealing = () => ({ sealed: false }), WebSocketImpl = globalThis.WebSocket, now = () => Date.now() } = {}) {
+  constructor({ socketUrl, socketTicket = () => null, sendControl = () => false, sealing = () => ({ sealed: false }), WebSocketImpl = globalThis.WebSocket, now = () => Date.now(), resultWaitMs = RESULT_WAIT_MS } = {}) {
     super();
-    this.sendControl = sendControl;
+    this.sendControl = sendControl; this.resultWaitMs = resultWaitMs;
     this.sealing = sealing;
     this.batchAcks = new Map();
     this.announcing = new Map();
@@ -56,12 +57,8 @@ export class FileTransferClient extends EventTarget {
     this.nextTransferId = 1;
     this.byTransferId = new Map();
     this.waiters = new Set();
-    this.uploadRunning = false;
-    this.downloadRunning = false;
-    this.idleTimer = null;
-    this.pingTimer = null;
-    this.ackTimer = null;
-    this.peerTimer = null;
+    this.uploadRunning = this.downloadRunning = false;
+    this.idleTimer = this.pingTimer = this.ackTimer = this.peerTimer = null;
   }
 
   // ---- public ---------------------------------------------------------------
@@ -188,7 +185,7 @@ export class FileTransferClient extends EventTarget {
     row.finishedAt = this.now();
     if (row.transferId !== null) this.byTransferId.delete(row.transferId);
     if (row.sink && state !== "done") { const sink = row.sink; row.sink = null; Promise.resolve().then(() => sink.abort?.()).catch(() => { /* a sink that cannot abort has nothing left to release */ }); }
-    row.file = null; settleBatch(this, row, TERMINAL);
+    row.file = null; clearTimeout(row.resultTimer); settleBatch(this, row, TERMINAL);
     this.wake();
     this.changed();
     this.scheduleIdleClose();
@@ -269,7 +266,7 @@ export class FileTransferClient extends EventTarget {
     const wasReady = this.socketState === "ready";
     this.closeSocket();
     for (const row of this.rows) {
-      if (TERMINAL.has(row.state)) continue;
+      if (TERMINAL.has(row.state) || keepForResult(this, row)) continue;
       // A drop cancels the active transfers (no resume in v1); queued ones wait for a new socket.
       if (row.transferId !== null || !wasReady) this.fail(row, wasReady ? "disconnected" : (this.socketError || "no-peer"));
     }
@@ -370,6 +367,8 @@ export class FileTransferClient extends EventTarget {
   }
 
   /** The PC's `file-batch-ack` control message. */
+  onFileResult(message) { onSealedResult(this, message); }
+
   onBatchAck(message) {
     if (!validBatchAck(message)) return false;
     this.batchAcks.set(message.batchId, { ok: message.ok, error: message.error ?? null });
@@ -442,7 +441,7 @@ export class FileTransferClient extends EventTarget {
         if (!row.window?.onAck(packet.total)) { this.sendBinary(encodeCancel(row.transferId, "unexpected")); this.fail(row, "unexpected"); break; }
         row.bytes = Math.min(row.size, packet.total); // sealed: the ACK counts wire bytes, a little more than the file
         break;
-      case FT.RESULT: if (row.state === "verifying") row.result = { ok: packet.json.ok, error: packet.json.error ?? null }; break;
+      case FT.RESULT: if (row.state === "verifying") clearResult(this, row, packet.json); break;
       case FT.CANCEL: this.fail(row, packet.json.reason || "cancelled"); break;
       default: break;
     }
@@ -507,18 +506,18 @@ export class FileTransferClient extends EventTarget {
     this.changed();
     const verdict = row.seal.sealed ? this.sealedVerdict(row) : row.incoming.onDone(Array.from(row.doneHash), Array.from(row.hash.finish()), row.sealedSha256);
     if (verdict) {
-      this.sendBinary(encodeResult(row.transferId, false, verdict));
+      sendResult(this, row, false, verdict);
       this.fail(row, verdict);
       return;
     }
     const sink = row.sink;
     try { await sink.close(); } catch {
-      this.sendBinary(encodeResult(row.transferId, false, "save-failed"));
+      sendResult(this, row, false, "save-failed");
       this.fail(row, "save-failed");
       return;
     }
     row.sink = null;
-    this.sendBinary(encodeResult(row.transferId, true));
+    sendResult(this, row, true);
     row.bytes = row.size;
     this.finish(row, "done", null);
   }

@@ -5,7 +5,7 @@ import * as nodeCrypto from "node:crypto";
 import { chooseDownloadTarget } from "../public/file-sinks.js";
 import { createViewerSession } from "../public/dk-session.js";
 import { createCtlChannel } from "../public/dk-crypto.js";
-import { FileTransferClient } from "../public/file-client.js";
+import { describeFileError, FileTransferClient } from "../public/file-client.js";
 import { FT, decodeFilePacket, encodeAccept, encodeAck, encodeData, encodeDone, encodeOffer, encodeResult } from "../public/file-transfer.js";
 
 // File sealing on /file-ws, browser side (docs/architecture/relay-e2ee.md, "File chunks"), against
@@ -55,6 +55,7 @@ test("the reference sealing reproduces the contract's file chunks", () => {
   }
 });
 
+const sealedResult = (meta, ok = true, extra = {}) => ({ type: "file-result", protocol: 3, batchId: meta.batchId, index: meta.batchIndex, ok, ...extra });
 const hostCaps = ["control-aead-v1", "file-aead-v1"];
 async function sessionWith(pcCaps, options = {}) {
   const sent = [];
@@ -77,7 +78,10 @@ async function sessionWith(pcCaps, options = {}) {
 
 // A fake relay and PC for /file-ws: opens what the viewer uploads and serves downloads on request.
 class FakeHost {
-  constructor({ serve = null, plainOffer = null, earlyResult = false } = {}) {
+  constructor({ serve = null, plainOffer = null, earlyResult = false, clear = "ok" } = {}) {
+    this.clear = clear; // the clear RESULT after DONE: "ok", "fail" or "none"
+    this.afterDone = null; // (meta, ws) after DONE: where a PC would send its sealed result
+    this.events = []; this.controls = [];
     this.earlyResult = earlyResult; // a RESULT before DONE, which no PC sends
     this.plainOffer = plainOffer; // an old host: the OFFER carries the real size
     this.serve = serve; // (transferId, send) => void: what the PC sends after ACCEPT
@@ -90,9 +94,10 @@ class FakeHost {
       close() { if (this.readyState !== 3) { this.readyState = 3; setTimeout(() => this.onclose?.({}), 0); } }
     };
   }
-  client(sealing) {
-    const client = new FileTransferClient({ socketUrl: () => "wss://x", socketTicket: () => "t", WebSocketImpl: this.WebSocket, sealing,
+  client(sealing, options = {}) {
+    const client = new FileTransferClient({ socketUrl: () => "wss://x", socketTicket: () => "t", WebSocketImpl: this.WebSocket, sealing, ...options,
       sendControl: message => {
+        this.controls.push(message); this.events.push(message.type);
         if (message.type === "file-batch") {
           this.announced.set(message.batchId, message);
           setTimeout(() => client.onBatchAck({ type: "file-batch-ack", protocol: 3, batchId: message.batchId, ok: true }), 0);
@@ -121,7 +126,14 @@ class FakeHost {
         this.deliver(ws, encodeAck(id, upload.acked));
         break;
       }
-      case FT.DONE: this.done.push(Buffer.from(packet.sha256)); this.deliver(ws, encodeResult(id, true)); break;
+      case FT.DONE: {
+        this.done.push(Buffer.from(packet.sha256));
+        if (this.clear !== "none") this.deliver(ws, this.clear === "ok" ? encodeResult(id, true) : encodeResult(id, false, "hash-mismatch"));
+        const meta = this.uploads.get(id)?.meta;
+        setTimeout(() => this.afterDone?.(meta, ws), 0);
+        break;
+      }
+      case FT.RESULT: this.events.push("RESULT"); break;
       case FT.REQUEST: this.pending = { id, offerId: packet.json.offerId, itemId: packet.json.id };
         this.deliver(ws, encodeOffer(id, { name: this.plainOffer?.name ?? "file", size: this.plainOffer?.size ?? 0, mime: "", mtimeMs: 0, purpose: "save", batchId: packet.json.offerId, batchIndex: 0, batchCount: 1 }));
         break;
@@ -147,6 +159,7 @@ test("a sealed upload sends placeholders and sealed chunks, and the PC opens the
   const { session } = await sessionWith(hostCaps);
   const host = new FakeHost({ earlyResult: true }); // an early RESULT is ignored
   const client = host.client(() => session.fileSealing);
+  host.afterDone = meta => client.onFileResult(sealedResult(meta));
   const marker = Buffer.from("PLAINTEXT-MARKER-0123456789");
   const bytes = Buffer.concat([marker, content.subarray(marker.length)]);
   client.upload([new File([bytes], "secret-name.txt", { type: "text/plain" })], "save");
@@ -173,6 +186,34 @@ test("a sealed upload sends placeholders and sealed chunks, and the PC opens the
 const OFFER_ID = file.batchId;
 const offerOf = bytes => ({ type: "file-offer", protocol: 3, offerId: OFFER_ID, source: "sendto", items: [{ id: file.batchIndex, name: "real-name.bin", size: bytes.length, mime: "", mtimeMs: 0, sha256: sha(bytes).toString("hex") }] });
 
+// A sealed upload of one small file where the PC answers as `clear` and `after` say. Returns the row.
+async function uploadResult(clear, after) {
+  const { session } = await sessionWith(hostCaps);
+  const host = new FakeHost({ clear });
+  const client = host.client(() => session.fileSealing, { resultWaitMs: 40 });
+  host.afterDone = (meta, ws) => after?.(meta, ws, client);
+  client.upload([new File([content.subarray(0, 1000)], "a.txt")], "save");
+  const [row] = await settled(client);
+  client.reset();
+  return row;
+}
+
+test("a sealed upload succeeds only on the sealed result; a clear RESULT can only fail it", async () => {
+  const cases = [
+    ["forged clear ok, no sealed result", "ok", undefined, "failed", "not-confirmed"],
+    ["socket closes after DONE", "none", (meta, ws) => ws.close(), "failed", "not-confirmed"],
+    ["sealed ok for another file", "ok", (meta, ws, client) => client.onFileResult(sealedResult({ ...meta, batchIndex: 5 })), "failed", "not-confirmed"],
+    ["sealed not-ok", "ok", (meta, ws, client) => client.onFileResult(sealedResult(meta, false, { error: "write-failed" })), "failed", "write-failed"],
+    ["clear not-ok", "fail", undefined, "failed", "hash-mismatch"],
+    ["clear ok and sealed ok", "ok", (meta, ws, client) => client.onFileResult(sealedResult(meta)), "done", null],
+  ];
+  for (const [name, clear, after, state, error] of cases) {
+    const row = await uploadResult(clear, after);
+    assert.deepEqual([row.state, row.error], [state, error], name);
+  }
+  assert.equal(describeFileError("not-confirmed"), "Not confirmed");
+});
+
 // One download of `bytes` where the PC sends what `shape(payloads, send)` says.
 async function download({ shape, session: given, bytes = content, salt = Buffer.from(file.saltHex, "hex"), sealedHost = true }) {
   const sessionBox = given ?? await sessionWith(sealedHost ? hostCaps : ["control-aead-v1"]);
@@ -195,6 +236,9 @@ test("a sealed download opens in order and refuses tamper, replay, reorder, plai
   assert.equal(ok.row.state, "done");
   assert.ok(Buffer.concat(ok.sink.parts).equals(content), "the padding is cut off, the bytes are the file");
   assert.equal(ok.sink.closed, true);
+  const sealedOk = ok.host.controls.find(message => message.type === "file-result");
+  assert.deepEqual(sealedOk, { type: "file-result", protocol: 3, batchId: OFFER_ID, index: file.batchIndex, ok: true });
+  assert.deepEqual(ok.host.events.slice(-2), ["file-result", "RESULT"], "the sealed result goes before the clear RESULT");
 
   const cases = {
     tampered: (payloads, send, id) => { const bad = Buffer.from(payloads[1]); bad[5] ^= 1; send(encodeData(id, 0, payloads[0])); send(encodeData(id, 1, bad)); send(encodeDone(id, new Uint8Array(32))); },
@@ -240,6 +284,7 @@ test("a download cut off before its last chunk leaves nothing under the final na
   assert.equal(early.row.error, "size-mismatch");
   assert.equal(early.sink.closed, false);
   assert.equal(early.sink.aborted, true);
+  assert.deepEqual(early.host.controls.find(message => message.type === "file-result"), { type: "file-result", protocol: 3, batchId: OFFER_ID, index: file.batchIndex, ok: false, error: "size-mismatch" });
   // The socket closes after chunk 0, before DONE.
   const cut = await download({ shape: (payloads, send, id, ws) => { send(encodeData(id, 0, payloads[0])); setTimeout(() => ws?.close(), 5); } });
   assert.equal(cut.row.state, "failed");

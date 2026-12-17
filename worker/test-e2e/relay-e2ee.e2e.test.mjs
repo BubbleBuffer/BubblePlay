@@ -269,6 +269,8 @@ test("file transfers in both directions cross the relay sealed: no name, content
     }
     const done = decodeFilePacket(await binary("DONE"));
     assert.deepEqual(Buffer.from(done.sha256), Buffer.alloc(32), "DONE carries zeros");
+    s.host.socket.send(JSON.stringify(s.pcControl.seal({ type: "file-result", protocol: 3, batchId: batch.batchId, index: offer.json.batchIndex, ok: true })));
+    await pump("file-result", message => client.onFileResult(message));
     fileHost.socket.send(encodeResult(upId, true));
     assert.ok(received.subarray(0, up.length).equals(up), "the PC opens the upload to the file");
     await until(() => client.transfers.every(row => row.state === "done"), "the upload to finish");

@@ -58,7 +58,9 @@ export function createWssMediaSocket(env) {
     const current = () => env.active() && socket === target && env.ticket() === ticket;
     // The mode of this socket is fixed here, for its whole life.
     const handler = env.packetHandler({
-      deliver: data => { if (current()) env.onPacket(data); },
+      active: current, setTimer: setT, clearTimer: clearT,
+      // Only an opened packet is liveness: leftovers before the open record never feed the watchdog or the stats.
+      deliver: data => { if (current()) { beat.lastInboundAt = env.now(); env.onPacket(data); } },
       // A refused packet closes the socket; the ordinary reconnect follows with a new salt.
       refuse: check => {
         if (!current()) return;
@@ -90,8 +92,8 @@ export function createWssMediaSocket(env) {
     };
     target.onmessage = event => {
       if (!current()) return;
-      beat.lastInboundAt = env.now();
       if (typeof event.data !== "string") { handler?.receive(event.data); return; }
+      beat.lastInboundAt = env.now();
       let message;
       try { message = JSON.parse(event.data); } catch { return; } // not JSON: ignored like any unknown text
       if (message.type === "hello-ok") {
