@@ -27,10 +27,10 @@ pub use access::{Carry as AccessCarry, CAP_APPROVAL};
 /// Android can open sealed media too (relay-e2ee.md, Rollout): a side announces a cap only when
 /// the viewers it serves handle it. Tests build sessions with the cap on through
 /// [`HostProtocol::with_store_options`].
-pub const ANNOUNCE_MEDIA_AEAD: bool = false;
+pub const ANNOUNCE_MEDIA_AEAD: bool = true;
 
 /// The same for `file-aead-v1`: off until the browser viewer and Android can seal files too.
-pub const ANNOUNCE_FILE_AEAD: bool = false;
+pub const ANNOUNCE_FILE_AEAD: bool = true;
 
 /// The sealed-channel caps this build lists in its ctl `caps`.
 fn announced_caps() -> Vec<&'static str> {
