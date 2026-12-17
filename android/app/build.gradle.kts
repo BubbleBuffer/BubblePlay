@@ -47,6 +47,7 @@ android {
         val buildMinute = System.currentTimeMillis() / 60_000
         versionCode = (findProperty("versionCode") as String?)?.toInt() ?: buildMinute.toInt()
         versionName = "0.1.0-$buildMinute"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -118,4 +119,7 @@ dependencies {
     testImplementation("org.json:json:20240303")
     // Released 2026-09-10; 4.17 is the newest 4.x and supports compileSdk 35.
     testImplementation("org.robolectric:robolectric:4.17")
+    // The emulator run (.github/workflows/android-sealed-emulator.yml); never part of the unit tests.
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

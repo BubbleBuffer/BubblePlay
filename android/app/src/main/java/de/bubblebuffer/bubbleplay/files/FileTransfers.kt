@@ -572,6 +572,8 @@ class FileTransfers internal constructor(
                 active.finishing = true
                 // Sealed: DONE carries zeros, the PC checks the hash it was announced.
                 send(socket, FileWire.encode(FileWire.DONE, active.tid, 0, if (sender != null) ByteArray(FileWire.SHA256) else active.digest.digest()))
+                // A sealed upload waits for its sealed result from here on: a relay that drops the clear RESULT and the close must not leave it waiting forever.
+                active.result.onDoneSent()?.let { settle(active, it) }
                 progress(force = true)
                 return
             }

@@ -4,18 +4,19 @@
 // and searched for what must not be there; tampering is injected from the PC side, since the relay forwards blindly.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import WebSocket from "ws";
 import { FileTransferClient } from "../public/file-client.js";
 import { FT, decodeFilePacket, encodeAccept, encodeAck, encodeData, encodeDone, encodeOffer, encodeResult } from "../public/file-transfer.js";
 import { encodeFrameV4, parseFrameV4 } from "../public/media-v4.js";
 import {
+  BPF1_HEADER, CAPS, CHUNK, PREFIX, SALT, chunksOf, dataHeader, e2eRootsFor, fileKey, mediaSealer, openGcm, sealGcm,
+} from "./e2ee-pc.mjs";
+import {
   answerAuth, closeSocket, controlFor, delay, loadIdentity, openDataSocket, openHost,
   openSessionViewer, startRelay,
 } from "./harness.mjs";
 
-const CHUNK = 65_488, TAG = 16, SALT = 32, PREFIX = 16;
-const CAPS = ["control-aead-v1", "media-aead-v1", "file-aead-v1"];
 const OFFER_ID = "0123456789abcdef0123456789abcdef";
 const TIMEOUT = 40_000;
 
@@ -33,14 +34,6 @@ after(async () => {
   await relay?.stop();
   relay = null;
 });
-
-// The PC's relay end-to-end root keys (docs/architecture/relay-e2ee.md): HKDF over the same shared secret, salted with H,
-// one per channel and direction. Returns the 32-byte root key as a Buffer.
-async function e2eRootsFor(answer) {
-  const peer = await crypto.subtle.importKey("raw", answer.viewerEphemeral, { name: "X25519" }, false, []);
-  const shared = Buffer.from(await crypto.subtle.deriveBits({ name: "X25519", public: peer }, answer.pcPrivate, 256));
-  return (channel, direction) => Buffer.from(hkdfSync("sha256", shared, answer.H, Buffer.from(`bubbleplay-e2e-v1 ${channel} ${direction}`, "utf8"), 32));
-}
 
 // ---- a signed-in session with both caps agreed ----
 
@@ -82,42 +75,6 @@ async function until(check, what) {
     await delay(10);
   }
   assert.fail(`timed out waiting for ${what}`);
-}
-
-// ---- the fake PC's sealing, from the design note ----
-
-const hkdf = (root, salt, info) => Buffer.from(hkdfSync("sha256", root, salt, Buffer.from(info), 32));
-const nonceOf = counter => { const out = Buffer.alloc(12); out.writeBigUInt64BE(BigInt(counter), 4); return out; };
-function sealGcm(key, counter, aad, plain) {
-  const cipher = createCipheriv("aes-256-gcm", key, nonceOf(counter));
-  cipher.setAAD(aad);
-  return Buffer.concat([cipher.update(plain), cipher.final(), cipher.getAuthTag()]);
-}
-function openGcm(key, counter, aad, sealed) {
-  const decipher = createDecipheriv("aes-256-gcm", key, nonceOf(counter));
-  decipher.setAAD(aad);
-  decipher.setAuthTag(sealed.subarray(sealed.length - TAG));
-  return Buffer.concat([decipher.update(sealed.subarray(0, sealed.length - TAG)), decipher.final()]);
-}
-
-// The authenticated open record: prefix, salt, then HMAC-SHA256 under the open key from the video root.
-function signedOpen(root, head, salt) {
-  const signed = Buffer.concat([head, salt]);
-  return Buffer.concat([signed, createHmac("sha256", hkdf(root("video", "pc-to-viewer"), Buffer.alloc(0), "bubbleplay-e2e-v1 media-open")).update(signed).digest()]);
-}
-
-// One media socket's records: the open record with a fresh salt, then video and audio with their own counters.
-function mediaSealer(root, salt = randomBytes(SALT)) {
-  const keys = { video: hkdf(root("video", "pc-to-viewer"), salt, "bubbleplay-e2e-v1 media-stream"), audio: hkdf(root("audio", "pc-to-viewer"), salt, "bubbleplay-e2e-v1 media-stream") };
-  const next = { video: 0, audio: 0 };
-  const prefix = (type, counter) => { const out = Buffer.alloc(PREFIX); out.write("BPE1"); out[4] = type; out.writeBigUInt64BE(BigInt(counter), 8); return out; };
-  return {
-    open: signedOpen(root, prefix(0, 0), salt),
-    seal(kind, plain, counter = next[kind]++) {
-      const header = prefix(kind === "video" ? 1 : 2, counter);
-      return Buffer.concat([header, sealGcm(keys[kind], counter, header, plain)]);
-    },
-  };
 }
 
 // A /host-media-ws and a /media-ws on the session, the viewer's socket feeding the session's packet handler as the
@@ -216,12 +173,6 @@ test("an unsealed BPV4 when sealing is agreed and a record of an earlier session
 });
 
 // ---- files ----
-
-const BPF1_HEADER = 16;
-// The 16-byte BPF1 header of a DATA packet, which is the associated data of its chunk.
-const dataHeader = (transferId, seq) => Buffer.from(encodeData(transferId, seq, new Uint8Array(0)).subarray(0, BPF1_HEADER));
-const fileKey = (root, salt, batchId, index) => hkdf(root, salt, `bubbleplay-e2e-v1 file-stream ${batchId} ${index}`);
-const chunksOf = size => Math.max(1, Math.ceil(size / CHUNK));
 
 function leaks(log, { name, content, hash }) {
   const wire = Buffer.concat(log);
