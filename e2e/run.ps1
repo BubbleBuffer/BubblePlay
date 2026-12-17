@@ -68,6 +68,7 @@ try {
     Start-Guard $IdleMinutes { Get-RemoteSessionReason $script:SessionSuffix } $AbortFile
   }
   Write-Step 'Relay'
+  $script:RelayPatchDecoder = ($suites -contains 'web')
   $Relay = Start-E2ERelay $Kit $RunDir $LogDir -Tap:($suites -contains 'e2ee' -or $suites -contains 'compat' -or $suites -contains 'latency' -or $suites -contains 'web')
   Write-Step 'Host'
   # A short pairing window (test hook of the host) lets the expired-code test finish in a minute.

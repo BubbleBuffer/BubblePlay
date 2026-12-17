@@ -168,8 +168,9 @@ function Invoke-Suite-web {
     }
     Invoke-Test 'sealed : over WebRTC the Encryption row says End to end' {
       Open-WebViewer 'transport=webrtc&diag=1'
-      try { $null = Wait-Until { (Web-Text '#connection-status') -match 'WebRTC' } 90 'the browser is connected over WebRTC' } catch { Save-WebState 'no-webrtc'; throw }
-      Web-Wait 'document.body.classList.contains("has-presented-frame")' 60 'the browser presented a picture over WebRTC'
+      # The browser's own report of the route and of the video it received (the status text still says Connecting while frames flow).
+      try { $null = Wait-Until { $s = Get-WebSnapshot; $s.route -ne 'wss' -and $s.rtc.inbound.framesDecoded -ge 30 } 90 'the browser decoded 30 video frames over WebRTC' } catch { Save-WebState 'no-webrtc'; throw }
+      Write-Info "WebRTC: $((Get-WebSnapshot).rtc | ConvertTo-Json -Compress -Depth 5)"
       $row = Get-WebEncryption
       Write-Info "encryption row over WebRTC: '$row'"
       Assert-Equal $row 'End to end' 'the Encryption row over WebRTC'
