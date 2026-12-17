@@ -201,6 +201,7 @@ async function uploadResult(clear, after) {
 test("a sealed upload succeeds only on the sealed result; a clear RESULT can only fail it", async () => {
   const cases = [
     ["forged clear ok, no sealed result", "ok", undefined, "failed", "not-confirmed"],
+    ["relay drops the result and the close", "none", undefined, "failed", "not-confirmed"],
     ["socket closes after DONE", "none", (meta, ws) => ws.close(), "failed", "not-confirmed"],
     ["sealed ok for another file", "ok", (meta, ws, client) => client.onFileResult(sealedResult({ ...meta, batchIndex: 5 })), "failed", "not-confirmed"],
     ["sealed not-ok", "ok", (meta, ws, client) => client.onFileResult(sealedResult(meta, false, { error: "write-failed" })), "failed", "write-failed"],

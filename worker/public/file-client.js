@@ -21,7 +21,7 @@ import {
   FT_PROTOCOL, fileRequestMessage, randomId128, validBatchAck,
 } from "./file-transfer.js";
 import { ensureAnnounced, settleBatch } from "./file-announce.js";
-import { RESULT_WAIT_MS, clearResult, keepForResult, onSealedResult, sendResult } from "./file-result.js";
+import { RESULT_WAIT_MS, armResultTimer, clearResult, keepForResult, onSealedResult, sendResult } from "./file-result.js";
 import { describeFileError } from "./file-errors.js";
 import { FILE_CHUNK_BYTES, FileRefusal, isPlaceholderOffer, placeholderOffer, sealedWireBytes } from "./file-sealed.js";
 
@@ -424,7 +424,7 @@ export class FileTransferClient extends EventTarget {
     if (sealed && seq === 0) await sendChunk(new Uint8Array(0)); // a file has at least one chunk
     if (plainSent !== row.size) throw Object.assign(new Error(), { code: "size-mismatch" });
     this.sendBinary(encodeDone(row.transferId, sealed ? new Uint8Array(HASH_BYTES) : hash.finish()));
-    row.state = "verifying";
+    row.state = "verifying"; if (sealed) armResultTimer(this, row); // a relay that drops the result and the close must not leave the row waiting
     this.changed();
   }
 
