@@ -406,18 +406,35 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The web viewer of the alpha.4 build (plain files, nothing to compile): the relay of the web suite serves it for the old-viewer pair.
+  viewer-old:
+    name: Take the old web viewer (alpha.4, for the web suite)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.OLD_SHA }}
+          persist-credentials: false
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: e2e-viewer-old-${{ env.OLD_SHA }}
+          path: worker/public
+          if-no-files-found: error
+          retention-days: 7
+
   run:
     name: Run the end-to-end tests
-    needs: [changes, plan, relay, host, app, host-plain, host-old, app-old]
+    needs: [changes, plan, relay, host, app, host-plain, host-old, app-old, viewer-old]
     # The build jobs are skipped when an earlier build of the same sources is reused.
-    if: ${{ !cancelled() && needs.changes.outputs.needed == 'true' && needs.plan.result == 'success' && (needs.relay.result == 'success' || needs.relay.result == 'skipped') && (needs.host.result == 'success' || needs.host.result == 'skipped') && (needs.app.result == 'success' || needs.app.result == 'skipped') && (needs.host-plain.result == 'success' || needs.host-plain.result == 'skipped') && (needs.host-old.result == 'success' || needs.host-old.result == 'skipped') && (needs.app-old.result == 'success' || needs.app-old.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.changes.outputs.needed == 'true' && needs.plan.result == 'success' && (needs.relay.result == 'success' || needs.relay.result == 'skipped') && (needs.host.result == 'success' || needs.host.result == 'skipped') && (needs.app.result == 'success' || needs.app.result == 'skipped') && (needs.host-plain.result == 'success' || needs.host-plain.result == 'skipped') && (needs.host-old.result == 'success' || needs.host-old.result == 'skipped') && (needs.app-old.result == 'success' || needs.app-old.result == 'skipped') && needs.viewer-old.result == 'success' }}
     runs-on: windows-latest
     timeout-minutes: 40
     # One runner per suite: the suites run in parallel and each starts from a clean machine.
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(inputs.night && '["pairing","session","e2ee","compat-oldhost","compat-oldapp","latency","night"]' || '["pairing","session","e2ee","compat-oldhost","compat-oldapp","latency"]') }}
+        suite: ${{ fromJSON(inputs.night && '["pairing","session","e2ee","compat-oldhost","compat-oldapp","latency","web-sealed","web-oldhost","web-oldviewer","night"]' || '["pairing","session","e2ee","compat-oldhost","compat-oldapp","latency","web-sealed","web-oldhost","web-oldviewer"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -448,6 +465,9 @@ jobs:
             gh run download $id --repo $env:GITHUB_REPOSITORY --name "e2e-$n-$($p[1])" --dir "kit/e2e-$n"
             if ($LASTEXITCODE -ne 0) { throw "download of e2e-$n from run $id failed" }
           }
+          # The old web viewer is always from this run.
+          gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY --name "e2e-viewer-old-$($env:OLD_SHA)" --dir kit/e2e-viewer-old
+          if ($LASTEXITCODE -ne 0) { throw 'download of e2e-viewer-old failed' }
           # Which builds these are, so the night run (e2e/night/get-kit.ps1) can fetch the same ones.
           New-Item -ItemType Directory -Force e2e-out | Out-Null
           Set-Content -Path e2e-out/kit-hash.txt -Value $env:HASH -NoNewline
@@ -456,6 +476,7 @@ jobs:
         run: |
           $suite = '${{ matrix.suite }}'
           if ($suite -eq 'night') { ./e2e/night/prove.ps1 -Kit "$PWD/kit" -Out "$PWD/e2e-out" }
+          elseif ($suite -like 'web-*') { ./e2e/run.ps1 -Kit "$PWD/kit" -Suite web -Variant ($suite -replace '^web-', '') -Out "$PWD/e2e-out" }
           elseif ($suite -like 'compat-*') { ./e2e/run.ps1 -Kit "$PWD/kit" -Suite compat -Variant ($suite -replace '^compat-', '') -Out "$PWD/e2e-out" }
           else { ./e2e/run.ps1 -Kit "$PWD/kit" -Suite $suite -Out "$PWD/e2e-out" }
       - name: Redact and upload logs and screenshots
@@ -476,7 +497,7 @@ jobs:
   # names cannot be required themselves.)
   result:
     name: E2E result
-    needs: [changes, plan, relay, host, app, host-plain, host-old, app-old, run]
+    needs: [changes, plan, relay, host, app, host-plain, host-old, app-old, viewer-old, run]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -493,6 +514,7 @@ jobs:
           HOST_PLAIN: ${{ needs.host-plain.result }}
           HOST_OLD: ${{ needs.host-old.result }}
           APP_OLD: ${{ needs.app-old.result }}
+          VIEWER_OLD: ${{ needs.viewer-old.result }}
           RUN: ${{ needs.run.result }}
           FOUND_RELAY: ${{ needs.plan.outputs.relay }}
           FOUND_HOST: ${{ needs.plan.outputs.host }}
@@ -523,5 +545,6 @@ jobs:
           check_build host-plain "$HOST_PLAIN" "$FOUND_HOST_PLAIN"
           check_build host-old "$HOST_OLD" "$FOUND_HOST_OLD"
           check_build app-old "$APP_OLD" "$FOUND_APP_OLD"
+          [ "$VIEWER_OLD" = success ] || fail "taking the old web viewer ended $VIEWER_OLD"
           [ "$RUN" = success ] || fail "the end-to-end tests ended $RUN"
           echo "All suites passed."

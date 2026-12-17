@@ -1,6 +1,8 @@
 # Our own relay (relay-rs) on 127.0.0.1 with a generated token and a throwaway state directory.
 # -Tap puts the recording tap (tools/tap.mjs) in front of it: the relay listens on a private port, the tap on the port the
 # relay announces as its own, so the host and the apps (and the origin both sides sign) see one relay.
+# The web viewer the relay serves: the kit's own copy of worker/public, or (run.ps1 -Suite web -Variant oldviewer) the alpha.4 one.
+$script:RelayAssets = 'e2e-relay\assets'
 function Start-E2ERelay([string]$KitDir, [string]$RunDir, [string]$LogDir, [switch]$Tap) {
   $port = Get-FreePort
   $listen = $port
@@ -11,9 +13,16 @@ function Start-E2ERelay([string]$KitDir, [string]$RunDir, [string]$LogDir, [swit
   Add-Secret $token; Add-Secret $admin
   $cfg = [ordered]@{
     public_origin = "http://127.0.0.1:$port"; listen = "127.0.0.1:$listen"
-    assets_dir = (Join-Path $KitDir 'e2e-relay\assets'); state_dir = $state
+    assets_dir = (Join-Path $KitDir $script:RelayAssets); state_dir = $state
     token = $token; admin_token = $admin
   }
+  # A browser needs the relay's site gate cookie (there is no ntfy here to approve a visit): one random cookie, handed to the relay as its
+  # hash in gate.json (the format the relay itself writes) and to the browser by the web suite. Native clients send no Origin and are not gated.
+  $gateCookie = New-RandomHex 32
+  Add-Secret $gateCookie
+  $gateHash = [Convert]::ToBase64String([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($gateCookie))).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+  $gateJson = @{ version = 1; cookies = @(@{ hash = $gateHash; expires_ms = ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + 86400000) }) } | ConvertTo-Json -Depth 5 -Compress
+  [IO.File]::WriteAllText((Join-Path $state 'gate.json'), $gateJson, [Text.UTF8Encoding]::new($false))
   $cfgPath = Join-Path $RunDir 'relay.json'
   [IO.File]::WriteAllText($cfgPath, ($cfg | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
   $exe = Join-Path $KitDir 'e2e-relay\bp-relay.exe'
@@ -29,7 +38,7 @@ function Start-E2ERelay([string]$KitDir, [string]$RunDir, [string]$LogDir, [swit
   }
   $null = Wait-Until { (Invoke-WebRequest "http://127.0.0.1:$port/healthz" -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200 } 30 'the relay answers /healthz'
   Write-Info "relay up at http://127.0.0.1:$port$(if ($Tap) { " (through the recording tap, relay on $listen)" })"
-  [pscustomobject]@{ Port = $port; Origin = "http://127.0.0.1:$port"; Token = $token; Tap = $tapInfo }
+  [pscustomobject]@{ Port = $port; Origin = "http://127.0.0.1:$port"; Token = $token; Tap = $tapInfo; GateCookie = $gateCookie }
 }
 
 function Test-RelayPresence($Relay, [string]$PcId) {
