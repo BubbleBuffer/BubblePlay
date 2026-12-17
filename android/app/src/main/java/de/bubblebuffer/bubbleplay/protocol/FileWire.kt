@@ -255,6 +255,22 @@ object FileWire {
     fun requestMessage(offerId: String, ids: List<Long>): JSONObject =
         JSONObject().put("type", "file-request").put("protocol", PROTOCOL).put("offerId", offerId).put("ids", JSONArray(ids))
 
+    /** The sealed `file-result`: the receiver's final check of one file, uploads by batch id and `batchIndex`, downloads by offer id and item id. */
+    data class FileResult(val batchId: String, val index: Long, val ok: Boolean, val error: String?)
+
+    fun fileResultMessage(batchId: String, index: Long, ok: Boolean, error: String?): JSONObject = JSONObject()
+        .put("type", "file-result").put("protocol", PROTOCOL).put("batchId", batchId).put("index", index).put("ok", ok)
+        .apply { if (error != null) put("error", error) }
+
+    fun parseFileResult(msg: JSONObject): FileResult? {
+        if (msg.optString("type") != "file-result" || integer(msg, "protocol") != PROTOCOL.toLong()) return null
+        val batchId = (msg.opt("batchId") as? String)?.takeIf(::validId128) ?: return null
+        val index = integer(msg, "index")?.takeIf { it in 0..U32_MAX } ?: return null
+        val ok = msg.opt("ok") as? Boolean ?: return null
+        val error = (msg.opt("error") as? String)?.takeIf { utf8Bytes(it) <= MAX_REASON_BYTES }
+        return FileResult(batchId, index, ok, error)
+    }
+
     /** The PC's `file-batch-ack`; [error] is set when the batch was refused. */
     data class BatchAck(val batchId: String, val ok: Boolean, val error: String?)
 

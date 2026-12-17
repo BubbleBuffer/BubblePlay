@@ -1505,6 +1505,10 @@ class StreamActivity : Activity(), Session.Listener, SurfaceHolder.Callback, Key
         files?.onBatchAck(ack)
     }
 
+    override fun onFileResult(result: FileWire.FileResult) {
+        files?.onFileResult(result)
+    }
+
     override fun onFileOffer(offer: FileWire.Offer) {
         if (fileCapability != true) return
         // A new offer replaces the previous one; no items withdraws it.
@@ -1547,6 +1551,7 @@ class StreamActivity : Activity(), Session.Listener, SurfaceHolder.Callback, Key
         FileTransfers.ERR_SIZE_CHANGED -> getString(R.string.file_err_size_changed)
         FileTransfers.ERR_STORAGE -> getString(R.string.file_err_storage)
         ReceiveCheck.ERR_HASH, ReceiveCheck.ERR_SIZE -> getString(R.string.file_err_hash)
+        FileTransfers.ERR_NOT_CONFIRMED -> getString(R.string.file_err_not_confirmed)
         FileTransfers.ERR_E2EE -> getString(R.string.file_err_e2ee)
         FileTransfers.ERR_PROTOCOL, ReceiveCheck.ERR_SEQUENCE -> getString(R.string.file_err_protocol)
         else -> getString(R.string.file_err_refused, error)

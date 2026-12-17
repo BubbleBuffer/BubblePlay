@@ -110,6 +110,8 @@ class FileTransfers internal constructor(
 
     private class ActiveUp(val job: Upload, val tid: Long, val mode: FileMode) {
         var accepted = false
+        val result = UploadResult(mode is FileMode.Sealed)
+        var confirmArmed = false
         /** Set at ACCEPT when the transfer is sealed. */
         var sender: FileSender? = null
         /** File bytes read and sent so far (the window counts wire bytes, a little more when sealed). */
@@ -162,6 +164,8 @@ class FileTransfers internal constructor(
         }
     }
     private val ackTimer = Runnable { ackIfDue() }
+    /** 30 seconds after a clear RESULT ok (or a close after DONE) without the sealed result: the upload is not confirmed. */
+    private val confirmTimeout = Runnable { up?.let { settle(it, it.result.onTimeout()) } }
 
     // ---- public API (any thread) ----------------------------------------------------------
 
@@ -423,7 +427,11 @@ class FileTransfers internal constructor(
         handler.removeCallbacks(idleClose)
         handler.removeCallbacks(ping)
         handler.removeCallbacks(peerTimeout)
-        up?.let { finishUp(it, ok = false, error = ERR_CONNECTION) }
+        up?.let { active ->
+            // A sealed upload whose DONE went out may already have been saved: its sealed result can still come over the control channel.
+            if (active.mode is FileMode.Sealed && active.finishing) settle(active, active.result.onClosedAfterDone())
+            else finishUp(active, ok = false, error = ERR_CONNECTION)
+        }
         down?.let { finishDown(it, ok = false, error = ERR_CONNECTION) }
         if (!wasOpen && counts) failures++
         when {
@@ -597,6 +605,33 @@ class FileTransfers internal constructor(
         return if (filled == 0) -1 else filled
     }
 
+    /** The PC's sealed `file-result` (any thread): it ends the active upload it names, after its DONE went out. */
+    fun onFileResult(result: FileWire.FileResult) = handler.post {
+        val active = up
+        if (active == null || active.mode !is FileMode.Sealed || !active.finishing || result.batchId != active.job.batch.id || result.index != active.job.batchIndex.toLong()) {
+            Log.d(TAG, "ignoring an unmatched file-result")
+            return@post
+        }
+        settle(active, active.result.onSealed(result.ok, result.error))
+    }
+
+    private fun settle(active: ActiveUp, outcome: UploadResult.Outcome) {
+        if (up !== active) return
+        when (outcome) {
+            UploadResult.Outcome.Pending -> if (!active.confirmArmed) {
+                active.confirmArmed = true
+                handler.postDelayed(confirmTimeout, CONFIRM_MS)
+            }
+            UploadResult.Outcome.Success -> { finishUp(active, ok = true); startNext() }
+            is UploadResult.Outcome.Failed -> { finishUp(active, ok = false, error = outcome.error); startNext() }
+            UploadResult.Outcome.NotConfirmed -> {
+                Log.w(TAG, "file not confirmed: e2ee-result")
+                finishUp(active, ok = false, error = ERR_NOT_CONFIRMED)
+                startNext()
+            }
+        }
+    }
+
     private fun abortUpload(active: ActiveUp, error: String, check: String? = null) {
         if (check != null) Log.w(TAG, "file refused: $check")
         ws?.send(FileWire.encodeJson(FileWire.CANCEL, active.tid, FileWire.cancelJson(error)).toByteString())
@@ -607,6 +642,7 @@ class FileTransfers internal constructor(
     private fun finishUp(active: ActiveUp, ok: Boolean, error: String? = null, report: Boolean = true) {
         if (up !== active) return
         up = null
+        handler.removeCallbacks(confirmTimeout)
         active.mode.wipe()
         active.sender?.end()
         try { active.stream?.close() } catch (_: IOException) {}
@@ -722,8 +758,7 @@ class FileTransfers internal constructor(
             FileWire.RESULT -> {
                 val (ok, error) = FileWire.parseResult(packet.payload) ?: return abortUpload(active, ERR_PROTOCOL)
                 if (ok && !active.finishing) return abortUpload(active, ERR_PROTOCOL)
-                finishUp(active, ok, error ?: ERR_REFUSED)
-                startNext()
+                settle(active, active.result.onClear(ok, error))
             }
             FileWire.CANCEL -> {
                 finishUp(active, ok = false, error = FileWire.parseCancel(packet.payload) ?: ERR_REFUSED)
@@ -758,6 +793,10 @@ class FileTransfers internal constructor(
                 val verdict = incoming.onDone(packet.payload)
                 val socket = ws
                 val published = verdict.published
+                // Sealed: the sender hears the outcome of the final check over the sealed control channel first; the clear RESULT is only a hint.
+                if (active.mode is FileMode.Sealed) {
+                    sendControl(FileWire.fileResultMessage(active.job.offerId, active.job.item.id, published != null, if (published == null) verdict.error else null))
+                }
                 if (published == null) {
                     val error = verdict.error ?: ERR_PROTOCOL
                     socket?.let { send(it, FileWire.encodeJson(FileWire.RESULT, active.tid, FileWire.resultJson(false, error))) }
@@ -843,6 +882,7 @@ class FileTransfers internal constructor(
         private const val PING_MS = 15_000L
         private const val PEER_WAIT_MS = 10_000L
         private const val ACK_WAIT_MS = 10_000L
+        private const val CONFIRM_MS = 30_000L
         private const val NOT_READY_RETRY_MS = 500L
         private const val ERR_NOT_READY = "not-ready"
         private const val PING = "{\"type\":\"ping\"}"
@@ -860,5 +900,7 @@ class FileTransfers internal constructor(
         const val ERR_BATCH = "batch-failed"
         /** A sealed chunk failed its checks (the log names which). */
         const val ERR_E2EE = "e2ee-refused"
+        /** A sealed upload got no sealed result: shown as "Not confirmed". */
+        const val ERR_NOT_CONFIRMED = "not-confirmed"
     }
 }

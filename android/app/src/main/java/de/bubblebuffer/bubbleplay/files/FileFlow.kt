@@ -32,6 +32,43 @@ class AnnounceTracker {
 }
 
 /**
+ * What ends an upload whose files are sealed (docs/architecture/relay-e2ee.md, "Sealed result"): only a matching sealed
+ * `file-result` ok counts as success. A clear RESULT ok is a hint that starts the wait for it; a clear failure fails the
+ * transfer; if the sealed result does not come in time the transfer ends as not confirmed. An unsealed upload ends on the
+ * clear RESULT as it always did. Kept apart from sockets and timers so the JVM can test it.
+ */
+class UploadResult(private val sealed: Boolean) {
+    sealed class Outcome {
+        /** Nothing decided: wait (the caller arms the 30-second timer once). */
+        object Pending : Outcome()
+        object Success : Outcome()
+        class Failed(val error: String) : Outcome()
+        /** No sealed result came: neither success nor failure. */
+        object NotConfirmed : Outcome()
+    }
+
+    /** The clear RESULT (only after DONE; the caller checked). */
+    fun onClear(ok: Boolean, error: String?): Outcome = when {
+        !ok -> Outcome.Failed(error ?: FileTransfers.ERR_REFUSED)
+        !sealed -> Outcome.Success
+        else -> Outcome.Pending
+    }
+
+    /** The matching sealed `file-result`, after DONE went out. */
+    fun onSealed(ok: Boolean, error: String?): Outcome = when {
+        !sealed -> Outcome.Pending
+        ok -> Outcome.Success
+        else -> Outcome.Failed(error ?: FileTransfers.ERR_REFUSED)
+    }
+
+    /** The socket closed after DONE. */
+    fun onClosedAfterDone(): Outcome = if (sealed) Outcome.Pending else Outcome.Failed(FileTransfers.ERR_CONNECTION)
+
+    /** 30 seconds passed without a sealed result. */
+    fun onTimeout(): Outcome = Outcome.NotConfirmed
+}
+
+/**
  * Sender-side flow control: at most [limit] bytes un-ACKed. ACKs carry the
  * receiver's running total, so they must never go backwards or past what was
  * sent.

@@ -83,6 +83,8 @@ class Session(
         fun onFileOffer(offer: FileWire.Offer)
         /** The host's answer to a `file-batch` announcement. */
         fun onFileBatchAck(ack: FileWire.BatchAck) {}
+        /** The PC's sealed `file-result` for an upload. */
+        fun onFileResult(result: FileWire.FileResult) {}
         /** Follow active window: whether the host can follow (false while no capable host is known). */
         fun onFollowCapability(enabled: Boolean)
         /** The host's follow state from `monitor-list.follow`. */
@@ -220,6 +222,8 @@ class Session(
     private val e2eeRefusals = E2eeRefusals { message, fields -> BpLog.w(TAG, message, pc.id, fields) }
     /** Whether the open media socket is sealed (session thread). */
     private var mediaSealed: Boolean? = null
+    private val preOpen = PreOpenWatch()
+    private val openTimeout = Runnable { if (preOpen.due(now())) mediaRefused(E2eeCheck.OPEN) }
     private val surfaceRecovery = SurfaceRecovery()
     private var surfaceWatchdog: Runnable? = null
     /** Report the next presented frame (first one of this session or on a new surface). */
@@ -749,6 +753,10 @@ class Session(
                 val offer = FileWire.parseOfferMessage(msg) ?: return
                 main.post { listener.onFileOffer(offer) }
             }
+            "file-result" -> {
+                val result = FileWire.parseFileResult(msg) ?: return
+                main.post { listener.onFileResult(result) }
+            }
             "file-batch-ack" -> {
                 val ack = FileWire.parseBatchAck(msg) ?: return
                 main.post { listener.onFileBatchAck(ack) }
@@ -1057,6 +1065,8 @@ class Session(
         val current = grant
         if (current === ViewerGrant.NONE) { reader.close(); return }
         mediaSealed = reader.sealed
+        preOpen.reset()
+        handler.removeCallbacks(openTimeout)
         val request = Request.Builder().url(config.mediaUrl(epoch)).build()
         media = http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) = mediaPost(id) {
@@ -1085,6 +1095,13 @@ class Session(
                         else onPacket(packet, (receivedAt - startedAt) / 1_000_000.0)
                     }
                     MediaRead.Skip -> mediaPost(id) { mediaLiveness.inbound(now()) }
+                    MediaRead.Opened -> mediaPost(id) {
+                        preOpen.opened()
+                        handler.removeCallbacks(openTimeout)
+                        mediaLiveness.inbound(now())
+                    }
+                    // Not liveness; the first one starts the 5-second wait for the open record.
+                    MediaRead.Leftover -> mediaPost(id) { preOpen.leftover(now())?.let { handler.postDelayed(openTimeout, it) } }
                     is MediaRead.Refused -> mediaPost(id) { mediaRefused(read.check) }
                 }
             }
@@ -1206,6 +1223,7 @@ class Session(
         Log.i(TAG, "media down: $why")
         mediaOpen = false
         mediaSealed = null
+        handler.removeCallbacks(openTimeout)
         link.mediaUp = false
         hostPresent = false
         media = null
@@ -1222,6 +1240,7 @@ class Session(
         media = null
         mediaOpen = false
         mediaSealed = null
+        handler.removeCallbacks(openTimeout)
         link.mediaUp = false
         hostPresent = false
         gate.reset("connect")

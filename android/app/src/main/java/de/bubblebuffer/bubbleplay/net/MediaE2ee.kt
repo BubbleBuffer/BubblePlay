@@ -37,8 +37,14 @@ internal sealed class MediaRead {
     /** A BPV4 or BPA1 message, opened where the socket is sealed. */
     class Message(val bytes: ByteArray) : MediaRead()
 
-    /** Nothing to deliver and nothing wrong: the open record, a left-over record of an older socket, or a message after a refusal. */
+    /** Nothing to deliver and nothing wrong: a message after a refusal (the socket is closing). */
     object Skip : MediaRead()
+
+    /** The valid open record: the socket is now live. */
+    object Opened : MediaRead()
+
+    /** A sealed record that came before the open record: a leftover of the host's previous socket. It is not liveness. */
+    object Leftover : MediaRead()
 
     /** The socket must close. */
     class Refused(val check: E2eeCheck) : MediaRead()
@@ -118,10 +124,10 @@ internal class SealedMediaReader(roots: E2eRoots, private val salts: SeenSalts) 
         if (!isRecord(message)) refuse(E2eeCheck.PLAIN)
         val type = message[TYPE_AT].toInt()
         if (!opened) {
-            if (type == TYPE_VIDEO || type == TYPE_AUDIO) return MediaRead.Skip
+            if (type == TYPE_VIDEO || type == TYPE_AUDIO) return MediaRead.Leftover
             if (type != TYPE_OPEN) refuse(E2eeCheck.OPEN)
             openSocket(message)
-            return MediaRead.Skip
+            return MediaRead.Opened
         }
         val stream = when (type) {
             TYPE_VIDEO -> video
@@ -337,3 +343,33 @@ internal class E2eeRefusals(
  */
 internal fun encryptedEndToEnd(mediaSealed: Boolean?, filesSealed: Boolean?): Boolean? =
     mediaSealed?.let { it && filesSealed == true }
+
+/**
+ * The 5-second rule before the open record: the first leftover starts a timer, and a socket that has no valid open record
+ * when it fires closes as `e2ee-open`. Leftovers are not liveness. Kept apart from threads and clocks (the caller posts the
+ * timer, on the session thread) so the JVM can test it.
+ */
+internal class PreOpenWatch(private val timeoutMs: Long = TIMEOUT_MS) {
+    private var firstAt = -1L
+    private var open = false
+
+    /** A leftover arrived at [now]: the delay to arm the timer with when it is the first one, else null. */
+    fun leftover(now: Long): Long? {
+        if (open || firstAt >= 0) return null
+        firstAt = now
+        return timeoutMs
+    }
+
+    /** The valid open record arrived. */
+    fun opened() { open = true }
+
+    /** The timer fired at [now]: true when the socket has to close. */
+    fun due(now: Long): Boolean = !open && firstAt >= 0 && now - firstAt >= timeoutMs
+
+    /** A new media socket. */
+    fun reset() { firstAt = -1; open = false }
+
+    companion object {
+        const val TIMEOUT_MS = 5_000L
+    }
+}
