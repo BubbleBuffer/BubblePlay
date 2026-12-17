@@ -9,7 +9,7 @@ The control channel (`ctl` on `/ws`) is already sealed ([device keys](device-key
 | Socket | Message | Today | With this design | Why it stays clear |
 | --- | --- | --- | --- | --- |
 | `/ws`, `/host-ws` | hello, register, `auth-*`, `pair-*`, `admit`, ping, `bye` | clear | clear | routing, pairing and the handshake itself |
-| `/ws`, `/host-ws` | `ctl`: input, clipboard, cursor, monitor previews and list, window list, file announcements and offers, logs, feedback, approval, media start | sealed | sealed | |
+| `/ws`, `/host-ws` | `ctl`: input, clipboard, cursor, monitor previews and list, window list, file announcements, offers and results, logs, feedback, approval, media start | sealed | sealed | |
 | media | BPV4 video (28-byte header + Annex B) | clear | sealed record | |
 | media | BPA1 audio (28-byte header + Opus) | clear | sealed record | |
 | media | viewer `ack`, `keyframe`, ping | clear | clear | the relay parses this allowlist; frame indices and timing only |
@@ -41,6 +41,7 @@ The relay still sees sizes and timing: the length and arrival time of every vide
   - media socket: `HKDF(ikm = K, salt, info = "bubbleplay-e2e-v1 media-stream")`, one salt per media socket for both video and audio;
   - file transfer: `HKDF(ikm = K, salt, info = "bubbleplay-e2e-v1 file-stream <batchId> <index>")`, one salt per transfer, so a key belongs to one announced file (`batchId` and file index of a `file-batch`; for downloads the offer id and item id).
 - Nonce: 4 zero bytes, then the record counter as u64 big-endian, as in `ctl`. Each stream key starts at counter 0. Reconnects, new media sockets, stream generations, encoder restarts, retries and parallel files all start a new stream with a new salt, so a nonce never repeats under a key.
+- The media open record is authenticated with its own key: `HKDF(ikm = the pc-to-viewer video root K, salt = empty, info = "bubbleplay-e2e-v1 media-open")`, 32 bytes. It only ever authenticates open records, never media.
 - The browser keeps every key as a non-extractable `CryptoKey`.
 - Each receiver keeps the set of salts it has seen for as long as the handshake's keys live: across every media and file socket of the session, in both directions. A salt seen before is refused.
 
@@ -48,12 +49,12 @@ The relay still sees sizes and timing: the length and arrival time of every vide
 
 Every binary message on the media socket starts with a 16-byte clear prefix: `BPE1`, type u8, three zero bytes, counter u64 BE. The relay reads none of it; it forwards host binary messages longer than 28 bytes.
 
-- Type 0, open: prefix with counter 0, then the 32-byte salt. It is the first binary message on the socket and appears once.
+- Type 0, open: prefix with counter 0, the 32-byte salt, then a 32-byte tag, 80 bytes in all. The tag is `HMAC-SHA256(key = open key, message = prefix || salt)`. It is the first binary message on the socket and appears once.
 - Type 1 video and type 2 audio: prefix, then AES-256-GCM over the whole BPV4 or BPA1 message, with the prefix as associated data. Video and audio have their own keys and counters.
 - The host seals right before the socket write, after any queue that may drop frames, so counters have no gaps. The relay never drops a forwarded media frame: the native server closes a slow peer, and the Cloudflare adapter never drops or closes one for backpressure.
 - The BPV4 payload limit shrinks by 32 bytes, so a sealed frame still fits the relay's 8 MiB + 28 limit.
 
-The viewer accepts a record only when it is the exact next counter of its type, opens under the socket's key, and comes after one open record whose salt it has not seen before in this session. A sealed video or audio record (`BPE1`, type 1 or 2) that arrives on a new media socket before its open record is dropped silently and is not a refusal: without the salt it cannot be accepted, and it is a leftover of the host's previous socket. Anything else (a tampered, replayed, reordered or unsealed frame, a second open record, a reused salt) closes the media socket; the usual media reconnect follows with a new salt. Three such closes in one session end the session (the count spans automatic reconnects and resets only when the user starts a new connection): the user sees one plain error, and the log names the check that failed (`e2ee-open`, `e2ee-counter`, `e2ee-salt`, `e2ee-plain`), never content.
+The viewer checks an open record's length and tag, in constant time, before it looks at the salt. A bad tag or a wrong length (a 48-byte record, for example) is refusal `e2ee-open`, like every other refusal below; a valid tag with a salt seen before is `e2ee-salt`. The viewer accepts a media record only when it is the exact next counter of its type, opens under the socket's key, and comes after one valid open record whose salt it has not seen before in this session. A sealed video or audio record (`BPE1`, type 1 or 2) that arrives on a new media socket before its open record is dropped silently and is not a refusal: without the salt it cannot be accepted, and it is a leftover of the host's previous socket. The first such record starts a 5-second timer; if no valid open record has arrived when it fires, the socket closes as refusal `e2ee-open`. These leftovers never count as media liveness: they do not feed the media watchdog or the stream stats. Anything else (a tampered, replayed, reordered or unsealed frame, a second open record, a reused salt) closes the media socket; the usual media reconnect follows with a new salt. Three such closes in one session end the session (the count spans automatic reconnects and resets only when the user starts a new connection): the user sees one plain error, and the log names the check that failed (`e2ee-open`, `e2ee-counter`, `e2ee-salt`, `e2ee-plain`), never content.
 
 ## File chunks
 
@@ -63,6 +64,7 @@ When both sides list `file-aead-v1`:
 - The file is cut into chunks of 65,488 bytes; the last one is padded with zeros to full size, and a file has at least one chunk. DATA `seq` n carries AES-256-GCM of chunk n with the counter n and the 16-byte BPF1 header as associated data. Chunk 0 is preceded by the salt. Every DATA payload stays within the relay's 64 KiB limit.
 - DONE carries 32 zero bytes. ACK counts DATA payload bytes as sent on the wire, so it does not reveal the exact size.
 - The receiver refuses a reused salt, a chunk that does not open, a missing or extra chunk, and a content hash that differs from the sealed one; the transfer fails with `hash-mismatch`.
+- **Sealed result.** When both sides list `file-aead-v1`, the receiver sends the sender a sealed `ctl` message after its final check of each transfer, in both directions: `{"type":"file-result","protocol":3,"batchId":id128,"index":u32,"ok":bool,"error"?:<the RESULT error codes>}`. Uploads use the batch id and `batchIndex`; downloads use the offer id and item id: the same pair as the file stream key's info. The receiver sends it before the clear RESULT. The sender counts a transfer as succeeded only on a matching sealed `file-result` with `ok: true`. A clear RESULT can only end a transfer as failed: RESULT `ok: false` and CANCEL fail it as today, and RESULT `ok: true` is only a hint. If no sealed result has arrived 30 seconds after the clear RESULT `ok: true` (or after the socket closes after DONE), the transfer ends as "Not confirmed", shown with exactly that text in every client, never as success, and logged as `e2ee-result`. A sealed `ok: false` fails the transfer with its error. A batch succeeds only when every file has a sealed `ok: true`. An unmatched or duplicate `file-result` is ignored (debug log).
 - A cut-off file never counts as complete: a DONE before the last chunk, or a socket that closes before DONE, fails the transfer, and the receiver writes to a temporary name and deletes it, so nothing partial is left under the final name.
 
 ## Cost
@@ -89,4 +91,6 @@ Benchmarks: `crates/bp-device-key/examples/media_seal_bench.rs` and `tools/e2ee-
 - Sizes and timing stay visible (above). Opus at a variable bit rate leaks speech patterns through packet sizes, so on sealed WSS sessions the host encodes at a constant bit rate at today's average rate; nothing else about sound changes.
 - A relay can still drop, delay or cut off traffic.
 - The messages the relay validates stay clear and are not authenticated end to end: the file socket's ACCEPT, ACK, CANCEL and RESULT, and the viewer's media acks, keyframe requests and pings. A relay can forge them: it can report a finished upload as successful, cancel a transfer, or ask for extra keyframes. It cannot read or change file or media content.
-- The media open record is not authenticated either. A relay that injects a false one makes the viewer refuse the following records, which ends the session after three refusals: the same effect as cutting the traffic off.
+- The media open record is authenticated (its tag), so a relay cannot inject a false one. It can still replay or drop one: a replayed open record fails as a reused salt, and either way the effect is the same as cutting the traffic off.
+- A stream has no authenticated end-of-stream marker: a relay can end a media socket or a file's DATA early and the receiver cannot tell it from a normal close, except that a file never counts as complete without its last chunk and a sealed `file-result`.
+- Viewer keyframe requests are clear, so a relay can send extra ones; the host merges keyframe requests that come faster than normal recovery needs.
