@@ -19,19 +19,27 @@ function Get-ViewerLogLines([string]$Text) {
       Select-String -Pattern $Text -SimpleMatch -ErrorAction SilentlyContinue | ForEach-Object { $_.Line })
 }
 
-# The Encryption row of the viewer app: Settings, Stream metrics ("Encryption", value "End to end" or "Relay can read"; the label text is
-# the only handle it has). Opens Settings, reads, closes it again.
-function Get-ViewerEncryption {
-  Use-App 'viewer'
+# The Encryption row of the viewer app: Settings > Stream metrics > Show puts the Stream panel over the picture; its "Encryption" row says
+# "End to end" or "Relay can read" (the label text is the only handle it has). Turns the panel on, reads the row, turns it off again.
+function Switch-ViewerStreamPanel {
   Ensure-Strip; Click-Node 'session-settings'; Wait-BbContains 'Stream metrics' 10
-  Click-Node 'session-diagnostics-toggle'   # the rows are behind Show
-  # the rows open below the visible part of the panel: scroll until the row is in the tree
-  for ($i = 0; $i -lt 8 -and -not (Test-BbContains 'Encryption'); $i++) { Move-PointerPx (Get-ViewerPid) 630 400; Send-Wheel (Get-ViewerPid) -5 }
-  $null = Wait-Until { Test-BbContains 'Encryption' } 15 'Stream metrics shows an Encryption row'
-  $value = if (Test-BbContains 'End to end') { 'End to end' } elseif (Test-BbContains 'Relay can read') { 'Relay can read' } else { '(not shown)' }
+  Click-Node 'session-diagnostics-toggle'
   Send-Escape (Get-ViewerPid)
   $null = Wait-Until { -not (Test-BbContains 'Stream metrics') } 10 'Escape closes Settings'
+}
+function Get-ViewerEncryption {
+  Use-App 'viewer'
+  Switch-ViewerStreamPanel
+  $null = Wait-Until { Test-BbContains 'Encryption' } 15 'the Stream panel shows an Encryption row'
+  $value = if (Test-BbContains 'End to end') { 'End to end' } elseif (Test-BbContains 'Relay can read') { 'Relay can read' } else { '(not shown)' }
+  Switch-ViewerStreamPanel
   $value
+}
+
+# The highest audio packet count the app has logged ("delivered N audio packets to the decoder"), 0 when none yet.
+function Get-DeliveredAudioCount {
+  $n = @(Get-ViewerLogLines 'audio packets to the decoder' | ForEach-Object { if ($_ -match 'delivered (\d+) audio packets') { [int]$Matches[1] } })
+  if ($n.Count) { ($n | Measure-Object -Maximum).Maximum } else { 0 }
 }
 
 # A fresh viewer process (the refusal count and the media state of one case never leak into the next; the paired PC stays).
@@ -215,12 +223,13 @@ function Invoke-Suite-e2ee {
     Assert-True (@(Get-HostLogLines 'test tone replaces the loopback capture').Count -ge 1) 'the host says its test tone feeds the capture path (assembler, Opus, sealing, send)'
     Invoke-RecordingCheck 10 'sound' @('--audio-min', '150', '--audio-constant')
     Assert-Equal @(Get-ViewerLogLines 'media refused').Count 0 'refusals of media in the viewer log before any attack'
-    # The app counts the audio packets it opened and handed to the decoder and logs the total for the first packet and then every 512th (the number
-    # itself is blanked by the app's own log redaction, so the lines are counted: the second line means at least 513 packets, about 10 seconds of sound).
-    $null = Wait-Until { @(Get-ViewerLogLines 'audio packets delivered to the decoder').Count -ge 2 } 120 'the app logs a second count of audio packets delivered to the decoder (at least 513)'
+    # The app logs how many sealed audio packets it opened and handed to the decoder: the first packet and then every 512th ("delivered N audio
+    # packets to the decoder"). Read the highest N: at least 512 means about 10 seconds of sound arrived and opened.
+    $null = Wait-Until { (Get-DeliveredAudioCount) -ge 512 } 120 'the app logs at least 512 audio packets delivered to the decoder'
+    $delivered = Get-DeliveredAudioCount
     $sent = (Get-TapStatus).conns | Where-Object { $_.path -eq '/host-media-ws' } | Measure-Object -Property c2sBinary -Sum
-    Write-Info "audio count lines: $(@(Get-ViewerLogLines 'audio packets delivered to the decoder').Count); media messages the PC sent: $($sent.Sum)"
-    Assert-True ($sent.Sum -ge 513) 'the PC sent at least as many messages as the app counted'
+    Write-Info "audio packets delivered to the decoder: $delivered; media messages the PC sent: $($sent.Sum)"
+    Assert-True ($delivered -le $sent.Sum) 'the app did not count more packets than the PC sent'
   }
 
   Invoke-Test '(a) one changed byte in a sealed record: e2ee-open, socket closed, recovery' { Invoke-RefusalCase 'flip' @('e2ee-open') }
