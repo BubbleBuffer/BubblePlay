@@ -74,7 +74,7 @@ impl Session {
         let delivered = &self.stats.bpa1_delivered;
         let total = delivered.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         if total == 1 || total & 511 == 0 {
-            let line = format!("audio packets delivered to the decoder: {total}");
+            let line = format!("delivered {total} audio packets to the decoder");
             self.stats.log_info(line);
         }
     }
