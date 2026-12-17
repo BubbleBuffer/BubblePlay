@@ -143,6 +143,7 @@ internal object StateJson {
             "dropped" to 0,
             "transport" to "",
             "codec" to "",
+            "encryption" to "",
             "frame_ms" to JSONArray(),
             "route" to "",
             "jitter_ms" to 0.0,

@@ -98,6 +98,37 @@ fn sealed_media_plays_and_the_encryption_row_needs_files_sealed_too() {
     }
 }
 
+/// Sealed audio records are opened and handed to the audio decoder: the transport counts them
+/// (`bpa1_delivered`, the "audio_delivered" of the stats report and the log line) and the decoder
+/// receives them.
+#[test]
+fn sealed_audio_is_opened_and_handed_to_the_decoder() {
+    let player = crate::audio::AudioPlayer::new(crate::audio::OutputMode::Fake).unwrap();
+    let audio = player.handle();
+    let records = Step::Sealed(Arc::new(|keys: &E2eKeys| {
+        let (mut sealer, open) = MediaSealer::new(keys, SALT).expect("sealer");
+        let mut out = vec![open.to_vec()];
+        for seq in 0..3 {
+            let packet = audio_packet(seq, seq == 0);
+            out.push(sealer.seal(MediaKind::Audio, &packet).expect("seal"));
+        }
+        out
+    }));
+    let host = Scenario {
+        host_present: true,
+        ..sealed_host(vec![records])
+    };
+    let sink = audio.clone();
+    let h = start_config(vec![host], timing(), 8, move |config: &mut NetConfig| {
+        config.media_aead = true;
+        config.audio = Some(sink);
+    });
+    wait_for(|| audio.stats().received == 3);
+    assert_eq!(h.stats.snapshot().bpa1_delivered, 3);
+    assert_eq!(h.stats.snapshot().bpa1_ignored, 0);
+    h.finish().unwrap();
+}
+
 /// A sealed session refuses an unsealed frame and a record out of order: each closes the media
 /// socket and the app reconnects, the third refusal ends the run with one plain error, and no
 /// frame reaches the decoder. The log names the check and never the content.

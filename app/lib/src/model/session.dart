@@ -416,6 +416,7 @@ class Stats {
     required this.transport,
     required this.codec,
     required this.frameMs,
+    this.encryption = '',
     this.route = '',
     this.jitterMs = 0,
     this.lossPercent = 0,
@@ -433,6 +434,7 @@ class Stats {
       transport: jsonString(jsonField(map, 'transport')),
       codec: jsonString(jsonField(map, 'codec')),
       frameMs: jsonListOf(jsonField(map, 'frame_ms'), jsonDouble),
+      encryption: jsonStringOrNull(map['encryption']) ?? '',
       route: jsonStringOrNull(map['route']) ?? '',
       jitterMs: map['jitter_ms'] == null ? 0 : jsonDouble(map['jitter_ms']),
       lossPercent:
@@ -451,6 +453,9 @@ class Stats {
 
   /// Recent frame times in ms, oldest first, for the sparkline.
   final List<double> frameMs;
+
+  /// "End to end" or "Relay can read"; empty when unknown (the row is then not shown).
+  final String encryption;
 
   /// How the media travels: the ICE pair of a WebRTC stream (`host->srflx`); empty over WSS.
   final String route;
@@ -471,6 +476,7 @@ class Stats {
         'transport': transport,
         'codec': codec,
         'frame_ms': [for (final ms in frameMs) ms],
+        'encryption': encryption,
         'route': route,
         'jitter_ms': jitterMs,
         'loss_percent': lossPercent,

@@ -732,7 +732,7 @@ fn report(
         "receive_to_decoded_ms":{"p50":sample.recv_to_decode_p50_ms,"p95":sample.recv_to_decode_p95_ms},
         "decoded_to_presented_ms":{"p50":sample.decode_to_present_p50_ms,"p95":sample.decode_to_present_p95_ms},
         "totals":{"received":totals.received,"decoded":totals.decoded,"presented":totals.presented,"drops":totals.dropped,"keyframe_requests":totals.keyframe_requests,"decode_errors":totals.decode_errors,"present_errors":totals.present_errors},
-        "transport":{"attempts":net.attempts,"established":net.established,"local_epoch":net.local_epoch,"acks_sent":net.acks_sent,"gate_drops":net.gate_drops,"queue_overflows":net.queue_overflows,"rejected_packets":net.rejected_packets,"ignored_audio":net.bpa1_ignored,"last_error":stats.transport.last_error()},
+        "transport":{"attempts":net.attempts,"established":net.established,"local_epoch":net.local_epoch,"acks_sent":net.acks_sent,"gate_drops":net.gate_drops,"queue_overflows":net.queue_overflows,"rejected_packets":net.rejected_packets,"ignored_audio":net.bpa1_ignored,"audio_delivered":net.bpa1_delivered,"last_error":stats.transport.last_error()},
         "resets":diagnostics.resets,"recoveries":diagnostics.recoveries,"errors":diagnostics.errors,
         "presentation_boundary":"first successful VideoProcessorBlt submission before shell egui/Present; no scanout timing",
         "pass":totals.presented>0 && totals.decode_errors==0 && totals.present_errors==0 && diagnostics.errors.is_empty()

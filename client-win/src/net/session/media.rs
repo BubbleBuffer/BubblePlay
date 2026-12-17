@@ -68,6 +68,17 @@ impl Session {
         }
     }
 
+    /// An audio packet was opened and handed to the decoder: count it, and log the count at the
+    /// first packet and every 512th, so a run can show sealed audio arriving.
+    pub(super) fn audio_delivered(&self) {
+        let delivered = &self.stats.bpa1_delivered;
+        let total = delivered.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        if total == 1 || total & 511 == 0 {
+            let line = format!("audio packets delivered to the decoder: {total}");
+            self.stats.log_info(line);
+        }
+    }
+
     /// A media socket that has gone five seconds without a valid open record is refused as
     /// `e2ee-open`, like a bad one.
     pub(super) fn check_pre_open(&mut self, link: &Link) -> Result<(), Halt> {

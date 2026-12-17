@@ -1773,6 +1773,7 @@
         "bitrate_mbps": 24.5,
         "codec": "H.264",
         "decode_ms": 2.5,
+        "encryption": "End to end",
         "dropped": 3,
         "fps": 59.5,
         "frame_ms": [
@@ -1860,6 +1861,7 @@
         "bitrate_mbps": 0.0,
         "codec": "",
         "decode_ms": 0.0,
+        "encryption": "",
         "dropped": 0,
         "fps": 0.0,
         "frame_ms": [],
@@ -1938,6 +1940,7 @@
         "bitrate_mbps": 0.0,
         "codec": "",
         "decode_ms": 0.0,
+        "encryption": "",
         "dropped": 0,
         "fps": 0.0,
         "frame_ms": [],
