@@ -40,6 +40,8 @@ async function harness(options = {}) {
     onAuthenticated: () => events.authenticated++, onMediaReady: () => events.ready++,
     onMessage: message => events.messages.push(message), onBinary: (kind, data) => events.binary.push({ kind, data }),
     schedule: (fn, delay) => { const id = ++nextTimer; timers.set(id, { fn, delay }); return id; },
+    // These tests are about the control channel: the sealing caps are listed only by the tests (and the sealed-media tests) that ask for them.
+    announceMediaAead: false, announceFileAead: false,
     cancel: id => timers.delete(id), ...sessionOverrides,
   };
   let session;

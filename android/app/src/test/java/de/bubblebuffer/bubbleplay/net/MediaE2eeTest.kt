@@ -110,9 +110,9 @@ class MediaE2eeTest {
         assertFalse(plainReader.sealed)
         assertArrayEquals(plain(0), (plainReader.read(plain(0)) as MediaRead.Message).bytes)
 
-        // The app announces nothing until the whole path is released: whatever the host lists, media stays plain.
-        assertFalse(SessionWire.ANNOUNCE_MEDIA_AEAD)
-        val today = SessionWireTest.Script().apply { authenticate() }
+        // The app announces both caps as shipped; a viewer that does not announce stays plain whatever the host lists.
+        assertTrue(SessionWire.ANNOUNCE_MEDIA_AEAD && SessionWire.ANNOUNCE_FILE_AEAD)
+        val today = SessionWireTest.Script(announceMediaAead = false).apply { authenticate() }
         val caps = JSONObject(today.pcChannel.open(today.sent.last()).text()).getJSONArray("caps")
         assertFalse((0 until caps.length()).any { caps.getString(it) == E2eeSession.CAP })
         today.wire.receive(today.pcCaps(listOf("control-aead-v1", E2eeSession.CAP)))

@@ -23,13 +23,12 @@ mod media_e2ee_tests;
 mod uploads;
 pub use access::{Carry as AccessCarry, CAP_APPROVAL};
 
-/// Whether this host lists `media-aead-v1` in its ctl `caps`. Off until the browser viewer and
-/// Android can open sealed media too (relay-e2ee.md, Rollout): a side announces a cap only when
-/// the viewers it serves handle it. Tests build sessions with the cap on through
-/// [`HostProtocol::with_store_options`].
+/// Whether this host lists `media-aead-v1` in its ctl `caps`. On: the Windows app, the browser
+/// viewer and Android open sealed media (relay-e2ee.md, Rollout). Tests build sessions with the cap
+/// off or on through [`HostProtocol::with_store_options`].
 pub const ANNOUNCE_MEDIA_AEAD: bool = true;
 
-/// The same for `file-aead-v1`: off until the browser viewer and Android can seal files too.
+/// The same for `file-aead-v1`.
 pub const ANNOUNCE_FILE_AEAD: bool = true;
 
 /// The sealed-channel caps this build lists in its ctl `caps`.
@@ -2294,7 +2293,7 @@ mod tests {
         let messages = open_ctl(&mut opener, &host.take_effects());
         assert_eq!(
             messages[0],
-            json!({"type":"caps","caps":["control-aead-v1","dtls-bind-v1","client-logs-v1","monitor-previews-v1","window-list-v1","approval-v1"]})
+            json!({"type":"caps","caps":["control-aead-v1","dtls-bind-v1","client-logs-v1","monitor-previews-v1","window-list-v1","approval-v1","media-aead-v1","file-aead-v1"]})
         );
         // Without the upload the cap is absent, as before.
         let scratch2 = Scratch::new();

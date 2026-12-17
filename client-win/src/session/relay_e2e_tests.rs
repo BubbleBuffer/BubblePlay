@@ -106,6 +106,9 @@ fn wss_config(
         ViewerAuth::new(viewer, Some(pc)).with_paired(paired),
     );
     config.transport = TransportChoice::Wss;
+    // These tests are about the control channel: the sealing caps are listed only by the tests that ask for them.
+    config.media_aead = false;
+    config.file_aead = false;
     config
 }
 

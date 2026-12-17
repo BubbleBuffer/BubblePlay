@@ -82,7 +82,7 @@ Benchmarks: `crates/bp-device-key/examples/media_seal_bench.rs` and `tools/e2ee-
 ## Rollout
 
 1. Shared Rust code in `bp-device-key` and the vectors in [`relay-e2ee-contract.json`](../../fixtures/relay-e2ee-contract.json).
-2. Host and Windows app, then the browser viewer, then Android, then files. A cap is announced only when the host and that viewer both handle it.
+2. Host and Windows app, then the browser viewer, then Android, then files. A cap is announced only when the host and that viewer both handle it. All four announce both caps (`ANNOUNCE_MEDIA_AEAD`, `ANNOUNCE_FILE_AEAD` in the host, the Windows app, `dk-session.js` and `SessionWire.kt`); a side without the cap still works unsealed.
 3. Unsealed relay media is dropped altogether only in a final, separate change.
 
 ## Limits
