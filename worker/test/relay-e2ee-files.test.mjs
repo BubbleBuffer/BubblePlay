@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as nodeCrypto from "node:crypto";
+import { chooseDownloadTarget } from "../public/file-sinks.js";
 import { createViewerSession } from "../public/dk-session.js";
 import { createCtlChannel } from "../public/dk-crypto.js";
 import { FileTransferClient } from "../public/file-client.js";
@@ -76,7 +77,8 @@ async function sessionWith(pcCaps, options = {}) {
 
 // A fake relay and PC for /file-ws: opens what the viewer uploads and serves downloads on request.
 class FakeHost {
-  constructor({ serve = null, plainOffer = null } = {}) {
+  constructor({ serve = null, plainOffer = null, earlyResult = false } = {}) {
+    this.earlyResult = earlyResult; // a RESULT before DONE, which no PC sends
     this.plainOffer = plainOffer; // an old host: the OFFER carries the real size
     this.serve = serve; // (transferId, send) => void: what the PC sends after ACCEPT
     this.announced = new Map();
@@ -111,7 +113,7 @@ class FakeHost {
     const packet = decodeFilePacket(data);
     const id = packet.transferId;
     switch (packet.type) {
-      case FT.OFFER: this.offers.push(packet.json); this.uploads.set(id, { meta: packet.json, payloads: [], acked: 0 }); this.deliver(ws, encodeAccept(id)); break;
+      case FT.OFFER: if (this.earlyResult) this.deliver(ws, encodeResult(id, false, "hash-mismatch")); this.offers.push(packet.json); this.uploads.set(id, { meta: packet.json, payloads: [], acked: 0 }); this.deliver(ws, encodeAccept(id)); break;
       case FT.DATA: {
         const upload = this.uploads.get(id);
         upload.payloads.push(Buffer.from(packet.payload));
@@ -143,7 +145,7 @@ function memorySink() {
 
 test("a sealed upload sends placeholders and sealed chunks, and the PC opens them to the file", async () => {
   const { session } = await sessionWith(hostCaps);
-  const host = new FakeHost();
+  const host = new FakeHost({ earlyResult: true }); // an early RESULT is ignored
   const client = host.client(() => session.fileSealing);
   const marker = Buffer.from("PLAINTEXT-MARKER-0123456789");
   const bytes = Buffer.concat([marker, content.subarray(marker.length)]);
@@ -199,6 +201,7 @@ test("a sealed download opens in order and refuses tamper, replay, reorder, plai
     replayed: (payloads, send, id) => { send(encodeData(id, 0, payloads[0])); send(encodeData(id, 0, payloads[0])); send(encodeData(id, 1, payloads[1])); send(encodeDone(id, new Uint8Array(32))); },
     reordered: (payloads, send, id) => { send(encodeData(id, 1, payloads[1])); send(encodeData(id, 0, payloads[0])); send(encodeDone(id, new Uint8Array(32))); },
     "plain-when-agreed": (payloads, send, id) => { send(encodeData(id, 0, content.subarray(0, 65536))); send(encodeData(id, 1, content.subarray(65536))); send(encodeDone(id, new Uint8Array(32))); },
+    "non-zero DONE": (payloads, send, id) => { payloads.forEach((x, seq) => send(encodeData(id, seq, x))); send(encodeDone(id, sha(content))); },
     extra: (payloads, send, id) => { payloads.forEach((x, seq) => send(encodeData(id, seq, x))); send(encodeData(id, 2, payloads[1])); send(encodeDone(id, new Uint8Array(32))); },
   };
   for (const [name, shape] of Object.entries(cases)) {
@@ -209,6 +212,12 @@ test("a sealed download opens in order and refuses tamper, replay, reorder, plai
     assert.equal(result.sink.aborted, true, `${name}: what was written is discarded`);
     assert.equal(result.sessionBox.failures.length, 0, `${name}: a file refusal does not count toward the media limit`);
   }
+
+  // A forged chunk 0 does not burn its salt: the genuine transfer with that salt still opens.
+  const forgedBox = await sessionWith(hostCaps);
+  const forged = await download({ shape: (payloads, send, id) => { const bad = Buffer.from(payloads[0]); bad[40] ^= 1; send(encodeData(id, 0, bad)); }, session: forgedBox });
+  assert.equal(forged.row.error, "e2ee-refused");
+  assert.equal((await download({ shape: good, session: forgedBox })).row.state, "done");
 
   // The same salt in a second transfer of the session is refused.
   const box = await sessionWith(hostCaps);
@@ -236,6 +245,28 @@ test("a download cut off before its last chunk leaves nothing under the final na
   assert.equal(cut.row.state, "failed");
   assert.equal(cut.sink.closed, false);
   assert.equal(cut.sink.aborted, true);
+});
+
+// A download target in a folder or a picked file: a failed download leaves nothing under the final name.
+async function sinkRun(items, finish) {
+  const entries = new Map(), removed = [];
+  const fileHandle = (name, parent) => ({ name, createWritable: async () => ({ write: async () => {}, close: async () => {}, abort: async () => {} }),
+    ...(parent ? { move: async (_dir, to) => { entries.delete(name); entries.set(to, true); } } : {}), remove: async () => { removed.push(name); } });
+  const directory = { getFileHandle: async (name, { create } = {}) => { if (!entries.has(name) && !create) throw new Error("missing"); entries.set(name, true); return fileHandle(name, true); }, removeEntry: async name => { entries.delete(name); } };
+  globalThis.showSaveFilePicker = async () => fileHandle("picked.bin", false);
+  globalThis.showDirectoryPicker = async () => directory;
+  try {
+    const sink = await (await chooseDownloadTarget(items))(items[0]);
+    await sink[finish]();
+    return { entries: [...entries.keys()], removed };
+  } finally { delete globalThis.showSaveFilePicker; delete globalThis.showDirectoryPicker; }
+}
+
+test("a failed download in a folder leaves nothing, a verified one gets its final name, and an aborted picked file is removed", async () => {
+  const two = [{ name: "a.bin", size: 1 }, { name: "b.bin", size: 1 }];
+  assert.deepEqual((await sinkRun(two, "abort")).entries, []);
+  assert.deepEqual((await sinkRun(two, "close")).entries, ["a.bin"]);
+  assert.deepEqual((await sinkRun([two[0]], "abort")).removed, ["picked.bin"]);
 });
 
 test("a host without file-aead-v1 still transfers plain", async () => {

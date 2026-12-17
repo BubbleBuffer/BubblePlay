@@ -246,10 +246,10 @@ export function createViewerSession({ identity, pcId, pinnedPublic, relayOrigin,
     get fileSealing() {
       if (!mediaE2e || ended) return null;
       if (!fileSealed) return { sealed: false };
-      const claimSalt = salt => mediaE2e.claimSalt(salt);
+      const claimSalt = salt => mediaE2e.claimSalt(salt), hasSalt = salt => mediaE2e.hasSalt(salt);
       return { sealed: true,
         sender: (batchId, index) => createFileSender({ root: e2eRoots["file viewer-to-pc"], claimSalt, batchId, index }),
-        receiver: (batchId, index, size) => createFileReceiver({ root: e2eRoots["file pc-to-viewer"], claimSalt, batchId, index, size }) };
+        receiver: (batchId, index, size) => createFileReceiver({ root: e2eRoots["file pc-to-viewer"], claimSalt, hasSalt, batchId, index, size }) };
     },
     /** The stats row "Encryption": "End to end" with protected media (WebRTC, or sealed on WSS) and sealed files, otherwise "Relay can read". */
     get encryption() { return encryptionLabel({ wss: transport === "wss", sealed: mediaE2e?.sealed === true, files: fileSealed }); },

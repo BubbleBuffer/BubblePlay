@@ -22,7 +22,7 @@ import {
 } from "./file-transfer.js";
 import { ensureAnnounced, settleBatch } from "./file-announce.js";
 import { describeFileError } from "./file-errors.js";
-import { FILE_CHUNK_BYTES, isPlaceholderOffer, placeholderOffer, sealedWireBytes } from "./file-sealed.js";
+import { FILE_CHUNK_BYTES, FileRefusal, isPlaceholderOffer, placeholderOffer, sealedWireBytes } from "./file-sealed.js";
 
 const PING_MS = 15_000;
 const HASH_BYTES = 32;
@@ -442,7 +442,7 @@ export class FileTransferClient extends EventTarget {
         if (!row.window?.onAck(packet.total)) { this.sendBinary(encodeCancel(row.transferId, "unexpected")); this.fail(row, "unexpected"); break; }
         row.bytes = Math.min(row.size, packet.total); // sealed: the ACK counts wire bytes, a little more than the file
         break;
-      case FT.RESULT: row.result = { ok: packet.json.ok, error: packet.json.error ?? null }; break;
+      case FT.RESULT: if (row.state === "verifying") row.result = { ok: packet.json.ok, error: packet.json.error ?? null }; break;
       case FT.CANCEL: this.fail(row, packet.json.reason || "cancelled"); break;
       default: break;
     }
@@ -561,7 +561,7 @@ export class FileTransferClient extends EventTarget {
         });
         break;
       }
-      case FT.DONE: if (row.incoming) row.doneHash = packet.sha256; break;
+      case FT.DONE: if (row.incoming) { if (row.seal.sealed && packet.sha256.some(byte => byte !== 0)) { this.sendBinary(encodeCancel(row.transferId, "unexpected")); this.fail(row, new FileRefusal("e2ee-plain").code); } else row.doneHash = packet.sha256; } break; // sealed DONE is 32 zero bytes
       case FT.CANCEL: this.fail(row, packet.json.reason || "cancelled"); break;
       default: break;
     }

@@ -71,9 +71,9 @@ export async function createFileSender({ root, claimSalt, batchId, index }) {
  * returns the file bytes of that chunk (the padding cut off) or throws a FileRefusal. After any
  * refusal the receiver stays dead.
  */
-export function createFileReceiver({ root, claimSalt, batchId, index, size }) {
+export function createFileReceiver({ root, claimSalt, hasSalt, batchId, index, size }) {
   const chunks = sealedChunkCount(size);
-  let key = null, next = 0, dead = false;
+  let key = null, salt = null, next = 0, dead = false;
   return {
     async open(seq, header, payload) {
       try {
@@ -82,14 +82,16 @@ export function createFileReceiver({ root, claimSalt, batchId, index, size }) {
         let body = payload;
         if (seq === 0) {
           if (payload.length < SALT_BYTES) refuse("e2ee-plain");
-          const salt = payload.slice(0, SALT_BYTES);
+          salt = payload.slice(0, SALT_BYTES);
           body = payload.subarray(SALT_BYTES);
-          if (!claimSalt(salt)) refuse("e2ee-salt");
+          if (hasSalt(salt)) refuse("e2ee-salt");
           key = await streamKey(root, salt, batchId, index, "decrypt");
         }
         if (body.length !== BLOCK) refuse("e2ee-plain");
         let plain;
         try { plain = new Uint8Array(await subtle().decrypt({ name: "AES-GCM", iv: nonce(seq), additionalData: header }, key, body)); } catch { refuse("e2ee-open"); }
+        // The salt is spent only once chunk 0 authenticated: a forged chunk 0 cannot burn one.
+        if (seq === 0 && !claimSalt(salt)) refuse("e2ee-salt");
         next += 1;
         return plain.subarray(0, Math.min(FILE_CHUNK_BYTES, size - seq * FILE_CHUNK_BYTES));
       } catch (error) {
