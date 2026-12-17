@@ -11,6 +11,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use base64::Engine;
 use serde_json::Value;
 
+use self::newest::Newest;
+
 /// Text over this many bytes is dropped.
 const MAX_TEXT_BYTES: usize = 1024 * 1024;
 /// One chunk's text, in UTF-8 bytes.
@@ -174,6 +176,8 @@ struct State {
     /// Counts what was received, so a write that finishes late cannot clear a newer copy.
     version: u64,
     wake: Option<Wake>,
+    /// Which copy, here or on the PC, was made last.
+    newest: Newest,
 }
 
 impl Default for State {
@@ -187,6 +191,7 @@ impl Default for State {
             latest_png: None,
             version: 0,
             wake: None,
+            newest: Newest::default(),
         }
     }
 }
@@ -278,6 +283,7 @@ impl RemoteClipboard {
         self.update(|state| {
             let had = state.pending.is_some();
             state.capable = false;
+            state.newest.reconnected();
             clear(state);
             ((), had)
         });
@@ -293,6 +299,7 @@ impl RemoteClipboard {
                 Some(content) => {
                     state.version += 1;
                     state.pending = Some(content);
+                    state.newest.content_seen(os::sequence());
                     (true, true)
                 }
                 None => (false, false),
@@ -301,6 +308,44 @@ impl RemoteClipboard {
         if received && self.state().auto_copy {
             self.write_if_in_front();
         }
+    }
+
+    /// `input-capabilities`: the host announces its copies, and takes the fresh flag on text.
+    pub(crate) fn set_copy_flags(&self, notice: bool, recency: bool) {
+        let mut state = self.state();
+        state.newest.notice = notice;
+        state.newest.recency = recency;
+    }
+
+    /// `clipboard-copied`: the PC has a copy newer than this computer's clipboard.
+    pub(crate) fn pc_copied(&self) {
+        self.state().newest.pc_copied(os::sequence());
+    }
+
+    /// A clipboard file offer: the same for a host that sends no notices.
+    pub(crate) fn pc_offered(&self) {
+        self.state().newest.content_seen(os::sequence());
+    }
+
+    /// A plain Ctrl+C or Ctrl+X went to the PC.
+    pub fn copy_sent(&self) {
+        self.state()
+            .newest
+            .copy_sent(std::time::Instant::now(), os::sequence());
+    }
+
+    /// Whether this computer's clipboard was copied after the PC's last copy (Ctrl+V pastes it).
+    pub fn local_is_newest(&self) -> bool {
+        self.state()
+            .newest
+            .local_is_newest(std::time::Instant::now(), os::sequence())
+    }
+
+    /// Local text may go to the PC with Ctrl+V: whether the fresh flag goes with it, or None when
+    /// the host takes no clipboard now.
+    pub fn text_paste_flags(&self) -> Option<bool> {
+        let state = self.state();
+        (state.capable && !state.secure).then_some(state.newest.recency)
     }
 
     /// The button: put the latest clipboard from the PC on this computer's clipboard.
@@ -328,6 +373,7 @@ impl RemoteClipboard {
         self.update(|state| {
             let done = state.version == version && state.pending.is_some();
             if done {
+                state.newest.pc_copied(os::sequence());
                 state.latest_png = match state.pending.take() {
                     Some(Content::Png(data)) => Some(data),
                     _ => None,
@@ -351,6 +397,8 @@ mod os;
 #[cfg(not(windows))]
 #[path = "clipboard/os_other.rs"]
 mod os;
+
+mod newest;
 
 #[cfg(test)]
 #[path = "clipboard/tests.rs"]

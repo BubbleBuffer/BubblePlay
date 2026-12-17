@@ -26,7 +26,7 @@ use std::sync::{atomic::AtomicBool, Arc, Mutex, MutexGuard};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 
 use crate::{
-    input::{paste::PasteTake, prefs::InputPrefs, Mode, SessionInput},
+    input::{paste::Paste, prefs::InputPrefs, Mode, SessionInput},
     model::StreamMode,
     net::{InputLink, LiveControls, ModeOutcome, SessionControls},
     surface::{InputCapture, Rect},
@@ -244,7 +244,8 @@ pub fn live_session_input_factory(
     wake: Arc<dyn Fn() + Send + Sync>,
     live: &LiveControls,
 ) -> CaptureFactory {
-    let paste = super::file_drop::paste_taker(live.files().clone(), live.clipboard().clone());
+    let paste =
+        super::file_drop::paste_taker(link.clone(), live.files().clone(), live.clipboard().clone());
     with_paste(link, stop, wake, live.prefs(), Some(paste))
 }
 
@@ -264,7 +265,7 @@ fn with_paste(
     stop: Arc<AtomicBool>,
     wake: Arc<dyn Fn() + Send + Sync>,
     prefs: InputPrefs,
-    paste: Option<PasteTake>,
+    paste: Option<Paste>,
 ) -> CaptureFactory {
     Box::new(move |mode: Mode| {
         // SessionInput's private allocator starts at zero. Release-all does

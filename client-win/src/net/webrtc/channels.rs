@@ -179,7 +179,7 @@ fn validate_clipboard(bytes: &[u8]) -> Result<(), FrameError> {
         });
     }
     let flags = bytes[1];
-    if flags & !CLIPBOARD_FLAG_PASTE != 0 {
+    if flags & !(CLIPBOARD_FLAG_PASTE | 2) != 0 {
         return Err(FrameError::Flags {
             kind: TYPE_CLIPBOARD,
             flags,
@@ -380,7 +380,7 @@ mod tests {
 
     #[test]
     fn clipboard_bounds_flags_and_chunk_indexes() {
-        assert!(frame_outbound(&clipboard_frame(1, 7, 0, 1, &[])).is_ok());
+        assert!(frame_outbound(&clipboard_frame(3, 7, 0, 1, &[])).is_ok());
         let full = clipboard_frame(0, 1, 127, 128, &[0u8; 8192]);
         assert_eq!(full.len(), 8200);
         assert!(frame_outbound(&full).is_ok());
@@ -405,10 +405,10 @@ mod tests {
             FrameError::Clipboard
         );
         assert_eq!(
-            frame_outbound(&clipboard_frame(2, 1, 0, 1, &[])).unwrap_err(),
+            frame_outbound(&clipboard_frame(8, 1, 0, 1, &[])).unwrap_err(),
             FrameError::Flags {
                 kind: TYPE_CLIPBOARD,
-                flags: 2
+                flags: 8
             }
         );
         assert_eq!(

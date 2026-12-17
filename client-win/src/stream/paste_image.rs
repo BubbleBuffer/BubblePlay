@@ -56,7 +56,7 @@ pub fn clipboard_image() -> Option<ClipboardImage> {
 }
 
 /// A copy of one clipboard format's memory.
-fn read(format: u32) -> Option<Vec<u8>> {
+pub(super) fn read(format: u32) -> Option<Vec<u8>> {
     // SAFETY: the clipboard is open for the read and closed again; the memory belongs to it and
     // is locked only while it is copied.
     unsafe {

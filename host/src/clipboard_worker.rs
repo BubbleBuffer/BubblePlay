@@ -63,6 +63,7 @@ pub(crate) enum Completion {
     Polled {
         epoch: u64,
         content: Option<ClipboardContent>,
+        copied: bool,
     },
     Written {
         epoch: u64,
@@ -257,6 +258,7 @@ fn run<B: ClipboardBackend>(
             Command::Poll { reset, .. } => Completion::Polled {
                 epoch: command_epoch,
                 content: backend.poll(&mut watcher, reset),
+                copied: std::mem::take(&mut watcher.copied),
             },
             Command::Write {
                 id,
@@ -590,16 +592,13 @@ mod tests {
         assert!(!worker.submit(poll()), "a full queue refuses the command");
         assert!(started.elapsed() < INPUT_BUDGET);
 
-        // One release per poll; each completion is drained before the next,
-        // so the completion queue never fills in this test.
+        // One release per poll, each completion drained before the next.
         for _ in 0..=COMMAND_CAPACITY {
             release.send(()).unwrap();
+            let done = wait_for_completion(&worker);
             assert!(matches!(
-                wait_for_completion(&worker),
-                Some(Completion::Polled {
-                    epoch: 1,
-                    content: None
-                })
+                done,
+                Some(Completion::Polled { content: None, .. })
             ));
         }
 

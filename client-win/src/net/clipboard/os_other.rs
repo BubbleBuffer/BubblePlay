@@ -9,3 +9,8 @@ pub(super) fn app_in_front() -> bool {
 pub(super) fn write(_: &Content) -> Result<(), ()> {
     Err(())
 }
+
+/// No clipboard, no sequence.
+pub(super) fn sequence() -> u32 {
+    0
+}

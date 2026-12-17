@@ -22,12 +22,13 @@ use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
 use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
 
 use super::paste_image::{clipboard_has_image, clipboard_image, ClipboardImage};
+use super::paste_text::{clipboard_text, send_text};
 use super::player::StreamSession;
 use crate::input::geometry::{inside, on_chrome, video_content};
-use crate::input::paste::PasteTake;
+use crate::input::paste::Paste;
 use crate::input::{protocol, Mode};
 use crate::model::files::{DragMode, DragVeil};
-use crate::net::{DropPoint, FileHub, RemoteClipboard};
+use crate::net::{DropPoint, FileHub, InputLink, RemoteClipboard};
 
 /// What is dragged over the window: how many items (folders too) and a MIME hint for each.
 pub struct Drag {
@@ -373,35 +374,50 @@ impl StreamSession {
     }
 }
 
-/// Ctrl+V: files on the local clipboard go to the PC (it saves and pastes them), else an image
-/// does (named like the web viewer names one). An image the PC itself sent stays out: the PC
-/// pastes its own clipboard. Called at the key press, so it only looks and starts the work.
-pub fn paste_taker(files: FileHub, clipboard: RemoteClipboard) -> PasteTake {
-    Arc::new(move || {
-        if !files.ready() {
+/// Ctrl+V: when this computer's clipboard was copied after the PC's last copy, its files go to the
+/// PC (it saves and pastes them), else its image (named like the web viewer names one), else its
+/// text. Otherwise the key goes to the PC, which pastes its own clipboard; so does an image the
+/// PC itself sent. Called at the key press, so it only looks and starts the work.
+pub fn paste_taker(link: InputLink, files: FileHub, clipboard: RemoteClipboard) -> Paste {
+    let copied = clipboard.clone();
+    let take = Arc::new(move || {
+        if !clipboard.local_is_newest() {
             return false;
         }
-        if clipboard_has_files() {
-            let paths = clipboard_files();
-            let taken = !paths.is_empty();
-            if taken {
-                files.paste_files(paths);
-            }
-            return taken;
+        if clipboard_has_files() || clipboard_has_image() {
+            return files.ready() && take_files_or_image(&files, &clipboard);
         }
-        if !clipboard_has_image() {
-            return false;
+        match (clipboard.text_paste_flags(), clipboard_text()) {
+            (Some(fresh), Some(text)) => send_text(&link, &text, fresh),
+            _ => false,
         }
-        let Some(image) = clipboard_image() else { return false };
-        if matches!(&image, ClipboardImage::Png(png) if clipboard.is_pcs_image(png)) {
-            return false;
+    });
+    Paste {
+        take,
+        copy_sent: Arc::new(move || copied.copy_sent()),
+    }
+}
+
+fn take_files_or_image(files: &FileHub, clipboard: &RemoteClipboard) -> bool {
+    if clipboard_has_files() {
+        let paths = clipboard_files();
+        let taken = !paths.is_empty();
+        if taken {
+            files.paste_files(paths);
         }
-        let files = files.clone();
-        std::thread::spawn(move || {
-            if let Some(png) = image.into_png() {
-                files.paste_image(&png);
-            }
-        });
-        true
-    })
+        return taken;
+    }
+    let Some(image) = clipboard_image() else {
+        return false;
+    };
+    if matches!(&image, ClipboardImage::Png(png) if clipboard.is_pcs_image(png)) {
+        return false;
+    }
+    let files = files.clone();
+    std::thread::spawn(move || {
+        if let Some(png) = image.into_png() {
+            files.paste_image(&png);
+        }
+    });
+    true
 }

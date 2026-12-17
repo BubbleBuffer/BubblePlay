@@ -3,7 +3,8 @@
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND};
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+    CloseClipboard, EmptyClipboard, GetClipboardSequenceNumber, OpenClipboard,
+    RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::System::Ole::CF_UNICODETEXT;
@@ -30,6 +31,12 @@ pub(super) fn app_in_front() -> bool {
         GetWindowThreadProcessId(front, Some(&mut pid));
         pid == GetCurrentProcessId()
     }
+}
+
+/// This computer's clipboard sequence number: it changes with every copy.
+pub(super) fn sequence() -> u32 {
+    // SAFETY: only asks.
+    unsafe { GetClipboardSequenceNumber() }
 }
 
 /// Replaces the clipboard with `content`: CF_UNICODETEXT, or the registered "PNG" format.
