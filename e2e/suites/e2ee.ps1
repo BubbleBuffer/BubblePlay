@@ -86,16 +86,22 @@ public static class E2eDialog {
 '@
 }
 
+$script:TestFileSeq = 0
 function New-TestFile([string]$Tag) {
   $dir = Join-Path $RunDir 'e2ee-files'
   New-Item -ItemType Directory -Force $dir | Out-Null
   $name = 'bp-e2ee-{0}-{1}.bin' -f $Tag, (New-RandomHex 6)
   $path = Join-Path $dir $name
-  $bytes = [byte[]]::new(400000)
+  # Every file has its own size (about 400 KB, 5000 bytes more each time), so the offer chip ("1 file from PC, 391 KB") says which offer it is:
+  # the host keeps its last offer and shows it again to the next session, and a Download tapped on that old chip asks for an offer the host has
+  # already replaced (CANCEL unknown-offer; this was the one failure of run 49953572954, attempt 1).
+  $script:TestFileSeq++
+  $size = 400000 + 5000 * $script:TestFileSeq
+  $bytes = [byte[]]::new($size)
   [Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
   [IO.File]::WriteAllBytes($path, $bytes)
   $null = Invoke-RestMethod ("http://127.0.0.1:$($Relay.Tap.Control)/watch?id=$Tag&name=" + [Uri]::EscapeDataString($name) + '&path=' + [Uri]::EscapeDataString($path)) -TimeoutSec 5
-  [pscustomobject]@{ Name = $name; Path = $path; Hash = (Get-FileHash $path -Algorithm SHA256).Hash; Size = 400000 }
+  [pscustomobject]@{ Name = $name; Path = $path; Hash = (Get-FileHash $path -Algorithm SHA256).Hash; Size = $size }
 }
 
 # Where the app saves downloads: the Windows known folder, `Downloads\BubblePlay` (a runner's own, never a person's PC).
@@ -145,7 +151,9 @@ function Start-FileCase {
 function Invoke-Upload($File) { Send-FileThroughDialog $File.Path }
 function Invoke-Download($File) {
   Offer-FromPc $File.Path
-  Wait-BbContains 'from PC' 30
+  # The chip of THIS file: Dart's formatBytes writes a size of 100 KB or more as whole KB (rounded half away from zero).
+  $chip = '1 file from PC {0} {1} KB' -f [char]0x00B7, [int][Math]::Round($File.Size / 1024, 0, [MidpointRounding]::AwayFromZero)
+  Wait-BbContains $chip 30
   Tap-Label 'Download'
 }
 function Assert-NoLeftovers([string]$Name, [string]$Where) {
