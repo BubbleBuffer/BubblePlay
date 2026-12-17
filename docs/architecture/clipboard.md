@@ -24,6 +24,10 @@ The decision is `Recency::accepts` in [`clipboard_recency.rs`](../../host/src/cl
 
 ## Clients
 
-- Browser viewer: text goes to the PC only on Ctrl/Cmd+V. It is fresh when it differs from the text last sent and from the text the PC last sent here; a copy or cut in the page, or a lost capability, starts over. A copy made earlier in another application that the viewer has never seen counts as fresh.
+- Browser viewer: Ctrl/Cmd+V pastes the newest copy, in any format. [`clipboard-order.js`](../../worker/public/clipboard-order.js) gives each copy a time from the page's clock when it becomes known:
+  - On the PC: its `clipboard`, `clipboard-image` and `clipboard-copied` messages, and Ctrl+C or Ctrl+X sent to it. A host that advertises `copyNotice` confirms a key press within a second, or it does not count. From older hosts a `file-offer` counts too, at the time of the key press, because a large file is announced only after it was hashed.
+  - On this computer: `clipboardchange`, and a copy or cut in the page. A browser without that event counts content not seen before as copied when the page was last entered again.
+  - Text goes to the PC as fresh when it is newer, else as stale, so the host still decides about a copy the page was never told of. Files and images are uploaded only when they are newer; otherwise the PC pastes its own clipboard. The PC's own text or image coming back is never newer.
+  - A browser cannot tell when a copy was made before the page was opened. Until the PC makes a copy in the session, this computer's clipboard wins.
 - Android: text goes to the PC only when the user taps Paste phone clipboard, so it always says fresh.
 - Windows client and Flutter app: the PC's clipboard (text and PNG images) comes to this computer, with the browser's limits and gating (`net/clipboard.rs`). It is written to the Windows clipboard on its own while Auto copy is on and the app is in front, otherwise the strip's Copy remote clipboard button writes it; the secure desktop or a lost capability drops it. Nothing goes from this computer to the PC yet.
