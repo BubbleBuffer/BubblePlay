@@ -75,16 +75,16 @@ class MediaE2eeTest {
         val session = session()
         val reader = session.mediaReader()!!
         assertTrue(reader.sealed)
-        assertEquals(MediaRead.Skip, reader.read(record(0)))
-        assertEquals(MediaRead.Skip, reader.read(record(1)))
-        assertEquals(MediaRead.Skip, reader.read(open))
+        assertEquals(MediaRead.Leftover, reader.read(record(0)))
+        assertEquals(MediaRead.Leftover, reader.read(record(1)))
+        assertEquals(MediaRead.Opened, reader.read(open))
         for (index in records.indices) {
             assertArrayEquals("record $index", plain(index), (reader.read(record(index)) as MediaRead.Message).bytes)
         }
 
         // The same salt on a second media socket of the session is refused; another handshake has its own salt set.
         assertRefusedAtTheEnd("salt-reused", E2eeCheck.SALT, listOf(open), session)
-        assertEquals(MediaRead.Skip, session().mediaReader()!!.read(open))
+        assertEquals(MediaRead.Opened, session().mediaReader()!!.read(open))
     }
 
     @Test
@@ -144,6 +144,35 @@ class MediaE2eeTest {
             assertEquals(E2eeCheck.PLAIN.logName, line.second["check"])
             assertEquals(if (index < 3) index + 1 else 1, line.second["count"])
         }
+    }
+
+    @Test
+    fun theEncryptionRowFollowsWhatTheHostsCapsFixedInTheRealWireHandling() {
+        fun row(vararg hostCaps: String): Boolean? {
+            val script = SessionWireTest.Script(announceMediaAead = true, announceFileAead = true).apply { authenticate() }
+            script.wire.receive(script.pcCaps(listOf("control-aead-v1") + hostCaps))
+            return encryptedEndToEnd(script.wire.mediaReader()!!.sealed, script.wire.filesSealed)
+        }
+        assertEquals(true, row(E2eeSession.CAP, E2eeSession.FILE_CAP))
+        assertEquals(false, row(E2eeSession.CAP)) // media sealed, files readable
+        assertEquals(false, row()) // an old host
+    }
+
+    @Test
+    fun theOpenRecordMustComeWithinFiveSecondsOfTheFirstLeftoverAndLeftoversAreNotLiveness() {
+        val watch = PreOpenWatch()
+        assertEquals("the first leftover arms the timer", 5_000L, watch.leftover(1_000))
+        assertNull("later leftovers neither re-arm nor extend it", watch.leftover(5_500))
+        assertFalse(watch.due(5_999))
+        assertTrue("no open record by then: the socket closes", watch.due(6_000))
+        val live = PreOpenWatch()
+        live.leftover(0)
+        live.opened()
+        assertFalse("a valid open record settles it", live.due(9_000))
+        // The same through the reader: a leftover is not the open record, so the caller can tell them apart.
+        val reader = session().mediaReader()!!
+        assertEquals(MediaRead.Leftover, reader.read(record(0)))
+        assertEquals(MediaRead.Opened, reader.read(open))
     }
 
     @Test
