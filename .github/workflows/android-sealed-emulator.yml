@@ -1,0 +1,86 @@
+name: Android sealed run (emulator)
+
+# One real run of the Android app's sealed media and files, before Android announces end-to-end support: the debug app in an
+# emulator on a GitHub-hosted runner, the real relay, and a fake PC that seals with node:crypto (worker/test-e2e/android-standin.mjs).
+# It shows a sealed picture, sealed sound, a file each way with the sealed file-result, and one refused frame.
+# Sealing is switched on for this test only (SealedRunTest passes it to Session's constructor); the shipped constants stay false.
+# On demand only: an emulator run is slow, so it does not run on every change.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-sealed-emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  run:
+    name: Sealed picture, sound, files and a refused frame
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - name: Install pinned Rust toolchain
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --no-self-update
+          rustup default 1.97.1
+          rustc --version
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: relay-rs -> target
+      - name: Build bp-relay
+        working-directory: relay-rs
+        run: |
+          cargo build --locked -p bp-relay-server --bin bp-relay
+          echo "BP_RELAY_BIN=$PWD/target/debug/bp-relay" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - run: npm --prefix worker ci --ignore-scripts
+      - name: Build the debug app and its instrumentation test
+        working-directory: android
+        # android/gradlew is committed without the executable bit, so run it via bash. Retried: a transient registry error must not fail the job.
+        run: |
+          for attempt in 1 2 3; do
+            bash ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest && exit 0
+            echo "Gradle attempt $attempt failed"; sleep $((attempt * 30))
+          done
+          exit 1
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Emulator run
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          EMU_OUT: ${{ github.workspace }}/emulator-out
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none -camera-front none
+          script: |
+            adb install -r -t android/app/build/outputs/apk/debug/app-debug.apk
+            adb install -r -t android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            node worker/test-e2e/android-standin.mjs
+      - name: Upload the run's logs
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        continue-on-error: true
+        with:
+          name: android-sealed-emulator
+          path: emulator-out/
+          if-no-files-found: ignore

@@ -48,6 +48,9 @@ class Session(
     /** Phone app: media stops when the app goes to the background and the session ends after this long (null: no such policy). */
     backgroundGraceMs: Long? = null,
     private val onPcState: (lastSeen: Long, problem: String?) -> Unit = { _, _ -> },
+    /** Whether this viewer lists `media-aead-v1` and `file-aead-v1`. The app uses the constants (off); the emulator run turns them on for itself. */
+    private val announceMediaAead: Boolean = SessionWire.ANNOUNCE_MEDIA_AEAD,
+    private val announceFileAead: Boolean = SessionWire.ANNOUNCE_FILE_AEAD,
 ) : RemoteInput.Transport, VideoDecoder.Listener {
 
     interface Listener {
@@ -460,7 +463,7 @@ class Session(
                     send = { text ->
                         if (webSocket !== sig || !sigOpen) false
                         else webSocket.send(text).also { if (it) liveness.sent(now()) else webSocket.cancel() }
-                    }, resume = approval.token)
+                    }, resume = approval.token, announceMediaAead = announceMediaAead, announceFileAead = announceFileAead)
                 if (wire?.start() != true) webSocket.cancel()
             }
 
