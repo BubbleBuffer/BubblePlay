@@ -961,14 +961,12 @@ impl Session {
     ) -> Result<(), Halt> {
         let received_at = Instant::now();
         if is_audio_packet(&data) {
-            if decode && link.epoch.host_present {
-                if let Some(audio) = &self.config.audio {
+            match &self.config.audio {
+                Some(audio) if decode && link.epoch.host_present => {
                     audio.push(self.local_epoch, &data, received_at);
-                } else {
-                    count(&self.stats.bpa1_ignored);
+                    self.audio_delivered();
                 }
-            } else {
-                count(&self.stats.bpa1_ignored);
+                _ => count(&self.stats.bpa1_ignored),
             }
             return Ok(());
         }

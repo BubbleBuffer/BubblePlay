@@ -492,6 +492,7 @@ fn states() -> BTreeMap<&'static str, AppState> {
             dropped: 3,
             transport: "WebRTC".into(),
             codec: "H.264".into(),
+            encryption: "End to end".into(),
             route: "host->srflx".into(),
             jitter_ms: 1.5,
             loss_percent: 0.25,

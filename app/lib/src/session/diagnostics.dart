@@ -35,6 +35,7 @@ List<Metric> sessionMetrics(Session session, {required double zoom}) {
     Metric('Transport', _text(stats.transport)),
     if (_hasRtp(stats)) Metric('Route', stats.route),
     Metric('Codec', _text(stats.codec)),
+    if (stats.encryption.isNotEmpty) Metric('Encryption', stats.encryption),
     Metric('Zoom', '${zoom.toStringAsFixed(1)}×'),
   ];
 }

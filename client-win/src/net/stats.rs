@@ -84,6 +84,7 @@ pub struct TransportStats {
     pub(crate) rejected_packets: AtomicU64,
     pub(crate) rejected_controls: AtomicU64,
     pub(crate) bpa1_ignored: AtomicU64,
+    pub(crate) bpa1_delivered: AtomicU64,
     pub(crate) acks_sent: AtomicU64,
     pub(crate) keyframe_requests: AtomicU64,
     pub(crate) heartbeats_sent: AtomicU64,
@@ -134,6 +135,8 @@ pub struct TransportSnapshot {
     pub rejected_controls: u64,
     /// BPA1 audio messages ignored.
     pub bpa1_ignored: u64,
+    /// BPA1 audio packets opened (when sealed) and handed to the audio decoder.
+    pub bpa1_delivered: u64,
     pub acks_sent: u64,
     /// Keyframe requests sent after throttling.
     pub keyframe_requests: u64,
@@ -272,6 +275,7 @@ impl TransportStats {
             rejected_packets: self.rejected_packets.load(Relaxed),
             rejected_controls: self.rejected_controls.load(Relaxed),
             bpa1_ignored: self.bpa1_ignored.load(Relaxed),
+            bpa1_delivered: self.bpa1_delivered.load(Relaxed),
             acks_sent: self.acks_sent.load(Relaxed),
             keyframe_requests: self.keyframe_requests.load(Relaxed),
             heartbeats_sent: self.heartbeats_sent.load(Relaxed),
