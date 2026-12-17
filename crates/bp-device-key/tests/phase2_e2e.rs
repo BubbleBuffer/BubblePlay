@@ -357,25 +357,6 @@ fn media_refusals() {
         Err(E2eError::Open),
         "cross-session"
     );
-
-    // The first record must be a well-formed open record.
-    let mut seen = SeenSalts::new();
-    let mut open_with =
-        |record: &[u8]| MediaOpener::open_socket(&world.keys, record, &mut seen).map(|_| ());
-    assert_eq!(open_with(&r0), Err(E2eError::Open), "sealed record first");
-    assert_eq!(open_with(&media_plaintext(&world, 0)), Err(E2eError::Plain));
-    assert_eq!(
-        open_with(&flipped(&open_record(&world), 15)),
-        Err(E2eError::Open)
-    );
-    assert_eq!(open_with(&open_record(&world)[..40]), Err(E2eError::Open));
-    // A salt seen on one media socket is refused on the next, unless the first was refused.
-    assert_eq!(open_with(&open_record(&world)), Ok(()));
-    assert_eq!(
-        open_with(&open_record(&world)),
-        Err(E2eError::Salt),
-        "salt-reused"
-    );
 }
 
 fn file_case(world: &World, name: &str) -> Result<(), E2eError> {

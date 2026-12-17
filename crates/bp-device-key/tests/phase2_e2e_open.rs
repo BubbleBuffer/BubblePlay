@@ -97,6 +97,19 @@ fn the_open_record_is_authenticated() {
         );
     }
 
+    // The first record must be an open record: a sealed record is refused, an unsealed one is
+    // an unsealed frame.
+    let sealed_first = unhex(&media["records"][0]["recordHex"]);
+    let plain_first = unhex(&media["records"][0]["plaintextHex"]);
+    assert_eq!(
+        open_socket(&keys, &sealed_first).map(|_| ()),
+        Err(E2eError::Open)
+    );
+    assert_eq!(
+        open_socket(&keys, &plain_first).map(|_| ()),
+        Err(E2eError::Plain)
+    );
+
     // A valid tag with a salt seen before is a salt refusal, not an open refusal.
     let mut seen = SeenSalts::new();
     assert!(MediaOpener::open_socket(&keys, &record, &mut seen).is_ok());
