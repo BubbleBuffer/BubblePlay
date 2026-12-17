@@ -47,10 +47,10 @@ class Session(
     private val listener: Listener,
     /** Phone app: media stops when the app goes to the background and the session ends after this long (null: no such policy). */
     backgroundGraceMs: Long? = null,
-    private val onPcState: (lastSeen: Long, problem: String?) -> Unit = { _, _ -> },
     /** Whether this viewer lists `media-aead-v1` and `file-aead-v1`. The app uses the constants (off); the emulator run turns them on for itself. */
     private val announceMediaAead: Boolean = SessionWire.ANNOUNCE_MEDIA_AEAD,
     private val announceFileAead: Boolean = SessionWire.ANNOUNCE_FILE_AEAD,
+    private val onPcState: (lastSeen: Long, problem: String?) -> Unit = { _, _ -> },
 ) : RemoteInput.Transport, VideoDecoder.Listener {
 
     interface Listener {
