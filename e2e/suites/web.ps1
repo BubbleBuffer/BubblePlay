@@ -38,7 +38,17 @@ function Save-WebState([string]$Name) {
   const support = {};
   for (const hw of ['prefer-hardware', 'prefer-software', 'no-preference']) support['avc1.64002A ' + hw] = await ask({ codec: 'avc1.64002A', hardwareAcceleration: hw, optimizeForLatency: true });
   support['avc1.42E01F no-preference'] = await ask({ codec: 'avc1.42E01F' });
-  return JSON.stringify({ body: document.body.className, status: document.getElementById('connection-status')?.innerText, snapshot: d ? d.snapshot() : null, ua: navigator.userAgent, support });
+  // The viewer's own log (the bp-logs database): the decoder lines, e.g. decoder-software-fallback.
+  const logLines = [];
+  try {
+    const db = await new Promise(resolve => { const q = indexedDB.open('bp-logs'); q.onsuccess = () => resolve(q.result); q.onerror = () => resolve(null); });
+    if (db) for (const name of db.objectStoreNames) {
+      const rows = await new Promise(resolve => { const q = db.transaction(name).objectStore(name).getAll(); q.onsuccess = () => resolve(q.result); q.onerror = () => resolve([]); });
+      logLines.push(...rows.map(row => JSON.stringify(row)));
+    }
+  } catch (e) { logLines.push(String(e)); }
+  const decoderLog = logLines.filter(line => /decod|keyframe|software/i.test(line)).slice(-80);
+  return JSON.stringify({ body: document.body.className, status: document.getElementById('connection-status')?.innerText, snapshot: d ? d.snapshot() : null, ua: navigator.userAgent, support, decoderLog });
 })()
 '@
     [IO.File]::WriteAllText((Join-Path $LogDir "web-state-$Name.json"), [string]$state)
