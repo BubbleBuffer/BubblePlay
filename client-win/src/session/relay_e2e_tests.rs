@@ -105,7 +105,7 @@ fn wss_config(
         Codec::H264,
         ViewerAuth::new(viewer, Some(pc)).with_paired(paired),
     );
-    config.transport = TransportChoice::Wss;
+    (config.transport, config.media_aead, config.file_aead) = (TransportChoice::Wss, false, false);
     config
 }
 
@@ -362,7 +362,7 @@ async fn pairing_pins_the_pc_and_a_normal_connect_works_after() {
     admit(&mut host, &[viewer_id]).await;
     let auth = viewer_auth_in(&args(&[]), viewer_identity(13), &store).expect("viewer auth");
     let mut config = NetConfig::new(relay.origin.clone(), Codec::H264, auth);
-    config.transport = TransportChoice::Wss;
+    (config.transport, config.media_aead, config.file_aead) = (TransportChoice::Wss, false, false);
     let mut client = Client::start(config);
     let mut pc = handshake(&mut host, &relay.origin, true).await;
     assert!(!pc.pairing);

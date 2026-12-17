@@ -13,12 +13,12 @@ export const PREVIEWS_CAP = "monitor-previews-v1";
 export const APPROVAL_CAP = "approval-v1";
 export const VIEWER_HELLO_CAPS = Object.freeze([...VIEWER_CAPS, LOGS_CAP, PREVIEWS_CAP, APPROVAL_CAP]);
 // Relay end-to-end sealing of the WSS media socket (docs/architecture/relay-e2ee.md). The browser
-// opens sealed media but does not list media-aead-v1 until the whole path is released; tests turn
-// it on with the announceMediaAead option of createViewerSession.
-export const ANNOUNCE_MEDIA_AEAD = false;
+// lists media-aead-v1 and opens sealed media; tests choose it with the announceMediaAead option of
+// createViewerSession.
+export const ANNOUNCE_MEDIA_AEAD = true;
 // The same for file transfers on /file-ws (file-aead-v1); announceFileAead is the test option.
 export const FILE_AEAD_CAP = "file-aead-v1";
-export const ANNOUNCE_FILE_AEAD = false;
+export const ANNOUNCE_FILE_AEAD = true;
 const APPROVAL_STATES = new Set(["allowed", "waiting", "denied", "timeout"]);
 // ctl the viewer may send before the PC allowed it: leaving, and keep-alives.
 const PRE_APPROVAL_TYPES = new Set(["bye", "ping", "pong"]);

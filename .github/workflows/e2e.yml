@@ -35,6 +35,9 @@ concurrency:
 env:
   FLUTTER_VERSION: "3.47.5"
   RUST_TOOLCHAIN: "1.97.1"
+  # The last build before any sealing code (version 0.1.0-alpha.4): the old host and app of the compatibility suites, built from its own
+  # source with the same flags as the new ones (its build steps in e2e.yml are the same as these).
+  OLD_SHA: "97874733ac3cde5d2f49370bd4cec7ab4eb39842"
 
 jobs:
   # Which parts a change needs (tools/ci-changes.mjs, the same logic as Checks). Pushes to master are filtered by the
@@ -71,6 +74,9 @@ jobs:
       relay: ${{ steps.find.outputs.relay }}
       host: ${{ steps.find.outputs.host }}
       app: ${{ steps.find.outputs.app }}
+      host_plain: ${{ steps.find.outputs.host_plain }}
+      host_old: ${{ steps.find.outputs.host_old }}
+      app_old: ${{ steps.find.outputs.app_old }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -81,12 +87,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           HASH: ${{ hashFiles('app/**', 'host/**', 'relay-rs/**', 'client-win/**', 'crates/**', 'worker/public/**', '.github/workflows/e2e.yml') }}
+          OLD_SHA: ${{ env.OLD_SHA }}
         run: |
           echo "hash=$HASH" >> "$GITHUB_OUTPUT"
-          for n in relay host app; do
-            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=e2e-$n-$HASH&per_page=10" \
+          # artifact name : output name : key. The old builds are keyed by their commit, the others by the sources of this change.
+          for pair in relay:relay:$HASH host:host:$HASH app:app:$HASH host-plain:host_plain:$HASH host-old:host_old:$OLD_SHA app-old:app_old:$OLD_SHA; do
+            n=${pair%%:*}; rest=${pair#*:}; out=${rest%%:*}; key=${rest#*:}
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=e2e-$n-$key&per_page=10" \
               --jq '[.artifacts[] | select(.expired == false)][0].workflow_run.id // empty')
-            echo "$n=$id" >> "$GITHUB_OUTPUT"
+            echo "$out=$id" >> "$GITHUB_OUTPUT"
             echo "$n: ${id:-to build}"
           done
   relay:
@@ -229,18 +238,203 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+
+  host-plain:
+    name: Build the host without the sealing announcement (for the delay suite)
+    needs: plan
+    if: needs.plan.outputs.host_plain == ''
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      NVIDIA_VIDEO_CODEC_SDK_PATH: ${{ github.workspace }}/host/sdk-stub/
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install $env:RUST_TOOLCHAIN --profile minimal --no-self-update
+          rustup default $env:RUST_TOOLCHAIN
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: host -> target
+          cache-bin: "false"
+      - name: Switch the announcement of media and file sealing off (host/src/dk_host.rs)
+        shell: pwsh
+        run: |
+          $f = 'host/src/dk_host.rs'
+          $t = Get-Content $f -Raw
+          $n = [regex]::Matches($t, 'const ANNOUNCE_(MEDIA|FILE)_AEAD: bool = true;').Count
+          if ($n -ne 2) { throw "expected two announce constants set to true, found $n" }
+          Set-Content -Path $f -Value ($t -replace 'const ANNOUNCE_(MEDIA|FILE)_AEAD: bool = true;', 'const ANNOUNCE_$1_AEAD: bool = false;') -NoNewline
+      - name: NVENC import libraries
+        shell: pwsh
+        run: ./host/scripts/ci-nvenc-stub.ps1
+      - name: Build
+        shell: pwsh
+        run: |
+          cargo build --locked --release --manifest-path host/Cargo.toml --bin bubbleplay-host --features test-hooks,test-input-sink
+          if ($LASTEXITCODE -ne 0) { throw 'host build failed' }
+      - name: Stage
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force kit-host | Out-Null
+          Copy-Item host/target/release/bubbleplay-host.exe kit-host/
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: e2e-host-plain-${{ needs.plan.outputs.hash }}
+          path: kit-host
+          if-no-files-found: error
+          retention-days: 7
+
+
+  host-old:
+    name: Build the old host (alpha.4, for the compatibility suites)
+    needs: plan
+    if: needs.plan.outputs.host_old == ''
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      NVIDIA_VIDEO_CODEC_SDK_PATH: ${{ github.workspace }}/host/sdk-stub/
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.OLD_SHA }}
+          path: old
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22
+      - name: Add the E2E test tone to the old host (the runner has no sound device)
+        run: node e2e/tools/add-test-tone.mjs old/host/src/audio/mod.rs
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install $env:RUST_TOOLCHAIN --profile minimal --no-self-update
+          rustup default $env:RUST_TOOLCHAIN
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: old/host -> target
+          cache-bin: "false"
+      - name: NVENC import libraries
+        shell: pwsh
+        run: ./old/host/scripts/ci-nvenc-stub.ps1
+      - name: Build
+        shell: pwsh
+        run: |
+          cargo build --locked --release --manifest-path old/host/Cargo.toml --bin bubbleplay-host --features test-hooks,test-input-sink
+          if ($LASTEXITCODE -ne 0) { throw 'host build failed' }
+      - name: Stage
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force kit-host | Out-Null
+          Copy-Item old/host/target/release/bubbleplay-host.exe kit-host/
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: e2e-host-old-${{ env.OLD_SHA }}
+          path: kit-host
+          if-no-files-found: error
+          retention-days: 7
+
+
+  app-old:
+    name: Build the old app (alpha.4, for the compatibility suites)
+    needs: plan
+    if: needs.plan.outputs.app_old == ''
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.OLD_SHA }}
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install $env:RUST_TOOLCHAIN --profile minimal --no-self-update
+          rustup default $env:RUST_TOOLCHAIN
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: app/rust -> target
+          cache-bin: "false"
+      - name: Flutter SDK
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'flutter.zip'
+          Invoke-WebRequest -Uri "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_$($env:FLUTTER_VERSION)-stable.zip" -OutFile $zip
+          Expand-Archive -LiteralPath $zip -DestinationPath $env:RUNNER_TEMP -Force
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:RUNNER_TEMP 'flutter\bin')
+      - name: Build the app (profile, with the test hooks and the software decoder)
+        shell: pwsh
+        working-directory: app
+        run: |
+          $ErrorActionPreference = 'Stop'
+          flutter config --no-analytics
+          flutter pub get
+          # Cargokit reads this file for the Rust core; it is not committed, so no shipped build has it.
+          Set-Content -Path rust/cargokit.yaml -Value "cargo:`n  profile:`n    extra_flags: [`"--features`", `"test-hooks,soft-decode`"]"
+          flutter build windows --profile
+          if ($LASTEXITCODE -ne 0) { throw "flutter build windows failed with $LASTEXITCODE" }
+      - name: Compile the agent command line
+        shell: pwsh
+        working-directory: app
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $config = Get-Content .dart_tool/package_config.json -Raw | ConvertFrom-Json
+          $pkg = $config.packages | Where-Object name -eq 'bb_agent'
+          $root = [Uri]::new([Uri]::new((Resolve-Path .dart_tool/package_config.json).Path), $pkg.rootUri).LocalPath
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/kit-tools" | Out-Null
+          dart compile exe (Join-Path $root 'bin/bb.dart') -o "$env:RUNNER_TEMP/kit-tools/bb.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'dart compile exe failed' }
+          Copy-Item (Join-Path $root 'tool/launch_windows.ps1') "$env:RUNNER_TEMP/kit-tools/"
+      - name: Stage
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force kit-app/app, kit-app/tools | Out-Null
+          Copy-Item app/build/windows/x64/runner/Profile/* kit-app/app -Recurse -Force
+          Copy-Item "$env:RUNNER_TEMP/kit-tools/*" kit-app/tools/
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: e2e-app-old-${{ env.OLD_SHA }}
+          path: kit-app
+          if-no-files-found: error
+          retention-days: 7
+
+  # The web viewer of the alpha.4 build (plain files, nothing to compile): the relay of the web suite serves it for the old-viewer pair.
+  viewer-old:
+    name: Take the old web viewer (alpha.4, for the web suite)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.OLD_SHA }}
+          persist-credentials: false
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: e2e-viewer-old-${{ env.OLD_SHA }}
+          path: worker/public
+          if-no-files-found: error
+          retention-days: 7
+
   run:
     name: Run the end-to-end tests
-    needs: [changes, plan, relay, host, app]
+    needs: [changes, plan, relay, host, app, host-plain, host-old, app-old, viewer-old]
     # The build jobs are skipped when an earlier build of the same sources is reused.
-    if: ${{ !cancelled() && needs.changes.outputs.needed == 'true' && needs.plan.result == 'success' && (needs.relay.result == 'success' || needs.relay.result == 'skipped') && (needs.host.result == 'success' || needs.host.result == 'skipped') && (needs.app.result == 'success' || needs.app.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.changes.outputs.needed == 'true' && needs.plan.result == 'success' && (needs.relay.result == 'success' || needs.relay.result == 'skipped') && (needs.host.result == 'success' || needs.host.result == 'skipped') && (needs.app.result == 'success' || needs.app.result == 'skipped') && (needs.host-plain.result == 'success' || needs.host-plain.result == 'skipped') && (needs.host-old.result == 'success' || needs.host-old.result == 'skipped') && (needs.app-old.result == 'success' || needs.app-old.result == 'skipped') && needs.viewer-old.result == 'success' }}
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     # One runner per suite: the suites run in parallel and each starts from a clean machine.
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(inputs.night && '["pairing","session","night"]' || '["pairing","session"]') }}
+        suite: ${{ fromJSON(inputs.night && '["pairing","session","e2ee","compat-oldhost","compat-oldapp","latency","web-sealed","web-oldhost","web-oldviewer","night"]' || '["pairing","session","e2ee","compat-oldhost","compat-oldapp","latency","web-sealed","web-oldhost","web-oldviewer"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -256,21 +450,35 @@ jobs:
           RELAY_RUN: ${{ needs.plan.outputs.relay }}
           HOST_RUN: ${{ needs.plan.outputs.host }}
           APP_RUN: ${{ needs.plan.outputs.app }}
+          HOST_PLAIN_RUN: ${{ needs.plan.outputs.host_plain }}
+          HOST_OLD_RUN: ${{ needs.plan.outputs.host_old }}
+          APP_OLD_RUN: ${{ needs.plan.outputs.app_old }}
+          OLD_SHA: ${{ env.OLD_SHA }}
         run: |
-          $runs = @{ relay = $env:RELAY_RUN; host = $env:HOST_RUN; app = $env:APP_RUN }
-          foreach ($n in 'relay', 'host', 'app') {
-            $id = if ($runs[$n]) { $runs[$n] } else { $env:GITHUB_RUN_ID }
-            gh run download $id --repo $env:GITHUB_REPOSITORY --name "e2e-$n-$env:HASH" --dir "kit/e2e-$n"
+          # name, key of the artifact, run that has it (empty: this run)
+          $parts = @(
+            @('relay', $env:HASH, $env:RELAY_RUN), @('host', $env:HASH, $env:HOST_RUN), @('app', $env:HASH, $env:APP_RUN),
+            @('host-plain', $env:HASH, $env:HOST_PLAIN_RUN), @('host-old', $env:OLD_SHA, $env:HOST_OLD_RUN), @('app-old', $env:OLD_SHA, $env:APP_OLD_RUN))
+          foreach ($p in $parts) {
+            $n = $p[0]
+            $id = if ($p[2]) { $p[2] } else { $env:GITHUB_RUN_ID }
+            gh run download $id --repo $env:GITHUB_REPOSITORY --name "e2e-$n-$($p[1])" --dir "kit/e2e-$n"
             if ($LASTEXITCODE -ne 0) { throw "download of e2e-$n from run $id failed" }
           }
+          # The old web viewer is always from this run.
+          gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY --name "e2e-viewer-old-$($env:OLD_SHA)" --dir kit/e2e-viewer-old
+          if ($LASTEXITCODE -ne 0) { throw 'download of e2e-viewer-old failed' }
           # Which builds these are, so the night run (e2e/night/get-kit.ps1) can fetch the same ones.
           New-Item -ItemType Directory -Force e2e-out | Out-Null
           Set-Content -Path e2e-out/kit-hash.txt -Value $env:HASH -NoNewline
       - name: Run
         shell: pwsh
         run: |
-          if ('${{ matrix.suite }}' -eq 'night') { ./e2e/night/prove.ps1 -Kit "$PWD/kit" -Out "$PWD/e2e-out" }
-          else { ./e2e/run.ps1 -Kit "$PWD/kit" -Suite ${{ matrix.suite }} -Out "$PWD/e2e-out" }
+          $suite = '${{ matrix.suite }}'
+          if ($suite -eq 'night') { ./e2e/night/prove.ps1 -Kit "$PWD/kit" -Out "$PWD/e2e-out" }
+          elseif ($suite -like 'web-*') { ./e2e/run.ps1 -Kit "$PWD/kit" -Suite web -Variant ($suite -replace '^web-', '') -Out "$PWD/e2e-out" }
+          elseif ($suite -like 'compat-*') { ./e2e/run.ps1 -Kit "$PWD/kit" -Suite compat -Variant ($suite -replace '^compat-', '') -Out "$PWD/e2e-out" }
+          else { ./e2e/run.ps1 -Kit "$PWD/kit" -Suite $suite -Out "$PWD/e2e-out" }
       - name: Redact and upload logs and screenshots
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -289,7 +497,7 @@ jobs:
   # names cannot be required themselves.)
   result:
     name: E2E result
-    needs: [changes, plan, relay, host, app, run]
+    needs: [changes, plan, relay, host, app, host-plain, host-old, app-old, viewer-old, run]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -303,10 +511,17 @@ jobs:
           RELAY: ${{ needs.relay.result }}
           HOST: ${{ needs.host.result }}
           APP: ${{ needs.app.result }}
+          HOST_PLAIN: ${{ needs.host-plain.result }}
+          HOST_OLD: ${{ needs.host-old.result }}
+          APP_OLD: ${{ needs.app-old.result }}
+          VIEWER_OLD: ${{ needs.viewer-old.result }}
           RUN: ${{ needs.run.result }}
           FOUND_RELAY: ${{ needs.plan.outputs.relay }}
           FOUND_HOST: ${{ needs.plan.outputs.host }}
           FOUND_APP: ${{ needs.plan.outputs.app }}
+          FOUND_HOST_PLAIN: ${{ needs.plan.outputs.host_plain }}
+          FOUND_HOST_OLD: ${{ needs.plan.outputs.host_old }}
+          FOUND_APP_OLD: ${{ needs.plan.outputs.app_old }}
         run: |
           fail() { echo "::error::E2E result: $1"; exit 1; }
           [ "$CHANGES" = success ] || fail "the change detection did not succeed ($CHANGES)"
@@ -327,5 +542,9 @@ jobs:
           check_build relay "$RELAY" "$FOUND_RELAY"
           check_build host "$HOST" "$FOUND_HOST"
           check_build app "$APP" "$FOUND_APP"
+          check_build host-plain "$HOST_PLAIN" "$FOUND_HOST_PLAIN"
+          check_build host-old "$HOST_OLD" "$FOUND_HOST_OLD"
+          check_build app-old "$APP_OLD" "$FOUND_APP_OLD"
+          [ "$VIEWER_OLD" = success ] || fail "taking the old web viewer ended $VIEWER_OLD"
           [ "$RUN" = success ] || fail "the end-to-end tests ended $RUN"
-          echo "Both suites passed."
+          echo "All suites passed."

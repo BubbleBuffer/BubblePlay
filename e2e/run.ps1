@@ -13,6 +13,9 @@ param(
   [string]$Out = (Join-Path $PWD 'e2e-out'),
   [switch]$RealPc,
   [int]$Passes = 1,
+  # compat: oldhost (this app against the alpha.4 host) or oldapp (the alpha.4 app against this host); see suites/compat.ps1
+  # web: sealed, oldhost (this web viewer against the alpha.4 host) or oldviewer (the alpha.4 web viewer against this host); see suites/web.ps1
+  [string]$Variant = '',
   [double]$IdleMinutes = 10,
   [string]$InstalledPipeSuffix = '',
   [string]$PidFile = '',
@@ -39,6 +42,10 @@ $script:Aborted = $null
 $script:Passes = $Passes
 $script:PassNo = 0
 $script:QualitySet = $false
+if ($Variant -eq 'oldhost') { $script:HostKit = 'e2e-host-old' }
+if ($Variant -eq 'oldapp') { $script:AppKit = 'e2e-app-old' }
+if ($Variant -eq 'oldviewer') { $script:RelayAssets = 'e2e-viewer-old' }
+$script:Variant = $Variant
 if ($PidFile) { $script:PidList = $PidFile }
 $Kit = (Resolve-Path $Kit).Path
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -61,10 +68,11 @@ try {
     Start-Guard $IdleMinutes { Get-RemoteSessionReason $script:SessionSuffix } $AbortFile
   }
   Write-Step 'Relay'
-  $Relay = Start-E2ERelay $Kit $RunDir $LogDir
+  $script:RelayPatchDecoder = ($Variant -eq 'oldviewer')
+  $Relay = Start-E2ERelay $Kit $RunDir $LogDir -Tap:($suites -contains 'e2ee' -or $suites -contains 'compat' -or $suites -contains 'latency' -or $suites -contains 'web')
   Write-Step 'Host'
   # A short pairing window (test hook of the host) lets the expired-code test finish in a minute.
-  $HostInfo = Start-E2EHost $Kit $RunDir $LogDir $Relay -PairWindowSeconds 60
+  $HostInfo = Start-E2EHost $Kit $RunDir $LogDir $Relay -PairWindowSeconds 60 -Audio:($suites -contains 'e2ee' -or $suites -contains 'compat' -or $suites -contains 'web')
   Write-Step 'Host is serving and the relay knows it'
   $Pipe = Open-DevicesPipe
   $hello = $null

@@ -110,9 +110,9 @@ internal class SessionWire(
     private val random: AuthRandom = AuthRandom.secure(),
     /** The resume token of this session's last owner Allow, for an automatic reconnect's first caps. */
     private val resume: String? = null,
-    /** Whether this viewer lists `media-aead-v1` in its caps. Tests turn it on here; the app uses [ANNOUNCE_MEDIA_AEAD]. */
+    /** Whether this viewer lists `media-aead-v1` in its caps. Tests choose it here; the app uses [ANNOUNCE_MEDIA_AEAD]. */
     private val announceMediaAead: Boolean = ANNOUNCE_MEDIA_AEAD,
-    /** Whether this viewer lists `file-aead-v1` in its caps. Tests turn it on here; the app uses [ANNOUNCE_FILE_AEAD]. */
+    /** Whether this viewer lists `file-aead-v1` in its caps. Tests choose it here; the app uses [ANNOUNCE_FILE_AEAD]. */
     private val announceFileAead: Boolean = ANNOUNCE_FILE_AEAD,
 ) : AutoCloseable {
     private enum class State { NEW, CHALLENGE, ADMISSION, AUTH, READY, CLOSED }
@@ -308,14 +308,11 @@ internal class SessionWire(
     companion object {
         private const val KIND_APPROVAL = "approval"
 
-        /**
-         * Whether the app lists `media-aead-v1` in its caps. Off until the whole path is released; tests turn it on
-         * through the `announceMediaAead` parameter of the normal code path.
-         */
-        const val ANNOUNCE_MEDIA_AEAD = false
+        /** Whether the app lists `media-aead-v1` in its caps. Tests choose it through the `announceMediaAead` parameter of the normal code path. */
+        const val ANNOUNCE_MEDIA_AEAD = true
 
-        /** Not announced yet: the viewer lists `file-aead-v1` only once the whole file path is released. Tests use `announceFileAead`. */
-        const val ANNOUNCE_FILE_AEAD = false
+        /** Whether the app lists `file-aead-v1` in its caps. Tests choose it through `announceFileAead`. */
+        const val ANNOUNCE_FILE_AEAD = true
 
         fun cleanDeviceName(name: String): String = name.filterNot { Character.isISOControl(it) }.take(64)
             .let { if (it.lastOrNull()?.isHighSurrogate() == true) it.dropLast(1) else it }

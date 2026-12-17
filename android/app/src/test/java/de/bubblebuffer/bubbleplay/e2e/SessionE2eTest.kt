@@ -6,6 +6,7 @@ import de.bubblebuffer.bubbleplay.auth.pcKey
 import de.bubblebuffer.bubbleplay.auth.viewerKey
 import de.bubblebuffer.bubbleplay.log.CtlPassThrough
 import de.bubblebuffer.bubbleplay.net.ApprovalState
+import de.bubblebuffer.bubbleplay.net.E2eeSession
 import de.bubblebuffer.bubbleplay.net.MonitorPreviews
 import de.bubblebuffer.bubbleplay.net.SessionWire
 import okhttp3.OkHttpClient
@@ -66,7 +67,7 @@ class SessionE2eTest {
         assertEquals(CtlChannel.KIND_CAPS, caps.kind)
         val capsJson = AuthJson.parseObject(caps.text())
         assertEquals("caps", capsJson["type"])
-        assertEquals(listOf(CtlChannel.CAP, CtlPassThrough.CAP, MonitorPreviews.CAP, ApprovalState.CAP), capsJson["caps"])
+        assertEquals(listOf(CtlChannel.CAP, CtlPassThrough.CAP, MonitorPreviews.CAP, ApprovalState.CAP, E2eeSession.CAP, E2eeSession.FILE_CAP), capsJson["caps"])
         assertFalse(capsJson.containsKey("resume")) // no token on a first connection
 
         // PC -> viewer: caps first (decisions item 16); the PC offers no approval, so the viewer is let in with them.

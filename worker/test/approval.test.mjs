@@ -29,7 +29,7 @@ async function harness(overrides = {}) {
     onAuthenticated: () => events.authenticated++, onMediaReady: () => events.ready++,
     onApproval: note => events.approvals.push(note),
     schedule: (fn, delay) => { const id = ++nextTimer; timers.set(id, { fn, delay }); return id; },
-    cancel: id => timers.delete(id), ...overrides,
+    cancel: id => timers.delete(id), announceMediaAead: false, announceFileAead: false, ...overrides,
   });
   await session.start();
   await session.receive(hs.messages.authHost);

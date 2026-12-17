@@ -12,13 +12,11 @@ use bp_device_key::phase2::{
     ChannelMode, E2eError, E2eKeys, MediaOpener, SeenSalts, SessionCaps, CAP_FILE, CAP_MEDIA,
 };
 
-/// Whether this app lists `media-aead-v1` in its caps. Off until the whole path is released;
-/// tests turn it on through `NetConfig::media_aead`.
-pub const ANNOUNCE_MEDIA_AEAD: bool = false;
+/// Whether this app lists `media-aead-v1` in its caps. Tests choose it through `NetConfig::media_aead`.
+pub const ANNOUNCE_MEDIA_AEAD: bool = true;
 
-/// Whether this app lists `file-aead-v1` in its caps. Off until the whole path is released;
-/// tests turn it on through `NetConfig::file_aead`.
-pub const ANNOUNCE_FILE_AEAD: bool = false;
+/// Whether this app lists `file-aead-v1` in its caps. Tests choose it through `NetConfig::file_aead`.
+pub const ANNOUNCE_FILE_AEAD: bool = true;
 
 /// Refusals one session may take before it ends. Each earlier one closes the media socket and
 /// the ordinary reconnect follows.

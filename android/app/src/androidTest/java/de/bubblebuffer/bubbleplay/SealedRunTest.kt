@@ -116,7 +116,7 @@ class SealedRunTest {
         val reader = ImageReader.newInstance(320, 240, ImageFormat.YUV_420_888, 4)
         reader.setOnImageAvailableListener({ r -> r.acquireLatestImage()?.let { it.close(); images.incrementAndGet() } }, Handler(imageThread.looper))
 
-        val s = Session(config, entry, key, "emulator", "h264", events, null, announceMediaAead = true, announceFileAead = true)
+        val s = Session(config, entry, key, "emulator", "h264", events, null)
         session = s
         try {
             s.decoder.setSurface(reader.surface)

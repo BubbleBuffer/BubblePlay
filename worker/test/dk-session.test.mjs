@@ -40,7 +40,7 @@ async function harness(options = {}) {
     onAuthenticated: () => events.authenticated++, onMediaReady: () => events.ready++,
     onMessage: message => events.messages.push(message), onBinary: (kind, data) => events.binary.push({ kind, data }),
     schedule: (fn, delay) => { const id = ++nextTimer; timers.set(id, { fn, delay }); return id; },
-    cancel: id => timers.delete(id), ...sessionOverrides,
+    cancel: id => timers.delete(id), announceMediaAead: false, announceFileAead: false, ...sessionOverrides,
   };
   let session;
   if (viaReceiver) {

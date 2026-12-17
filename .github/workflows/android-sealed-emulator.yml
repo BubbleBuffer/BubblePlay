@@ -1,9 +1,9 @@
 name: Android sealed run (emulator)
 
-# One real run of the Android app's sealed media and files, before Android announces end-to-end support: the debug app in an
+# One real run of the Android app's sealed media and files: the debug app in an
 # emulator on a GitHub-hosted runner, the real relay, and a fake PC that seals with node:crypto (worker/test-e2e/android-standin.mjs).
 # It shows a sealed picture, sealed sound, a file each way with the sealed file-result, and one refused frame.
-# Sealing is switched on for this test only (SealedRunTest passes it to Session's constructor); the shipped constants stay false.
+# The app announces sealing as shipped (the ANNOUNCE constants in SessionWire.kt); the test does not switch anything on.
 # Slow, so it runs on demand and on pull requests that change this run itself: the workflow, the stand-in, its sealing helpers and
 # clip, the Session constructor hook and the test.
 on:
