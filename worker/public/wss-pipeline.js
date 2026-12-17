@@ -12,6 +12,7 @@
 // recovery state, the HUD and ACKs (ACKs stay on receipt there).
 import { V4_DECODE_BACKLOG_LIMIT_FRAMES, detectAnnexBCodec, shouldPresentDecodedV4 } from "./media-v4.js";
 import { decodeTimestampPatternBits } from "./latency.js";
+import { createDecoderAccel, decoderConfig, fallBackToSoftware, hardwareConfigSupported, noteDecoded, probeHardware } from "./decoder-accel.js";
 import { CODEC, drawBaseThenHybrid, HevcTileCache, HybridTileCache, prepareHybridWssFrame } from "./media.js";
 
 // Parse the codec string (avc1.PPCCLL) from the first SPS NAL of an Annex B
@@ -79,6 +80,7 @@ export function createWssPipeline({
   now = () => performance.now(),
   createDecoder = (init) => new VideoDecoder(init),
   createChunk = (init) => new EncodedVideoChunk(init),
+  isConfigSupported = hardwareConfigSupported(),
   hybridTileCache = new HybridTileCache(),
   hevcTileCache = new HevcTileCache(),
 } = {}) {
@@ -90,6 +92,8 @@ export function createWssPipeline({
   let sharp = null; // { canvas, ctx }: the sharp-viewport crop overlay
   let codec = "hevc";
   let decoder = null;
+  let decoderCodec = null;
+  const accel = createDecoderAccel();
   let sawKeyframe = false;
   let desktopAvailable = true;
   let lastPresentAt = -Infinity;
@@ -153,8 +157,11 @@ export function createWssPipeline({
         error: (error) => onError(error, created),
       });
       decoder = created;
+      decoderCodec = codecString;
       try {
-        decoder.configure({ codec: codecString, optimizeForLatency: true, hardwareAcceleration: "prefer-hardware" });
+        const config = { codec: codecString, optimizeForLatency: true };
+        decoder.configure(decoderConfig(accel, config));
+        probeHardware(accel, config, isConfigSupported, () => softwareRetry("probe"));
         post({ type: "decoder-configured", codec: codecString });
         if (!firstConfigured) { firstConfigured = true; trace("decoder-configured", { codec: codecString }); }
       } catch (error) {
@@ -190,14 +197,23 @@ export function createWssPipeline({
     }
   }
 
+  // No usable hardware decoder: the next keyframe configures the decoder without the hardware preference.
+  function softwareRetry(why) {
+    log("warn", "decoder-software-fallback", { why });
+    closeDecoder();
+    fail("decoder-software", `sw:${why}`);
+  }
+
   function onError(error, owner) {
     if (owner !== decoder) return;
+    if (fallBackToSoftware(accel, decoderCodec)) { softwareRetry(String(error?.message || error)); return; }
     log("error", "decoder-error", { message: String(error?.message || error) });
     fail("decode-error", `err:${error?.message}`);
   }
 
   function onOutput(frame, owner) {
     if (owner !== decoder) { try { frame.close(); } catch { /* already closed */ } return; }
+    noteDecoded(accel);
     if (!firstOutput) { firstOutput = true; trace("decoder-first-output", { timestamp: frame.timestamp }); }
     let metadata = seqByTimestamp.get(frame.timestamp);
     if (metadata !== undefined) {

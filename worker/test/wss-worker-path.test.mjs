@@ -124,7 +124,7 @@ test("ACKs stay on receipt and report the worker decodedSeq; recovery and watchd
 
 test("the worker keeps the main-thread policies: low latency, immediate draw, desynchronized canvas", () => {
   const pipeline = read("wss-pipeline.js");
-  assert.match(pipeline, /optimizeForLatency: true, hardwareAcceleration: "prefer-hardware"/);
+  assert.match(pipeline, /optimizeForLatency: true/);
   assert.match(pipeline, /desynchronized: true/);
   assert.doesNotMatch(pipeline, /requestAnimationFrame|setTimeout/, "frames are drawn in the decoder output callback");
   assert.match(pipeline, /shouldPresentDecodedV4/);

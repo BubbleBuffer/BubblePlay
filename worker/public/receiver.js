@@ -51,6 +51,7 @@ import { createApprovalFlow, BYE_WAIT_MS } from "/approval.js";
 import { createLogUploader } from "/dk-upload.js";
 import { createMonitorPreviews } from "/monitor-previews.js";
 import { dropGeneration } from "/file-transfer.js";
+import { createDecoderAccel, decoderConfig, fallBackToSoftware, hardwareConfigSupported, noteDecoded, probeHardware } from "/decoder-accel.js";
 import { createFileDragPreviewController, filesFromPaste, installFileTransferUi, mapFileDropPoint } from "/file-ui.js";
 
 const debugTrace = (stage, detail = {}) => window.__bubbleplayDebugTrace?.trace(stage, detail);
@@ -1837,7 +1838,7 @@ function showNotAdmitted(reason = "") {
 }
 
 // ---- WebCodecs decode --------------------------------------------------------
-let decoder = null;
+let decoder = null; const decoderAccel = createDecoderAccel();
 let encodedWorker = null;
 let encodedWorkerStats = null;
 let nativePresentation = null;
@@ -2797,9 +2798,11 @@ function feedDecoder(chunk, generation) {
     const codec = codecName === "hevc" ? activeWssHevcCodec() : (avcCodecFromSps(data) || "avc1.64002A");
     resetRenderPacing();
     const decoderEpoch = ++sessionState.wssDecoderEpoch;
+    const decoderFailed = (reason) => (sessionState.usingWssMedia ? noteWssFailure(reason) : dropAndResync(reason));
     decoder = new VideoDecoder({
       output: (frame) => {
         if (decoderEpoch !== sessionState.wssDecoderEpoch) { try { frame.close(); } catch { /* already closed */ } return; }
+        noteDecoded(decoderAccel);
         clearWssKeyframeWatchdog();
         sessionState.wssNoOutputFailures = 0;
         if (sessionState.usingWssMedia && !sessionState.debugFirstDecoderOutput) {
@@ -2840,15 +2843,12 @@ function feedDecoder(chunk, generation) {
         if (decoderEpoch !== sessionState.wssDecoderEpoch) return;
         viewerLog("error", "decoder-error", { message: String(e?.message || e) });
         hudState.dec = `err:${e.message}`;
-        if (sessionState.usingWssMedia) noteWssFailure("decode-error"); else dropAndResync("decoder-error");
+        decoderFailed(fallBackToSoftware(decoderAccel, codec) ? "decoder-software" : sessionState.usingWssMedia ? "decode-error" : "decoder-error");
       },
     });
     try {
-      decoder.configure({
-        codec,
-        optimizeForLatency: true,
-        hardwareAcceleration: "prefer-hardware",
-      });
+      const config = { codec, optimizeForLatency: true }; decoder.configure(decoderConfig(decoderAccel, config));
+      probeHardware(decoderAccel, config, hardwareConfigSupported(), () => { if (decoderEpoch === sessionState.wssDecoderEpoch) decoderFailed("decoder-software"); });
       hudState.dec = `${codec}`;
       if (sessionState.usingWssMedia && !sessionState.debugFirstDecoderConfigured) {
         sessionState.debugFirstDecoderConfigured = true;
