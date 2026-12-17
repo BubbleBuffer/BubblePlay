@@ -175,6 +175,9 @@ internal class SessionWire(
     @Synchronized
     fun fileMode(): FileMode? = e2ee?.fileMode()
 
+    /** Whether this session's file transfers are sealed; null before the host's caps. */
+    val filesSealed: Boolean? @Synchronized get() = e2ee?.filesSealed
+
     /** Called by the runner's 10-second auth-host timer; late timers cannot end a ready session. */
     @Synchronized
     fun authHostTimedOut(): Event = if (state == State.AUTH) fail(SessionProblem.AUTH_TIMEOUT) else Event.Ignored

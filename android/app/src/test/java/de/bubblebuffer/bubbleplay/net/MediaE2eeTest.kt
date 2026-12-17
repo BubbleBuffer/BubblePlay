@@ -140,4 +140,14 @@ class MediaE2eeTest {
             assertEquals(if (index < 3) index + 1 else 1, line.second["count"])
         }
     }
+
+    @Test
+    fun theEncryptionRowSaysEndToEndOnlyWhenMediaAndFilesAreBothSealed() {
+        assertEquals(true, encryptedEndToEnd(mediaSealed = true, filesSealed = true))
+        assertEquals(false, encryptedEndToEnd(mediaSealed = true, filesSealed = false))
+        assertEquals(false, encryptedEndToEnd(mediaSealed = true, filesSealed = null))
+        assertEquals(false, encryptedEndToEnd(mediaSealed = false, filesSealed = true))
+        assertEquals(false, encryptedEndToEnd(mediaSealed = false, filesSealed = false))
+        assertNull("no media open, no row", encryptedEndToEnd(mediaSealed = null, filesSealed = true))
+    }
 }
