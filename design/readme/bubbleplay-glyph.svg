@@ -1,28 +1,27 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="382 374 538 552">
-<title>BubblePlay E1e: screen cat, cursor in the corner</title>
-<desc>E1 with a smaller apricot cursor tucked into the lower-right corner of the display.</desc>
-<metadata id="pawth-style" type="application/json">{"version":1,"kit":"kits/bubblebuffer.kit.svg"}</metadata>
-<metadata id="pawth-icon" type="application/json">{"version":1,"template":"android-adaptive"}</metadata>
-<g id="safe-fit" data-name="Safe-circle fit" transform="translate(640 640) scale(0.725) translate(-621.5 -608)">
-<g id="monitor-head" data-name="Monitor head" data-part="head/monitor">
-<path id="bezel" data-name="Milk bezel" d="M275  790V250L450  370H780L955  250V790Q955  840  905  840H325Q275  840  275  790Z" fill="#FFFAF1"/>
-<path id="ear-left" data-name="Charcoal ear patch" d="M275  250L450  370H275Z" fill="#282A2F"/>
-<path id="ear-right" data-name="Apricot ear patch" d="M955  250L780  370H955Z" fill="#DE945F"/>
-<path id="display" data-name="Facet display" d="M375  420H855Q885  420  885  450V735Q885  765  855  765H375Q345  765  345  735V450Q345  420  375  420Z" fill="#E4DCCD" stroke="#282A2F" stroke-width="52.32" stroke-linecap="round" stroke-linejoin="round"/>
-<path id="bezel-outline" data-name="Monitor outline" d="M275  790V250L450  370H780L955  250V790Q955  840  905  840H325Q275  840  275  790Z" fill="none" stroke="#282A2F" stroke-width="57.21" stroke-linecap="round" stroke-linejoin="round"/>
-<path id="neck" data-name="Screen neck" d="M615  840V915" fill="none" stroke="#282A2F" stroke-width="57.21" stroke-linecap="round" stroke-linejoin="round"/>
-<path id="foot" data-name="Screen foot" d="M495  935H735" fill="none" stroke="#282A2F" stroke-width="57.21" stroke-linecap="round" stroke-linejoin="round"/>
-</g>
-<g id="face" data-name="Happy face" data-part="face/happy">
-<path id="eye-left" data-name="Left happy eye" d="M451.92  549.17L497.78  503.3H513.07L558.95  549.17" fill="none" stroke="#282A2F" stroke-width="52.32" stroke-linecap="round" stroke-linejoin="round"/>
-<path id="eye-right" data-name="Right happy eye" d="M671.06  549.17L716.93  503.3H732.22L778.08  549.17" fill="none" stroke="#282A2F" stroke-width="52.32" stroke-linecap="round" stroke-linejoin="round"/>
-<path id="nose" data-name="Soft triangular nose" d="M600.73  589.94H629.27Q636.41  589.94  631.31  595.54L620.1  606.24Q615  610.83  609.9  606.24L598.69  595.54Q593.59  589.94  600.73  589.94Z" fill="#DE945F"/>
-<path id="smile" data-name="Double smile" d="M548.75  620.51C548.75  696.96  615  696.96  615  625.61C615  696.96  681.25  696.96  681.25  620.51" fill="none" stroke="#282A2F" stroke-width="52.32" stroke-linecap="round" stroke-linejoin="round"/>
-<path id="cheek-left" data-name="Left rosy cheek" d="M431.54  610.32L462.11  617.46" fill="none" stroke="#DDA39D" stroke-width="26.07" stroke-linecap="round" stroke-linejoin="round"/>
-<path id="cheek-right" data-name="Right rosy cheek" d="M767.89  617.46L798.46  610.32" fill="none" stroke="#DDA39D" stroke-width="26.07" stroke-linecap="round" stroke-linejoin="round"/>
-</g>
-<g id="cursor" data-name="Apricot cursor" data-part="object/cursor" transform="translate(800 690)">
-<path id="arrow" data-name="Apricot arrow" d="M0  0L0  264L64  204L112  304L164  280L116  182.4L200  182.4Z" fill="#DE945F" stroke="#282A2F" stroke-width="57.21" stroke-linecap="round" stroke-linejoin="round"/>
-</g>
-</g>
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="23.25 29.33 61.62 48.50">
+  <g id="cat" transform="matrix(0.061821 0 0 0.061821 9.586518 15.676902)">
+    <path id="path-2" d="M580 870V955" fill="none" stroke="#282a2f" stroke-width="78" stroke-linecap="round" stroke-linejoin="round"/>
+    <path id="path-3" d="M465 975H695" fill="none" stroke="#282a2f" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/>
+    <path id="path-4" d="M880.0 778.0L934.4 803.3L985.6 808.7L1030.0 796.0L1064.4 767.3L1085.6 724.7L1090.0 670.0L1084.3 638.3L1074.6 611.5L1062.8 586.9L1050.7 561.9L1040.5 533.8L1034.0 500.0" fill="none" stroke="#282a2f" stroke-width="150" stroke-linecap="round" stroke-linejoin="round"/>
+    <path id="path-5" d="M880.0 778.0L934.4 803.3L985.6 808.7L1030.0 796.0L1064.4 767.3L1085.6 724.7L1090.0 670.0L1084.3 638.3L1074.6 611.5L1062.8 586.9L1050.7 561.9L1040.5 533.8L1034.0 500.0" fill="none" stroke="#fffaf1" stroke-width="52" stroke-linecap="round" stroke-linejoin="round"/>
+    <path id="fill" d="M250.0 448.7L362.9 267.5L410.4 250.0L551.6 362.2L608.4 362.2L749.6 250.0L797.1 267.5L910.0 448.7L910.0 796.6L872.2 833.2L823.2 850.0L336.8 850.0L287.8 833.2L250.0 796.6Z" fill="#fffaf1" stroke="none" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel"/>
+    <path id="path-7" d="M306.0 516.0L315.1 499.1L332.0 490.0L828.0 490.0L844.9 499.1L854.0 516.0L854.0 760.0L844.9 776.9L828.0 786.0L332.0 786.0L315.1 776.9L306.0 760.0Z" fill="#282a2f" stroke="none" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel"/>
+    <path id="path-8" d="M306.0 516.0L315.1 499.1L332.0 490.0L520.0 490.0L306.0 694.0Z" fill="#3b3e46" stroke="none" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel"/>
+    <path id="ear-left" d="M250.0 448.7L362.9 267.5L410.4 250.0L551.6 362.2L476.4 431.2L353.6 474.5Z" fill="#282a2f" stroke="none" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel"/>
+    <path id="ear-right" d="M910.0 448.7L797.1 267.5L749.6 250.0L608.4 362.2L683.6 431.2L806.4 474.5Z" fill="#de945f" stroke="none" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel"/>
+    <path id="ear-shade" d="M910.0 448.7L797.1 267.5L806.4 353.0L825.2 423.0L806.4 474.5Z" fill="#c67a47" stroke="none" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel"/>
+    <path id="inset-left" d="M353.6 353.0L400.5 327.3L466.9 388.0L334.8 423.0Z" fill="#fffaf1" stroke="none" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel"/>
+    <path id="inset-right" d="M806.4 353.0L759.5 327.3L693.1 388.0L825.2 423.0Z" fill="#fffaf1" stroke="none" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel"/>
+    <path id="outline" d="M250.0 448.7L362.9 267.5L410.4 250.0L551.6 362.2L608.4 362.2L749.6 250.0L797.1 267.5L910.0 448.7L910.0 796.6L872.2 833.2L823.2 850.0L336.8 850.0L287.8 833.2L250.0 796.6Z" fill="none" stroke="#282a2f" stroke-width="58" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g id="face" transform="matrix(0.065531 0 0 0.065531 32.336764 47.873445)"><g transform="translate(0,0)">  <path id="face--eye-left" d="M41.0 77.0L88.0 30.0L106.0 30.0L153.0 77.0" fill="none" stroke="#de945f" stroke-width="43" stroke-linecap="round" stroke-linejoin="round"/>
+  <path id="face--eye-right" d="M247.0 77.0L294.0 30.0L312.0 30.0L359.0 77.0" fill="none" stroke="#de945f" stroke-width="43" stroke-linecap="round" stroke-linejoin="round"/>
+  <path id="face--nose" d="M176.0 120.0L224.0 120.0L206.0 144.0L194.0 144.0Z" fill="#dda39d" stroke="none" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel"/>
+  <path id="face--smile" d="M134.0 152.0L136.8 176.6L144.3 194.3L154.9 205.2L167.0 209.4L179.1 206.9L189.7 198.0L197.2 182.6L200.0 161.0L202.8 182.6L210.3 198.0L220.9 206.9L233.0 209.4L245.1 205.2L255.7 194.3L263.2 176.6L266.0 152.0" fill="none" stroke="#fffaf1" stroke-width="39" stroke-linecap="round" stroke-linejoin="round"/>
+  <path id="face--cheek-left" d="M7 143L45 152" fill="none" stroke="#dda39d" stroke-width="27" stroke-linecap="round" stroke-linejoin="round"/>
+  <path id="face--cheek-right" d="M355 152L393 143" fill="none" stroke="#dda39d" stroke-width="27" stroke-linecap="round" stroke-linejoin="round"/></g></g>
+  <g id="object" transform="matrix(0.061821 0 0 0.061821 9.586518 15.676902)">
+    <path id="cursor" d="M966.0 262.0L966.0 542.5L1038.6 479.8L1091.4 592.0L1154.1 562.3L1103.0 455.0L1190.4 443.5Z" fill="#de945f" stroke="#282a2f" stroke-width="54" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
 </svg>

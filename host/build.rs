@@ -38,18 +38,18 @@ fn main() {
     let icon = root
         .join("../branding/out/bubbleplay.ico")
         .canonicalize()
-        .expect("run python branding/build-icons.py before building the host");
+        .expect("branding/out is missing its icons; see branding/README.md");
     let icon_line = format!(
         "1 ICON \"{}\"\n",
         icon.display().to_string().replace('\\', "/")
     );
-    // Tray only: the notification-area icon, the mark without its ivory tile.
+    // Tray only: the notification-area icon, the mark without its tile.
     // Resource 2 has the dark outline (light taskbar), 3 the light outline (dark taskbar).
     let tray_icon = |name: &str| {
         root.join("../branding/out")
             .join(name)
             .canonicalize()
-            .expect("run python branding/build-icons.py --followups before building the host")
+            .expect("branding/out is missing its icons; see branding/README.md")
             .display()
             .to_string()
             .replace('\\', "/")
