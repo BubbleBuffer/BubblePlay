@@ -1,13 +1,13 @@
 # bb_ui API cheat sheet
 
-The app is on bb_ui 0.16.1 (git tag `v0.16.1`, pinned in `app/pubspec.yaml` and for the `bb_lints`
+The app is on bb_ui 0.28.0 (git tag `v0.28.0`, pinned in `app/pubspec.yaml` and for the `bb_lints`
 plugin in `app/analysis_options.yaml`). The root setup, tokens and "Intents and Actions" below are
 current. The component sections from
 `buttons.dart` on were checked against 0.15.2: in 0.8 every size there is a token (`ControlSize`,
 `IconSize`, `Space`, a `context.type` role) instead of a number, `mobile` parameters are gone
-([migration guide](https://github.com/BubbleBuffer/bb-ui/blob/v0.16.1/docs/migration-0.8.md)),
+([migration guide](https://github.com/BubbleBuffer/bb-ui/blob/v0.28.0/docs/migration-0.8.md)),
 and since 0.12 controls take an `intent:` instead of `onTap`, `onChanged`, `onSelect` or
-`onDismiss` ([guide](https://github.com/BubbleBuffer/bb-ui/blob/v0.16.1/docs/migration-0.12.md)).
+`onDismiss` ([guide](https://github.com/BubbleBuffer/bb-ui/blob/v0.28.0/docs/migration-0.12.md)).
 When a signature here disagrees with the source, the source wins.
 
 ## Intents and Actions
@@ -51,7 +51,8 @@ builder: (context, child) => MediaQuery.withClampedTextScaling(
 - Context accessors (`ThemeX`): `context.colors`, `context.type` (TypeScale), `context.density`, `context.metrics`, `context.touch`, `context.sizeClass`, `context.adaptive(...)`.
 - Light/dark: the host passes `AppColors.light` or `AppColors.darkTheme` and rebuilds. `AppColors.dark` is a bool field.
 - Fonts: the host registers the three families: `sansFamily = 'Atkinson Hyperlegible Next'`, `monoFamily = 'Fragment Mono'`, `displayFamily = 'Bricolage Grotesque'`.
-- Icons: `lucide_icons_flutter` is a bb_ui dependency. The golden config loads it for tests only.
+- Icons: bb_ui draws its own icon set (`Ico`) and no longer brings `lucide_icons_flutter`. The golden
+  config loads only the bundled text families.
 - Fully transparent colour: use `kTransparent` (`Colors.transparent` is Material).
 
 ## Tokens (bb_tokens, via bb_ui `tokens.dart`)
@@ -154,13 +155,11 @@ lint accepts raw values.
 
 - `Hover({required Widget child, VoidCallback? onTap, VoidCallback? onLongPress, VoidCallback? onSecondaryTap, double radius = Radii.md, BorderRadius? borderRadius, bool selected = false, Color? selectedColor, EdgeInsetsGeometry padding = EdgeInsets.zero, MouseCursor cursor = SystemMouseCursors.click, Color? hoverColor, ValueChanged<bool>? onHoverChanged, double lift = 1, List<BoxShadow>? shadow, List<BoxShadow>? hoverShadow, Color? background, Color? hoverBackground, Color? pressedBackground, BoxBorder? border})`: hover and focus surface for any row or tile.
 
-## icons.dart and lucide.dart
+## icons.dart and bubble_icons.dart
 
-- `enum Ico` (133 values, icons.dart:10-146), among them: plus grip chevronLeft chevronRight chevronDown search page compose home inbox more trash arrowUp arrowDown turnInto duplicate link indent outdent keyboardHide undo bullets numbers todo quote code divider text check comment star clock settings sidebar close sendHorizontal hourglass terminal folder chevronUp monitor monitorPlay laptop server copy pencil refresh info circleCheck circleAlert triangleAlert pointer pointerClick activity gauge volume logOut gamepad qrCode globe radio arrowRight lock userCheck keyboard.
-- `Icon20(Ico icon, {IconSize size = IconSize.lg, required Color color, double stroke = Stroke.regular})`: Lucide icon for an Ico.
-- `LucideIcon(IconData data, {required double size, required Color color, List<Offset>? fill})`: raw Lucide glyph.
-- `void paintIco(Canvas canvas, Ico icon, Rect rect, Color color, {double stroke = Stroke.regular})` and `void paintLucide(Canvas canvas, IconData data, Rect rect, Color color, {List<Offset>? fill})`: for CustomPainters.
-- Public but internal: `typedef LucideGlyph`, `IconData lucideWeight(LucideGlyph g, double size, double stroke)`, `const icoGlyphs`, `lucideStarFill`, `lucidePlayFill`.
+- `enum Ico` (182 values, icons.dart:9-192), the kit's own icon set: plus grip chevronLeft chevronRight chevronDown search page compose home inbox more trash arrowUp arrowDown turnInto duplicate link indent outdent keyboardHide undo bullets numbers todo quote code divider text check comment star clock settings sidebar close sendHorizontal hourglass terminal folder chevronUp monitor monitorPlay laptop server copy pencil refresh info circleCheck circleAlert triangleAlert pointer pointerClick activity gauge volume logOut gamepad qrCode globe radio arrowRight lock userCheck keyboard minus maximize eye eyeOff square circle hand slash pentagon redo folderOpen save sun moon upload download fileCode rotateCw rotateCcw flipHorizontal flipVertical grid group ungroup magnet crop zoomIn zoomOut gitCommit rectangleHorizontal layers panelRight timerReset shapes library smartphone spline filePlus link2 unlink2 scissors squareDashed play pause stop arrowLeftRight pipette slidersHorizontal palette folderPlus sparkles scanLine scanEye scan camera power split crosshair minimize2 wifiOff unplug tv clipboardPaste ban penTool hexagon focus pin pinOff cpu wrench bookOpen plug externalLink keyRound loader shieldCheck cloud tablet panelLeftClose messageSquareText messagesSquare image panelLeftOpen folderPen gitBranch layoutPanelLeft menu bot filePen messageCircleQuestion reply arrowLeft circleX listChecks history foldVertical atSign attach bell bellOff bookmark calendar heart help layoutGrid mail mapPin mic paw shield smile tag unlock user users wifi.
+- `Icon20(Ico icon, {IconSize size = IconSize.lg, required Color color, bool filled = false, bool mono = false})`: the kit icon at the size in the colour; `mono: true` keeps it one colour on an accent fill; `filled: true` fills the outline (a filled star).
+- `void paintIco(Canvas canvas, Ico icon, Rect rect, Color color, {Color? bean, bool filled = false})` and `const IcoPainter(Ico icon, Color color, {Color? bean, bool filled = false})`: for CustomPainters; leave `bean` null for a mono icon, `beanColor(AppColors c, Color color)` gives the apricot detail colour in plain ink.
 
 ## routes.dart
 
@@ -179,7 +178,7 @@ lint accepts raw values.
 - `Toggle({required bool value, required Intent Function(bool value) intent, String? semanticLabel})`: 30x18 switch.
 - `SelectButton<T>({required T value, required List<T> options, required String Function(T) labelOf, required Intent Function(T value) intent, String? title})`: value plus chevron that opens a popover.
 - `SettingsField({required TextEditingController controller, String placeholder = '', ValueChanged<String>? onSubmitted, ValueChanged<String>? onChanged, bool mono = false, Key? fieldKey, bool autofocus = false})`: bordered settings text field.
-- `OutlineButton({required String label, required Intent intent, bool danger = false, Widget? icon})`: 1 px border button.
+- `OutlineButton({required String label, required Intent intent, bool danger = false, Ico? icon})`: 1 px border button.
 - `CopyableText(String text, {Key? textKey, bool inline = false, TypeSpec? type, Color? color})`: text with copy, in the code role unless `type` is given.
 - `CopyButton(String text, {ControlSize size = ControlSize.xs, IconSize glyph = IconSize.sm})`: copies `text`, then shows a check.
 
@@ -251,5 +250,5 @@ lint accepts raw values.
 ## Golden test helpers
 
 - The package ships none. `packages/bb_ui/test/` (code_field, device_components, palette, search, tooltip) each wrap widgets in `AppTheme(...)` and `WidgetsApp(...)` by hand.
-- `apps/gallery/test/flutter_test_config.dart`: `Future<void> testExecutable(FutureOr<void> Function() testMain)` binds the test binding, loads the three bundled families from `assets/fonts/`, and loads lucide_icons_flutter's fonts (private helpers `_loadPackageFonts`, `_packageRoot`).
+- `apps/gallery/test/flutter_test_config.dart`: `Future<void> testExecutable(FutureOr<void> Function() testMain)` binds the test binding and loads the three bundled families from `assets/fonts/`; bb_ui draws its own icons, so no icon font package is loaded.
 - Golden tests `apps/gallery/test/*_golden_test.dart` are tagged `@Tags(['golden'])`. They pump `GalleryApp(initialBrightness: ..., scene: GalleryScene.x)` (`package:bb_ui_gallery/gallery.dart`; `GalleryScene { primitives, search, palette, devices, session, editor }`) at widths 1000 and 390 (the palette's at 1600 and 390), then call `matchesGoldenFile('goldens/<name>.png')`. Run `flutter test --tags golden` in `apps/gallery`. Baselines come from the pinned Linux CI runner (`docs/verification.md`).
