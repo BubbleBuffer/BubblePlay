@@ -65,7 +65,6 @@ class _SessionSettings extends StatelessWidget {
               if (env.isWindows) ..._input(settings),
               if (env.isWindows) ..._display(settings, session),
               const SettingsHeading('Diagnostics', top: Space.lg),
-              const Gap(Space.sm),
               SettingsRow(
                 label: 'Stream metrics',
                 trailing: OutlineButton(
@@ -87,7 +86,6 @@ class _SessionSettings extends StatelessWidget {
 
   List<Widget> _stream(ViewerSettings settings, Session? session) => [
         const SettingsHeading('Stream', top: Space.lg),
-        const Gap(Space.sm),
         SettingsRow(
           label: 'Quality',
           trailing: SelectButton<Quality>(
@@ -103,7 +101,6 @@ class _SessionSettings extends StatelessWidget {
 
   List<Widget> _input(ViewerSettings settings) => [
         const SettingsHeading('Input', top: Space.lg),
-        const Gap(Space.sm),
         SettingsRow(
           label: 'Capture keyboard shortcuts in fullscreen',
           trailing: Toggle(
@@ -146,7 +143,6 @@ class _SessionSettings extends StatelessWidget {
     };
     return [
       const SettingsHeading('Display', top: Space.lg),
-      const Gap(Space.sm),
       SettingsRow(
         label: 'Default monitor for new sessions',
         trailing: SelectButton<String?>(
