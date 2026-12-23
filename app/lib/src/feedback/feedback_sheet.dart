@@ -172,11 +172,11 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
             alignment: Alignment.centerLeft,
             child: Container(
               padding: const EdgeInsets.all(Space.hair),
-              decoration: BoxDecoration(
+              decoration: BlockDecoration(
                 border: Border.all(color: c.border),
                 borderRadius: Radii.ctl,
               ),
-              child: ClipRRect(
+              child: BlockClip(
                 borderRadius: Radii.ctl,
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
