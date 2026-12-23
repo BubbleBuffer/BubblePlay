@@ -136,7 +136,7 @@ class _DesktopPane extends StatelessWidget {
         ),
         child: Container(
           width: Widths.sheet,
-          decoration: BoxDecoration(
+          decoration: BlockDecoration(
             color: c.bgElevated,
             borderRadius: Radii.panel,
             border: Border.all(color: c.border),
