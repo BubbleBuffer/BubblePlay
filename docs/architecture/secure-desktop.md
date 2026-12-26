@@ -244,7 +244,7 @@ qualification requirements.
 
 ## In-place desktop transitions on WebRTC
 
-Status: implemented 2026-10-12; a UAC prompt was approved from a remote session on a real PC on 2026-12-26.
+Status: implemented 2026-10-12; live UAC qualification on WebRTC pending. Over WebSocket media, a UAC prompt was approved from a remote session on a real PC on 2026-12-26.
 
 - Desktop-source transitions (UAC, Winlogon, lock, `desktop-switched`, `capture-recovered`, `session-changed`, `agent-restarted`) stay on the existing WebRTC peer when the browser can prove which frames belong to the new media generation. Before this change every such transition restarted signaling and the peer, which showed as a short disconnect on each UAC prompt. Held input is still released on these transitions and is never carried onto the secure desktop.
 - Host: `RtcSession::write_video` (`host/src/rtc.rs`) returns the 32-bit RTP timestamp it gave the access unit; str0m copies the 90 kHz media time verbatim into the RTP header. The media time is kept strictly increasing, so every access unit written before an IDR has an earlier timestamp. The WebRTC `first-frame` `admitted` message carries that IDR's `rtpTimestamp` (optional; older clients and both relays ignore it). WSS admissions are unchanged. The cached replay IDR (`CachedIdr`) records its media generation and is never replayed or reused for admission in another generation, since a replay gets a fresh RTP timestamp and would otherwise pass the gate with old-desktop pixels.
