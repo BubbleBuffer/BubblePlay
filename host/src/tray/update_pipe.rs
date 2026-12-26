@@ -9,7 +9,9 @@ use std::path::Path;
 use std::sync::mpsc::{channel, Receiver, Sender};
 
 #[cfg(not(feature = "update-test"))]
-use bubbleplay_host::admin_agent::trust::{is_under_program_files, process_image_path};
+use bubbleplay_host::admin_agent::trust::{
+    is_under_program_files, is_user_install, process_image_path,
+};
 use bubbleplay_host::devices_pipe::{current_user_sid, pipe_sddl};
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{CloseHandle, LocalFree, HANDLE, HLOCAL};
@@ -201,7 +203,7 @@ fn client_allowed(pipe: HANDLE, own: &Path) -> bool {
     let Some(image) = process_image_path(pid) else {
         return false;
     };
-    let folder = is_under_program_files(own) || super::update_mode::is_user_install(own);
+    let folder = is_under_program_files(own) || is_user_install(own);
     client_is_installed_app(&image, own, folder)
 }
 

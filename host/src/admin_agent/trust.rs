@@ -69,6 +69,18 @@ pub fn is_under_program_files(path: &Path) -> bool {
     path.starts_with(root)
 }
 
+/// True when `program` sits in `%LOCALAPPDATA%\Programs\BubblePlay`, the folder of a per-user install.
+pub fn is_user_install(program: &Path) -> bool {
+    let Some(local) = std::env::var_os("LOCALAPPDATA") else {
+        return false;
+    };
+    let folder = PathBuf::from(local).join("Programs").join("BubblePlay");
+    program.parent().is_some_and(|dir| {
+        dir.to_string_lossy()
+            .eq_ignore_ascii_case(&folder.to_string_lossy())
+    })
+}
+
 /// Full image path of another process, if it can be queried.
 pub fn process_image_path(pid: u32) -> Option<PathBuf> {
     // SAFETY: plain query-only open; the handle is closed by OwnedHandle.
@@ -104,4 +116,33 @@ pub fn process_session_id(pid: u32) -> Option<u32> {
     unsafe { ProcessIdToSessionId(pid, &mut session) }
         .ok()
         .map(|()| session)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_users_own_install_folder_counts_as_a_per_user_install() {
+        let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").expect("LOCALAPPDATA"));
+        let inside = local
+            .join("Programs")
+            .join("BubblePlay")
+            .join("bubbleplay_tray.exe");
+        assert!(is_user_install(&inside));
+        for outside in [
+            local
+                .join("Programs")
+                .join("BubblePlay2")
+                .join("bubbleplay_tray.exe"),
+            local
+                .join("Programs")
+                .join("BubblePlay")
+                .join("sub")
+                .join("bubbleplay_tray.exe"),
+            local.join("Temp").join("bubbleplay_tray.exe"),
+        ] {
+            assert!(!is_user_install(&outside), "{}", outside.display());
+        }
+    }
 }

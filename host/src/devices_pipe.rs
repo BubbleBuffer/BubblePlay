@@ -22,24 +22,22 @@
 use std::fmt;
 use std::io::{self, Read};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use windows::core::{PCWSTR, PWSTR};
+use windows::core::PCWSTR;
 use windows::Win32::Foundation::{
     LocalFree, ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, HANDLE,
     HLOCAL, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows::Win32::Security::Authorization::{
-    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
-use windows::Win32::Security::{
-    GetTokenInformation, TokenUser, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, TOKEN_QUERY,
-    TOKEN_USER,
-};
+use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows::Win32::Storage::FileSystem::{
     ReadFile, WriteFile, FILE_FLAGS_AND_ATTRIBUTES, FILE_FLAG_FIRST_PIPE_INSTANCE,
     FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX,
@@ -49,8 +47,7 @@ use windows::Win32::System::Pipes::{
     PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
 };
 use windows::Win32::System::Threading::{
-    CreateEventW, GetCurrentProcess, OpenProcessToken, SetEvent, WaitForMultipleObjects,
-    WaitForSingleObject, INFINITE,
+    CreateEventW, SetEvent, WaitForMultipleObjects, WaitForSingleObject, INFINITE,
 };
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use zeroize::Zeroizing;
@@ -78,7 +75,9 @@ const PIPE_BUFFER: u32 = 16 * 1024;
 /// How long an `openFeedback` sent with no client connected waits for one.
 const FEEDBACK_REPLAY_WINDOW: Duration = Duration::from_secs(30);
 
+mod client;
 mod wire;
+pub use client::{current_user_sid, installed_client};
 pub use wire::*;
 
 // ---------------------------------------------------------------------------
@@ -411,44 +410,6 @@ pub fn pipe_sddl(sid: &str) -> String {
     format!("D:P(A;;GA;;;{sid})")
 }
 
-fn sid_string(sid: PSID) -> io::Result<String> {
-    let mut text = PWSTR::null();
-    // SAFETY: valid SID; text freed with LocalFree.
-    unsafe { ConvertSidToStringSidW(sid, &mut text) }.map_err(os_error)?;
-    // SAFETY: NUL-terminated string from the API.
-    let result = unsafe { text.to_string() }
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "SID is not UTF-16"));
-    // SAFETY: allocated by ConvertSidToStringSidW.
-    let _ = unsafe { LocalFree(Some(HLOCAL(text.0.cast()))) };
-    result
-}
-
-/// The string SID of the user this process runs as.
-pub fn current_user_sid() -> io::Result<String> {
-    let mut token = HANDLE::default();
-    // SAFETY: out-pointer valid; handle owned below.
-    unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }.map_err(os_error)?;
-    // SAFETY: fresh token handle.
-    let token = unsafe { OwnedHandle::from_raw_handle(token.0 as _) };
-    // u64 elements keep TOKEN_USER aligned.
-    let mut buffer = vec![0u64; 64];
-    let mut returned = 0u32;
-    // SAFETY: buffer is writable for its byte length.
-    unsafe {
-        GetTokenInformation(
-            HANDLE(token.as_raw_handle() as _),
-            TokenUser,
-            Some(buffer.as_mut_ptr().cast()),
-            (buffer.len() * 8) as u32,
-            &mut returned,
-        )
-    }
-    .map_err(os_error)?;
-    // SAFETY: GetTokenInformation filled an aligned TOKEN_USER at the start.
-    let user = unsafe { &*(buffer.as_ptr() as *const TOKEN_USER) };
-    sid_string(user.User.Sid)
-}
-
 /// The production pipe name for a user SID.
 pub fn pipe_name_for_sid(sid: &str) -> String {
     crate::test_input_sink::with_suffix(format!("{PIPE_NAME_PREFIX}{sid}"))
@@ -478,6 +439,8 @@ pub struct DevicesPipeConfig {
     pub pipe_name: String,
     /// The user SID the DACL grants access to.
     pub sid: String,
+    /// The only program served, from [`installed_client`]; `None` serves any process of the user.
+    pub client: Option<PathBuf>,
     pub pc_name: String,
     pub pc_id: String,
     pub relay_origin: String,
@@ -512,6 +475,7 @@ struct State {
 struct Shared {
     pipe_name: String,
     security: SecurityDescriptor,
+    client: Option<PathBuf>,
     pc_name: String,
     pc_id: String,
     relay_origin: String,
@@ -546,6 +510,7 @@ impl DevicesPipe {
         let shared = Arc::new(Shared {
             pipe_name: config.pipe_name,
             security,
+            client: config.client,
             pc_name: config.pc_name,
             pc_id: config.pc_id,
             relay_origin: config.relay_origin,
@@ -713,7 +678,11 @@ impl Shared {
             match self.create_instance(false) {
                 Ok(next) => {
                     let connected = std::mem::replace(&mut listening, next);
-                    self.add_client(connected);
+                    if client::is_allowed(connected.raw(), self.client.as_deref()) {
+                        self.add_client(connected);
+                    } else {
+                        connected.disconnect();
+                    }
                 }
                 Err(error) => {
                     // Keep the connected instance as the listening one.
@@ -976,7 +945,7 @@ mod tests {
     use windows::Win32::Security::Authorization::{GetSecurityInfo, SE_KERNEL_OBJECT};
     use windows::Win32::Security::{
         AclSizeInformation, GetAce, GetAclInformation, ACCESS_ALLOWED_ACE, ACE_HEADER, ACL,
-        ACL_SIZE_INFORMATION, DACL_SECURITY_INFORMATION,
+        ACL_SIZE_INFORMATION, DACL_SECURITY_INFORMATION, PSID,
     };
     use windows::Win32::Storage::FileSystem::{CreateFileW, FILE_SHARE_NONE, OPEN_EXISTING};
     use windows::Win32::System::SystemServices::ACCESS_ALLOWED_ACE_TYPE;
@@ -1291,6 +1260,7 @@ mod tests {
         DevicesPipeConfig {
             pipe_name: name,
             sid: current_user_sid().expect("sid"),
+            client: None,
             pc_name: "DESK".into(),
             pc_id: "77VH-7M56-8GJK-Y12J".into(),
             relay_origin: "https://play.example.com".into(),
@@ -1465,6 +1435,31 @@ mod tests {
     }
 
     // -- pipe server ------------------------------------------------------
+
+    #[test]
+    fn only_the_configured_program_is_served() {
+        let _serial = crate::test_tracing::serial();
+        let own = client::own_image().expect("own image");
+        for (program, served) in [
+            (own.clone(), true),
+            (own.with_file_name("bubbleplay_app.exe"), false),
+        ] {
+            let name = unique_name();
+            let (tx, commands) = mpsc::channel();
+            let mut config = config(name.clone(), Arc::new(AtomicBool::new(false)));
+            config.client = Some(program);
+            let _pipe = DevicesPipe::start(config, tx).expect("pipe starts");
+            let client = TestClient::connect(&name);
+            if served {
+                client.greeting(0);
+                assert_eq!(commands.recv_timeout(WAIT), Ok(DevicesCommand::Open));
+            } else {
+                assert!(client.lines.recv_timeout(WAIT).is_err(), "no line");
+                client.expect_closed();
+                assert!(commands.try_recv().is_err(), "no command");
+            }
+        }
+    }
 
     #[test]
     fn dacl_grants_the_current_user_only() {

@@ -126,40 +126,31 @@ function Assert-InputGoesToApp([int]$AppPid, [object]$Point = $null) {
   }
 }
 
-# Null when no remote viewer is using the host whose Devices pipe has this suffix ('' = the installed host); else the reason.
-# The host lists its paired devices on that pipe, and a device is "connected" while its session is admitted.
-# When the installed host runs but its pipe cannot be read, the answer is "cannot tell", which counts as in use.
+# The name of the event a host holds while a viewer is attached (host/src/admin_agent/demand.rs), for a host whose shared
+# names have this suffix ('' = the installed host).
+function Get-ViewerEventName([string]$Suffix = '') {
+  $name = "Local\BubblePlay.AdminAgent.Demand.session-$([Diagnostics.Process]::GetCurrentProcess().SessionId)"
+  if (-not $Suffix) { return $name }
+  $hash = [bigint]::Parse('14695981039346656037')  # FNV-1a, 64 bit (protocol.rs, scoped_name)
+  foreach ($b in [Text.Encoding]::UTF8.GetBytes("-$Suffix".ToLowerInvariant())) {
+    $hash = (($hash -bxor [bigint]$b) * [bigint]1099511628211) % [bigint]::Pow(2, 64)
+  }
+  '{0}.test-{1:x16}' -f $name, [uint64]$hash
+}
+
+# Null when no remote viewer is using the host whose shared names have this suffix ('' = the installed host); else the reason.
+# An installed host answers only the installed app on its Devices pipe, so this asks the event it holds for its tray.
+# When the installed host runs but has no such event, the answer is "cannot tell", which counts as in use.
 function Get-RemoteSessionReason([string]$Suffix = '') {
-  $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-  $name = "bubbleplay-devices-v1-$sid" + $(if ($Suffix) { "-$Suffix" } else { '' })
-  $exists = [IO.Directory]::GetFiles('\\.\pipe\') -contains "\\.\pipe\$name"
-  if (-not $exists) {
-    if ($Suffix) { return $null }
-    $ours = @($script:Tracked | ForEach-Object { $_.Id })
-    if ($script:PidList -and (Test-Path $script:PidList)) { $ours += @(Get-Content $script:PidList | ForEach-Object { $f = $_ -split ' '; if ($f.Count -ge 2) { [int]$f[1] } }) }
-    $host1 = @(Get-Process -Name 'bubbleplay-host' -ErrorAction SilentlyContinue | Where-Object { $ours -notcontains $_.Id })
-    if ($host1.Count) { return 'the installed host is running but its Devices pipe cannot be found, so nobody can tell whether a viewer is connected' }
+  $event = $null
+  if ([Threading.EventWaitHandle]::TryOpenExisting((Get-ViewerEventName $Suffix), [ref]$event)) {
+    try { if ($event.WaitOne(0)) { return 'a viewer is connected to the host' } } finally { $event.Dispose() }
     return $null
   }
-  $pipe = [System.IO.Pipes.NamedPipeClientStream]::new('.', $name, [System.IO.Pipes.PipeDirection]::In, [System.IO.Pipes.PipeOptions]::Asynchronous)
-  try {
-    try { $pipe.Connect(1500) } catch { return 'the installed host''s Devices pipe cannot be opened, so nobody can tell whether a viewer is connected' }
-    $reader = [System.IO.StreamReader]::new($pipe, [System.Text.UTF8Encoding]::new($false))
-    $sw = [Diagnostics.Stopwatch]::StartNew()
-    $pending = $null
-    while ($sw.ElapsedMilliseconds -lt 2500) {
-      if ($null -eq $pending) { $pending = $reader.ReadLineAsync() }
-      if (-not $pending.Wait(300)) { continue }
-      $line = $pending.Result; $pending = $null
-      if ($null -eq $line) { break }
-      if (-not $line.Trim()) { continue }
-      $ev = $line | ConvertFrom-Json
-      if ($ev.type -eq 'list') {
-        $on = @($ev.devices | Where-Object { $_.connected })
-        if ($on.Count) { return "a viewer is connected to the host ($($on.Count) session(s))" }
-        return $null
-      }
-    }
-    return 'the host''s Devices pipe sent no device list, so nobody can tell whether a viewer is connected'
-  } finally { $pipe.Dispose() }
+  if ($Suffix) { return $null }
+  $ours = @($script:Tracked | ForEach-Object { $_.Id })
+  if ($script:PidList -and (Test-Path $script:PidList)) { $ours += @(Get-Content $script:PidList | ForEach-Object { $f = $_ -split ' '; if ($f.Count -ge 2) { [int]$f[1] } }) }
+  $host1 = @(Get-Process -Name 'bubbleplay-host' -ErrorAction SilentlyContinue | Where-Object { $ours -notcontains $_.Id })
+  if ($host1.Count) { return 'the installed host is running but its viewer event cannot be found, so nobody can tell whether a viewer is connected' }
+  return $null
 }

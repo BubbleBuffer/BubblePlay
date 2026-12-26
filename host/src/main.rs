@@ -647,19 +647,16 @@ fn start_devices_pipe(
     let config = pipe::DevicesPipeConfig {
         pipe_name: pipe::pipe_name_for_sid(&sid),
         sid,
+        client: pipe::installed_client(),
         pc_name: info.pc_name.clone(),
         pc_id: info.pc_id.clone(),
         relay_origin: info.relay_origin.clone(),
         relay_online: info.relay_online.clone(),
         relay_poll: Duration::from_secs(1),
     };
-    match pipe::DevicesPipe::start(config, commands) {
-        Ok(pipe) => Some(pipe),
-        Err(error) => {
-            warn!(%error, "Devices pipe not started; the app's Devices section stays offline");
-            None
-        }
-    }
+    pipe::DevicesPipe::start(config, commands)
+        .inspect_err(|error| warn!(%error, "Devices pipe not started; the app's Devices section stays offline"))
+        .ok()
 }
 
 /// Serve mode wrapper: a session ends when the peer leaves or ICE dies, but
