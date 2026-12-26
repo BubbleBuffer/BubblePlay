@@ -3,7 +3,7 @@
 A native Kotlin app (sideloaded APK, no Google Play services) that uses the home desktop through the Rust relay.
 It uses the same WSS v4 media path and input contract as the browser receiver (`worker/public/receiver.js`).
 
-Start with the [public documentation](../docs/README.md) for host/relay setup and [architecture](../docs/architecture/README.md) for the shared contracts. Android's packaged/device acceptance is separate from the Windows/browser alpha. Interoperability with the new Go relay has not been demonstrated.
+Start with the [public documentation](../docs/README.md) for host/relay setup and [architecture](../docs/architecture/README.md) for the shared contracts. CI runs the app's viewer code against a real relay and a stand-in PC (`app/src/test/java/de/bubblebuffer/bubbleplay/e2e/`); acceptance of the packaged app on a real device is pending ([release status](../docs/release-status.md)).
 
 On a fresh install, create or import a device key, then pair each PC with its relay address and PC ID. The app has no built-in relay destination.
 

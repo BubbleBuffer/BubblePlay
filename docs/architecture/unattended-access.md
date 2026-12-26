@@ -1,6 +1,6 @@
 # Unattended access (before sign-in)
 
-Status: approved 2026-10-13 (option B). Implementation waits for the [device IDs and keys](device-keys.md) design and the NVENC probe. Roadmap entry: [Unattended access](../roadmap.md#unattended-access).
+Status: approved 2026-10-13 (option B). Not built. The [device keys](device-keys.md) it builds on exist; the per-device permissions and pre-login trusted list it needs (phase 3 there) do not. The first step is the NVENC probe. Roadmap entry: [Unattended access](../roadmap.md#unattended-access).
 
 Goal: a viewer can reach the PC when no user is signed in (after a reboot, after sign-out, at the "switch user" screen) and sign in remotely. Related: [secure desktop](secure-desktop.md), [security and privacy](../security-and-privacy.md).
 
