@@ -26,6 +26,8 @@ AppBackend  --StreamHost-->  StreamController  --StreamPort-->  Session (net/Ses
   (`Live` or `Reconnecting`), the `SecureDesktop` notice, `audio_controls_available`, and
   `stats`. A terminal session error ends the session; the reason is stored on the PC
   (`PcStore.touch`) and shown on its card. Events of an older session are ignored.
+  "Desktop unavailable" ends by itself (`Session.Status.recovers`): the session stays open and `link` is
+  `Reconnecting` until the picture is back.
 - **Approval**: while the PC asks its owner (ctl `approval` `waiting`), `AppBackend` moves the
   session aside (`session` is null) and shows `flow: {"Approval": {"pc_id", "waiting_secs", "outcome"}}`
   with `outcome` `"Waiting"`; `waiting_secs` is counted at read time. `allowed` brings the session back and

@@ -226,6 +226,16 @@ class AppBackendStreamTest {
     }
 
     @Test
+    fun anUnavailableDesktopKeepsTheSessionUntilThePictureIsBack() {
+        val events = connect()
+        events.onStatus(Session.Status(Session.State.ERROR, "Desktop unavailable", recovers = true))
+        assertTrue(session().getJSONObject("link").has("Reconnecting"))
+        assertEquals("open $pcId Test phone", host.log.last())
+        events.onStatus(Session.Status(Session.State.CONNECTED, "Connected"))
+        assertEquals("Live", session().getString("link"))
+    }
+
+    @Test
     fun terminalErrorEndsTheSessionAndStoresTheProblemOnThePc() {
         val events = connect()
         events.onPcState(5L, "problem_offline")
