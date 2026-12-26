@@ -56,7 +56,7 @@
   "host/src/bin/probe_encoder_color.rs": 1196,
   "host/src/bin/probe_mf.rs": 1580,
   "host/src/bin/probe_secure_helper.rs": 1371,
-  "host/src/capture.rs": 2812,
+  "host/src/capture.rs": 2565,
   "host/src/capture_wait.rs": 748,
   "host/src/client_logs.rs": 1243,
   "host/src/clipboard_worker.rs": 729,

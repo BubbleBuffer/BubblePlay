@@ -19,14 +19,14 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::time::{Duration, Instant};
 use tracing::{debug, info, warn};
-use windows::core::{w, Interface, PCWSTR};
-use windows::Win32::Foundation::{HANDLE, HMODULE, RECT};
+use windows::core::Interface;
+use windows::Win32::Foundation::{HMODULE, RECT};
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL_11_0};
 use windows::Win32::Graphics::Direct3D11::{
     D3D11CreateDevice, ID3D11Device, ID3D11Texture2D, D3D11_BIND_RENDER_TARGET, D3D11_BOX,
     D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_MAPPED_SUBRESOURCE,
-    D3D11_MAP_READ, D3D11_RESOURCE_MISC_GDI_COMPATIBLE, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC,
-    D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING,
+    D3D11_MAP_READ, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
+    D3D11_USAGE_STAGING,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_B8G8R8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_UNORM,
@@ -34,13 +34,9 @@ use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::{
-    CreateDXGIFactory1, IDXGIAdapter1, IDXGIFactory1, IDXGISurface1, DXGI_OUTDUPL_MOVE_RECT,
+    CreateDXGIFactory1, IDXGIAdapter1, IDXGIFactory1, DXGI_OUTDUPL_MOVE_RECT,
 };
-use windows::Win32::Graphics::Gdi::{
-    BitBlt, CreateCompatibleDC, CreateDCW, CreateDIBSection, DeleteDC, DeleteObject,
-    GetMonitorInfoW, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT,
-    DIB_RGB_COLORS, HMONITOR, MONITORINFO, SRCCOPY,
-};
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO};
 use windows_capture::dxgi_duplication_api::{
     DxgiDuplicationApi, DxgiDuplicationFrame, Error as CaptureError,
 };
@@ -50,6 +46,7 @@ use windows_capture::monitor::Monitor;
 use crate::activity::Activity;
 use crate::capture_wait::{CaptureInvalidation, DdaWaiter, RawDesktopFrame};
 use crate::gpu_gate;
+use crate::idle_grab;
 
 /// Longest AcquireNextFrame wait made while holding the device gate.
 const DIRECT_ACQUIRE_MAX_MS: u32 = 16;
@@ -88,7 +85,7 @@ pub struct Capture {
     /// The selected output's DeviceName used by the GDI idle snapshot.
     monitor_device_name: String,
     idle_snapshot: IdleSnapshotState,
-    idle_gdi: Option<GdiSnapshot>,
+    idle_upload: Option<SecureFrameUpload>,
     damage_metadata: DamageMetadata,
     desktop_check: DesktopCheck,
     event_activity: Option<Activity>,
@@ -833,8 +830,9 @@ impl DamageMetadata {
     }
 }
 
-/// Uploads helper BGRA pixels on the interactive host's encoder device.
-/// The helper never creates an encoder or supplies a D3D device to the host.
+/// Uploads BGRA pixels on the interactive host's encoder device: the secure helper's frames and
+/// the idle-desktop snapshots. The helper never creates an encoder or supplies a D3D device to
+/// the host.
 pub struct SecureFrameUpload {
     device: ID3D11Device,
     texture: Option<ID3D11Texture2D>,
@@ -879,6 +877,22 @@ impl SecureFrameUpload {
         stride: u32,
         pixels: &[u8],
     ) -> Result<CapturedFrame<'_>> {
+        let texture = self.upload_texture(width, height, stride, pixels)?;
+        Ok(CapturedFrame::SecureSnapshot {
+            device: &self.device,
+            texture,
+            width,
+            height,
+        })
+    }
+
+    fn upload_texture(
+        &mut self,
+        width: u32,
+        height: u32,
+        stride: u32,
+        pixels: &[u8],
+    ) -> Result<ID3D11Texture2D> {
         validate_bgra_upload(width, height, stride, pixels.len())?;
         if self.texture.is_none() || self.size != (width, height) {
             let desc = D3D11_TEXTURE2D_DESC {
@@ -909,12 +923,7 @@ impl SecureFrameUpload {
         let context =
             unsafe { self.device.GetImmediateContext() }.context("secure upload context")?;
         unsafe { context.UpdateSubresource(texture, 0, None, pixels.as_ptr().cast(), stride, 0) };
-        Ok(CapturedFrame::SecureSnapshot {
-            device: &self.device,
-            texture: texture.clone(),
-            width,
-            height,
-        })
+        Ok(texture.clone())
     }
 }
 
@@ -935,231 +944,6 @@ fn validate_bgra_upload(width: u32, height: u32, stride: u32, len: usize) -> Res
         "invalid secure BGRA upload dimensions"
     );
     Ok(())
-}
-
-fn gdi_texture_desc(width: u32, height: u32) -> D3D11_TEXTURE2D_DESC {
-    D3D11_TEXTURE2D_DESC {
-        Width: width,
-        Height: height,
-        MipLevels: 1,
-        ArraySize: 1,
-        Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-        SampleDesc: DXGI_SAMPLE_DESC {
-            Count: 1,
-            Quality: 0,
-        },
-        Usage: D3D11_USAGE_DEFAULT,
-        BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
-        CPUAccessFlags: 0,
-        MiscFlags: D3D11_RESOURCE_MISC_GDI_COMPATIBLE.0 as u32,
-    }
-}
-
-/// Texture, surface and display DC survive idle-IDR retries. The DXGI target
-/// DC is acquired/released for each copy as required before GPU encoding.
-struct GdiSnapshot {
-    texture: ID3D11Texture2D,
-    surface: IDXGISurface1,
-    source_dc: windows::Win32::Graphics::Gdi::HDC,
-    width: u32,
-    height: u32,
-}
-
-impl Drop for GdiSnapshot {
-    fn drop(&mut self) {
-        let _ = unsafe { DeleteDC(self.source_dc) };
-    }
-}
-
-impl GdiSnapshot {
-    fn new(
-        device: &ID3D11Device,
-        width: u32,
-        height: u32,
-        monitor_device_name: &str,
-    ) -> Result<Self> {
-        let desc = gdi_texture_desc(width, height);
-        let mut texture = None;
-        let gate = gpu_gate::for_device(device);
-        let gpu = gate.lock();
-        unsafe { device.CreateTexture2D(&desc, None, Some(&mut texture)) }
-            .context("CreateTexture2D(GDI capture)")?;
-        drop(gpu);
-        let texture = texture.context("CreateTexture2D(GDI capture) returned no texture")?;
-        let surface = texture
-            .cast()
-            .context("cast GDI texture to IDXGISurface1")?;
-        let device_name: Vec<u16> = monitor_device_name.encode_utf16().chain(Some(0)).collect();
-        let source_dc = unsafe {
-            CreateDCW(
-                w!("DISPLAY"),
-                PCWSTR(device_name.as_ptr()),
-                PCWSTR::null(),
-                None,
-            )
-        };
-        if source_dc.is_invalid() {
-            bail!("CreateDCW failed for {monitor_device_name}");
-        }
-        Ok(Self {
-            texture,
-            surface,
-            source_dc,
-            width,
-            height,
-        })
-    }
-
-    fn capture(&self, device: &ID3D11Device) -> Result<ID3D11Texture2D> {
-        let gate = gpu_gate::for_device(device);
-        copy_with_dib_fallback(
-            &gate,
-            || self.copy_direct(),
-            || {
-                capture_gdi_via_dib(
-                    device,
-                    &self.texture,
-                    self.source_dc,
-                    self.width,
-                    self.height,
-                )
-            },
-        )?;
-        Ok(self.texture.clone())
-    }
-
-    /// The surface DC and BitBlt write the device's GDI-compatible texture.
-    /// The caller holds the device gate.
-    fn copy_direct(&self) -> Result<()> {
-        let target_dc = unsafe { self.surface.GetDC(true) }.context("IDXGISurface1::GetDC")?;
-        let blit = unsafe {
-            BitBlt(
-                target_dc,
-                0,
-                0,
-                self.width as i32,
-                self.height as i32,
-                Some(self.source_dc),
-                0,
-                0,
-                SRCCOPY | CAPTUREBLT,
-            )
-        };
-        let release = unsafe { self.surface.ReleaseDC(None) };
-        blit.context("BitBlt desktop into GDI texture")?;
-        release.context("IDXGISurface1::ReleaseDC")?;
-        Ok(())
-    }
-}
-
-/// Runs `direct` under the device gate. When it fails, the gate is released
-/// before `fallback` runs: the fallback takes the same gate for its upload,
-/// and the gate panics on same-thread re-entry.
-fn copy_with_dib_fallback(
-    gate: &gpu_gate::GpuGate,
-    direct: impl FnOnce() -> Result<()>,
-    fallback: impl FnOnce() -> Result<()>,
-) -> Result<()> {
-    let direct_result = {
-        let _gpu = gate.lock();
-        direct()
-    };
-    match direct_result {
-        Ok(()) => Ok(()),
-        Err(direct_error) => {
-            warn!(
-                ?direct_error,
-                "direct GDI/DXGI capture failed; using CPU DIB fallback"
-            );
-            fallback()
-        }
-    }
-}
-
-/// Some secure-desktop display drivers reject `IDXGISurface1::GetDC` even
-/// though ordinary GDI capture still works. Capture into a top-down 32-bit
-/// DIB and upload it once to the same GPU-resident texture used by NVENC.
-fn capture_gdi_via_dib(
-    device: &ID3D11Device,
-    texture: &ID3D11Texture2D,
-    source_dc: windows::Win32::Graphics::Gdi::HDC,
-    width: u32,
-    height: u32,
-) -> Result<()> {
-    let memory_dc = unsafe { CreateCompatibleDC(Some(source_dc)) };
-    if memory_dc.is_invalid() {
-        bail!("CreateCompatibleDC failed for secure capture fallback");
-    }
-    let result = (|| -> Result<()> {
-        let mut bits = std::ptr::null_mut::<c_void>();
-        let bitmap_info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: width as i32,
-                biHeight: -(height as i32),
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                biSizeImage: width.saturating_mul(height).saturating_mul(4),
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let bitmap = unsafe {
-            CreateDIBSection(
-                Some(memory_dc),
-                &bitmap_info,
-                DIB_RGB_COLORS,
-                &mut bits,
-                None::<HANDLE>,
-                0,
-            )
-        }
-        .context("CreateDIBSection(secure capture fallback)")?;
-        if bits.is_null() {
-            let _ = unsafe { DeleteObject(bitmap.into()) };
-            bail!("CreateDIBSection returned no pixel storage");
-        }
-        let previous = unsafe { SelectObject(memory_dc, bitmap.into()) };
-        if previous.is_invalid() {
-            let _ = unsafe { DeleteObject(bitmap.into()) };
-            bail!("SelectObject failed for secure capture fallback");
-        }
-        let blit = unsafe {
-            BitBlt(
-                memory_dc,
-                0,
-                0,
-                width as i32,
-                height as i32,
-                Some(source_dc),
-                0,
-                0,
-                SRCCOPY | CAPTUREBLT,
-            )
-        };
-        let upload = match blit {
-            Ok(()) => {
-                let gate = gpu_gate::for_device(device);
-                let _gpu = gate.lock();
-                let context = unsafe { device.GetImmediateContext() }
-                    .context("get D3D11 context for secure capture fallback")?;
-                unsafe {
-                    context.UpdateSubresource(texture, 0, None, bits, width.saturating_mul(4), 0)
-                };
-                Ok(())
-            }
-            Err(error) => Err(anyhow::anyhow!(
-                "BitBlt into secure capture DIB failed: {}",
-                error
-            )),
-        };
-        let _ = unsafe { SelectObject(memory_dc, previous) };
-        let _ = unsafe { DeleteObject(bitmap.into()) };
-        upload
-    })();
-    let _ = unsafe { DeleteDC(memory_dc) };
-    result
 }
 
 /// Resolve the selected display's adapter without creating capture resources
@@ -1341,7 +1125,7 @@ impl Capture {
             monitor_filter: Some(dev.clone()),
             monitor_device_name: dev,
             idle_snapshot: IdleSnapshotState::new(Instant::now()),
-            idle_gdi: None,
+            idle_upload: None,
             damage_metadata: DamageMetadata::default(),
             desktop_check: DesktopCheck::new(Instant::now()),
             event_activity: None,
@@ -1440,7 +1224,7 @@ impl Capture {
         self.fresh_recreate_required = false;
         self.recreate_failed = false;
         self.idle_snapshot = IdleSnapshotState::new(Instant::now());
-        self.idle_gdi = None;
+        self.idle_upload = None;
         self.desktop_check = DesktopCheck::new(Instant::now());
         self.availability = CaptureAvailability::Active;
         self.unavailable_reason = None;
@@ -1544,7 +1328,7 @@ impl Capture {
             self.next_recreate_attempt = now;
             self.fresh_recreate_required = true;
             self.awaiting_recovery_frame = false;
-            self.idle_gdi = None;
+            self.idle_upload = None;
         }
     }
 
@@ -1606,7 +1390,7 @@ impl Capture {
         if let Err(error) = self.stop_waiter() {
             warn!(%error, "capture waiter stop during secure transition failed");
         }
-        self.idle_gdi = None;
+        self.idle_upload = None;
         retire_api(self.api.take());
         self.mark_unavailable(CaptureUnavailableReason::SecureDesktop);
         self.fresh_recreate_required = true;
@@ -1747,7 +1531,7 @@ impl Capture {
                 } else {
                     CaptureUnavailableReason::SecureDesktop
                 });
-                self.idle_gdi = None;
+                self.idle_upload = None;
                 let first_loss = self.availability != CaptureAvailability::Unavailable;
                 if first_loss {
                     warn!(
@@ -1799,7 +1583,7 @@ impl Capture {
             self.fresh_recreate_required = true;
             self.awaiting_recovery_frame = false;
             self.next_recreate_attempt = Instant::now() + CAPTURE_RECOVERY_INTERVAL;
-            self.idle_gdi = None;
+            self.idle_upload = None;
             return Ok(None);
         }
 
@@ -1938,14 +1722,21 @@ impl Capture {
                 ))
             }
             Err(e) => {
-                if self.awaiting_recovery_frame {
+                // A slow copy only skips this snapshot. It is no sign of a broken duplication.
+                let stalled = e.downcast_ref::<idle_grab::GrabStalled>().copied();
+                if self.awaiting_recovery_frame && stalled.is_none() {
                     self.recreate_failed = true;
                     self.pending_recreate = true;
                     self.fresh_recreate_required = true;
                     self.next_recreate_attempt = now + CAPTURE_RECOVERY_INTERVAL;
                     self.unavailable_reason = Some(recreate_failure_reason(&e));
                 }
-                self.idle_snapshot.on_snapshot_failed(now);
+                // From now, not from before a copy that used up its time.
+                self.idle_snapshot.on_snapshot_failed(Instant::now());
+                if stalled == Some(idle_grab::GrabStalled::StillBlocked) {
+                    debug!("idle-desktop snapshot skipped: the last copy is still blocked");
+                    return None;
+                }
                 warn!(
                     ?e,
                     retry_ms = IDLE_SNAPSHOT_RETRY_DELAY.as_millis(),
@@ -2019,18 +1810,14 @@ impl Capture {
                 output.Rotation
             );
         }
-        if self.idle_gdi.is_none() {
-            self.idle_gdi = Some(GdiSnapshot::new(
-                api.device(),
-                self.width,
-                self.height,
-                &self.monitor_device_name,
-            )?);
+        let pixels = idle_grab::grab_desktop(&self.monitor_device_name, self.width, self.height)?;
+        if self.idle_upload.is_none() {
+            self.idle_upload = Some(SecureFrameUpload::new(Some(api.device()))?);
         }
-        self.idle_gdi
-            .as_ref()
-            .expect("idle GDI initialized")
-            .capture(api.device())
+        self.idle_upload
+            .as_mut()
+            .expect("idle upload initialized")
+            .upload_texture(self.width, self.height, self.width * 4, &pixels)
     }
 
     fn recreate(&mut self, force_fresh: bool) -> Result<()> {
@@ -2048,7 +1835,7 @@ impl Capture {
                 return Err(error);
             }
         }
-        self.idle_gdi = None;
+        self.idle_upload = None;
         self.desktop_check = DesktopCheck::new(Instant::now());
         // The crate's recovery API drops IDXGIOutputDuplication before asking
         // DXGI for its replacement and preserves the D3D11 device. If that
@@ -2142,24 +1929,6 @@ pub fn texture_ptr(frame: &CapturedFrame<'_>) -> *mut c_void {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn dib_fallback_runs_after_the_direct_copy_released_the_device_gate() {
-        let gate = crate::gpu_gate::for_device_key(0x7001);
-        let mut fallback_ran = false;
-        let result = super::copy_with_dib_fallback(
-            &gate,
-            || anyhow::bail!("GetDC rejected"),
-            || {
-                // The real fallback locks this gate; re-entry would panic.
-                let _gpu = gate.lock();
-                fallback_ran = true;
-                Ok(())
-            },
-        );
-        assert!(result.is_ok());
-        assert!(fallback_ran);
-    }
-
     #[test]
     fn desktop_checks_are_bounded_and_recovery_bypasses_cache() {
         let now = std::time::Instant::now();
@@ -2259,9 +2028,9 @@ mod tests {
         }
     }
     use super::{
-        availability_after, gdi_texture_desc, idle_snapshot_retry_due, monitor_switch_plan,
-        move_damage_rects, pack_bgra_rows, supports_idle_snapshot_rotation, CaptureAvailability,
-        CaptureRecoveryEvent, IdleSnapshotState, MonitorSwitchPlan,
+        availability_after, idle_snapshot_retry_due, monitor_switch_plan, move_damage_rects,
+        pack_bgra_rows, supports_idle_snapshot_rotation, CaptureAvailability, CaptureRecoveryEvent,
+        IdleSnapshotState, MonitorSwitchPlan,
     };
 
     #[test]
@@ -2277,11 +2046,8 @@ mod tests {
     }
     use std::time::{Duration, Instant};
     use windows::Win32::Foundation::{POINT, RECT};
-    use windows::Win32::Graphics::Direct3D11::{
-        D3D11_BIND_RENDER_TARGET, D3D11_RESOURCE_MISC_GDI_COMPATIBLE,
-    };
     use windows::Win32::Graphics::Dxgi::Common::{
-        DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_MODE_ROTATION_IDENTITY, DXGI_MODE_ROTATION_ROTATE90,
+        DXGI_MODE_ROTATION_IDENTITY, DXGI_MODE_ROTATION_ROTATE90,
     };
     use windows::Win32::Graphics::Dxgi::DXGI_OUTDUPL_MOVE_RECT;
 
@@ -2447,7 +2213,7 @@ mod tests {
             monitor_filter: Some(selected.into()),
             monitor_device_name: selected.into(),
             idle_snapshot: IdleSnapshotState::new(now),
-            idle_gdi: None,
+            idle_upload: None,
             damage_metadata: super::DamageMetadata::default(),
             desktop_check: super::DesktopCheck::new(now),
             event_activity: None,
@@ -2759,19 +2525,6 @@ mod tests {
             availability_after(unavailable, CaptureRecoveryEvent::FrameAcquired),
             CaptureAvailability::Active,
         );
-    }
-
-    #[test]
-    fn secure_gdi_texture_is_gpu_resident_bgra_and_gdi_compatible() {
-        let desc = gdi_texture_desc(1920, 1080);
-        assert_eq!((desc.Width, desc.Height), (1920, 1080));
-        assert_eq!(desc.Format, DXGI_FORMAT_B8G8R8A8_UNORM);
-        assert_ne!(desc.BindFlags & D3D11_BIND_RENDER_TARGET.0 as u32, 0);
-        assert_ne!(
-            desc.MiscFlags & D3D11_RESOURCE_MISC_GDI_COMPATIBLE.0 as u32,
-            0
-        );
-        assert_eq!(desc.CPUAccessFlags, 0);
     }
 
     #[test]
