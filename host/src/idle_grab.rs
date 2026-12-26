@@ -91,7 +91,8 @@ impl Grabber {
                 let copied = copy();
                 // Free before the reply: the caller may ask again as soon as it has the picture.
                 drop(busy);
-                let _ = reply.send(copied);
+                // Fails only when the caller stopped waiting: the late picture is dropped.
+                reply.send(copied).ok();
             })
             .context("start the desktop copy thread")?;
         match result.recv_timeout(timeout) {
@@ -107,7 +108,9 @@ struct Dc(HDC);
 impl Drop for Dc {
     fn drop(&mut self) {
         // SAFETY: the DC was created by this module and is deleted once.
-        let _ = unsafe { DeleteDC(self.0) };
+        if !unsafe { DeleteDC(self.0) }.as_bool() {
+            tracing::debug!("a desktop copy DC could not be deleted");
+        }
     }
 }
 
@@ -177,7 +180,9 @@ fn copy_to_memory(device_name: &str, width: u32, height: u32) -> Result<Vec<u8>>
             Ok(std::slice::from_raw_parts(bits as *const u8, size).to_vec())
         });
         SelectObject(memory.0, previous);
-        let _ = DeleteObject(bitmap.into());
+        if !DeleteObject(bitmap.into()).as_bool() {
+            tracing::debug!("a desktop copy bitmap could not be deleted");
+        }
         copied
     }
 }
@@ -199,7 +204,7 @@ mod tests {
         let (unblock, blocked) = mpsc::channel::<()>();
         let started = Instant::now();
         let first = GRABBER.run(Duration::from_millis(50), move || {
-            let _ = blocked.recv();
+            blocked.recv().ok();
             Ok(vec![1])
         });
         assert_eq!(stalled(first), Some(GrabStalled::TimedOut));

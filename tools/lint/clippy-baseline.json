@@ -263,7 +263,6 @@
   },
   "host/src/capture.rs": {
     "clippy::expect_used": 5,
-    "clippy::let_underscore_must_use": 5,
     "clippy::cognitive_complexity": 2,
     "clippy::too_many_lines": 2
   },
