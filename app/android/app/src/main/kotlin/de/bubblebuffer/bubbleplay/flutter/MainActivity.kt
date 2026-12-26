@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Bundle
 import de.bubblebuffer.bubbleplay.keys.DeviceKeyStore
+import de.bubblebuffer.bubbleplay.keys.UnlockedKey
 import de.bubblebuffer.bubbleplay.log.BpLog
 import de.bubblebuffer.bubbleplay.pcs.PcStore
 import io.flutter.embedding.android.FlutterActivity
@@ -130,7 +131,10 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         main.removeCallbacks(statsTick)
-        if (isFinishing) stream?.close()
+        if (isFinishing) { // the app is closed, not recreated
+            stream?.close()
+            UnlockedKey.clear()
+        }
         super.onDestroy()
     }
 

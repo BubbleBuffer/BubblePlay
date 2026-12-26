@@ -425,9 +425,7 @@ class MainActivity : Activity(), SettingsView.Host {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (settingsView != null) closeSettings() else {
-            @Suppress("DEPRECATION")
-            super.onBackPressed()
-        }
+        // Android 12+ only sends a launcher screen to the back here; leaving the PC list closes the app and locks the key.
+        if (settingsView != null) closeSettings() else finish()
     }
 }
