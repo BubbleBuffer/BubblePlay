@@ -1,12 +1,12 @@
 # Relay end-to-end encryption
 
-This design seals picture, sound and file bytes that travel through the relay end to end, with AES-256-GCM under keys only the host and the viewer hold. The relay keeps the few header bytes it needs to route, pace and validate, and cannot read or change anything else. It is built in steps, and a side announces support only when it is complete (see [Rollout](#rollout)); until a session has both caps, these bytes pass the relay readable.
+This design seals picture, sound and file bytes that travel through the relay end to end, with AES-256-GCM under keys only the host and the viewer hold. The relay keeps the few header bytes it needs to route, pace and validate, and cannot read or change anything else. The host and all apps announce support for it (see [Rollout](#rollout)). With a version from before that on either side, these bytes still pass the relay readable.
 
 The control channel (`ctl` on `/ws`) is already sealed ([device keys](device-keys.md#phase-2-relay-protocol)); this page reuses its handshake, key schedule and nonce layout for the media and file sockets. WebRTC media is unchanged: DTLS-SRTP already encrypts it end to end.
 
 ## What the relay sees
 
-| Socket | Message | Today | With this design | Why it stays clear |
+| Socket | Message | Not sealed (an older version on one side) | Sealed | Why it stays clear |
 | --- | --- | --- | --- | --- |
 | `/ws`, `/host-ws` | hello, register, `auth-*`, `pair-*`, `admit`, ping, `bye` | clear | clear | routing, pairing and the handshake itself |
 | `/ws`, `/host-ws` | `ctl`: input, clipboard, cursor, monitor previews and list, window list, file announcements, offers and results, logs, feedback, approval, media start | sealed | sealed | |
@@ -24,7 +24,7 @@ The relay still sees sizes and timing: the length and arrival time of every vide
 
 - `media-aead-v1` (media socket) and `file-aead-v1` (file socket). Each side lists them in its sealed `ctl` `caps` message, which is the first `ctl` message in each direction, so a relay cannot strip them.
 - A channel is sealed when both sides list its cap. Then the receiver refuses every unsealed frame on that channel, and the sender never sends one.
-- A side that lacks a cap (an installed alpha.2 host, for example) gets today's unsealed frames.
+- A side that lacks a cap (an installed alpha.2 host, for example) gets unsealed frames.
 - Caps are fixed for the session by the first `ctl` `caps` message in each direction. A later `caps` message cannot lower or raise them.
 - Sealed or not is a property of each channel, set once from the caps when the session's caps are known and handed to the code that reads and writes that socket. There is no per-frame cap check that a code path could skip: a sealed channel's reader only has an opener, and its writer only a sealer.
 - The stream stats panel of every viewer (Windows app, browser, Android) has one row, **Encryption**: "End to end" on WebRTC or when every relay channel in use is sealed, otherwise "Relay can read". No banner and no helper text.
@@ -64,7 +64,7 @@ When both sides list `file-aead-v1`:
 - The file is cut into chunks of 65,488 bytes; the last one is padded with zeros to full size, and a file has at least one chunk. DATA `seq` n carries AES-256-GCM of chunk n with the counter n and the 16-byte BPF1 header as associated data. Chunk 0 is preceded by the salt. Every DATA payload stays within the relay's 64 KiB limit.
 - DONE carries 32 zero bytes. ACK counts DATA payload bytes as sent on the wire, so it does not reveal the exact size.
 - The receiver refuses a reused salt, a chunk that does not open, a missing or extra chunk, and a content hash that differs from the sealed one; the transfer fails with `hash-mismatch`.
-- **Sealed result.** When both sides list `file-aead-v1`, the receiver sends the sender a sealed `ctl` message after its final check of each transfer, in both directions: `{"type":"file-result","protocol":3,"batchId":id128,"index":u32,"ok":bool,"error"?:<the RESULT error codes>}`. Uploads use the batch id and `batchIndex`; downloads use the offer id and item id: the same pair as the file stream key's info. The receiver sends it before the clear RESULT. The sender counts a transfer as succeeded only on a matching sealed `file-result` with `ok: true`. A clear RESULT can only end a transfer as failed: RESULT `ok: false` and CANCEL fail it as today, and RESULT `ok: true` is only a hint. If no sealed result has arrived 30 seconds after the clear RESULT `ok: true` (or after the socket closes after DONE), the transfer ends as "Not confirmed", shown with exactly that text in every client, never as success, and logged as `e2ee-result`. A sealed `ok: false` fails the transfer with its error. A batch succeeds only when every file has a sealed `ok: true`. An unmatched or duplicate `file-result` is ignored (debug log).
+- **Sealed result.** When both sides list `file-aead-v1`, the receiver sends the sender a sealed `ctl` message after its final check of each transfer, in both directions: `{"type":"file-result","protocol":3,"batchId":id128,"index":u32,"ok":bool,"error"?:<the RESULT error codes>}`. Uploads use the batch id and `batchIndex`; downloads use the offer id and item id: the same pair as the file stream key's info. The receiver sends it before the clear RESULT. The sender counts a transfer as succeeded only on a matching sealed `file-result` with `ok: true`. A clear RESULT can only end a transfer as failed: RESULT `ok: false` and CANCEL fail it, and RESULT `ok: true` is only a hint. If no sealed result has arrived 30 seconds after the clear RESULT `ok: true` (or after the socket closes after DONE), the transfer ends as "Not confirmed", shown with exactly that text in every client, never as success, and logged as `e2ee-result`. A sealed `ok: false` fails the transfer with its error. A batch succeeds only when every file has a sealed `ok: true`. An unmatched or duplicate `file-result` is ignored (debug log).
 - A cut-off file never counts as complete: a DONE before the last chunk, or a socket that closes before DONE, fails the transfer, and the receiver writes to a temporary name and deletes it, so nothing partial is left under the final name.
 
 ## Cost
@@ -88,7 +88,7 @@ Benchmarks: `crates/bp-device-key/examples/media_seal_bench.rs` and `tools/e2ee-
 ## Limits
 
 - The browser viewer loads its code from the relay. A hostile relay operator can serve code that leaks the keys, so this protects a browser viewer only from a relay that serves the real code. The Windows and Android apps carry their own code and are protected.
-- Sizes and timing stay visible (above). Opus at a variable bit rate leaks speech patterns through packet sizes, so on sealed WSS sessions the host encodes at a constant bit rate at today's average rate; nothing else about sound changes.
+- Sizes and timing stay visible (above). Opus at a variable bit rate leaks speech patterns through packet sizes, so on sealed WSS sessions the host encodes at a constant bit rate, at the average rate of the variable one; nothing else about sound changes.
 - A relay can still drop, delay or cut off traffic.
 - The messages the relay validates stay clear and are not authenticated end to end: the file socket's ACCEPT, ACK, CANCEL and RESULT, and the viewer's media acks, keyframe requests and pings. A relay can forge them: it can report a finished upload as successful, cancel a transfer, or ask for extra keyframes. It cannot read or change file or media content.
 - The media open record is authenticated (its tag), so a relay cannot inject a false one. It can still replay or drop one: a replayed open record fails as a reused salt, and either way the effect is the same as cutting the traffic off.
