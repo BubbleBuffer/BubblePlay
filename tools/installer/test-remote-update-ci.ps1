@@ -168,7 +168,8 @@ try {
     Assert ((Wait-Installer (Start-Installer $InstallerB)) -eq 0) 'The update failed.'
     Assert ((Get-InstalledVersion) -eq $VersionB) "The installed version is $(Get-InstalledVersion), not $VersionB."
     Assert (@(Get-Installed 'bubbleplay_tray').Count -eq 1 -and (Test-Online)) 'The new tray is not running and online.'
-    $left = @(Get-ChildItem -LiteralPath $bp -Recurse -File -Force | Where-Object { $_.Name -like '*.tmp' -or $_.Name -eq 'install-incomplete.json' }) + @(Get-ChildItem -LiteralPath $adminCopies -Force -ErrorAction SilentlyContinue)
+    # Backups, the marker and admin-only package copies. The notes of the failed runs above go after a day.
+    $left = @(Get-ChildItem -LiteralPath $bp -Recurse -File -Force | Where-Object { $_.Name -like '*.tmp' -or $_.Name -eq 'install-incomplete.json' }) + @(Get-ChildItem -LiteralPath $adminCopies -Directory -Force -ErrorAction SilentlyContinue)
     Assert ($left.Count -eq 0) "The update left files behind: $(($left | ForEach-Object { $_.FullName }) -join ', ')"
     $kept = Get-Snapshot | Where-Object { $_ -notlike "$bp*" }
     Assert (($kept -join "`n") -eq (($before | Where-Object { $_ -notlike "$bp*" }) -join "`n")) 'Configuration, key, pairings, tasks or Admin mode changed.'
