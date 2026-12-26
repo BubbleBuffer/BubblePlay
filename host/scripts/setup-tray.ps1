@@ -101,7 +101,7 @@ $TransportServiceName = 'BubblePlayTransport'
 $ServiceProcessNames = @('bubbleplay_broker', 'bubbleplay_transport', 'bubbleplay_agent',
     'bubbleplay_input_proxy', 'bubbleplay_lab_helper', 'bubbleplay_lab_activity_guard', 'bubbleplay-host')
 $UserBinaries = @('bubbleplay-host.exe', 'bubbleplay_tray.exe') + $PrivilegedBinaries
-$UserScripts = @('setup-tray.ps1', 'setup-package.ps1', 'setup-user.ps1', 'setup-peruser.ps1', 'setup-stage.ps1', 'setup-relay.ps1', 'update-tray.ps1', 'uninstall-tray.ps1')
+$UserScripts = @('setup-tray.ps1', 'setup-package.ps1', 'setup-user.ps1', 'setup-peruser.ps1', 'setup-stage.ps1', 'setup-machine.ps1', 'setup-relay.ps1', 'update-tray.ps1', 'uninstall-tray.ps1')
 $TaskPath = '\BubblePlay\'
 $AgentTaskName = 'AdminAgent'
 $HelperTaskName = 'SecureDesktop'
@@ -138,6 +138,8 @@ $PowerShellExe = Join-Path $SystemDirectory 'WindowsPowerShell\v1.0\powershell.e
 $IsWhatIf = [bool]$WhatIfPreference
 # The unelevated half (user config, HKCU, tray stop/start, receipt) lives beside this script; the elevated phase never loads it.
 if (-not $MachinePhase -and -not $IsElevated) { foreach ($part in 'setup-user.ps1', 'setup-peruser.ps1', 'setup-stage.ps1') { . (Join-Path $PSScriptRoot $part) } }
+# The elevated half that replaces the program files, checks the new version and puts the old one back.
+if ($MachinePhase -and -not $ProtectedPhase -and -not $AgentOnly) { . (Join-Path $PSScriptRoot 'setup-machine.ps1') }
 
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $UserSid = $identity.User.Value
@@ -348,102 +350,6 @@ function Get-PackageSources {
         if ($seen.Count -ne ($sources.Count - 1)) { throw 'Release inventory does not cover the complete payload.' }
     }
     return $sources
-}
-
-# Initial trusted bootstrap only: after this returns no elevated code reads a
-# source package or a user directory. All registration uses protected copies.
-function Install-MachineFiles([hashtable]$Sources) {
-    Assert-FixedInstallPath
-    if (-not $PSCmdlet.ShouldProcess($MachineDir, 'Copy and verify the selected program package with inherited Program Files permissions')) { return }
-    $findings = Get-UnsafeAclFindings $ProgramFilesRoot
-    if ($findings.Count) { throw "Unsafe Program Files directory: $($findings -join '; ')" }
-    if (Test-Path -LiteralPath $MachineDir) { Assert-ProtectedFiles }
-    else { New-Item -ItemType Directory -Path $MachineDir | Out-Null; Reset-ToInheritedAcl $MachineDir }
-    $hashes = @{}
-    foreach ($relative in $Sources.Keys) { $hashes[$relative] = Get-Sha256 $Sources[$relative] }
-    # Replace the package as a unit. Everything is staged and verified beside its target first; only then
-    # is each file swapped in, keeping the old file until all swaps worked. On any failure the old files
-    # are put back, so a failed update leaves the previous installation intact, never a half-copied one.
-    $staged = @{}; $swaps = [Collections.Generic.List[object]]::new()
-    try {
-        foreach ($relative in $Sources.Keys) {
-            $target = Join-Path $MachineDir $relative
-            Assert-NoReparse $target
-            $directory = Split-Path -Parent $target
-            if (-not (Test-Path -LiteralPath $directory)) { [void][IO.Directory]::CreateDirectory($directory) }
-            $parent = $directory
-            while ($parent.Length -ge $MachineDir.Length) {
-                Assert-NoReparse $parent
-                Reset-ToInheritedAcl $parent
-                if (Test-SamePath $parent $MachineDir) { break }
-                $parent = [IO.Path]::GetDirectoryName($parent)
-            }
-            if (Test-SamePath $Sources[$relative] $target) { continue }
-            if ((Get-Sha256OrNull $target) -eq $hashes[$relative]) { Reset-ToInheritedAcl $target; continue }
-            # .NET File.Copy copies bytes into a new object; it does not import permissive source ACLs.
-            $temporary = Join-Path $directory ('.install-' + [Guid]::NewGuid().ToString('N') + '.tmp')
-            $staged[$relative] = $temporary
-            [IO.File]::Copy($Sources[$relative], $temporary, $false)
-            Reset-ToInheritedAcl $temporary
-            if ((Get-Sha256 $temporary) -ne $hashes[$relative]) { throw "Package changed while copying $relative." }
-        }
-        if ($staged.Count) { Set-InstallIncomplete 'installing' 'files are being replaced; setup did not finish' }
-        foreach ($relative in @($staged.Keys)) {
-            $target = Join-Path $MachineDir $relative
-            $swap = [pscustomobject]@{ Target = $target; Backup = $null; Placed = $false }
-            $swaps.Add($swap)
-            if (Test-Path -LiteralPath $target) {
-                $swap.Backup = Join-Path (Split-Path -Parent $target) ('.previous-' + [Guid]::NewGuid().ToString('N') + '.tmp')
-                Move-Item -LiteralPath $target -Destination $swap.Backup
-            }
-            Move-Item -LiteralPath $staged[$relative] -Destination $target
-            $swap.Placed = $true
-            $staged.Remove($relative)
-            if ((Get-Sha256 $target) -ne $hashes[$relative]) { throw "Hash mismatch after copying $relative." }
-        }
-    }
-    catch {
-        $failure = $_.Exception.Message
-        $unrestored = @(Restore-Swaps $swaps)
-        if ($unrestored.Count) {
-            $text = "the previous installation is only partly back; these files could not be restored: $($unrestored -join '; ')"
-            Set-InstallIncomplete 'restore-failed' $text
-            throw "Installing the package failed ($failure) and $text. BubblePlay will not start until setup is run again."
-        }
-        Clear-InstallIncomplete; Set-SetupFailureNote $failure
-        throw "Installing the package failed and the previous installation was restored: $failure"
-    }
-    finally { foreach ($temporary in $staged.Values) { Remove-Item -LiteralPath $temporary -Force -ErrorAction SilentlyContinue } }
-    foreach ($swap in $swaps) { if ($swap.Backup) { Remove-Item -LiteralPath $swap.Backup -Force -ErrorAction SilentlyContinue } }
-    foreach ($relative in $Sources.Keys) {
-        $target = Join-Path $MachineDir $relative
-        Reset-ToInheritedAcl $target
-        if ((Get-Sha256 $target) -ne $hashes[$relative]) { throw "Hash mismatch after copying $relative." }
-    }
-    if ($Sources.ContainsKey('bubbleplay_app.exe')) {
-        $appManifest = Join-Path $MachineDir 'app-files.json'
-        $appFiles = @($Sources.Keys | Where-Object { Test-AppPayloadPath $_ } | Sort-Object)
-        if (Test-Path -LiteralPath $appManifest -PathType Leaf) {
-            # The old inventory is already protected and ACL-checked. Corrupt
-            # inventories own nothing; never guess which files may be deleted.
-            $old = $null
-            try { $old = Get-Content -LiteralPath $appManifest -Raw | ConvertFrom-Json } catch { Write-Warning 'Ignoring unreadable protected app inventory.' }
-            if ($old -and $old.PSObject.Properties['files']) {
-                foreach ($file in @($old.files)) {
-                    $relative = ([string]$file.path).Replace('/', '\')
-                    if ((Test-AppPayloadPath $relative) -and $appFiles -notcontains $relative) {
-                        $path = Join-Path $MachineDir $relative
-                        Assert-NoReparse $path
-                        if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path -Force }
-                    }
-                }
-            }
-        }
-        $files = @($appFiles | ForEach-Object { [ordered]@{ path = $_; sha256 = $hashes[$_] } })
-        [IO.File]::WriteAllText($appManifest, ([ordered]@{ version = 1; files = $files } | ConvertTo-Json -Depth 4), [Text.UTF8Encoding]::new($false))
-        Reset-ToInheritedAcl $appManifest
-    }
-    Assert-ProtectedFiles
 }
 
 # --- Machine part: what needs the (single) elevation ---------------------------------
@@ -852,7 +758,7 @@ function Invoke-ElevatedMachinePhase([Collections.Generic.List[string]]$Work, [h
     }
     # Agent repair runs the protected script; all else goes through a hashed copy checked and run elevated (setup-stage.ps1).
     $stage = $null; $reason = $null
-    $arguments = @(if ($AppOnly) { '-AppOnly' }; if ($SkipAgent) { '-SkipAgent' }; if ($KeepServices) { '-KeepServices' }; if ($AdminMode) { '-AdminMode' })
+    $arguments = @(if ($AppOnly) { '-AppOnly' }; if ($SkipAgent) { '-SkipAgent' }; if ($KeepServices) { '-KeepServices' }; if ($AdminMode) { '-AdminMode' }; if ($NoLaunch) { '-NoLaunch' })
     Add-Step 'elevate' 'running' $summary
     try {
         if ($AgentOnly) {
@@ -868,9 +774,10 @@ function Invoke-ElevatedMachinePhase([Collections.Generic.List[string]]$Work, [h
     }
     finally { if ($stage) { Remove-SafeTree $stage.Dir } }
     if ($exitCode -ne 0) {
-        $message = Format-ElevatedFailure $exitCode (Get-InstallIncompleteText) $reason
-        throw "$message Files are replaced one by one; on a failure the old ones are put back and any that cannot be restored are reported in the marker. Run setup again. There is no rollback of later registration steps: to go back, run setup from the older release package."
+        throw (Format-ElevatedFailure $exitCode (Get-InstallIncompleteText) $reason)
     }
+    # A success with a note: the new version is kept although it was not seen online.
+    if ($reason) { Add-Step 'online' 'warning' $reason; Write-SetupLog $reason }
     Add-Step 'elevate' 'done' 'Protected machine install completed.'
 }
 
@@ -895,20 +802,7 @@ try {
             # Package trust boundary: the verified admin-only copy is read here; what runs afterwards lives in Program Files.
             $sources = Get-PackageSources
             if ($AppOnly -and -not (Test-Path -LiteralPath (Join-Path $MachineDir 'setup-tray.ps1') -PathType Leaf)) { throw 'Run full setup before -AppOnly.' }
-            if (Test-SessionActive) { throw 'A BubblePlay session is active. Nothing was changed; end the session and install again.' }
-            Stop-AgentProcesses
-            if (-not $AppOnly) { Remove-BubblePlayServices }
-            Install-MachineFiles $sources
-            if (-not $IsWhatIf) {
-                $protected = Join-Path $MachineDir 'setup-tray.ps1'
-                $parameters = @{ MachinePhase = $true; ProtectedPhase = $true; SourceDir = $MachineDir; NoLaunch = $true }
-                if ($SkipAgent) { $parameters.SkipAgent = $true }
-                if ($KeepServices) { $parameters.KeepServices = $true }
-                if ($AppOnly) { $parameters.AppOnly = $true }
-                if ($AdminMode) { $parameters.AdminMode = $true }
-                & $protected @parameters
-                Clear-InstallIncomplete; Remove-InstallLeftovers; Remove-ObsoleteBinaries @($sources.Keys)
-            }
+            Invoke-MachineInstall $sources
         }
     }
     else {
@@ -937,13 +831,15 @@ try {
             try { $sources = Get-PackageSources }
             catch { if ($IsWhatIf) { Add-Step 'package' 'blocked' $_.Exception.Message } else { throw } }
             # A per-user install being migrated has its own tray, which could restart helpers while they are
-            # replaced: stop it first. An existing machine install is stopped by the elevated phase after the
-            # UAC prompt, so a declined prompt changes nothing and the host keeps running.
+            # replaced: stop it first, but never during a session (the prompt may be approved through it); then it
+            # goes after the elevated phase, which waits for the session to end. An existing machine install is
+            # stopped by the elevated phase, so a declined prompt changes nothing and the host keeps running.
             $trayWasRunning = [bool](Get-Process bubbleplay_tray -ErrorAction SilentlyContinue | Where-Object { $_.Path -and (Test-InstalledTrayPath $_.Path) })
-            if (@(Get-Process bubbleplay_tray -ErrorAction SilentlyContinue | Where-Object { $_.Path -and (Test-SamePath $_.Path (Join-Path $LegacyUserDir 'bubbleplay_tray.exe')) }).Count) { Stop-RunningTray }
+            if ((Test-LegacyTrayRunning) -and -not (Test-SessionActive)) { Stop-RunningTray }
             $work = Get-MachineWork $false
             Invoke-ElevatedMachinePhase $work $sources
-            Stop-RunningTray
+            # The elevated phase stopped the old protected tray and may have started and checked the new one.
+            if (Test-LegacyTrayRunning) { Stop-RunningTray }
             if (-not $IsWhatIf) {
                 Assert-ProtectedFiles
                 foreach ($relative in $sources.Keys) {
@@ -953,8 +849,8 @@ try {
             if (-not $AppOnly) {
                 Set-UserRegistration $existingUserInstall
                 if ($sources) { Remove-LegacyUserFiles $sources }
-                # Leftovers of the old per-user layout: the elevated-host heartbeat, and the rollback probation
-                # state, whose previous\ host no longer exists (updates have no automatic rollback).
+                # Leftovers of the old per-user layout: the elevated-host heartbeat, and the state of its own
+                # rollback, whose previous\ host no longer exists.
                 foreach ($staleName in 'elevated-runner.json', 'update-state.json') {
                     $stale = Join-Path $DataDir $staleName
                     if ((Test-Path -LiteralPath $stale) -and $PSCmdlet.ShouldProcess($stale, 'Delete stale legacy state')) { Remove-Item -LiteralPath $stale -Force }

@@ -15,7 +15,6 @@
     The user data folder is not touched in either direction, so pairings, keys, settings and autostart stay.
 #>
 
-$script:machinePartRemoved = $false
 function Test-MachinePart { Test-Path -LiteralPath $MachineDir }
 
 # The staged files are what the package said they were: hash every file again against the staged manifest, whose own
@@ -56,7 +55,6 @@ function Remove-MachinePart {
     $child = Start-ElevatedPowerShell $arguments 'remove the protected install'
     if ($child.ExitCode -eq 12) { throw $sessionMessage }
     if ($child.ExitCode -ne 0) { throw "Removing the protected install failed (exit code $($child.ExitCode)). Run the installer again." }
-    $script:machinePartRemoved = $true
     Add-Step 'machine-part' 'done' "Removed $MachineDir and its tasks."
 }
 
@@ -65,13 +63,13 @@ function Install-UserFiles([hashtable]$Sources) {
     $stage = New-StagedPackage $Sources $PSScriptRoot $ExpectedManifestSha256
     $placed = $false
     try {
+        # An update of this layout waits like the protected one. A switch from the protected layout cannot: its prompt
+        # runs the installed uninstaller, which refuses during a session (Invoke-UserModeSetup, Remove-MachinePart).
+        if (-not (Test-MachinePart)) { [void](Wait-SessionEnd) }
         Assert-StageIntact $stage
         foreach ($name in @('stage-manifest.txt') + $PrivilegedBinaries) { Remove-Item -LiteralPath (Join-Path $stage.Dir $name) -Force -ErrorAction SilentlyContinue }
         if (Test-MachinePart) { Remove-MachinePart }
         if (-not $PSCmdlet.ShouldProcess($InstallDir, 'Replace the per-user program folder with the verified package')) { return }
-        # Another session may have started while the prompt was open. After the protected part is gone the install
-        # must finish, or the PC is left without a program; before that it is refused with nothing changed.
-        if (-not $script:machinePartRemoved -and -not $IsWhatIf -and (Test-SessionActive)) { throw 'A BubblePlay session is active. Nothing was changed; end the session and install again.' }
         Stop-RunningTray
         $parent = Split-Path -Parent $InstallDir
         [void][IO.Directory]::CreateDirectory($parent)
@@ -100,7 +98,7 @@ function Invoke-UserModeSetup {
     catch { if ($IsWhatIf) { Add-Step 'package' 'blocked' $_.Exception.Message } else { throw } }
     $script:trayWasRunning = [bool](Get-Process bubbleplay_tray -ErrorAction SilentlyContinue | Where-Object { $_.Path -and (Test-InstalledTrayPath $_.Path) })
     if ($sources) {
-        if (-not $IsWhatIf -and (Test-SessionActive)) { throw 'A BubblePlay session is active. Nothing was changed; end the session and install again.' }
+        if (-not $IsWhatIf -and (Test-MachinePart) -and (Test-SessionActive)) { throw 'A BubblePlay session is active. Nothing was changed; end the session and install again.' }
         Install-UserFiles $sources
     }
     Set-UserRegistration $existingUserInstall

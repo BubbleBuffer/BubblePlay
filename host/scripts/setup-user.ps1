@@ -230,6 +230,11 @@ function Stop-RunningTray {
     Add-Step 'stop-tray' 'done' 'Tray and its host stopped.'
 }
 
+function Test-LegacyTrayRunning {
+    $path = Join-Path $LegacyUserDir 'bubbleplay_tray.exe'
+    return @(Get-Process bubbleplay_tray -ErrorAction SilentlyContinue | Where-Object { $_.Path -and (Test-SamePath $_.Path $path) }).Count -gt 0
+}
+
 function Remove-LegacyUserFiles([hashtable]$Sources) {
     if (-not (Test-Path -LiteralPath $LegacyUserDir)) { return }
     # A package without the app would leave the user with no app at all: keep the legacy folder (and its app) then.
@@ -363,6 +368,7 @@ function Set-UserRegistration([bool]$ExistingInstall) {
 function Start-Tray {
     if ($NoLaunch) { Add-Step 'launch' 'skipped' '-NoLaunch given.'; return }
     if ($IsElevated) { throw 'Only the unelevated parent may launch the tray.' }
+    if (@(Get-Process bubbleplay_tray -ErrorAction SilentlyContinue | Where-Object { $_.Path -and (Test-SamePath $_.Path $TrayExe) }).Count) { Add-Step 'launch' 'unchanged' 'The installed tray is running.'; return }
     if (-not $PSCmdlet.ShouldProcess($TrayExe, 'Start tray')) { Add-Step 'launch' 'planned' "Start $TrayExe."; return }
     Start-Process -FilePath $TrayExe -WorkingDirectory $InstallDir
     $deadline = [DateTime]::UtcNow.AddSeconds(15)

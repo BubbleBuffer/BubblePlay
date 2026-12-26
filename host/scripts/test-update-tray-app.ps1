@@ -9,13 +9,13 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 # The setup scripts share functions: the package-trust helpers live in setup-package.ps1.
-$asts = foreach ($file in 'setup-tray.ps1', 'setup-package.ps1', 'setup-stage.ps1') {
+$asts = foreach ($file in 'setup-tray.ps1', 'setup-package.ps1', 'setup-stage.ps1', 'setup-machine.ps1') {
     $tokens = $null; $errors = $null
     $parsed = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $file), [ref]$tokens, [ref]$errors)
     if ($errors.Count) { throw "$file has syntax errors." }
     $parsed
 }
-$names = 'Assert-NoReparse', 'Get-SafeTreeFiles', 'Remove-SafeTree', 'Test-AppPayloadPath', 'Get-PackageSources', 'Install-MachineFiles', 'Get-Sha256', 'Get-Sha256OrNull', 'ConvertTo-Hex', 'Test-SamePath',
+$names = 'Assert-NoReparse', 'Get-SafeTreeFiles', 'Remove-SafeTree', 'Test-AppPayloadPath', 'Get-PackageSources', 'Install-MachineFiles', 'Add-Swap', 'Get-Sha256', 'Get-Sha256OrNull', 'ConvertTo-Hex', 'Test-SamePath',
 'Get-WriteMask', 'Get-OpenableWriteRights', 'Get-AclWriteFindings', 'Assert-TrustedPackageSources', 'New-StagedPackage', 'Copy-HashedFile', 'Get-BytesSha256', 'Assert-StagedInventory', 'Get-ElevationBootstrap', 'Restore-Swaps', 'Get-InstallMarkerPath', 'Set-InstallIncomplete', 'Clear-InstallIncomplete', 'Get-InstallIncompleteText', 'Set-SetupFailureNote', 'Get-SetupFailureNote', 'Remove-InstallLeftovers', 'Remove-ObsoleteBinaries'
 foreach ($name in $names) {
     $node = $asts | ForEach-Object { $_.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true) } | Select-Object -First 1
@@ -154,7 +154,7 @@ try {
     function Invoke-Install {
         [CmdletBinding(SupportsShouldProcess = $true)]
         param([hashtable]$Sources)
-        Install-MachineFiles $Sources
+        $script:swapsMade = Install-MachineFiles $Sources
     }
     $names = 'one.bin', 'two.bin', 'three.bin'
     $old = @{}; $new = @{}
@@ -185,9 +185,20 @@ try {
     Invoke-Install $new -Confirm:$false
     foreach ($name in $names) { Assert ([IO.File]::ReadAllText((Join-Path $MachineDir $name)) -eq "new $name") "Retried update installed $name." }
     Assert (Test-Path -LiteralPath (Get-InstallMarkerPath)) 'The marker stays until the whole setup (agent included) has finished.'
-    Assert (@(Get-ChildItem -LiteralPath $MachineDir -Force | Where-Object Name -like '.previous-*.tmp').Count -eq 1) 'The unrestorable backup is still lying around.'
+    Assert (@(Get-ChildItem -LiteralPath $MachineDir -Force | Where-Object Name -like '.previous-*.tmp').Count -eq 3) 'The unrestorable backup and those of the two replaced files are kept until the new version is confirmed.'
     Remove-InstallLeftovers
     Assert (@(Get-ChildItem -LiteralPath $MachineDir -Force | Where-Object Name -like '.*.tmp').Count -eq 0) 'A finished setup removes leftover backups and staged copies.'
+    # A version that is taken back later: replaced files return, new ones go, dropped app files come back.
+    $app = Join-Path $fixture 'app'; $dropped = Join-Path $MachineDir 'data\dropped.txt'
+    foreach ($name in 'bubbleplay_app.exe', 'data\dropped.txt', 'data\added.txt') { [void][IO.Directory]::CreateDirectory((Split-Path -Parent (Join-Path $app $name))); [IO.File]::WriteAllText((Join-Path $app $name), $name) }
+    Invoke-Install @{ 'bubbleplay_app.exe' = (Join-Path $app 'bubbleplay_app.exe'); 'data\dropped.txt' = (Join-Path $app 'data\dropped.txt') } -Confirm:$false
+    Remove-InstallLeftovers; Clear-InstallIncomplete
+    $before = @(Get-ChildItem -LiteralPath $MachineDir -Recurse -Force -File | Sort-Object FullName | ForEach-Object { $_.FullName + (Get-Sha256 $_.FullName) }) -join ';'
+    Invoke-Install @{ 'bubbleplay_app.exe' = $old['one.bin']; 'data\added.txt' = (Join-Path $app 'data\added.txt') } -Confirm:$false
+    Assert (-not (Test-Path -LiteralPath $dropped)) 'A file the new version dropped is gone.'
+    Assert (@(Restore-Swaps $swapsMade).Count -eq 0) 'Every change of the new version can be undone.'
+    Clear-InstallIncomplete
+    Assert ((@(Get-ChildItem -LiteralPath $MachineDir -Recurse -Force -File | Sort-Object FullName | ForEach-Object { $_.FullName + (Get-Sha256 $_.FullName) }) -join ';') -ceq $before) 'Undoing a version brings back exactly the previous files.'
     # Obsolete service-mode binaries: only the fixed names, only unshipped ones, only plain files in the root.
     $obsolete = 'bubbleplay_agent.exe', 'bubbleplay_broker.exe', 'bubbleplay_input_proxy.exe', 'bubbleplay_lab_helper.exe', 'bubbleplay_transport.exe'
     foreach ($name in $obsolete + 'other.exe') { [IO.File]::WriteAllText((Join-Path $MachineDir $name), 'old') }

@@ -411,7 +411,7 @@ foreach ($quitCompletes in @($false, $true)) {
 Write-Output 'Task SID normalization and bounded, path-verified tray shutdown checks passed without live tasks or processes.'
 # The logon task keeps the streaming host (the tray's child) at normal priority and never stops it on battery,
 # idle end or a time limit. A synthetic task object covers every setting without a live task.
-foreach ($name in @('Test-SamePath', 'Get-LogonTaskObjectProblem', 'Test-LogonTaskObject', 'Get-LogonTaskParts', 'Format-ElevatedFailure', 'Remove-LegacyUserFiles')) {
+foreach ($name in @('Test-SamePath', 'Get-LogonTaskObjectProblem', 'Test-LogonTaskObject', 'Get-LogonTaskParts', 'Get-SetupOutcomeText', 'Format-ElevatedFailure', 'Remove-LegacyUserFiles')) {
     $node = $asts | ForEach-Object { $_.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true) } | Select-Object -First 1
     if (-not $node) { throw "Missing tested function $name." }
     Invoke-Expression $node.Extent.Text
@@ -460,6 +460,9 @@ $realTask.Settings.Priority = 7
 if ((Get-LogonTaskObjectProblem $realTask $realSid $TrayExe) -ne "priority is '7'") { throw 'A failed check must name itself and the value found.' }
 $failureText = Format-ElevatedFailure 1 $null 'a check said no'
 if ($failureText -notmatch 'exit code 1' -or $failureText -notmatch 'a check said no') { throw 'The parent message must carry the elevated child reason.' }
+$rolledBack = 'The new version did not come online. The previous version is back.'
+if ((Format-ElevatedFailure 1 $null $rolledBack) -cne $rolledBack) { throw 'A rollback is reported in exactly its own words.' }
+if ((Format-ElevatedFailure 1 'restore-failed: x' $rolledBack) -notmatch 'marked incomplete') { throw 'An incomplete install is always named.' }
 
 # A package without the app must not delete the legacy folder that holds the user's only copy.
 $legacyApp = Join-Path $tempRoot 'synthetic-legacy-with-app'

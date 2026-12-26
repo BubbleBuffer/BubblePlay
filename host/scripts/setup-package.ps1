@@ -137,15 +137,46 @@ function Enable-AdminMode {
     else { Add-Step 'admin-mode' 'warning' "Admin mode stays off (the helper returned $($child.ExitCode)); turn it on in Settings." }
 }
 
-# A running session (the app as viewer, or the tray hosting) holds one of these mutexes. Setup asks again after the
-# administrator prompt, right before it stops any process; an unreadable mutex counts as a session.
-function Test-SessionActive {
-    foreach ($name in 'Local\BubblePlay.App.ViewerSession', 'Local\BubblePlay.Tray.HostSession') {
-        $mutex = $null
-        try { if ([Threading.Mutex]::TryOpenExisting($name, [ref]$mutex)) { $mutex.Dispose(); return $true } }
-        catch [UnauthorizedAccessException] { return $true }
-    }
+# Whether a named mutex of this desktop session exists; one that cannot be opened counts.
+function Test-NamedMutex([string]$Name) {
+    $mutex = $null
+    try { if ([Threading.Mutex]::TryOpenExisting($Name, [ref]$mutex)) { $mutex.Dispose(); return $true } }
+    catch [UnauthorizedAccessException] { return $true }
     return $false
+}
+
+# A running session (the app as viewer, or the tray hosting) holds one of these mutexes.
+function Test-SessionActive { (Test-NamedMutex 'Local\BubblePlay.App.ViewerSession') -or (Test-NamedMutex 'Local\BubblePlay.Tray.HostSession') }
+
+# Setup stops nothing during a session, so that the administrator prompt can be approved through it: it waits until no
+# session has run for a while (a short network drop ends one and brings it back). Without a session and without a
+# running tray or app nothing can start one. Returns whether the tray was online while it waited.
+function Wait-SessionEnd {
+    if ($IsWhatIf) { return $false }
+    $quietSeconds = 15; $limitSeconds = 1800
+    if (-not (Test-SessionActive) -and -not (Get-Process bubbleplay_tray, bubbleplay_app -ErrorAction SilentlyContinue)) { return $false }
+    $clock = [Diagnostics.Stopwatch]::StartNew(); $since = $null; $online = $false
+    while ($true) {
+        $now = $clock.Elapsed.TotalSeconds
+        if (Test-SessionActive) { $since = $null; $online = $false }
+        else {
+            if ($null -eq $since) { $since = $now }
+            if (Test-NamedMutex 'Local\BubblePlay.Tray.RelayOnline') { $online = $true }
+            if ($now - $since -ge $quietSeconds) { return $online }
+        }
+        if ($now -ge $limitSeconds) { throw (Get-SetupOutcomeText 'session-timeout') }
+        Start-Sleep -Seconds 1
+    }
+}
+
+# Outcomes that setup reports in exactly these words, with nothing added.
+function Get-SetupOutcomeText([string]$Outcome) {
+    switch ($Outcome) {
+        'session-timeout' { return 'The BubblePlay session did not end within 30 minutes. Nothing was changed; end the session and install again.' }
+        'rolled-back' { return 'The new version did not come online. The previous version is back.' }
+        'unconfirmed' { return 'The new version was installed but was not confirmed online.' }
+        default { throw "Unknown setup outcome $Outcome." }
+    }
 }
 
 # Install-state marker in the install folder: written when the file swap starts and removed only after
@@ -277,11 +308,12 @@ function Test-LogonTaskCurrent { -not (Get-LogonTaskCurrentProblem) }
 
 # Text for the unelevated parent when the hidden elevated child failed: every reason it has, exit code first.
 function Format-ElevatedFailure([int]$ExitCode, $MarkerState, $Reason) {
+    if (-not $MarkerState -and $Reason -and $Reason -in (Get-SetupOutcomeText 'session-timeout'), (Get-SetupOutcomeText 'rolled-back')) { return $Reason }
     $text = "The elevated install failed (exit code $ExitCode)."
     if ($Reason) { $text += " Reason: $Reason." }
     if ($MarkerState) { $text += " BubblePlay is marked incomplete and will not start until setup has run to the end ($MarkerState)." }
     else { $text += ' The previous files are in place.' }
-    return $text
+    return "$text Files are replaced one by one; on a failure the old ones are put back and any that cannot be restored are reported in the marker. Run setup again. A failure in the later registration steps is not rolled back: to go back, run setup from the older release package."
 }
 
 # The pieces of the logon task, shared by registration and by the test that builds a real task object from them.
@@ -377,15 +409,20 @@ function Remove-BubblePlayServices {
     else { Add-Step 'qos' 'planned' "Remove: $($qos.Name -join ', ')." }
 }
 
-# Every request for administrator rights in setup goes through here, so that setup says so in its log first
-# (%LOCALAPPDATA%\BubblePlay\logs\setup.log) whatever the answer to the prompt turns out to be.
-function Start-ElevatedPowerShell([string[]]$Arguments, [string]$Reason) {
+# The log of the unelevated half, %LOCALAPPDATA%\BubblePlay\logs\setup.log.
+function Write-SetupLog([string]$Text) {
     try {
         $logDir = Join-Path $env:LOCALAPPDATA 'BubblePlay\logs'
         [void](New-Item -ItemType Directory -Path $logDir -Force)
-        Add-Content -LiteralPath (Join-Path $logDir 'setup.log') -Value ('{0:yyyy-MM-dd HH:mm:ss}  Requesting administrator rights: {1}' -f (Get-Date), $Reason)
+        Add-Content -LiteralPath (Join-Path $logDir 'setup.log') -Value ('{0:yyyy-MM-dd HH:mm:ss}  {1}' -f (Get-Date), $Text)
     }
     catch { Write-Verbose "could not write the setup log: $($_.Exception.Message)" }
+}
+
+# Every request for administrator rights in setup goes through here, so that setup says so in its log first,
+# whatever the answer to the prompt turns out to be.
+function Start-ElevatedPowerShell([string[]]$Arguments, [string]$Reason) {
+    Write-SetupLog "Requesting administrator rights: $Reason"
     try { return Start-Process -FilePath $PowerShellExe -ArgumentList $Arguments -Verb RunAs -Wait -PassThru -WindowStyle Hidden }
     catch { throw "The administrator prompt was declined or failed: $($_.Exception.Message)" }
 }

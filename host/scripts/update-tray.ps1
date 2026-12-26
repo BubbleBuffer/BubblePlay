@@ -8,8 +8,8 @@
     registration. HKCU, config and receipts belong to the unelevated parent.
     -IncludeAgent is retained for compatibility; full updates refresh both helpers.
     -AppOnly updates only the optional app in an existing protected installation.
-    Protected program files cannot be rolled back by the unelevated tray; install
-    a previous trusted package with this script to roll back.
+    Setup puts the previous version back when the new one does not come online; to go
+    back later, install a previous trusted package with this script.
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(

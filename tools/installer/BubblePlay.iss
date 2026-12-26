@@ -288,7 +288,7 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
-  Payload, Status, Args, TokenText, Reason: String;
+  Payload, Status, Args, TokenText, Reason, PageTitle, PageText: String;
 begin
   Result := '';
   Status := ExpandConstant('{tmp}\setup-status.txt');
@@ -345,10 +345,21 @@ begin
   { The token travels in this process's environment to the setup script, which reads and removes it:
     never on a command line, in a file or a log. }
   if TokenText <> '' then SetEnvText('BUBBLEPLAY_SETUP_TOKEN', TokenText);
+  { Setup asks for administrator rights now and then waits until no session runs. The elevated part has no way to say
+    that it waits, so the line is there from the prompt on. }
+  PageTitle := WizardForm.PageNameLabel.Caption;
+  PageText := WizardForm.PageDescriptionLabel.Caption;
+  if not WizardSilent and CheckForMutexes('Local\BubblePlay.App.ViewerSession,Local\BubblePlay.Tray.HostSession') then
+  begin
+    WizardForm.PageNameLabel.Caption := 'Disconnect to finish the update.';
+    WizardForm.PageDescriptionLabel.Caption := '';
+  end;
   try
     if not Exec(PowerShellExe, Args, '', SW_HIDE, ewWaitUntilTerminated, Code) then Code := -1;
   finally
     if TokenText <> '' then UnsetEnv('BUBBLEPLAY_SETUP_TOKEN', 0);
+    WizardForm.PageNameLabel.Caption := PageTitle;
+    WizardForm.PageDescriptionLabel.Caption := PageText;
   end;
   TokenText := '';
   if Code <> 0 then
