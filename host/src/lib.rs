@@ -41,6 +41,7 @@ pub mod frame_damage;
 pub mod gpu_gate;
 pub mod hevc_tiles;
 pub mod hybrid;
+mod idle_grab;
 pub mod input;
 pub mod input_diagnostics;
 pub mod input_stall;
