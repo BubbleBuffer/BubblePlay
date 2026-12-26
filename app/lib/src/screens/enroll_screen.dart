@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:bb_ui/bb_ui.dart';
 import 'package:flutter/widgets.dart' hide Action, Flow;
 
@@ -51,9 +53,10 @@ class ImportKeyFileIntent extends Intent {
 /// person cancels the dialog.
 Future<void> importKeyFile(BuildContext context) async {
   final env = AppScope.of(context);
-  final file = await env.keyFiles.pick();
+  final file = await env.files.pick();
   if (file == null) return;
-  await env.controller.act(ImportKeyText(fileName: file.name, text: file.text));
+  final text = utf8.decode(await file.readAll(), allowMalformed: true);
+  await env.controller.act(ImportKeyText(fileName: file.name, text: text));
 }
 
 /// The centred column every step sits in: 440 px on desktop, the full width with 16 px sides on a

@@ -1,3 +1,4 @@
+import 'package:bb_files/bb_files.dart' show FilesException;
 import 'package:bb_ui/bb_ui.dart';
 import 'package:flutter/widgets.dart' hide Action, Flow;
 
@@ -127,7 +128,8 @@ class _SettingsBodyState extends State<_SettingsBody> {
     try {
       saved = await exportKeyFile(context);
     } catch (e) {
-      AppLog.error('Settings', 'Key export failed', error: e);
+      final cause = e is FilesException ? e.cause ?? e : e;
+      AppLog.error('Settings', 'Key export failed', error: cause);
       if (mounted) setState(() => _exportFailed = true);
       return;
     }

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:bb_ui/bb_ui.dart';
 import 'package:flutter/widgets.dart' hide Action, Flow;
 
@@ -38,7 +40,7 @@ Future<bool> exportKeyFile(BuildContext context) async {
   }
   final text = await env.controller.exportKey(passphrase: passphrase);
   if (!context.mounted) return false;
-  return env.keyFiles.save(exportedKeyFileName, text);
+  return await env.files.save(exportedKeyFileName, utf8.encode(text)) != null;
 }
 
 /// Exports with the typed passphrase.

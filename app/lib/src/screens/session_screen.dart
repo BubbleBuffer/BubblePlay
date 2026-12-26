@@ -95,7 +95,8 @@ class _SessionScreenState extends State<SessionScreen> {
 
   /// The system file dialog; what the person picks goes to the PC.
   Future<void> _chooseFiles(BuildContext context) async {
-    final paths = await AppScope.of(context).keyFiles.pickToSend();
+    final picked = await AppScope.of(context).files.pickMany();
+    final paths = [for (final file in picked) ?file.path];
     if (!mounted || paths.isEmpty) return;
     _act(Files(SendFiles(paths)));
   }

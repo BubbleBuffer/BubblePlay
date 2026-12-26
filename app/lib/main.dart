@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:bb_agent/bb_agent.dart';
+import 'package:bb_files/system.dart';
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/widgets.dart';
 
@@ -18,7 +19,6 @@ import 'src/logging/app_log.dart';
 import 'src/logging/error_hooks.dart';
 import 'src/logging/upload/ctl_bridge_factory.dart';
 import 'src/logging/upload/upload_coordinator.dart';
-import 'src/platform/key_files.dart';
 import 'src/session/monitor_previews.dart';
 import 'src/session/monitor_previews_windows.dart';
 import 'src/session/stream_channel.dart';
@@ -74,7 +74,7 @@ Future<void> _start(List<String> args) async {
       env: AppEnv(
         controller: controller,
         isWindows: isWindows,
-        keyFiles: const SystemKeyFiles(),
+        files: systemFiles,
         stream: MethodStreamChannel(),
         previews: isWindows ? const RustMonitorPreviews() : const NoMonitorPreviews(),
         theme: ValueNotifier<Brightness?>(null),

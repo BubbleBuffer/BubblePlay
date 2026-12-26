@@ -1,5 +1,7 @@
+import 'dart:convert';
+
 import 'package:bb_ui/bb_ui.dart';
-import 'package:bubbleplay_app/src/platform/key_files.dart';
+import 'package:bb_files/bb_files.dart' show PickedFile;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -38,7 +40,7 @@ void main() {
 
     testWidgets('Import key file sends the picked file text', (tester) async {
       final app = await pumpApp(tester, contractState('first_run'));
-      app.keyFiles.picked = const PickedKeyFile(name: 'a.bpkey', text: 'T');
+      app.files.picked = [PickedFile.bytes('a.bpkey', utf8.encode('T'))];
       await tester.tap(find.text('Import key file'));
       await tester.pumpAndSettle();
       expect(app.actions.single, {
@@ -92,7 +94,7 @@ void main() {
       await tester.tap(find.text('Export'));
       await tester.pumpAndSettle();
       expect(app.channel.exportPassphrases, ['pw']);
-      expect(app.keyFiles.saved, {savedKeyFile: '${app.channel.keyText}#sealed:pw'});
+      expect(utf8.decode(app.files.saved[savedKeyFile]!), '${app.channel.keyText}#sealed:pw');
       expect(find.text('Key file saved.'), findsOneWidget);
     });
 
@@ -223,7 +225,7 @@ void main() {
 
     testWidgets('Choose another file imports the newly picked file', (tester) async {
       final app = await pumpApp(tester, contractState('enroll_refused'));
-      app.keyFiles.picked = const PickedKeyFile(name: 'b.bpkey', text: 'K');
+      app.files.picked = [PickedFile.bytes('b.bpkey', utf8.encode('K'))];
       await tester.tap(find.text('Choose another file'));
       await tester.pumpAndSettle();
       expect(app.actions.single, {
