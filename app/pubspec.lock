@@ -50,6 +50,15 @@ packages:
       url: "https://github.com/BubbleBuffer/bb-ui.git"
     source: git
     version: "0.38.0"
+  bb_app:
+    dependency: "direct main"
+    description:
+      path: "packages/bb_app"
+      ref: "v0.38.0"
+      resolved-ref: fb0430d0a1f8022826ecef13b9d1442e21e3e7bd
+      url: "https://github.com/BubbleBuffer/bb-ui.git"
+    source: git
+    version: "0.38.0"
   bb_tokens:
     dependency: transitive
     description:

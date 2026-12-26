@@ -1,28 +1,10 @@
-// Shake to report a problem (Android). [ShakeDetector] is the pure logic; [ShakeService] ties it
-// to an accelerometer stream, only while the app is in the foreground, and stops it on dispose.
+// Shake to report a problem (Android). [ShakeService] feeds bb-ui's shake rule from an
+// accelerometer stream, only while the app is in the foreground, and stops it on dispose.
 
 import 'dart:async';
-import 'dart:math' as math;
 
+import 'package:bb_app/bb_app.dart' show ShakeDetector;
 import 'package:flutter/widgets.dart';
-
-/// Standard gravity, m/s^2: samples are divided by it so the threshold reads in g.
-const _gravity = 9.80665;
-
-/// A sample counts as a jolt when the total force is this many g or more (rest is 1 g).
-const shakeThresholdG = 2.7;
-
-/// This many jolts inside [shakeWindow] make a shake.
-const shakeJolts = 3;
-
-/// The jolts must all fall inside this span.
-const shakeWindow = Duration(milliseconds: 1000);
-
-/// After a shake, further shakes are ignored for this long.
-const shakeDebounce = Duration(seconds: 2);
-
-/// Two over-threshold samples closer than this are one jolt (a sensor reports a swing many times).
-const shakeJoltGap = Duration(milliseconds: 150);
 
 /// One accelerometer reading, gravity included, in m/s^2.
 class ShakeSample {
@@ -32,42 +14,6 @@ class ShakeSample {
   final double y;
   final double z;
   final DateTime time;
-
-  double get g => math.sqrt(x * x + y * y + z * z) / _gravity;
-}
-
-class ShakeDetector {
-  ShakeDetector(this.onShake);
-
-  final void Function() onShake;
-
-  final List<DateTime> _jolts = [];
-  DateTime? _lastJolt;
-  DateTime? _lastShake;
-
-  /// Feeds one reading; calls [onShake] when it completes a shake.
-  void add(ShakeSample sample) {
-    final now = sample.time;
-    final lastShake = _lastShake;
-    if (lastShake != null && now.difference(lastShake) < shakeDebounce) return;
-    if (sample.g < shakeThresholdG) return;
-    final lastJolt = _lastJolt;
-    if (lastJolt != null && now.difference(lastJolt) < shakeJoltGap) return;
-    _lastJolt = now;
-    _jolts.add(now);
-    _jolts.removeWhere((t) => now.difference(t) > shakeWindow);
-    if (_jolts.length >= shakeJolts) {
-      _jolts.clear();
-      _lastShake = now;
-      onShake();
-    }
-  }
-
-  /// Forgets the jolts seen so far (the app went to the background).
-  void reset() {
-    _jolts.clear();
-    _lastJolt = null;
-  }
 }
 
 /// Listens to [samples] while the app is resumed. Null [samples] (not Android, no sensor) makes
@@ -96,7 +42,7 @@ class ShakeService with WidgetsBindingObserver {
   final bool Function() allowed;
 
   final WidgetsBinding _binding;
-  late final ShakeDetector _detector = ShakeDetector(_fire);
+  final _detector = ShakeDetector();
   StreamSubscription<ShakeSample>? _subscription;
   bool _foreground = true;
   bool _disposed = false;
@@ -104,15 +50,15 @@ class ShakeService with WidgetsBindingObserver {
   /// True while the sensor stream is being listened to.
   bool get listening => _subscription != null;
 
-  void _fire() {
-    if (_disposed || !allowed()) return;
+  void _add(ShakeSample s) {
+    if (!_detector.add(s.x, s.y, s.z, s.time) || _disposed || !allowed()) return;
     onShake();
   }
 
   void _sync() {
     final open = samples;
     if (_foreground && !_disposed && open != null) {
-      _subscription ??= open().listen(_detector.add, onError: (Object _) {});
+      _subscription ??= open().listen(_add, onError: (Object _) {});
     } else {
       _subscription?.cancel();
       _subscription = null;
