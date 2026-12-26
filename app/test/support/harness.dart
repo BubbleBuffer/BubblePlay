@@ -1,13 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bb_files/testing.dart';
+import 'package:bb_ui/bb_ui.dart' show Button, ButtonTone;
 import 'package:bubbleplay_app/src/app.dart';
 import 'package:bubbleplay_app/src/app_controller.dart';
 import 'package:bubbleplay_app/src/last_used_store.dart';
 import 'package:bubbleplay_app/src/backend/fake_channel.dart';
 import 'package:bubbleplay_app/src/devices/devices_controller.dart';
 import 'package:bubbleplay_app/src/feedback/feedback_controller.dart';
-import 'package:bubbleplay_app/src/platform/key_files.dart';
 import 'package:bubbleplay_app/src/session/monitor_previews.dart';
 import 'package:bubbleplay_app/src/session/stream_channel.dart';
 import 'package:bubbleplay_app/src/update/update_channel.dart';
@@ -40,11 +41,11 @@ enum Screen {
 
 /// A running app over a fake core.
 class TestApp {
-  TestApp._(this.channel, this.controller, this.keyFiles);
+  TestApp._(this.channel, this.controller, this.files);
 
   final FakeChannel channel;
   final AppController controller;
-  final FakeKeyFiles keyFiles;
+  final FakeFiles files;
 
   /// Decoded actions the app sent, in order.
   List<Object?> get actions => [for (final text in channel.actions) jsonDecode(text)];
@@ -75,14 +76,14 @@ Future<TestApp> pumpApp(
   final controller = AppController(channel, waitTick: null, lastUsed: lastUsed);
   addTearDown(controller.dispose);
   await controller.refresh();
-  final keyFiles = FakeKeyFiles();
+  final files = FakeFiles();
   await tester.pumpWidget(
     BubblePlayApp(
       brightness: brightness,
       env: AppEnv(
         controller: controller,
         isWindows: windows,
-        keyFiles: keyFiles,
+        files: files,
         theme: theme,
         stream: stream ?? const NoStreamChannel(),
         previews: previews ?? const NoMonitorPreviews(),
@@ -94,8 +95,14 @@ Future<TestApp> pumpApp(
     ),
   );
   await tester.pump();
-  return TestApp._(channel, controller, keyFiles);
+  return TestApp._(channel, controller, files);
 }
+
+/// The filled accent buttons: a view has at most one.
+final findAccentButtons = find.byWidgetPredicate(
+  (widget) => widget is Button && widget.fill && widget.tone == ButtonTone.accent,
+  description: 'accent button',
+);
 
 /// A golden scene: a snapshot, plus an optional [setUp] that drives the UI before the picture
 /// (open a panel, tap a tab). [windows] forces the platform; by default desktop is Windows and

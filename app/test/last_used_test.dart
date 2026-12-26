@@ -69,7 +69,7 @@ void main() {
     // Restart: a new controller over the same folder, the list and then Add a PC.
     await pumpApp(tester, contractState('pair_enter', _addSecond), lastUsed: store);
     final accent = find.byWidgetPredicate(
-      (w) => w is PrimaryButton && w.key == const ValueKey('home.pc.connect.$_second'),
+      (w) => w is Button && w.key == const ValueKey('home.pc.connect.$_second'),
     );
     expect(accent, findsOneWidget);
     expect(find.byKey(const ValueKey('home.pc.connect.$_first')), findsOneWidget);

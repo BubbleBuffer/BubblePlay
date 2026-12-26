@@ -42,7 +42,7 @@ class _FilesPanel extends StatelessWidget {
                       style: ts(context.type.h3, context.colors.textPrimary),
                     ),
                   ),
-                  const IconBtn(
+                  const Button.icon(
                     Ico.close,
                     semanticLabel: 'Close files',
                     intent: DismissIntent(),
@@ -90,11 +90,11 @@ class _OfferChip extends StatelessWidget {
               style: ts(context.type.uiSmall, context.colors.textPrimary),
             ),
           ),
-          const TextBtn(
-            'Download',
+          const Button.quiet(
+            label: 'Download',
             intent: ActIntent(Files(DownloadFiles())),
           ),
-          const IconBtn(
+          const Button.icon(
             Ico.close,
             semanticLabel: 'Hide the files offered by the PC',
             intent: ActIntent(Files(DismissOffer())),
@@ -166,9 +166,9 @@ class _FileRowView extends StatelessWidget {
                 ),
               ),
               if (row.state.finished)
-                TextBtn('Dismiss', intent: ActIntent(Files(DismissFile(row.id))))
+                Button.quiet(label: 'Dismiss', intent: ActIntent(Files(DismissFile(row.id))))
               else
-                TextBtn('Cancel', intent: ActIntent(Files(CancelFile(row.id)))),
+                Button.quiet(label: 'Cancel', intent: ActIntent(Files(CancelFile(row.id)))),
             ],
           ),
           const Gap(Space.xxs),

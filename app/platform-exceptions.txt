@@ -1,0 +1,12 @@
+lib/src/feedback/feedback_controller.dart dart:io
+lib/src/feedback/outbox.dart dart:io
+lib/src/feedback/shake_sensor.dart package:sensors_plus/sensors_plus.dart
+lib/src/last_used_store.dart dart:io
+lib/src/logging/app_log.dart dart:io
+lib/src/logging/log_store.dart dart:io
+lib/src/logging/upload/ctl_bridge_factory.dart dart:io
+lib/src/presence/presence_service.dart dart:io
+lib/src/session/system_keys.dart dart:ffi
+lib/src/session/system_keys.dart dart:io
+lib/src/update/file_update_channel.dart dart:io
+lib/src/update/pipe_sender.dart dart:ffi

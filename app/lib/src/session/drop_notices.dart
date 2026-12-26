@@ -87,12 +87,12 @@ Widget dropCard(DropProgress drop) {
     message: detail,
     actions: [
       if (drop.terminal)
-        const OutlineButton(
+        const Button.secondary(
           label: 'Dismiss',
           intent: ActIntent(Files(DismissDrop())),
         )
       else
-        const OutlineButton(
+        const Button.secondary(
           label: 'Cancel',
           intent: ActIntent(Files(CancelDrop())),
         ),

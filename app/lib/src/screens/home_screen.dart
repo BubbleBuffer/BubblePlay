@@ -200,8 +200,8 @@ class _Footer extends StatelessWidget {
         child: Row(
           children: [
             const IntrinsicWidth(
-              child: TextBtn(
-                'Settings',
+              child: Button.quiet(
+                label: 'Settings',
                 key: ValueKey('home.settings'),
                 icon: Ico.settings,
                 intent: OpenSettingsIntent(),
@@ -214,8 +214,8 @@ class _Footer extends StatelessWidget {
                     ? const Padding(
                         padding: EdgeInsets.only(left: Space.lg),
                         child: IntrinsicWidth(
-                          child: TextBtn(
-                            'Update ready',
+                          child: Button.quiet(
+                            label: 'Update ready',
                             key: ValueKey('home.update'),
                             icon: Ico.download,
                             intent: ApplyUpdateIntent(),

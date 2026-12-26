@@ -50,11 +50,10 @@ class ConnectPane extends StatelessWidget {
     // Beside the title when there is room, under it on a narrow window or at large text.
     final stacked = compact || MediaQuery.textScalerOf(context).scale(1) > 1.3;
     final addPc = IntrinsicWidth(
-      child: SecondaryButton(
+      child: Button.secondary(
         key: const ValueKey('home.add-pc'),
         label: 'Add a PC',
         icon: Ico.plus,
-        size: ControlSize.lg,
         intent: const ActIntent(StartPairing()),
       ),
     );
@@ -74,7 +73,7 @@ class ConnectPane extends StatelessWidget {
         EmptyState(
           icon: Ico.monitor,
           title: 'No PCs yet',
-          action: const PrimaryButton(
+          action: const Button.primary(
             key: ValueKey('home.add-pc'),
             label: 'Add a PC',
             icon: Ico.plus,
@@ -112,7 +111,7 @@ class PcRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final connect = ActIntent(Connect(pcId: pc.id));
-    final more = IconBtn(
+    final more = Button.icon(
       Ico.more,
       key: ValueKey('home.pc.more.${pc.id}'),
       size: ControlSize.xl,
@@ -121,18 +120,18 @@ class PcRow extends StatelessWidget {
     );
     final connectKey = ValueKey('home.pc.connect.${pc.id}');
     final connectButton = accent
-        ? PrimaryButton(
+        ? Button.primary(
             key: connectKey,
             label: 'Connect',
-            size: compact ? ControlSize.lg : ControlSize.md,
+            size: compact ? null : ControlSize.md,
             icon: Ico.monitorPlay,
             expand: compact,
             intent: connect,
           )
-        : SecondaryButton(
+        : Button.secondary(
             key: connectKey,
             label: 'Connect',
-            size: compact ? ControlSize.lg : ControlSize.md,
+            size: compact ? null : ControlSize.md,
             expand: compact,
             intent: connect,
           );

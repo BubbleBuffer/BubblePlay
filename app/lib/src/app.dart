@@ -1,3 +1,4 @@
+import 'package:bb_files/bb_files.dart';
 import 'package:bb_ui/bb_ui.dart';
 import 'dart:async';
 
@@ -10,18 +11,17 @@ import 'devices/devices_controller.dart';
 import 'update/update_channel.dart';
 import 'feedback/feedback_controller.dart';
 import 'feedback/shake_detector.dart';
-import 'platform/key_files.dart';
 import 'session/monitor_previews.dart';
 import 'session/stream_channel.dart';
 import 'screens/gate.dart';
 
 /// What every screen needs besides the snapshot: the controller to act through, the platform
-/// (Windows has a "This PC" section, Android does not) and the key file dialogs.
+/// (Windows has a "This PC" section, Android does not) and the file dialogs.
 class AppEnv {
   const AppEnv({
     required this.controller,
     required this.isWindows,
-    required this.keyFiles,
+    required this.files,
     this.theme,
     this.stream = const NoStreamChannel(),
     this.previews = const NoMonitorPreviews(),
@@ -34,7 +34,7 @@ class AppEnv {
 
   final AppController controller;
   final bool isWindows;
-  final KeyFiles keyFiles;
+  final Files files;
 
   /// The native session video and input (see session/stream_channel.dart).
   final StreamChannel stream;

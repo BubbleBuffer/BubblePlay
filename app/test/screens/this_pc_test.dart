@@ -34,7 +34,7 @@ void main() {
       expect(find.text('Let a device connect'), findsOneWidget);
       // One accent action on this side.
       expect(
-        find.descendant(of: find.byType(ThisPcPane), matching: find.byType(PrimaryButton)),
+        find.descendant(of: find.byType(ThisPcPane), matching: findAccentButtons),
         findsOneWidget,
       );
     });

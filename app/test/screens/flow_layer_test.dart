@@ -21,7 +21,7 @@ void main() {
       expect(find.text('Pair without a code'), findsNothing);
       expect(find.byKey(const ValueKey('pair.submit')), findsOneWidget);
       expect(
-        find.descendant(of: find.byType(FlowLayer), matching: find.byType(PrimaryButton)),
+        find.descendant(of: find.byType(FlowLayer), matching: findAccentButtons),
         findsOneWidget,
       );
     });
@@ -433,7 +433,10 @@ void main() {
       expect(find.text('Compare the number'), findsWidgets);
       expect(find.text('482  913'), findsOneWidget);
       await tester.tap(
-        find.descendant(of: find.byType(FlowLayer), matching: find.byType(IconBtn)),
+        find.descendant(
+          of: find.byType(FlowLayer),
+          matching: find.byWidgetPredicate((w) => w is Button && w.label == null),
+        ),
       );
       await tester.pump();
       expect(app.actions.single, 'CancelFlow');

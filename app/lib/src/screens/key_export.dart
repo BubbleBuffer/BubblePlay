@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:bb_ui/bb_ui.dart';
 import 'package:flutter/widgets.dart' hide Action, Flow;
 
@@ -38,7 +40,7 @@ Future<bool> exportKeyFile(BuildContext context) async {
   }
   final text = await env.controller.exportKey(passphrase: passphrase);
   if (!context.mounted) return false;
-  return env.keyFiles.save(exportedKeyFileName, text);
+  return await env.files.save(exportedKeyFileName, utf8.encode(text)) != null;
 }
 
 /// Exports with the typed passphrase.
@@ -98,24 +100,26 @@ class _PassphraseBoxState extends State<_PassphraseBox> {
               style: ts(context.type.h3, context.colors.textPrimary),
             ),
             const Gap(Space.md),
-            ObscuredField(
+            Field(
               controller: _passphrase,
               autofocus: true,
+              obscured: true,
+              placeholder: 'Passphrase',
               onSubmitted: (_) => _submit(),
             ),
             const Gap(Space.lg),
             // Not const: the button must rebuild as the typed text enables its Action.
-            PrimaryButton(
+            Button.primary(
               label: 'Export',
               intent: const _ConfirmPassphraseIntent(),
             ),
             const Gap(Space.sm),
-            const SecondaryButton(
+            const Button.secondary(
               label: 'Export without passphrase',
               intent: _SkipPassphraseIntent(),
             ),
             const Gap(Space.sm),
-            const SecondaryButton(label: 'Cancel', intent: DismissIntent()),
+            const Button.secondary(label: 'Cancel', intent: DismissIntent()),
           ],
         ),
       ),

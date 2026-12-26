@@ -65,7 +65,6 @@ class FeedbackSheet extends StatefulWidget {
 
 class _FeedbackSheetState extends State<FeedbackSheet> {
   final _text = TextEditingController();
-  final _focus = FocusNode();
   late Uint8List? _screenshot = widget.screenshot;
   FeedbackKind _kind = FeedbackKind.bug;
   bool _sending = false;
@@ -74,7 +73,6 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
   @override
   void dispose() {
     _text.dispose();
-    _focus.dispose();
     super.dispose();
   }
 
@@ -133,38 +131,13 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
           ],
         ),
         const Gap(Space.md),
-        ExcludeSemantics(
-          child: Text('What happened?', style: ts(ty.ui, c.textSecondary)),
-        ),
-        const Gap(Space.xs),
-        Semantics(
+        Field(
+          key: const ValueKey('feedback-text'),
+          controller: _text,
           label: 'What happened?',
-          textField: true,
-          multiline: true,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              minHeight: AppSizes.feedbackField,
-            ),
-            child: FieldFrame(
-              padding: const EdgeInsets.all(Space.md),
-              child: EditableText(
-                key: const ValueKey('feedback-text'),
-                controller: _text,
-                focusNode: _focus,
-                style: ts(ty.body, c.textPrimary),
-                cursorColor: c.textPrimary,
-                backgroundCursorColor: c.textTertiary,
-                selectionColor: c.textSelection,
-                cursorWidth: Stroke.regular,
-                autofocus: !touch,
-                keyboardType: TextInputType.multiline,
-                textInputAction: TextInputAction.newline,
-                selectionControls: noteSelectionControls,
-                maxLines: null,
-                minLines: 3,
-              ),
-            ),
-          ),
+          autofocus: !touch,
+          minLines: 3,
+          maxLines: 10,
         ),
         if (_screenshot case final shot?) ...[
           const Gap(Space.md),
@@ -198,8 +171,8 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
           ),
           Align(
             alignment: Alignment.centerLeft,
-            child: const TextBtn(
-              'Remove screenshot',
+            child: const Button.quiet(
+              label: 'Remove screenshot',
               intent: _RemoveScreenshotIntent(),
             ),
           ),
@@ -221,7 +194,7 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
     final buttons = Row(
       children: [
         Expanded(
-          child: const SecondaryButton(
+          child: const Button.secondary(
             key: ValueKey('feedback-cancel'),
             label: 'Cancel',
             intent: _CancelReportIntent(),
@@ -229,7 +202,7 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
         ),
         const Gap(Space.sm),
         Expanded(
-          child: const PrimaryButton(
+          child: const Button.primary(
             key: ValueKey('feedback-send'),
             label: 'Send',
             intent: _SendReportIntent(),

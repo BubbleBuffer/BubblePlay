@@ -129,17 +129,15 @@ class _Waiting extends StatelessWidget {
           spacing: Space.sm,
           runSpacing: Space.sm,
           children: [
-            PrimaryButton(
+            Button.primary(
               key: ValueKey('this-pc.copy-link'),
               label: 'Copy link',
               icon: Ico.link,
-              size: ControlSize.lg,
               intent: CopyPairingLinkIntent(),
             ),
-            SecondaryButton(
+            Button.secondary(
               key: ValueKey('this-pc.cancel-pairing'),
               label: 'Cancel pairing',
-              size: ControlSize.lg,
               intent: CancelDevicePairingIntent(),
             ),
           ],
@@ -187,16 +185,15 @@ class _Request extends StatelessWidget {
       Row(
         children: [
           Expanded(
-            child: SecondaryButton(
+            child: Button.danger(
               key: const ValueKey('this-pc.deny'),
               label: 'Deny',
-              danger: true,
               intent: DenyPairRequestIntent(request.id),
             ),
           ),
           const Gap(Space.sm),
           Expanded(
-            child: PrimaryButton(
+            child: Button.primary(
               key: const ValueKey('this-pc.allow'),
               label: 'Allow',
               icon: Ico.check,
@@ -230,7 +227,7 @@ class _Ended extends StatelessWidget {
       NoticeBanner(kind: kind, message: message),
       const Gap(Space.lg),
       if (primary)
-        PrimaryButton(
+        Button.primary(
           key: const ValueKey('this-pc.close-pairing'),
           label: label,
           expand: true,
@@ -240,7 +237,7 @@ class _Ended extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: SecondaryButton(
+              child: Button.secondary(
                 key: const ValueKey('this-pc.close-pairing'),
                 label: label,
                 intent: const DismissIntent(),
@@ -248,7 +245,7 @@ class _Ended extends StatelessWidget {
             ),
             const Gap(Space.sm),
             const Expanded(
-              child: PrimaryButton(
+              child: Button.primary(
                 key: ValueKey('this-pc.pair-again'),
                 label: 'Try again',
                 intent: StartDevicePairingIntent(),

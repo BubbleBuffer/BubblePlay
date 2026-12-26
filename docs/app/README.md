@@ -1,6 +1,6 @@
 # BubblePlay app (Flutter)
 
-One Flutter app in `app/` for Windows and Android, built on [bb-ui](https://github.com/BubbleBuffer/bb-ui) 0.36.0 (git dependency, pinned by release tag, no Material; tokens only, enforced by the `bb_lints` analyzer plugin, see [bb-ui-api.md](bb-ui-api.md)). It has the key, PC list, pairing and settings screens and [streaming](#streaming-milestone-2) on both platforms, and on Windows the [This PC](#this-pc-milestone-3-windows) screen, which shows the host's Devices UI over a named pipe. The older interfaces still exist beside it: the egui client in `client-win/`, the Win32 Devices window and the native Android app's View UI. Whether they are removed is not decided.
+One Flutter app in `app/` for Windows and Android, built on [bb-ui](https://github.com/BubbleBuffer/bb-ui) 0.38.0 (git dependency, pinned by release tag, no Material; tokens only, enforced by the `bb_lints` analyzer plugin, see [bb-ui-api.md](bb-ui-api.md)). It has the key, PC list, pairing and settings screens and [streaming](#streaming-milestone-2) on both platforms, and on Windows the [This PC](#this-pc-milestone-3-windows) screen, which shows the host's Devices UI over a named pipe. The older interfaces still exist beside it: the egui client in `client-win/`, the Win32 Devices window and the native Android app's View UI. Whether they are removed is not decided.
 
 ## What is in milestone 1
 
@@ -40,13 +40,14 @@ On a monitor switch the session screen shows the host's latest snapshot of the t
 
 ## Screens and tests
 
-Screens are in `app/lib/src/screens/`. Each takes the snapshot as an argument. Controls carry an Intent (bb-ui 0.12 and later): the commands the controller answers are `ActIntent(action)`, answered once in `app/lib/src/app.dart`; the rest are Intents named beside the screen that owns the state ([bb-ui-api.md](bb-ui-api.md), "Intents and Actions"). The app id on Android is `de.bubblebuffer.bubbleplay.flutter`, distinct from the existing native app.
+Screens are in `app/lib/src/screens/`. Each takes the snapshot as an argument. Controls carry an Intent (bb-ui 0.12 and later): the commands the controller answers are `ActIntent(action)`, answered once in `app/lib/src/app.dart`; the rest are Intents named beside the screen that owns the state ([bb-ui-api.md](bb-ui-api.md), "Intents and Actions"). File dialogs go through `AppEnv.files` (`bb_files`; `main.dart` hands in the system's, tests `FakeFiles`). The app id on Android is `de.bubblebuffer.bubbleplay.flutter`, distinct from the existing native app.
 
 Tests in `app/test/`:
 
 - `contract/` — fixture round trips.
 - `screens/*_test.dart` — widget tests at desktop (1000 px) and phone (390 px) that assert what is shown and which actions are sent.
 - `screens/control_inventory_test.dart` — the main views checked with bb-ui's control inventory (one control per action, no look-alikes); a deliberate repeat is listed with its reason in `test/control-allowlist.txt`.
+- System calls (`dart:io`, `dart:ffi`, plugins) belong in `app/lib/src/platform/` or `app/lib/main.dart`. The App workflow checks it (`dart run bb_lints:platform_check .` in `app/`); `app/platform-exceptions.txt` lists the imports that are not moved yet, and the check fails on a line that is no longer needed.
 - `screens/*_golden_test.dart` (tag `golden`) — pictures per screen at both widths, dark and light. They are rendered on hosted Linux CI, never on a PC; to refresh them run the App workflow with "Update goldens" and commit the artifact.
 
 ## Build and run
@@ -113,4 +114,3 @@ Windows, headless against `fake-wss-host` (1080p60 H.264 recording, 20 s, dev pr
 
 - Online state comes from the relay's unauthenticated `GET /presence?ids=` (max 20 ids, per-prefix rate limit, no gate hold or ntfy). `PresenceService` (`app/lib/src/presence/`) asks on the PC list and every 30 s while it is visible and no session or enrollment is open; failures keep the last value and never show online. A PC with no relay URL stays offline. The Rust and Kotlin cores still report `online: false`; Dart overlays it.
 - Android fills `RemotePc.problem` from the Kotlin core's stored resource (`StateJson.pcProblem`): key changed, not accepted (relay refused or device removed), relay unreachable; anything else is null. Windows sets the same three from the error that ended a session (`end_with_error` in `app/rust/src/backend.rs`).
-- bb-ui (since v0.7.1) has `ObscuredField`, which `app/lib/src/screens/enroll_screen.dart` uses. The `PassphraseField` stand-in is removed.

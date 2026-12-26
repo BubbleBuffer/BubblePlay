@@ -27,9 +27,6 @@ abstract final class AppSizes {
   /// The feedback panel on a wider window.
   static const double feedbackWidth = 560;
 
-  /// The feedback text field's smallest height (about three lines).
-  static const double feedbackField = 96;
-
   /// The screenshot preview in the feedback form: in a bottom sheet, and in a panel.
   static const double screenshotSheet = 140, screenshotPanel = 120;
 

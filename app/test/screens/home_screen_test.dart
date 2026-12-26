@@ -1,4 +1,3 @@
-import 'package:bb_ui/bb_ui.dart';
 import 'package:bubbleplay_app/src/model/model.dart';
 import 'package:bubbleplay_app/src/screens/home_pcs.dart';
 import 'package:flutter/widgets.dart' show EditableText, TextSelection, ValueKey;
@@ -92,7 +91,7 @@ void main() {
       // The left side: Connect on the last used PC, the other Connect buttons are secondary.
       await pumpApp(tester, contractState('home_problems'));
       expect(
-        find.descendant(of: find.byType(ConnectPane), matching: find.byType(PrimaryButton)),
+        find.descendant(of: find.byType(ConnectPane), matching: findAccentButtons),
         findsOneWidget,
       );
     });

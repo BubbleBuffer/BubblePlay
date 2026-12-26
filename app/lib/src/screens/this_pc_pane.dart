@@ -236,7 +236,7 @@ class _Body extends StatelessWidget {
             ),
             const Gap(Space.lg),
           ],
-          const PrimaryButton(
+          const Button.primary(
             key: ValueKey('this-pc.let-connect'),
             label: 'Let a device connect',
             icon: Ico.qrCode,

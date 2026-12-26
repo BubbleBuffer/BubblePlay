@@ -1,3 +1,5 @@
+
+import 'package:bb_files/bb_files.dart' show PickedFile;
 import 'package:bb_ui/bb_ui.dart';
 import 'package:bubbleplay_app/src/model/model.dart' show describeFileError, formatBytes;
 import 'package:bubbleplay_app/src/session/game_hint.dart' show gameHintTime;
@@ -223,7 +225,7 @@ void main() {
 
     testWidgets('the panel shows the offer and the transfers and sends what is pressed', (tester) async {
       final app = await openStrip(tester, filesState());
-      app.keyFiles.toSend = ['C:\\Users\\me\\a.txt'];
+      app.files.picked = [PickedFile.bytes('a.txt', Uint8List(0), path: 'C:\\Users\\me\\a.txt')];
       await tester.tap(inStrip('Files'));
       await tester.pumpAndSettle();
       expect(find.text('2 files from PC · 3.0 MB'), findsOneWidget);
@@ -232,7 +234,9 @@ void main() {
       await tester.tap(find.text('Download'));
       await tester.tap(find.text('Cancel'));
       await tester.tap(find.text('Dismiss'));
-      await tester.tap(find.byType(IconBtn).at(1));
+      await tester.tap(
+        find.byWidgetPredicate((w) => w is Button && w.semanticLabel == 'Hide the files offered by the PC'),
+      );
       await tester.tap(find.text('Choose files…'));
       await tester.pump();
       expect(app.actions, [

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:bb_ui/bb_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -18,7 +20,7 @@ Future<void> _openSettings(WidgetTester tester) async {
 
 /// The panel's close button (the barrier also labels itself Close).
 final _closeButton = find.byWidgetPredicate(
-  (widget) => widget is IconBtn && widget.icon == Ico.close,
+  (widget) => widget is Button && widget.icon == Ico.close,
 );
 
 /// Taps the theme select and picks [name] in the popover.
@@ -58,7 +60,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(app.channel.exportPassphrases, ['pw']);
       expect(
-        app.keyFiles.saved['bubbleplay-device-key.bpkey'],
+        utf8.decode(app.files.saved['bubbleplay-device-key.bpkey']!),
         '${app.channel.keyText}#sealed:pw',
       );
       expect(find.text('Key file saved'), findsOneWidget);
@@ -77,7 +79,7 @@ void main() {
       await tester.tap(find.text('Export').last);
       await tester.pumpAndSettle();
       expect(app.channel.exportPassphrases, [null]);
-      expect(app.keyFiles.saved['bubbleplay-device-key.bpkey'], app.channel.keyText);
+      expect(utf8.decode(app.files.saved['bubbleplay-device-key.bpkey']!), app.channel.keyText);
     });
 
     testWidgets('Cancelling the export writes nothing', (tester) async {
@@ -88,7 +90,7 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(app.channel.exportPassphrases, isEmpty);
-      expect(app.keyFiles.saved, isEmpty);
+      expect(app.files.saved, isEmpty);
     });
 
     testWidgets('the theme select sets Dark, Light and System', (tester) async {

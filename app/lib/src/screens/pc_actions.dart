@@ -222,7 +222,7 @@ class _RenameBoxState extends State<_RenameBox> {
             style: ts(context.type.h3, context.colors.textPrimary),
           ),
           const Gap(Space.md),
-          SettingsField(
+          Field(
             controller: _controller,
             autofocus: true,
             onSubmitted: (text) => Navigator.of(context).pop(text),
@@ -231,9 +231,9 @@ class _RenameBoxState extends State<_RenameBox> {
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: const [
-              SecondaryButton(label: 'Cancel', intent: DismissIntent()),
+              Button.secondary(label: 'Cancel', intent: DismissIntent()),
               Gap(Space.sm),
-              PrimaryButton(label: 'Rename', intent: _SubmitRenameIntent()),
+              Button.primary(label: 'Rename', intent: _SubmitRenameIntent()),
             ],
           ),
         ],
