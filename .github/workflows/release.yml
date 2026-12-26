@@ -30,6 +30,10 @@ jobs:
 
   package:
     needs: check-tag
+    # What package.yml's jobs ask for: GitHub refuses the whole run when a called job asks for more than its caller has.
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/package.yml
 
   # Signs the manifest. This job holds the signing key and can write nothing to the repository; the job that
