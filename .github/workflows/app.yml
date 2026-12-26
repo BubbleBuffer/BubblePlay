@@ -98,6 +98,10 @@ jobs:
         # does the analyzer run the bb_lints plugin (analysis_options.yaml) and report its
         # diagnostics. The first run fetches and compiles the plugin.
         run: dart analyze --fatal-infos
+      - name: Platform check
+        working-directory: app
+        # System calls stay in lib/src/platform/; platform-exceptions.txt lists what is not moved yet.
+        run: dart run bb_lints:platform_check .
       - name: Widget, golden and contract tests
         working-directory: app
         run: |

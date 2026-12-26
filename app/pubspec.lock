@@ -9,6 +9,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "111.0.0"
+  analysis_server_plugin:
+    dependency: transitive
+    description:
+      name: analysis_server_plugin
+      sha256: "1ff5b5f6bc3d4091ffbc4da2ca9a5de36b49d590332d94e502d0746e80b3d64e"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.3.26"
   analyzer:
     dependency: transitive
     description:
@@ -17,6 +25,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "14.7.0"
+  analyzer_plugin:
+    dependency: transitive
+    description:
+      name: analyzer_plugin
+      sha256: "8929dfe59ae5ea8e012f1238e368875642370beabffd15d4048545544ae44aa8"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.14.20"
   android_file_picker:
     dependency: transitive
     description:
@@ -63,6 +79,15 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/bb_files"
+      ref: "v0.38.0"
+      resolved-ref: fb0430d0a1f8022826ecef13b9d1442e21e3e7bd
+      url: "https://github.com/BubbleBuffer/bb-ui.git"
+    source: git
+    version: "0.38.0"
+  bb_lints:
+    dependency: "direct dev"
+    description:
+      path: "packages/bb_lints"
       ref: "v0.38.0"
       resolved-ref: fb0430d0a1f8022826ecef13b9d1442e21e3e7bd
       url: "https://github.com/BubbleBuffer/bb-ui.git"
@@ -546,6 +571,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.1.4"
+  yaml_edit:
+    dependency: transitive
+    description:
+      name: yaml_edit
+      sha256: "07c9e63ba42519745182b88ca12264a7ba2484d8239958778dfe4d44fe760488"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.2.4"
 sdks:
   dart: ">=3.13.4 <4.0.0"
   flutter: ">=3.38.0"
