@@ -49,6 +49,8 @@ Add-After 'setup-peruser.ps1' '^ +\$stage = New-StagedPackage \$Sources \$PSScri
 Add-After 'setup-peruser.ps1' '^    \$sessionMessage = .*\r?\n' @('    if ($env:BUBBLEPLAY_SETUP_CI_SESSION -eq ''1'') { $script:ciSession = [Threading.Mutex]::new($false, ''Local\BubblePlay.App.ViewerSession'') }  # CI test hook: the session starts while the prompt is open')
 # A shorter limit for the wait on a session. A file, because the administrator phase does not take over the caller's environment.
 Add-After 'setup-package.ps1' '^    \$quietSeconds = 15; \$limitSeconds = 1800\r?\n' @('    $ciLimit = Join-Path $env:ProgramData ''BUBBLEPLAY_SETUP_CI_WAIT.txt''; if (Test-Path -LiteralPath $ciLimit) { $limitSeconds = [int](Get-Content -LiteralPath $ciLimit -Raw) }  # CI test hook')
+# A registration that fails near its end, for the versions listed in a file; a file for the same reason.
+Add-After 'setup-tray.ps1' '^    if \(-not \$AgentOnly\) \{ Register-LogonTask \}\r?\n' @('    $ciFail = Join-Path $env:ProgramData ''BUBBLEPLAY_SETUP_CI_REGISTRATION.txt''; if ((Test-Path -LiteralPath $ciFail) -and @(Get-Content -LiteralPath $ciFail) -contains (Get-Content -LiteralPath (Join-Path $MachineDir ''release-manifest.json'') -Raw | ConvertFrom-Json).version) { throw ''CI: the registration fails'' }  # CI test hook')
 # The tamper function: the installer test changes one staged file between the copy and the prompt, to prove the check
 # refuses it. A script is swapped for one that writes a marker file first (so "refused" differs from "ran elevated");
 # any other file gets a changed tail.

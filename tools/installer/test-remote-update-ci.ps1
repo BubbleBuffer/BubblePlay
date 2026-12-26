@@ -10,8 +10,9 @@
 
     Checked, each case against the others as its control: nothing is stopped or changed while the session runs, a
     session that drops for a few seconds included; a new version that never comes online after an old one that was
-    online is rolled back; one whose tray does not even run is rolled back whatever the old one said; one that comes
-    online is kept and leaves no backups.
+    online is rolled back; one whose tray does not even run is rolled back whatever the old one said; one whose
+    registration fails is rolled back, also when the old version's own registration then fails; an update that cannot
+    replace a file leaves the old version running; one that comes online is kept and leaves no backups.
 #>
 [CmdletBinding()]
 param(
@@ -35,6 +36,8 @@ $logDir = Join-Path $env:RUNNER_TEMP 'remote-update-logs'
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $scenario = ''
 $rolledBack = 'The new version did not come online. The previous version is back.'
+# Read by a hook of the CI scripts (tools/ci-script-variant.ps1): the versions whose registration fails.
+$failRegistration = Join-Path $env:ProgramData 'BUBBLEPLAY_SETUP_CI_REGISTRATION.txt'
 function Assert([bool]$Condition, [string]$Message) { if (-not $Condition) { throw "[$scenario] $Message" } }
 function Step([string]$Name) { $script:scenario = $Name; Write-Host "::group::$Name" }
 function Done { Write-Host '::endgroup::' }
@@ -80,11 +83,13 @@ function Wait-Installer($Process) {
     Write-Host "installer exit code $($Process.ExitCode)"
     return $Process.ExitCode
 }
-function Assert-RolledBack([int]$Code, $Before) {
+function Assert-RolledBack([int]$Code, $Before, [string]$Text = $rolledBack) {
     Assert ($Code -ne 0) 'An update that was taken back reported success.'
-    Assert ([bool](Select-String -LiteralPath $script:installerLog -SimpleMatch $rolledBack -Quiet)) 'The installer does not say that the previous version is back.'
+    Assert ([bool](Select-String -LiteralPath $script:installerLog -SimpleMatch $Text -Quiet)) "The installer does not say: $Text"
     Assert-Same $Before 'The rollback did not bring everything back:'
-    Wait-Until { @(Get-Installed 'bubbleplay_tray').Count -eq 1 } 30 'the previous tray to run' | Out-Null
+    Wait-Until { @(Get-Installed 'bubbleplay_tray').Count -eq 1 -and @(Get-Installed 'bubbleplay-host').Count -eq 1 } 30 'the previous tray and its host to run' | Out-Null
+    Start-Sleep -Seconds 3
+    Assert (@(Get-Process bubbleplay_tray -ErrorAction SilentlyContinue).Count -eq 1) 'Not exactly one tray runs after the rollback.'
 }
 
 try {
@@ -136,7 +141,26 @@ try {
     Assert-RolledBack (Wait-Installer $p) $before
     Done
 
-    Step 'R4 a new version that comes online is kept, without backups'
+    Step 'R4 a new version whose registration fails is taken back'
+    Set-Content -LiteralPath $failRegistration -Value $VersionB
+    Assert-RolledBack (Wait-Installer (Start-Installer $InstallerB)) $before 'The new version could not be set up (CI: the registration fails). The previous version is back.'
+    Done
+
+    Step 'R5 the old version starts although its own registration fails after the rollback'
+    Set-Content -LiteralPath $failRegistration -Value $VersionA, $VersionB
+    Assert-RolledBack (Wait-Installer (Start-Installer $InstallerB)) $before 'The previous version is back. Its registration did not finish (CI: the registration fails); run setup again.'
+    Remove-Item -LiteralPath $failRegistration
+    Done
+
+    Step 'R6 an update that cannot replace a file starts the old version again'
+    $tray = @(Get-Installed 'bubbleplay_tray')[0]
+    $held = [IO.File]::Open((Join-Path $bp 'QUICKSTART.md'), 'Open', 'Read', 'None')
+    try { $code = Wait-Installer (Start-Installer $InstallerB) } finally { $held.Dispose() }
+    Assert $tray.HasExited 'The update failed before it stopped the tray, so this shows nothing.'
+    Assert-RolledBack $code $before 'the previous installation was restored'
+    Done
+
+    Step 'R7 a new version that comes online is kept, without backups'
     Set-OnlineVersions $VersionA, $VersionB
     Wait-Until { Test-Online } 30 'the older version to be online' | Out-Null
     Assert ((Wait-Installer (Start-Installer $InstallerB)) -eq 0) 'The update failed.'
@@ -148,7 +172,7 @@ try {
     Assert (($kept -join "`n") -eq (($before | Where-Object { $_ -notlike "$bp*" }) -join "`n")) 'Configuration, key, pairings, tasks or Admin mode changed.'
     Done
 
-    Step 'R5 uninstall'
+    Step 'R8 uninstall'
     Get-Installed 'bubbleplay_tray' | Stop-Process -Force
     Assert ((Start-Process -FilePath (Join-Path $setupDir 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/REMOVEDATA' -Wait -PassThru).ExitCode -eq 0) 'Uninstall failed.'
     Done
