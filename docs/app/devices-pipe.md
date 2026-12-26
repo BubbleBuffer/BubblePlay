@@ -6,6 +6,7 @@ The host serves the Devices UI of the Flutter app's "This PC" section over a per
 
 - Name: `\.\pipe\bubbleplay-devices-v1-<SID>` where `<SID>` is the string SID of the host process's user (e.g. `S-1-5-21-...`).
 - Byte-mode duplex pipe, created with `FILE_FLAG_FIRST_PIPE_INSTANCE` for the first instance, remote clients rejected (`PIPE_REJECT_REMOTE_CLIENTS`), DACL granting access to the current user's SID only (SDDL `D:P(A;;GA;;;<SID>)`; no SYSTEM or Administrators entry). Several clients may be connected at once; each gets every event.
+- An installed host (under Program Files, or in the user's own `%LOCALAPPDATA%\Programs\BubblePlay`) serves only `bubbleplay_app.exe` from its own folder: it asks for the client's process (`GetNamedPipeClientProcessId`) and closes any other connection before it sends or reads a line. A host run from another folder (a development build, the end-to-end tests) serves any process of the user. The check keeps other programs from pairing a device or reading codes by just opening the pipe. It is no boundary against code that can already change the app: a program of the same user can inject into the running app, and can replace the files of a per-user install.
 - The client checks the server too: after connecting it reads the server process id (`GetNamedPipeServerProcessId`) and requires that process's token user to equal its own SID; otherwise it closes the pipe and treats the host as not connected.
 
 ## Framing

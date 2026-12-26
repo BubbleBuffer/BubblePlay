@@ -59,7 +59,7 @@ The runners have no GPU, so the host cannot crop there and the zoom case ends as
 
 What it guarantees (`lib/guard.ps1`, `night/start.ps1`; `night/prove.ps1` proves each on a runner, started by a manual E2E run with `night` set):
 
-- It starts only when no keyboard or mouse input happened for `-IdleMinutes` (GetLastInputInfo) and no viewer is connected to the installed host (the `connected` flag of its Devices pipe).
+- It starts only when no keyboard or mouse input happened for `-IdleMinutes` (GetLastInputInfo) and no viewer is connected to the installed host (the event the host holds for its tray while a viewer is attached).
 - Before every step that takes focus or moves the pointer, and every 250 ms while it waits, it checks that nobody but itself used the keyboard or the mouse (the tick of its own last input, and the pointer where it left it) and that no remote session began. It stops at once, and the launcher ends everything.
 - Real clicks and keys go only to the test app: the window under the point, and the foreground window, must belong to its process. The host side goes to the sink file.
 - It changes no display, monitor, power, audio or firewall setting (`-RealPc` skips the resize; the pattern window covers the whole virtual desktop, so a screenshot of the app shows only the pattern). Screenshots are of the app's window only, in the out folder; nothing is uploaded.

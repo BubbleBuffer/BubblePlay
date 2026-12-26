@@ -103,6 +103,7 @@ fn two_hosts_side_by_side_have_pipes_of_their_own() {
         let config = DevicesPipeConfig {
             pipe_name: name,
             sid: sid.clone(),
+            client: None,
             pc_name: "TEST".into(),
             pc_id: "77VH-7M56-8GJK-Y12J".into(),
             relay_origin: "https://play.example.com".into(),

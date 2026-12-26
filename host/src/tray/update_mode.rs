@@ -7,21 +7,10 @@
 //! switches Admin mode off first and then removes the protected part with one prompt.
 
 use super::*;
+use bubbleplay_host::admin_agent::trust::is_user_install;
 
 const SYSTEM_POWERSHELL: &str = "System32\\WindowsPowerShell\\v1.0\\powershell.exe";
 const DETACHED_PROCESS: u32 = 0x0000_0008;
-
-/// `tray` sits in `%LOCALAPPDATA%\Programs\BubblePlay`, the folder of a per-user install.
-pub(super) fn is_user_install(tray: &Path) -> bool {
-    let Some(local) = std::env::var_os("LOCALAPPDATA") else {
-        return false;
-    };
-    let folder = PathBuf::from(local).join("Programs").join("BubblePlay");
-    tray.parent().is_some_and(|dir| {
-        dir.to_string_lossy()
-            .eq_ignore_ascii_case(&folder.to_string_lossy())
-    })
-}
 
 /// Why an Admin mode request from a per-user install was not carried out. Nothing was changed in any case.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -157,34 +146,5 @@ fn leave_protected_layout() {
         .spawn();
     if let Err(error) = started {
         tracing::warn!(%error, "Admin mode off did not start");
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_the_users_own_install_folder_counts_as_a_per_user_install() {
-        let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").expect("LOCALAPPDATA"));
-        let inside = local
-            .join("Programs")
-            .join("BubblePlay")
-            .join("bubbleplay_tray.exe");
-        assert!(is_user_install(&inside));
-        for outside in [
-            local
-                .join("Programs")
-                .join("BubblePlay2")
-                .join("bubbleplay_tray.exe"),
-            local
-                .join("Programs")
-                .join("BubblePlay")
-                .join("sub")
-                .join("bubbleplay_tray.exe"),
-            local.join("Temp").join("bubbleplay_tray.exe"),
-        ] {
-            assert!(!is_user_install(&outside), "{}", outside.display());
-        }
     }
 }
