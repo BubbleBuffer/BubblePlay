@@ -61,65 +61,65 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/bb_agent"
-      ref: "v0.38.0"
-      resolved-ref: fb0430d0a1f8022826ecef13b9d1442e21e3e7bd
+      ref: "v0.38.1"
+      resolved-ref: b0bb0fbb7e29a555eefe304f9d5069909004be65
       url: "https://github.com/BubbleBuffer/bb-ui.git"
     source: git
-    version: "0.38.0"
+    version: "0.38.1"
   bb_app:
     dependency: "direct main"
     description:
       path: "packages/bb_app"
-      ref: "v0.38.0"
-      resolved-ref: fb0430d0a1f8022826ecef13b9d1442e21e3e7bd
+      ref: "v0.38.1"
+      resolved-ref: b0bb0fbb7e29a555eefe304f9d5069909004be65
       url: "https://github.com/BubbleBuffer/bb-ui.git"
     source: git
-    version: "0.38.0"
+    version: "0.38.1"
   bb_files:
     dependency: "direct main"
     description:
       path: "packages/bb_files"
-      ref: "v0.38.0"
-      resolved-ref: fb0430d0a1f8022826ecef13b9d1442e21e3e7bd
+      ref: "v0.38.1"
+      resolved-ref: b0bb0fbb7e29a555eefe304f9d5069909004be65
       url: "https://github.com/BubbleBuffer/bb-ui.git"
     source: git
-    version: "0.38.0"
+    version: "0.38.1"
   bb_lints:
     dependency: "direct dev"
     description:
       path: "packages/bb_lints"
-      ref: "v0.38.0"
-      resolved-ref: fb0430d0a1f8022826ecef13b9d1442e21e3e7bd
+      ref: "v0.38.1"
+      resolved-ref: b0bb0fbb7e29a555eefe304f9d5069909004be65
       url: "https://github.com/BubbleBuffer/bb-ui.git"
     source: git
-    version: "0.38.0"
+    version: "0.38.1"
   bb_tokens:
     dependency: transitive
     description:
       path: "packages/bb_tokens"
-      ref: fb0430d0a1f8022826ecef13b9d1442e21e3e7bd
-      resolved-ref: fb0430d0a1f8022826ecef13b9d1442e21e3e7bd
+      ref: b0bb0fbb7e29a555eefe304f9d5069909004be65
+      resolved-ref: b0bb0fbb7e29a555eefe304f9d5069909004be65
       url: "https://github.com/BubbleBuffer/bb-ui.git"
     source: git
-    version: "0.38.0"
+    version: "0.38.1"
   bb_ui:
     dependency: "direct main"
     description:
       path: "packages/bb_ui"
-      ref: "v0.38.0"
-      resolved-ref: fb0430d0a1f8022826ecef13b9d1442e21e3e7bd
+      ref: "v0.38.1"
+      resolved-ref: b0bb0fbb7e29a555eefe304f9d5069909004be65
       url: "https://github.com/BubbleBuffer/bb-ui.git"
     source: git
-    version: "0.38.0"
+    version: "0.38.1"
   bb_ui_testing:
     dependency: "direct dev"
     description:
       path: "packages/bb_ui_testing"
-      ref: "v0.38.0"
-      resolved-ref: fb0430d0a1f8022826ecef13b9d1442e21e3e7bd
+      ref: "v0.38.1"
+      resolved-ref: b0bb0fbb7e29a555eefe304f9d5069909004be65
       url: "https://github.com/BubbleBuffer/bb-ui.git"
     source: git
-    version: "0.38.0"
+    version: "0.38.1"
   boolean_selector:
     dependency: transitive
     description:
