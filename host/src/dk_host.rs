@@ -20,6 +20,7 @@ mod access;
 mod access_tests;
 #[cfg(test)]
 mod media_e2ee_tests;
+mod session_log;
 mod uploads;
 pub use access::{Carry as AccessCarry, CAP_APPROVAL};
 
@@ -141,6 +142,8 @@ pub struct HostProtocol {
     viewer_caps: Vec<String>,
     /// Whether the authenticated viewer may start anything: see `access`.
     gate: access::Gate,
+    /// The admitted session as the host log names it; dropping it writes the end line.
+    session_log: Option<session_log::SessionLog>,
 }
 
 /// How long an early `auth-hello` waits for its `peer-joined`.
@@ -260,6 +263,7 @@ impl HostProtocol {
             park_cause: "none",
             upload,
             viewer_caps: Vec::new(),
+            session_log: None,
         })
     }
 
@@ -478,6 +482,9 @@ impl HostProtocol {
                 self.peer_viewer = Some(id.to_owned());
             }
         }
+        if first_ctl {
+            self.log_session_without_caps(&events);
+        }
         let incoming = self.consume(events, first_ctl)?;
         if established_ctl {
             self.first_ctl_seen = true;
@@ -624,6 +631,7 @@ impl HostProtocol {
     }
 
     fn reset_peer(&mut self) {
+        self.session_log = None;
         if let Some(joined) = self.joined_at.take() {
             tracing::info!(
                 authenticated = self.session.is_established(),
@@ -885,6 +893,7 @@ impl HostProtocol {
                     // session's epoch latches WSS, from Unset or after WebRTC (the fallback).
                     if kind == "media-control" && self.is_wss_start(&json) {
                         self.session.latch_wss()?;
+                        self.note_transport();
                         incoming.push(Inbound::Json(json));
                         continue;
                     }
@@ -933,7 +942,10 @@ impl HostProtocol {
                         self.record_drop("input before the transport latch or the DTLS bind");
                     }
                 }
-                Event::Bound => self.effects.push(Effect::Bound),
+                Event::Bound => {
+                    self.note_transport();
+                    self.effects.push(Effect::Bound);
+                }
                 Event::Ignored(reason) => self.record_drop(reason),
                 Event::Ended(reason) => {
                     self.ended(reason);
@@ -2284,29 +2296,9 @@ mod tests {
         string(&fixture()["handshake"]["viewer"]["id"]).to_owned()
     }
 
-    #[test]
-    fn host_advertises_client_logs_v1_only_when_the_upload_is_available() {
-        let scratch = Scratch::new();
-        let mut host = logs_controller(&scratch.list(), &scratch.0.join("logs"));
-        handshake(&mut host);
-        let mut opener = pc_opener();
-        let messages = open_ctl(&mut opener, &host.take_effects());
-        assert_eq!(
-            messages[0],
-            json!({"type":"caps","caps":["control-aead-v1","dtls-bind-v1","client-logs-v1","monitor-previews-v1","window-list-v1","approval-v1","media-aead-v1","file-aead-v1"]})
-        );
-        // Without the upload the cap is absent, as before.
-        let scratch2 = Scratch::new();
-        let (mut plain, _) = controller(&scratch2.list(), true);
-        handshake(&mut plain);
-        let messages = open_ctl(&mut pc_opener(), &plain.take_effects());
-        assert_eq!(
-            messages[0],
-            json!({"type":"caps","caps":["control-aead-v1","dtls-bind-v1","monitor-previews-v1","window-list-v1","approval-v1"]})
-        );
-    }
-
     mod more_tests;
 
     mod extra_tests;
+
+    mod session_log_tests;
 }

@@ -219,6 +219,7 @@ impl HostProtocol {
 
     /// The first `caps` of an admitted viewer: its name and capabilities count now.
     fn apply_first_caps(&mut self, json: &str) {
+        self.begin_session_log(session_log::viewer_kind(json));
         self.update_name(json);
         self.note_viewer_caps(json);
     }

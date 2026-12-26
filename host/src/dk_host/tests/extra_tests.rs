@@ -98,3 +98,25 @@ fn viewer_capabilities_are_known_only_for_the_authenticated_viewer_that_sent_the
     handshake(&mut host);
     assert!(!host.viewer_has_cap(cap), "a new viewer starts without it");
 }
+
+#[test]
+fn host_advertises_client_logs_v1_only_when_the_upload_is_available() {
+    let scratch = Scratch::new();
+    let mut host = logs_controller(&scratch.list(), &scratch.0.join("logs"));
+    handshake(&mut host);
+    let mut opener = pc_opener();
+    let messages = open_ctl(&mut opener, &host.take_effects());
+    assert_eq!(
+        messages[0],
+        json!({"type":"caps","caps":["control-aead-v1","dtls-bind-v1","client-logs-v1","monitor-previews-v1","window-list-v1","approval-v1","media-aead-v1","file-aead-v1"]})
+    );
+    // Without the upload the cap is absent, as before.
+    let scratch2 = Scratch::new();
+    let (mut plain, _) = controller(&scratch2.list(), true);
+    handshake(&mut plain);
+    let messages = open_ctl(&mut pc_opener(), &plain.take_effects());
+    assert_eq!(
+        messages[0],
+        json!({"type":"caps","caps":["control-aead-v1","dtls-bind-v1","monitor-previews-v1","window-list-v1","approval-v1"]})
+    );
+}
