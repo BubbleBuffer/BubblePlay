@@ -28,6 +28,8 @@ Applied to `msg` and every string in `fields`, and re-applied by the host on ing
 
 Consequence for authors: do not name log fields `code`, `key`, `auth` and the like (use `status`, `hresult`, `reason`); the value is masked. The one exception is `closeCode` (the WebSocket close code, a number such as 1006 or 1001), which is kept in the host, browser and Android redactors so the two can be told apart. `authCloseCode` and every other `code` key stay masked.
 
+The Flutter app's Dart side uses the filter of bb-ui's `bb_app` package, which differs in three points: a number of up to three digits under a `code` name (`exit code: 3`, `status_code=404`) stays, a four-digit `closeCode` is masked, and key codes and key IDs are masked too.
+
 ## Where files live
 
 On the PC, under `%LOCALAPPDATA%\BubblePlay\logs` (host, tray) or the protected install `logs` folder (admin agent, secure helper). Override with `BUBBLEPLAY_LOG_DIR`.

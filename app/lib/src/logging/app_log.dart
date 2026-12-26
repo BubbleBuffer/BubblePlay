@@ -2,7 +2,7 @@
 //
 // Rules it keeps: it never throws into a caller, never blocks (a line is redacted, encoded and
 // queued; a timer writes the queue in batches), the queue is bounded (oldest dropped, the drop
-// count logged once a minute), and nothing secret reaches the file (see redact.dart).
+// count logged once a minute), and nothing secret reaches the file (bb_app's filter).
 //
 // Until [AppLog.install] gives it a store (tests, the first moments of start-up) it only keeps
 // the in-memory ring, so a widget test never starts a timer.
@@ -12,8 +12,9 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bb_app/bb_app.dart' show minSecretLength, redactField, redactText;
+
 import 'log_store.dart';
-import 'redact.dart';
 
 enum LogLevel {
   trace,

@@ -3,10 +3,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
 
+import 'package:bb_app/bb_app.dart' show redacted;
 import 'package:bubbleplay_app/src/logging/app_log.dart';
 import 'package:bubbleplay_app/src/logging/error_hooks.dart';
 import 'package:bubbleplay_app/src/logging/log_store.dart';
-import 'package:bubbleplay_app/src/logging/redact.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -158,7 +158,7 @@ void main() {
       log.log(
         LogLevel.error,
         'T',
-        'failed with sup3r-s3cret-literal at https://r.example/p?token=tok123&code=999 '
+        'failed with sup3r-s3cret-literal at https://r.example/p?token=tok123&code=999888 '
         'Bearer abc123 password=hunter2 ${'Q' * 50}',
         error: Exception('inner sup3r-s3cret-literal'),
         stack: StackTrace.fromString('frame sup3r-s3cret-literal'),
@@ -174,7 +174,7 @@ void main() {
       for (final secret in [
         'sup3r-s3cret-literal',
         'tok123',
-        '999',
+        '999888',
         'abc123',
         'hunter2',
         '123456',
