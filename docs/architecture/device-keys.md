@@ -91,7 +91,7 @@ One text file per key, extension `.bpkey`, UTF-8 JSON in the format `bubblebuffe
 **Unlocked-key lifetime:** never written back as key bytes.
 
 - Browser (since 2026-10-30, owner decision): the decrypted seed is imported into WebCrypto as a non-extractable Ed25519 `CryptoKey` (usage `sign`) and the byte buffers are overwritten. That `CryptoKey` is stored in IndexedDB (`bubbleplay-device`, store `keys`, record `unlocked`: `{id, publicRaw, privateKey}`), the browser's equivalent of the Android Keystore wrap. On open, `dk-app.js` uses it when its ID and public key match the stored key file; otherwise it deletes it and asks for the passphrase. `devicekey-store.js` refuses to store or return a key that is extractable, public or not Ed25519. **Lock this browser** deletes the record; saving or clearing the key file deletes it too. Page script cannot export the key, but the browser keeps it in its profile on disk, so a copied profile can use it until the key is revoked. Nothing goes to `sessionStorage` or `localStorage`.
-- Android: the seed is held in process memory until the app is closed (task removed, or the user backs out of the PC list) or the process dies. Backgrounding during a session keeps it, so the planned background survival works.
+- Android: the seed is held in process memory until the app is closed (task removed, or the user backs out of the PC list) or the process dies: the native app locks it when its last screen finishes (`BubblePlayApp`), the Flutter app when its one activity does. Backgrounding during a session keeps it, so the planned background survival works.
 - Unlocking is local; a wrong passphrase never reaches the relay or the PC.
 
 ### One key on several devices

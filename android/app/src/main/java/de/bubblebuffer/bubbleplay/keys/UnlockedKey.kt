@@ -2,8 +2,8 @@ package de.bubblebuffer.bubbleplay.keys
 
 /**
  * The device key unlocked for this app process. The app unlocks it once on open (mandatory) and
- * keeps it until the process ends or the key is replaced or removed; sessions and pairing read it
- * from here. Nothing is persisted.
+ * keeps it until the app is closed (its last screen finished, or the task was removed), the process
+ * ends, or the key is replaced or removed; sessions and pairing read it from here. Nothing is persisted.
  */
 object UnlockedKey {
     @Volatile
