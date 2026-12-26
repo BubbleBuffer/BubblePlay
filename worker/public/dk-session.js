@@ -19,6 +19,8 @@ export const ANNOUNCE_MEDIA_AEAD = true;
 // The same for file transfers on /file-ws (file-aead-v1); announceFileAead is the test option.
 export const FILE_AEAD_CAP = "file-aead-v1";
 export const ANNOUNCE_FILE_AEAD = true;
+// Which app this is, for the PC's own log.
+const CLIENT_KIND = "web";
 const APPROVAL_STATES = new Set(["allowed", "waiting", "denied", "timeout"]);
 // ctl the viewer may send before the PC allowed it: leaving, and keep-alives.
 const PRE_APPROVAL_TYPES = new Set(["bye", "ping", "pong"]);
@@ -162,7 +164,7 @@ export function createViewerSession({ identity, pcId, pinnedPublic, relayOrigin,
         ({ H, pcPublic, ctl, e2e: e2eRoots } = result);
         authenticated = true;
         // No endpoint traffic can precede the viewer's caps at sequence zero.
-        if (!await sendSealed({ type: "caps", caps: [...VIEWER_HELLO_CAPS, ...(announceMediaAead ? [MEDIA_AEAD_CAP] : []), ...(announceFileAead ? [FILE_AEAD_CAP] : [])], name: String(name).replace(/[\x00-\x1f\x7f]/g, "").slice(0, 64),
+        if (!await sendSealed({ type: "caps", caps: [...VIEWER_HELLO_CAPS, ...(announceMediaAead ? [MEDIA_AEAD_CAP] : []), ...(announceFileAead ? [FILE_AEAD_CAP] : [])], name: String(name).replace(/[\x00-\x1f\x7f]/g, "").slice(0, 64), client: CLIENT_KIND,
           ...(typeof resumeToken() === "string" && resumeToken() ? { resume: resumeToken() } : {}) })) return;
         timer = schedule(() => fail("missing-cap:control-aead-v1"), AUTH_TIMEOUT_MS);
       } catch (error) { fail(error?.reason === "pc-key-changed" ? error.reason : "handshake-failed", undefined, error); }

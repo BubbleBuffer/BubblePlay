@@ -415,10 +415,10 @@ pub fn route(type_name: Option<&str>) -> Route {
 }
 
 /// The viewer's first `ctl` message (decision 19): its caps and a label, at most
-/// [`MAX_NAME_CHARS`] characters (the computer name, cut to fit).
+/// [`MAX_NAME_CHARS`] characters (the computer name, cut to fit), and which app this is.
 pub fn viewer_caps(caps: &[&str], name: &str) -> String {
     let name: String = name.trim().chars().take(MAX_NAME_CHARS).collect();
-    json!({"type": "caps", "caps": caps, "name": name}).to_string()
+    json!({"type": "caps", "caps": caps, "name": name, "client": "windows"}).to_string()
 }
 
 /// This computer's name for [`viewer_caps`].
@@ -1179,7 +1179,7 @@ mod tests {
             MAX_NAME_CHARS
         );
         let short: Value = serde_json::from_str(&viewer_caps(&[], " DESK-01 ")).unwrap();
-        assert_eq!(short["name"], "DESK-01");
+        assert_eq!((&short["name"], &short["client"]), (&json!("DESK-01"), &json!("windows")));
         assert!(!computer_name().is_empty());
     }
 

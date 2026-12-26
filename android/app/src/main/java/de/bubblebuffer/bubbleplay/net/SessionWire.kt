@@ -95,6 +95,12 @@ internal class RecycledRetry(private val clock: () -> Long) {
     }
 }
 
+/** Which app holds the session, for the PC's own log ("client" in the first caps). */
+enum class ViewerApp(internal val wireName: String) {
+    NATIVE("android-native"),
+    FLUTTER("android-flutter"),
+}
+
 /**
  * One signaling socket's phase-2 protocol. No Android or socket types: the session supplies the
  * actual send function. The lock includes sealing AND sending, so concurrent input cannot put
@@ -106,6 +112,7 @@ internal class SessionWire(
     private val pcId: String,
     private val pcPublic: ByteArray,
     private val deviceName: String,
+    private val client: ViewerApp,
     private val send: (String) -> Boolean,
     private val random: AuthRandom = AuthRandom.secure(),
     /** The resume token of this session's last owner Allow, for an automatic reconnect's first caps. */
@@ -270,7 +277,7 @@ internal class SessionWire(
         }
     }
 
-    /** The viewer's first ctl message: its caps and name, and the resume token when it holds one. */
+    /** The viewer's first ctl message: its caps, name and app, and the resume token when it holds one. */
     private fun viewerCaps(): Map<String, Any> = linkedMapOf<String, Any>(
         "type" to "caps",
         "caps" to buildList<String> {
@@ -279,6 +286,7 @@ internal class SessionWire(
             if (announceFileAead) add(E2eeSession.FILE_CAP)
         },
         "name" to cleanDeviceName(deviceName),
+        "client" to client.wireName,
     ).also { if (resume != null) it["resume"] = resume }
 
     private fun capsOf(text: String): List<String> =

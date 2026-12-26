@@ -8,6 +8,7 @@ import de.bubblebuffer.bubbleplay.log.CtlPassThrough
 import de.bubblebuffer.bubbleplay.net.ServerConfig
 import de.bubblebuffer.bubbleplay.net.SessionProblem
 import de.bubblebuffer.bubbleplay.net.SessionWire
+import de.bubblebuffer.bubbleplay.net.ViewerApp
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -60,7 +61,7 @@ internal class ViewerWire(
     fun start() {
         socket = http.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                val current = SessionWire(key, origin, pcId, pcPublic, name, send = { webSocket.send(it) })
+                val current = SessionWire(key, origin, pcId, pcPublic, name, ViewerApp.NATIVE, send = { webSocket.send(it) })
                 wire = current
                 if (!current.start()) webSocket.cancel()
             }

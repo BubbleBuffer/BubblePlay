@@ -33,7 +33,7 @@ class SessionWireTest {
         var rejectType: String? = null
         val viewer = viewerKey()
         val origin = handshakeVectors.getString("relayOrigin")
-        val wire = SessionWire(viewer, origin, pcId(), pcPublic(), "Phone\n\t\u0000" + "x".repeat(90),
+        val wire = SessionWire(viewer, origin, pcId(), pcPublic(), "Phone\n\t\u0000" + "x".repeat(90), ViewerApp.FLUTTER,
             send = { text ->
                 val accepted = JSONObject(text).getString("type") != rejectType
                 if (accepted) sent.add(text)
@@ -102,6 +102,7 @@ class SessionWireTest {
         val caps = JSONObject(first.text())
         assertEquals("control-aead-v1", caps.getJSONArray("caps").getString(0))
         assertEquals(64, caps.getString("name").length)
+        assertEquals("android-flutter", caps.getString("client"))
         assertFalse(caps.getString("name").any { Character.isISOControl(it) })
     }
 

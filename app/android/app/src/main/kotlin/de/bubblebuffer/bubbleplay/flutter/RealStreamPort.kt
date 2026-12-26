@@ -13,6 +13,7 @@ import de.bubblebuffer.bubbleplay.protocol.CursorKind
 import de.bubblebuffer.bubbleplay.protocol.CursorState
 import de.bubblebuffer.bubbleplay.protocol.FileWire
 import de.bubblebuffer.bubbleplay.net.SecureDesktop
+import de.bubblebuffer.bubbleplay.net.ViewerApp
 import de.bubblebuffer.bubbleplay.net.ViewerGrant
 
 /** The real [Session] of the native app, built the way `StreamActivity.startSession` builds it. */
@@ -30,7 +31,8 @@ internal object RealStreamOpener : StreamOpener {
         // Same construction as StreamActivity: the codec follows the hardware (the native
         // "automatic" preference), the label is the device name.
         val session = Session(
-            config, pc, key, label.filterNot { Character.isISOControl(it) }.take(64), Session.chooseCodec("auto"), adapter,
+            config, pc, key, label.filterNot { Character.isISOControl(it) }.take(64), ViewerApp.FLUTTER,
+            Session.chooseCodec("auto"), adapter,
             backgroundGraceMs = BackgroundGrace.GRACE_MS, onPcState = events::onPcState,
         )
         val sink = RemoteInputSink(RemoteInput(session, {}, onDeferredInput))

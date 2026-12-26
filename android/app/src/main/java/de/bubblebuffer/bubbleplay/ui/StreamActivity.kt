@@ -65,6 +65,7 @@ import de.bubblebuffer.bubbleplay.net.MonitorPreviews
 import de.bubblebuffer.bubbleplay.net.SecureDesktop
 import de.bubblebuffer.bubbleplay.net.ServerConfig
 import de.bubblebuffer.bubbleplay.net.Session
+import de.bubblebuffer.bubbleplay.net.ViewerApp
 import de.bubblebuffer.bubbleplay.net.ViewerGrant
 import de.bubblebuffer.bubbleplay.keys.UnlockedKey
 import de.bubblebuffer.bubbleplay.pcs.PcEntry
@@ -394,7 +395,7 @@ class StreamActivity : Activity(), Session.Listener, SurfaceHolder.Callback, Key
         val label = (android.provider.Settings.Global.getString(contentResolver, "device_name")
             ?.takeIf { it.isNotBlank() } ?: Build.MODEL.orEmpty())
             .filterNot { Character.isISOControl(it) }.take(64)
-        val s = Session(config, pc, UnlockedKey.require(), label, Session.chooseCodec(prefs.codec), this) { lastSeen, problem ->
+        val s = Session(config, pc, UnlockedKey.require(), label, ViewerApp.NATIVE, Session.chooseCodec(prefs.codec), this) { lastSeen, problem ->
             PcStore.from(this).touch(pc.id, lastSeen, problem)
             pc = pc.copy(lastSeen = lastSeen, problem = problem)
         }

@@ -43,6 +43,7 @@ class Session(
     private val pc: PcEntry,
     private val key: DeviceKey,
     private val deviceName: String,
+    private val client: ViewerApp,
     val preferredCodec: String,
     private val listener: Listener,
     /** Phone app: media stops when the app goes to the background and the session ends after this long (null: no such policy). */
@@ -465,7 +466,7 @@ class Session(
             override fun onOpen(webSocket: WebSocket, response: Response) = post({ id }) {
                 sigOpen = true
                 liveness.opened(now())
-                wire = SessionWire(key, pc.relay, pc.id, StrictBase64Url.decode(pc.publicKey, 32), deviceName,
+                wire = SessionWire(key, pc.relay, pc.id, StrictBase64Url.decode(pc.publicKey, 32), deviceName, client,
                     send = { text ->
                         if (webSocket !== sig || !sigOpen) false
                         else webSocket.send(text).also { if (it) liveness.sent(now()) else webSocket.cancel() }

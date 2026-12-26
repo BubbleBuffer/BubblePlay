@@ -80,7 +80,7 @@ test("fixture handshake sends viewer caps first, and PC caps unlock control but 
   assert.deepEqual(h.events.sent, [hs.messages.authHello]);
   assert.equal(h.session.sendControl({ type: "offer", sdp: localSdp }), false);
   assert.equal(h.session.sendInput(new Uint8Array([1, 2])), false);
-  assert.deepEqual(await h.authenticate(), { type: "caps", caps: viewerCaps, name: "Firefox on Linux" });
+  assert.deepEqual(await h.authenticate(), { type: "caps", caps: viewerCaps, name: "Firefox on Linux", client: "web" });
   assert.deepEqual(h.events.sent[1], hs.messages.authFinish);
   assert.equal(h.events.sent[2].seq, 0);
   assert.equal(h.events.authenticated, 1);
@@ -150,7 +150,7 @@ test("opaque ASCII epochs preserve exact transcript bytes, including the relay's
       Buffer.concat([Buffer.from("bubbleplay-auth-viewer-v1"), H, pcSignature]), privateKey(hs.viewer.seedHex)).toString("base64url") });
     const key = async info => crypto.subtle.importKey("raw", hkdfSync("sha256", Buffer.from(hs.sharedSecretHex, "hex"), H, info, 32), "AES-GCM", false, ["encrypt", "decrypt"]);
     const pcCtl = createCtlChannel({ sendKey: await key("bubbleplay-ctl-v1 pc-to-viewer"), recvKey: await key("bubbleplay-ctl-v1 viewer-to-pc") });
-    assert.deepEqual(await pcCtl.openJson(h.events.sent[2]), { type: "caps", caps: viewerCaps, name: "Firefox on Linux" });
+    assert.deepEqual(await pcCtl.openJson(h.events.sent[2]), { type: "caps", caps: viewerCaps, name: "Firefox on Linux", client: "web" });
     await h.session.receive(await pcCtl.sealJson({ type: "caps", caps }));
     assert.equal(h.session.controlReady, true);
     assert.equal(h.session.mediaReady, true);
@@ -288,7 +288,7 @@ test("bind timeout ends the session, and a new peer cannot reuse an old readines
 
 test("WSS requires control-aead only, starts without bind and wraps exact binary input bytes", async () => {
   const h = await harness({ transport: "wss" });
-  assert.deepEqual(await h.authenticate(["control-aead-v1"]), { type: "caps", caps: viewerCaps, name: "Firefox on Linux" });
+  assert.deepEqual(await h.authenticate(["control-aead-v1"]), { type: "caps", caps: viewerCaps, name: "Firefox on Linux", client: "web" });
   assert.equal(h.session.mediaReady, true);
   assert.equal(h.session.rtcReady, false);
   assert.equal(h.events.ready, 1);
