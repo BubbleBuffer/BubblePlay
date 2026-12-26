@@ -22,15 +22,18 @@ function Start-StageProbe([string[]]$Roots, [string[]]$Allowed) {
             $last = $count; Start-Sleep -Milliseconds 700
         }
         $items = @($found) + @(Get-ChildItem -LiteralPath $found.FullName -Recurse -Force -ErrorAction SilentlyContinue)
-        $bad = @(); $n = 0
+        $bad = @(); $n = 0; $files = 0
         foreach ($it in $items) {
             try { $acl = Get-Acl -LiteralPath $it.FullName -ErrorAction Stop } catch { continue }
-            $n++
+            $n++; if (-not $it.PSIsContainer) { $files++ }
             foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
                 if ($allowed -notcontains $rule.IdentityReference.Value) { $bad += "$($found.FullName) :: $($it.FullName.Substring($found.FullName.Length)) $($rule.IdentityReference.Value) $($rule.FileSystemRights)" }
             }
         }
-        [pscustomobject]@{ Found = $true; Root = $found.FullName; Scanned = $n; Bad = $bad }
+        # Every file the package lists must have been read, so a scan that came too early or was refused does not pass.
+        $listed = -1
+        try { $listed = @((Get-Content -LiteralPath (Join-Path $found.FullName 'release-manifest.json') -Raw -ErrorAction Stop | ConvertFrom-Json).files).Count } catch { $listed = -1 }
+        [pscustomobject]@{ Found = $true; Root = $found.FullName; Scanned = $n; Seen = $items.Count; Files = $files; Listed = $listed; Bad = $bad }
     }
 }
 function Receive-StageProbe($Job, [string]$Label) {
@@ -38,6 +41,7 @@ function Receive-StageProbe($Job, [string]$Label) {
     Assert ([bool]$r.Found) "${Label}: the unpacked payload folder was never seen."
     Write-Host "${Label}: $($r.Scanned) files and folders under $($r.Root) checked; entries outside user, SYSTEM and Administrators: $(@($r.Bad).Count)"
     foreach ($b in @($r.Bad | Select-Object -First 5)) { Write-Host "  $b" }
-    Assert ($r.Scanned -ge 50) "${Label}: only $($r.Scanned) entries could be read."
+    Assert ($r.Listed -gt 0) "${Label}: release-manifest.json in the unpacked payload could not be read or lists no files."
+    Assert ($r.Scanned -eq $r.Seen -and $r.Files -gt $r.Listed) "${Label}: only $($r.Scanned) of $($r.Seen) entries could be read, $($r.Files) of them files; the package lists $($r.Listed) files and its manifest."
     Assert (@($r.Bad).Count -eq 0) "${Label}: the unpacked payload carries an entry for another account."
 }
