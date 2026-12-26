@@ -460,7 +460,7 @@ $realTask.Settings.Priority = 7
 if ((Get-LogonTaskObjectProblem $realTask $realSid $TrayExe) -ne "priority is '7'") { throw 'A failed check must name itself and the value found.' }
 $failureText = Format-ElevatedFailure 1 $null 'a check said no'
 if ($failureText -notmatch 'exit code 1' -or $failureText -notmatch 'a check said no') { throw 'The parent message must carry the elevated child reason.' }
-$rolledBack = 'The new version did not come online. The previous version is back.'
+$rolledBack = 'The new version could not be set up (a task said no). The previous version is back.'
 if ((Format-ElevatedFailure 1 $null $rolledBack) -cne $rolledBack) { throw 'A rollback is reported in exactly its own words.' }
 if ((Format-ElevatedFailure 1 'restore-failed: x' $rolledBack) -notmatch 'marked incomplete') { throw 'An incomplete install is always named.' }
 

@@ -2,7 +2,7 @@
 <#
 .SYNOPSIS
     The elevated half of a protected install or update: replace the program files, check the new version, and put the
-    old one back when it does not come online. Dot-sourced by setup-tray.ps1 only in the administrator phase that runs
+    old one back when it cannot be set up or does not come online. Dot-sourced by setup-tray.ps1 only in the administrator phase that runs
     from the verified admin-only copy.
 .DESCRIPTION
     Nothing here reads a file of the user. The only things taken from the user's session are whether the two session
@@ -23,14 +23,20 @@ function Invoke-MachineInstall([hashtable]$Sources) {
     if ($KeepServices) { $parameters.KeepServices = $true }
     if ($AppOnly) { $parameters.AppOnly = $true }
     if ($AdminMode) { $parameters.AdminMode = $true }
-    Invoke-ProtectedRegistration $parameters
-    Clear-InstallIncomplete
-    # A first install, an app-only update and -NoLaunch start no tray here, and an unchanged package replaces nothing.
-    # A per-user tray that still runs (a switch to Admin mode approved inside a session) keeps a second one from starting.
-    $session = (Get-Process -Id $PID).SessionId
-    $otherTray = Get-Process bubbleplay_tray -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $session }
-    if ($previous -and @($swaps).Count -and -not $AppOnly -and -not $NoLaunch -and -not $otherTray) {
-        Confirm-NewVersion $previous $swaps
+    # From here on the files are the new version's. Whatever fails before it is confirmed brings the old version back:
+    # a PC that is left with the incomplete marker does not start BubblePlay, and nobody could reach it. Without a
+    # working previous version, or with nothing replaced, there is nothing to go back to and the failure stands.
+    $canRestore = $previous -and @($swaps).Count
+    try {
+        Invoke-ProtectedRegistration $parameters
+        Clear-InstallIncomplete
+        if ($canRestore -and -not $AppOnly -and (Test-TrayStartWanted)) { Confirm-NewVersion $previous }
+    }
+    catch {
+        if (-not $canRestore) { throw }
+        $reason = $_.Exception.Message
+        if ($reason -cne (Get-SetupOutcomeText 'offline')) { $reason = "The new version could not be set up ($reason)." }
+        Restore-PreviousVersion $previous $swaps $reason
     }
     Remove-InstallLeftovers
     Remove-ObsoleteBinaries @($Sources.Keys)
@@ -68,16 +74,25 @@ function Get-PreviousVersion([bool]$Online) {
     }
 }
 
-# The logon task runs the tray as the signed-in user, not elevated.
-function Start-InstalledTray {
-    [void](Invoke-Schtasks @('/run', '/tn', "$TaskPath$LogonTaskName"))
-    for ($i = 0; $i -lt 30 -and -not (Test-InstalledProcess 'bubbleplay_tray'); $i++) { Start-Sleep -Milliseconds 500 }
+# Not with -NoLaunch, and not beside a per-user tray that still runs (a switch to Admin mode approved inside a session).
+function Test-TrayStartWanted {
+    $session = (Get-Process -Id $PID).SessionId
+    return -not $NoLaunch -and -not (Get-Process bubbleplay_tray -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $session })
 }
 
-# Starts the new version and keeps it when its host registers with the relay. Otherwise the old version comes back if
-# it was online before, or if the new one is not even running; an old version that cannot say whether it was online,
+# The logon task runs the tray as the signed-in user, not elevated. It is asked again while no tray runs, because it
+# ignores a start as long as it still counts the tray that was just stopped as running.
+function Start-InstalledTray {
+    for ($i = 0; $i -lt 30 -and -not (Test-InstalledProcess 'bubbleplay_tray'); $i++) {
+        if ($i % 10 -eq 0) { [void](Invoke-Schtasks @('/run', '/tn', "$TaskPath$LogonTaskName")) }
+        Start-Sleep -Milliseconds 500
+    }
+}
+
+# Starts the new version and keeps it when its host registers with the relay. Otherwise it fails, and so is taken back,
+# if the old version was online before, or if the new one is not even running; an old version that cannot say whether it was online,
 # or was not, proves nothing about the new one, which then stays with a note for the log.
-function Confirm-NewVersion([hashtable]$Previous, $Swaps) {
+function Confirm-NewVersion([hashtable]$Previous) {
     $limitSeconds = 180; $steadySeconds = 10
     Start-InstalledTray
     $clock = [Diagnostics.Stopwatch]::StartNew(); $since = $null
@@ -96,34 +111,45 @@ function Confirm-NewVersion([hashtable]$Previous, $Swaps) {
     # A PC that only views others, or has no relay configured, has no host to miss.
     $running = (Test-InstalledProcess 'bubbleplay_tray') -and (-not $Previous.HostRan -or (Test-InstalledProcess 'bubbleplay-host'))
     if ($running -and -not $Previous.Online) { Set-SetupFailureNote (Get-SetupOutcomeText 'unconfirmed'); return }
-    Restore-PreviousVersion $Previous $Swaps
-    throw (Get-SetupOutcomeText 'rolled-back')
+    throw (Get-SetupOutcomeText 'offline')
 }
 
-function Restore-PreviousVersion([hashtable]$Previous, $Swaps) {
+# Puts the old version back, starts it, and always ends in an error that says why and what runs now. The marker stays
+# only when the files are not the old ones or are not protected; an old version that is complete starts even when its
+# own registration fails, so that the PC stays reachable.
+function Restore-PreviousVersion([hashtable]$Previous, $Swaps, [string]$Reason) {
     Stop-AgentProcesses
     Set-InstallIncomplete 'restoring' 'the previous version is being put back; setup did not finish'
     $unrestored = @(Restore-Swaps $Swaps)
-    if ($unrestored.Count) {
-        $text = "the previous installation is only partly back; these files could not be restored: $($unrestored -join '; ')"
+    $text = $null
+    if ($unrestored.Count) { $text = "the previous installation is only partly back; these files could not be restored: $($unrestored -join '; ')" }
+    else { try { Assert-ProtectedFiles } catch { $text = "the previous files are back but did not pass the check of the install folder: $($_.Exception.Message)" } }
+    if ($text) {
         Set-InstallIncomplete 'restore-failed' $text
-        throw "The new version did not come online and $text. BubblePlay will not start until setup is run again."
+        throw "$Reason Also, $text. BubblePlay will not start until setup is run again."
     }
     # The old version registers its own helpers, tasks and policy, as its own setup would.
     $parameters = @{}
     if (-not $Previous.HadAgent) { $parameters.SkipAgent = $true }
     if ($KeepServices) { $parameters.KeepServices = $true }
-    Invoke-ProtectedRegistration $parameters
-    if ($Previous.HadAgent -and $Previous.AdminMode -ne 1 -and (Get-AdminModeValue) -eq 1) {
-        $base = Open-AdminModeRegistry
-        try {
-            $key = $base.OpenSubKey($AdminModeRegistryPath, $true)
-            try { $key.SetValue('AdminMode', 0, [Microsoft.Win32.RegistryValueKind]::DWord) } finally { $key.Dispose() }
-        }
-        finally { $base.Dispose() }
-    }
+    if ($AppOnly) { $parameters.AppOnly = $true }
+    $problems = @()
+    try { Invoke-ProtectedRegistration $parameters } catch { $problems += $_.Exception.Message }
+    try { if ($Previous.AdminMode -ne 1 -and (Get-AdminModeValue) -eq 1) { Disable-AdminMode } } catch { $problems += $_.Exception.Message }
     Clear-InstallIncomplete
-    Start-InstalledTray
+    if (Test-TrayStartWanted) { Start-InstalledTray }
+    $text = "$Reason The previous version is back."
+    if ($problems.Count) { $text += " Its registration did not finish ($($problems -join '; ')); run setup again." }
+    throw $text
+}
+
+function Disable-AdminMode {
+    $base = Open-AdminModeRegistry
+    try {
+        $key = $base.OpenSubKey($AdminModeRegistryPath, $true)
+        try { $key.SetValue('AdminMode', 0, [Microsoft.Win32.RegistryValueKind]::DWord) } finally { $key.Dispose() }
+    }
+    finally { $base.Dispose() }
 }
 
 # Records one change to the install folder and moves the file that is there now to a backup beside it.

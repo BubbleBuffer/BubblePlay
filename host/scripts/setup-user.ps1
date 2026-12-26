@@ -411,9 +411,11 @@ function Write-Receipt {
     catch { Write-Warning "Skipping setup receipt: $($_.Exception.Message)" -WarningAction Continue }
 }
 
-# After a failed setup: start whichever installed tray exists (machine copy first), if none runs.
+# After a failed setup: start whichever installed tray exists (machine copy first), if none runs in this desktop
+# session. After a rollback the elevated phase has already started it.
 function Restore-Tray {
-    if (Get-Process bubbleplay_tray -ErrorAction SilentlyContinue) { return }
+    $session = (Get-Process -Id $PID).SessionId
+    if (Get-Process bubbleplay_tray -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $session }) { return }
     foreach ($candidate in @($TrayExe, (Join-Path $LegacyUserDir 'bubbleplay_tray.exe'))) {
         if (Test-Path -LiteralPath $candidate -PathType Leaf) {
             try { Start-Process -FilePath $candidate -WorkingDirectory (Split-Path -Parent $candidate); Write-Warning "Setup failed; restarted the tray from $candidate." } catch { }

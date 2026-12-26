@@ -169,11 +169,11 @@ function Wait-SessionEnd {
     }
 }
 
-# Outcomes that setup reports in exactly these words, with nothing added.
+# Outcomes that setup reports in exactly these words.
 function Get-SetupOutcomeText([string]$Outcome) {
     switch ($Outcome) {
         'session-timeout' { return 'The BubblePlay session did not end within 30 minutes. Nothing was changed; end the session and install again.' }
-        'rolled-back' { return 'The new version did not come online. The previous version is back.' }
+        'offline' { return 'The new version did not come online.' }
         'unconfirmed' { return 'The new version was installed but was not confirmed online.' }
         default { throw "Unknown setup outcome $Outcome." }
     }
@@ -191,7 +191,15 @@ function Set-InstallIncomplete([string]$State, [string]$Detail = '') {
     Reset-ToInheritedAcl $marker
 }
 
-function Clear-InstallIncomplete { Remove-Item -LiteralPath (Get-InstallMarkerPath) -Force -ErrorAction SilentlyContinue }
+# A marker that stays would keep BubblePlay from starting, so a file that is briefly in use is tried again.
+function Clear-InstallIncomplete {
+    $marker = Get-InstallMarkerPath
+    for ($i = 0; Test-Path -LiteralPath $marker; $i++) {
+        if ($i -eq 20) { throw "The install marker $marker could not be removed." }
+        if ($i) { Start-Sleep -Milliseconds 250 }
+        Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
+    }
+}
 
 # What the marker says, for messages in the unelevated parent (the hidden elevated child cannot show text).
 function Get-InstallIncompleteText {
@@ -308,12 +316,13 @@ function Test-LogonTaskCurrent { -not (Get-LogonTaskCurrentProblem) }
 
 # Text for the unelevated parent when the hidden elevated child failed: every reason it has, exit code first.
 function Format-ElevatedFailure([int]$ExitCode, $MarkerState, $Reason) {
-    if (-not $MarkerState -and $Reason -and $Reason -in (Get-SetupOutcomeText 'session-timeout'), (Get-SetupOutcomeText 'rolled-back')) { return $Reason }
+    # A timeout and a rollback already say what happened and what is installed now.
+    if (-not $MarkerState -and $Reason -and ($Reason -ceq (Get-SetupOutcomeText 'session-timeout') -or $Reason.Contains('The previous version is back.'))) { return $Reason }
     $text = "The elevated install failed (exit code $ExitCode)."
     if ($Reason) { $text += " Reason: $Reason." }
     if ($MarkerState) { $text += " BubblePlay is marked incomplete and will not start until setup has run to the end ($MarkerState)." }
     else { $text += ' The previous files are in place.' }
-    return "$text Files are replaced one by one; on a failure the old ones are put back and any that cannot be restored are reported in the marker. Run setup again. A failure in the later registration steps is not rolled back: to go back, run setup from the older release package."
+    return "$text A failed update of a working install puts the old files back; any that cannot be restored are named in the marker. Run setup again."
 }
 
 # The pieces of the logon task, shared by registration and by the test that builds a real task object from them.
