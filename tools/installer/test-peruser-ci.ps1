@@ -213,9 +213,22 @@ try {
     }
     }
     Step 'P3 per-user update without a prompt keeps the mode, pairings and autostart' @('P1') {
+    # The update starts during a session: a job that ends it later sees the old version until then.
+    $session = New-Object Threading.Mutex($false, 'Local\BubblePlay.App.ViewerSession')
+    $before = Get-Tree $dir1
     $probe = Start-StageProbe $probeRoots $probeAllowed
+    $wait = Start-ThreadJob -ArgumentList $session, $dir1 -ScriptBlock {
+        param($session, $dir)
+        Start-Sleep -Seconds 45
+        try { @(Get-ChildItem -LiteralPath $dir -Recurse -File -Force | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName).Hash } | Sort-Object) -join '|' } finally { $session.Dispose() }
+    }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
     $code = Invoke-InstallerAsUser $v2 @()
+    $seconds = $clock.Elapsed.TotalSeconds
     Receive-StageProbe $probe 'Standard user update'
+    $during = [string](Receive-Job $wait -Wait -AutoRemoveJob)
+    Assert ($during -eq ((@($before.Values) | Sort-Object) -join '|')) 'The update changed the program folder during the session.'
+    Assert ($seconds -ge 58) "The update ended after $([int]$seconds) s: it did not wait 15 s after the session."
     Assert ($code -eq 0) 'Per-user update failed as a standard user.'
     $script:dir1 = Assert-UserLayout $home1 $VersionV2
     Assert ([IO.File]::ReadAllText((Join-Path $data1 'pairings.json')) -eq '{"synthetic":true}') 'Pairings changed.'

@@ -240,14 +240,6 @@ try {
     }
     Done
 
-    Step 'S2c an active session stops the upgrade after the prompt, before anything is stopped or changed'
-    $session = New-Object Threading.Mutex($false, 'Local\BubblePlay.App.ViewerSession')
-    try { $code = Invoke-Installer $InstallerV2 @() '' } finally { $session.Dispose() }
-    Assert ($code -ne 0) 'An upgrade during an active session must stop.'
-    Assert (Test-SameTree $before (Get-TreeHashes $bp)) 'An upgrade during a session changed the installed files.'
-    Assert-Installed $VersionV1 'installer'
-    Done
-
     Step 'S3 upgrade keeps configuration, keys and pairings'
     Assert ((Invoke-Installer $InstallerV2 @() '') -eq 0) 'Upgrade failed.'
     Assert-Installed $VersionV2 'installer'

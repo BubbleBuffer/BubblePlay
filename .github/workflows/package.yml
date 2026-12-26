@@ -279,10 +279,7 @@ jobs:
   installer:
     needs: windows-package
     runs-on: windows-latest
-    timeout-minutes: 45
-    permissions:
-      contents: read
-      actions: read
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -346,25 +343,119 @@ jobs:
       - name: The shipped scripts take the elevated check from the process token alone
         shell: pwsh
         run: ./tools/installer/test-elevation-env.ps1
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: bubbleplay-scenario-installers
+          path: |
+            installer-ci/*.exe
+            installer-update-test/*.exe
+            installer-elevation-variant/*.exe
+          if-no-files-found: error
+          retention-days: 7
+      - name: Installer checksum
+        shell: pwsh
+        run: |
+          Set-Location installer-out
+          Get-FileHash -Algorithm SHA256 *.exe | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path -Leaf $_.Path)" } | Set-Content SHA256SUMS-installer -Encoding ascii
+          Get-Content SHA256SUMS-installer
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: bubbleplay-windows-installer
+          path: installer-out/*
+          if-no-files-found: error
+          retention-days: 7
+
+  # Each set of scenarios installs for real, so each gets a runner of its own; they run at the same time.
+  scenarios:
+    name: scenarios (${{ matrix.scenario }})
+    needs: installer
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [installer, per-user, update, remote-update]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: bubbleplay-scenario-installers
+          path: .
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        if: matrix.scenario == 'installer'
+        with:
+          name: bubbleplay-ci-packages
+          path: package-ci
       - name: Installer scenarios (real install on this disposable runner)
+        if: matrix.scenario == 'installer'
         shell: pwsh
         run: |
           ./tools/installer/test-installer-ci.ps1 `
             -InstallerV1 "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.1.exe" -InstallerV2 "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.2.exe" `
             -PackageV1 "$PWD/package-ci/BubblePlay-0.1.0-ci.1-windows-x64.zip" -VersionV1 '0.1.0-ci.1' -VersionV2 '0.1.0-ci.2'
       - name: Per-user scenarios (a standard user installs, updates and uninstalls without elevation; Admin mode on and off)
+        if: matrix.scenario == 'per-user'
         shell: pwsh
         run: |
           ./tools/installer/test-peruser-ci.ps1 `
             -InstallerV1 "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.1.exe" -InstallerV2 "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.2.exe" `
             -VersionV1 '0.1.0-ci.1' -VersionV2 '0.1.0-ci.2' `
             -InstallerElevationVariant "$PWD/installer-elevation-variant/BubblePlay-Setup-0.1.0-ci.1.exe"
+      - name: Install pinned Rust toolchain
+        if: matrix.scenario == 'update'
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --no-self-update
+          rustup default 1.97.1
+      - name: Build the signing tool
+        if: matrix.scenario == 'update'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo build --locked --release --manifest-path crates/bp-update/Cargo.toml --features tool --bin bp-update-tool
+          if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
+      - name: Update scenarios (a whole update on this disposable runner, test key, local server)
+        if: matrix.scenario == 'update'
+        # Installs 0.1.0-ci.1 (update-test build), lets the installed tray find, download and verify 0.1.0-ci.2 signed with a key
+        # made here, takes the click through the update pipe and checks the result. tools/sign-update-manifest.ps1 is the
+        # script release.yml runs with the real key. The UAC prompt does not appear on the runner (the account is already an
+        # administrator); that prompt is the owner's check.
+        shell: pwsh
+        run: |
+          ./tools/installer/test-update-ci.ps1 `
+            -InstallerA "$PWD/installer-update-test/BubblePlay-Setup-0.1.0-ci.1.exe" -InstallerB "$PWD/installer-update-test/BubblePlay-Setup-0.1.0-ci.2.exe" `
+            -VersionA '0.1.0-ci.1' -VersionB '0.1.0-ci.2' -Tool "$PWD/crates/bp-update/target/release/bp-update-tool.exe"
+      - name: Remote update scenarios (started in a session; a new version that stays offline is taken back)
+        if: matrix.scenario == 'remote-update'
+        shell: pwsh
+        run: |
+          ./tools/installer/test-remote-update-ci.ps1 `
+            -InstallerA "$PWD/installer-update-test/BubblePlay-Setup-0.1.0-ci.1.exe" -InstallerB "$PWD/installer-update-test/BubblePlay-Setup-0.1.0-ci.2.exe" `
+            -VersionA '0.1.0-ci.1' -VersionB '0.1.0-ci.2'
+
+  legacy-update:
+    needs: installer
+    if: ${{ inputs.legacy_installer_run != '' }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: bubbleplay-scenario-installers
+          path: .
       - name: Update from an earlier release's installer in Admin mode (only when started by hand with legacy_installer_run)
         # The shipped installer itself refuses to run on a hosted runner (the account is always elevated, and setup only
         # runs elevated as its own machine child), so the old side is that release's own sources and installer script,
         # taken from that run's CI package (the same code with the CI hooks and a ci version) and built with its own
         # tools/build-installer.ps1. The new side is this run's CI installer.
-        if: ${{ inputs.legacy_installer_run != '' }}
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -386,36 +477,3 @@ jobs:
           ./tools/installer/test-legacy-update-ci.ps1 `
             -InstallerOld $old -VersionOld '0.1.0-ci.1' `
             -InstallerNew "$PWD/installer-ci/BubblePlay-Setup-0.1.0-ci.2.exe" -VersionNew '0.1.0-ci.2'
-      - name: Install pinned Rust toolchain
-        shell: pwsh
-        run: |
-          rustup toolchain install 1.97.1 --profile minimal --no-self-update
-          rustup default 1.97.1
-      - name: Build the signing tool
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          cargo build --locked --release --manifest-path crates/bp-update/Cargo.toml --features tool --bin bp-update-tool
-          if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
-      - name: Update scenarios (a whole update on this disposable runner, test key, local server)
-        # Installs 0.1.0-ci.1 (update-test build), lets the installed tray find, download and verify 0.1.0-ci.2 signed with a key
-        # made here, takes the click through the update pipe and checks the result. tools/sign-update-manifest.ps1 is the
-        # script release.yml runs with the real key. The UAC prompt does not appear on the runner (the account is already an
-        # administrator); that prompt is the owner's check.
-        shell: pwsh
-        run: |
-          ./tools/installer/test-update-ci.ps1 `
-            -InstallerA "$PWD/installer-update-test/BubblePlay-Setup-0.1.0-ci.1.exe" -InstallerB "$PWD/installer-update-test/BubblePlay-Setup-0.1.0-ci.2.exe" `
-            -VersionA '0.1.0-ci.1' -VersionB '0.1.0-ci.2' -Tool "$PWD/crates/bp-update/target/release/bp-update-tool.exe"
-      - name: Installer checksum
-        shell: pwsh
-        run: |
-          Set-Location installer-out
-          Get-FileHash -Algorithm SHA256 *.exe | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path -Leaf $_.Path)" } | Set-Content SHA256SUMS-installer -Encoding ascii
-          Get-Content SHA256SUMS-installer
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
-        with:
-          name: bubbleplay-windows-installer
-          path: installer-out/*
-          if-no-files-found: error
-          retention-days: 7

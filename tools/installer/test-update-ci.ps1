@@ -12,8 +12,9 @@
     administrator, so the elevated phase starts without one. That prompt is the owner's check on a real PC.
 
     Checked: an update signed by an unknown key and one signed with a wrong signature are refused and nothing is
-    downloaded or started; a setup that fails after the click leaves the old version working and the click works
-    again; a second click while the installer runs starts nothing; afterwards the new version runs, configuration,
+    downloaded or started; a setup that gives up waiting for a session changes nothing and the click works again; a
+    second click while the installer runs starts nothing; afterwards the new version runs (no version is ever online
+    here, so setup keeps it and logs that it was not confirmed: test-remote-update-ci.ps1 has the rollback), configuration,
     device key and pairings are kept, autostart is as before and state.json shows no leftover update.
 #>
 [CmdletBinding()]
@@ -183,14 +184,20 @@ try {
     Assert ((Get-FileHash $downloaded).Hash -eq (Get-FileHash $InstallerB).Hash) 'The downloaded installer is not the published one.'
     Done
 
-    Step 'U5 a setup that fails after the click leaves the old version working'
+    Step 'U5 a session that does not end stops the update at its time limit, with nothing stopped or changed'
+    $waitLimit = Join-Path $env:ProgramData 'BUBBLEPLAY_SETUP_CI_WAIT.txt'
+    Set-Content -LiteralPath $waitLimit -Value 30  # seconds instead of 30 minutes; read by the CI copy of the scripts
+    $treeBefore = (Get-ChildItem -LiteralPath $bp -Recurse -File -Force | Get-FileHash | ForEach-Object { "$($_.Path) $($_.Hash)" } | Sort-Object) -join "`n"
     $session = New-Object Threading.Mutex($false, 'Local\BubblePlay.Tray.HostSession')
     try {
         Send-UpdateCommand 'apply'
         $first = Wait-Until { @(Get-InstallerChildren $tray.Id) } 60 'the installer to start'
+        $clock = [Diagnostics.Stopwatch]::StartNew()
         Wait-Until { -not (Get-Process -Id $first[0].ProcessId -ErrorAction SilentlyContinue) } 300 'the installer to end' | Out-Null
+        Assert ($clock.Elapsed.TotalSeconds -ge 30) 'The installer ended before the time limit of the wait.'
     }
-    finally { $session.Dispose() }
+    finally { $session.Dispose(); Remove-Item -LiteralPath $waitLimit -Force }
+    Assert (((Get-ChildItem -LiteralPath $bp -Recurse -File -Force | Get-FileHash | ForEach-Object { "$($_.Path) $($_.Hash)" } | Sort-Object) -join "`n") -eq $treeBefore) 'Setup changed the installed files although the session never ended.'
     Assert ((Get-InstalledVersion) -eq $VersionA) 'A failed setup changed the installed version.'
     Assert (-not (Test-Path -LiteralPath (Join-Path $bp 'install-incomplete.json'))) 'A failed setup left the incomplete marker.'
     Assert ($null -ne (Get-Process -Id $tray.Id -ErrorAction SilentlyContinue)) 'The old tray was stopped by a setup that failed.'
@@ -227,6 +234,7 @@ try {
     $newTray = Wait-Until { @(Get-InstalledTray | Where-Object { $_.Id -ne $tray.Id }) } 120 'the tray to restart'
     Assert ($null -eq (Get-Process -Id $tray.Id -ErrorAction SilentlyContinue)) 'The old tray still runs.'
     $state = Wait-Until { $s = Get-UpdateState; if ($s -and $s.current -eq $VersionB -and $s.status -eq 'idle') { $s } } 120 'the new tray to report the new version'
+    Assert ([bool](Select-String -LiteralPath (Join-Path $data 'logs\setup.log') -SimpleMatch 'was not confirmed online' -Quiet)) 'The setup log does not say that the new version was not confirmed online.'
     Assert ($null -eq $state.available -and $null -eq $state.error) 'state.json still shows an update or an error.'
     # The new tray first finds the old installer still held by the setup that started it, and removes it on a later tick.
     Wait-Until { (@(Get-ChildItem -LiteralPath $updateDir -Filter 'BubblePlay-Setup-*').Count -eq 0) -and -not (Test-Path -LiteralPath (Join-Path $updateDir 'manifest.json')) } 60 'the downloaded installer and manifest to be removed' | Out-Null

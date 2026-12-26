@@ -366,7 +366,9 @@ begin
   begin
     Result := ReadStatus(Status);
     if Result = '' then Result := 'Setup did not finish (exit code ' + IntToStr(Code) + ').';
-    Result := Result + #13#10#13#10 + 'Your previous BubblePlay, if any, was left as it was.';
+    { After a rollback the reason already says so. }
+    if Pos('The previous version is back', Result) = 0 then
+      Result := Result + #13#10#13#10 + 'Your previous BubblePlay, if any, was left as it was.';
   end;
 end;
 
