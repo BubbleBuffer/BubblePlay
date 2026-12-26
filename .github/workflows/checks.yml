@@ -460,7 +460,7 @@ jobs:
       # rustls provider from quinn and would hide a missing one.
       - name: App core tests (the app's feature set)
         if: ${{ !cancelled() }}
-        run: cargo test --locked --manifest-path app/rust/Cargo.toml
+        run: cargo test --locked --manifest-path app/rust/Cargo.toml --no-fail-fast
       - name: Clippy (warnings are errors)
         if: ${{ !cancelled() }}
         run: cargo clippy --locked --offline --manifest-path client-win/Cargo.toml --all-targets -- -D warnings

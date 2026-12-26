@@ -461,6 +461,7 @@ fn states() -> BTreeMap<&'static str, AppState> {
             }),
         },
         captured: true,
+        released: false,
         link: Link::Reconnecting {
             attempt: 2,
             secs: 4,
