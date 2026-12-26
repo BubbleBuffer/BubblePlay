@@ -137,7 +137,9 @@ try {
     Wait-Until { -not (Test-Online) } 30 'the older version to be offline' | Out-Null
     $p = Start-Installer $InstallerB
     Wait-Until { (Get-InstalledVersion) -eq $VersionB -and @(Get-Installed 'bubbleplay_tray').Count } 180 'the new tray' | Out-Null
-    Get-Installed 'bubbleplay_tray' | Stop-Process -Force
+    # Setup asks for the tray again for 15 s while none runs, so it is stopped for longer than that.
+    $end = (Get-Date).AddSeconds(25)
+    while ((Get-Date) -lt $end) { Get-Installed 'bubbleplay_tray' | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 200 }
     Assert-RolledBack (Wait-Installer $p) $before
     Done
 
