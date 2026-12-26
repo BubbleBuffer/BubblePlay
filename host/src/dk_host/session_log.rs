@@ -1,5 +1,6 @@
 //! Two host log lines per admitted viewer session, naming the kind of app at the other end. For
-//! the log only: nothing decides anything by the kind.
+//! the log only: nothing decides anything by the kind. The messages must not contain the tray's
+//! markers `VIEWER_STARTED_MARKER` and `VIEWER_ENDED_MARKER`, which it looks for in every line.
 
 use super::*;
 
@@ -36,7 +37,7 @@ impl Drop for SessionLog {
             client = self.client,
             duration_s = self.started.elapsed().as_secs(),
             transport = self.transport,
-            "viewer session ended"
+            "device session ended"
         );
     }
 }
@@ -49,7 +50,7 @@ impl HostProtocol {
         }
         // The log's own session id is set by the host loop a little later, so both lines carry it.
         let session = self.epoch.clone().unwrap_or_default();
-        tracing::info!(session = %session, client, "viewer session started");
+        tracing::info!(session = %session, client, "device session started");
         self.session_log = Some(SessionLog {
             client,
             session,

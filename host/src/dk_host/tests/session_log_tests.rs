@@ -1,4 +1,5 @@
 use super::*;
+use crate::admin_agent::client::{VIEWER_ENDED_MARKER, VIEWER_STARTED_MARKER};
 use tracing_subscriber::layer::SubscriberExt;
 
 /// The start and end line of one session, as the host's log file has them after redaction.
@@ -51,12 +52,16 @@ fn the_host_log_names_the_kind_of_viewer_at_the_start_and_end_of_a_session() {
                     .map(|line| serde_json::from_str(line).unwrap())
                     .collect::<Vec<Value>>()
             })
-            .filter(|line| string(&line["msg"]).starts_with("viewer session "))
+            .filter(|line| string(&line["msg"]).starts_with("device session "))
             .collect();
         assert_eq!(lines.len(), 2, "{client:?}: {lines:?}");
-        assert_eq!(lines[0]["msg"], "viewer session started");
+        // The tray takes any line with one of its markers for a viewer coming or going.
+        for marker in [VIEWER_STARTED_MARKER, VIEWER_ENDED_MARKER] {
+            assert!(lines.iter().all(|line| !line.to_string().contains(marker)));
+        }
+        assert_eq!(lines[0]["msg"], "device session started");
         assert_eq!(lines[0]["fields"], json!({"client": want}), "{client:?}");
-        assert_eq!(lines[1]["msg"], "viewer session ended");
+        assert_eq!(lines[1]["msg"], "device session ended");
         let ended = &lines[1]["fields"];
         assert_eq!(ended["client"], want, "{client:?}");
         assert_eq!(ended["transport"], transport, "{client:?}");

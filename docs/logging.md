@@ -60,10 +60,10 @@ Expected events log at info: media closed by the relay with "viewer departed" or
 
 The host logs two info lines per admitted viewer session (target `bubbleplay_host::dk_host::session_log`), both with the relay epoch in `session`:
 
-- `viewer session started`, when the viewer's first `caps` counts (for an "ask first" device, after the owner allowed it). Field `client`: `web`, `windows`, `android-flutter`, `android-native`, or `unknown` when the viewer names no kind or one the host does not know ([where it comes from](architecture/device-keys.md#a-at-the-pc)).
-- `viewer session ended`, with `client`, `duration_s` (whole seconds since the start line) and `transport`, the media transport last in use: `webrtc`, `wss`, or `none` when no media started.
+- `device session started`, when the viewer's first `caps` counts (for an "ask first" device, after the owner allowed it). Field `client`: `web`, `windows`, `android-flutter`, `android-native`, or `unknown` when the viewer names no kind or one the host does not know ([where it comes from](architecture/device-keys.md#a-at-the-pc)).
+- `device session ended`, with `client`, `duration_s` (whole seconds since the start line) and `transport`, the media transport last in use: `webrtc`, `wss`, or `none` when no media started.
 
-A reconnect is a new session with its own two lines. A host process that is killed writes no end line.
+A reconnect is a new session with its own two lines. A host process that is killed writes no end line. `viewer session started` and `viewer session ended` are other lines: the host writes them when media comes up and when the session ends, and the tray reads them from its output, so no other message may contain those words.
 
 ## Link capacity verdicts
 
