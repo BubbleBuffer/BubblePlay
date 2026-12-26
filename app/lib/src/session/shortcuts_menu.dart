@@ -33,7 +33,7 @@ class _ShortcutsMenu extends StatelessWidget {
                   style: ts(context.type.h3, context.colors.textPrimary),
                 ),
               ),
-              const IconBtn(
+              const Button.icon(
                 Ico.close,
                 semanticLabel: 'Close shortcuts',
                 intent: DismissIntent(),

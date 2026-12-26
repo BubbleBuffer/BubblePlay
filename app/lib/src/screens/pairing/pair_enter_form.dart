@@ -231,7 +231,7 @@ class _PairEnterFormState extends State<PairEnterForm> {
             Expanded(
               child: Semantics(
                 identifier: 'pair.link',
-                child: SettingsField(
+                child: Field(
                   key: const ValueKey('pair.link'),
                   controller: _link,
                   mono: true,
@@ -243,8 +243,8 @@ class _PairEnterFormState extends State<PairEnterForm> {
             ),
             const Gap(Space.xs),
             IntrinsicWidth(
-              child: TextBtn(
-                'Paste',
+              child: Button.quiet(
+                label: 'Paste',
                 key: const ValueKey('pair.paste'),
                 icon: Ico.clipboardPaste,
                 intent: const _PasteLinkIntent(),
@@ -281,7 +281,7 @@ class _PairEnterFormState extends State<PairEnterForm> {
           'Relay',
           Semantics(
             identifier: 'pair.relay',
-            child: SettingsField(
+            child: Field(
               key: const ValueKey('pair.relay'),
               controller: _relay,
               mono: true,
@@ -327,7 +327,7 @@ class _PairEnterFormState extends State<PairEnterForm> {
       child: const Row(
         children: [
           Expanded(
-            child: PrimaryButton(
+            child: Button.primary(
               key: ValueKey('pair.submit'),
               label: 'Pair',
               intent: _SubmitPairingIntent(),
@@ -335,7 +335,7 @@ class _PairEnterFormState extends State<PairEnterForm> {
             ),
           ),
           Gap(Space.sm),
-          SecondaryButton(
+          Button.secondary(
             key: ValueKey('pair.cancel'),
             label: 'Cancel',
             intent: ActIntent(CancelFlow()),

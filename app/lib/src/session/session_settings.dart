@@ -53,7 +53,7 @@ class _SessionSettings extends StatelessWidget {
                       style: ts(context.type.h3, context.colors.textPrimary),
                     ),
                   ),
-                  const IconBtn(
+                  const Button.icon(
                     key: ValueKey('session-settings-close'),
                     Ico.close,
                     semanticLabel: 'Close settings',
@@ -67,7 +67,7 @@ class _SessionSettings extends StatelessWidget {
               const SettingsHeading('Diagnostics', top: Space.lg),
               SettingsRow(
                 label: 'Stream metrics',
-                trailing: OutlineButton(
+                trailing: Button.secondary(
                   key: const ValueKey('session-diagnostics-toggle'),
                   label: diagnostics.value ? 'Hide' : 'Show',
                   intent: const ToggleDiagnosticsIntent(),

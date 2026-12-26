@@ -54,6 +54,6 @@ class _CopyReportButtonState extends State<CopyReportButton> {
             (intent, context) => unawaited(_copy()),
           ),
         },
-        child: OutlineButton(label: _label, intent: const CopyReportIntent()),
+        child: Button.secondary(label: _label, intent: const CopyReportIntent()),
       );
 }

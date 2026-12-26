@@ -83,7 +83,7 @@ class PairConfirmView extends StatelessWidget {
           ],
         ),
         const Gap(Space.xl),
-        const SecondaryButton(label: 'Cancel', intent: ActIntent(CancelFlow())),
+        const Button.secondary(label: 'Cancel', intent: ActIntent(CancelFlow())),
       ],
     );
   }
@@ -118,13 +118,13 @@ class PairConfirmView extends StatelessWidget {
       NoticeBanner(kind: kind, title: title, message: message),
       const Gap(Space.xl),
       if (primary)
-        PrimaryButton(
+        Button.primary(
           label: label,
           expand: true,
           intent: const ActIntent(CancelFlow()),
         )
       else
-        SecondaryButton(label: label, intent: const ActIntent(CancelFlow())),
+        Button.secondary(label: label, intent: const ActIntent(CancelFlow())),
     ],
   );
 }

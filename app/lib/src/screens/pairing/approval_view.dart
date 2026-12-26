@@ -62,7 +62,7 @@ class ApprovalView extends StatelessWidget {
           ],
         ),
         const Gap(Space.xl),
-        const SecondaryButton(label: 'Cancel', intent: ActIntent(CancelFlow())),
+        const Button.secondary(label: 'Cancel', intent: ActIntent(CancelFlow())),
       ],
     );
   }
@@ -77,13 +77,13 @@ class ApprovalView extends StatelessWidget {
     children: [
       NoticeBanner(kind: kind, title: title, message: message),
       const Gap(Space.xl),
-      const PrimaryButton(
+      const Button.primary(
         label: 'Try again',
         expand: true,
         intent: ActIntent(Retry()),
       ),
       const Gap(Space.sm),
-      const SecondaryButton(
+      const Button.secondary(
         label: 'Back to PCs',
         intent: ActIntent(CancelFlow()),
       ),

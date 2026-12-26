@@ -154,12 +154,12 @@ void main() {
 
     testWidgets('Unlock does nothing while the field is empty', (tester) async {
       final app = await pumpApp(tester, contractState('enroll_unlock_clean'));
-      final button = tester.widget<PrimaryButton>(
-        find.widgetWithText(PrimaryButton, 'Unlock'),
+      final button = tester.widget<Button>(
+        find.widgetWithText(Button, 'Unlock'),
       );
       expect(
         intentHandler(
-          tester.element(find.widgetWithText(PrimaryButton, 'Unlock')),
+          tester.element(find.widgetWithText(Button, 'Unlock')),
           button.intent,
         ),
         isNull,

@@ -232,7 +232,9 @@ void main() {
       await tester.tap(find.text('Download'));
       await tester.tap(find.text('Cancel'));
       await tester.tap(find.text('Dismiss'));
-      await tester.tap(find.byType(IconBtn).at(1));
+      await tester.tap(
+        find.byWidgetPredicate((w) => w is Button && w.semanticLabel == 'Hide the files offered by the PC'),
+      );
       await tester.tap(find.text('Choose files…'));
       await tester.pump();
       expect(app.actions, [

@@ -108,12 +108,12 @@ class _Choose extends StatelessWidget {
               'import a key file from another device.',
         ),
         const Gap(Space.xl),
-        const PrimaryButton(
+        const Button.primary(
           label: 'Create key',
           intent: ActIntent(CreateKey()),
         ),
         const Gap(Space.sm),
-        const SecondaryButton(
+        const Button.secondary(
           label: 'Import key file',
           intent: ImportKeyFileIntent(),
         ),
@@ -186,12 +186,12 @@ class _CreatedState extends State<_Created> {
             ),
           ],
           const Gap(Space.xl),
-          const PrimaryButton(
+          const Button.primary(
             label: 'Continue',
             intent: ActIntent(CancelFlow()),
           ),
           const Gap(Space.sm),
-          const SecondaryButton(
+          const Button.secondary(
             label: 'Export key',
             icon: Ico.copy,
             intent: ExportKeyIntent(),
@@ -276,9 +276,11 @@ class _UnlockState extends State<_Unlock> {
             NoticeBanner(kind: NoticeKind.danger, message: error),
             const Gap(Space.lg),
           ],
-          ObscuredField(
+          Field(
             controller: _passphrase,
             autofocus: true,
+            obscured: true,
+            placeholder: 'Passphrase',
             onSubmitted: (_) => _submit(),
           ),
           const Gap(Space.sm),
@@ -291,10 +293,10 @@ class _UnlockState extends State<_Unlock> {
             ),
           ),
           const Gap(Space.xl),
-          const PrimaryButton(label: 'Unlock', intent: UnlockKeyIntent()),
+          const Button.primary(label: 'Unlock', intent: UnlockKeyIntent()),
           if (!own) ...[
             const Gap(Space.sm),
-            const SecondaryButton(
+            const Button.secondary(
               label: 'Cancel',
               intent: ActIntent(CancelFlow()),
             ),
@@ -323,12 +325,12 @@ class _Refused extends StatelessWidget {
         const Gap(Space.xl),
         NoticeBanner(kind: NoticeKind.danger, title: fileName, message: reason),
         const Gap(Space.xl),
-        const PrimaryButton(
+        const Button.primary(
           label: 'Choose another file',
           intent: ImportKeyFileIntent(),
         ),
         const Gap(Space.sm),
-        const SecondaryButton(label: 'Back', intent: ActIntent(CancelFlow())),
+        const Button.secondary(label: 'Back', intent: ActIntent(CancelFlow())),
       ],
     );
   }

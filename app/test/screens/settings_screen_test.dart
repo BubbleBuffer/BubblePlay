@@ -18,7 +18,7 @@ Future<void> _openSettings(WidgetTester tester) async {
 
 /// The panel's close button (the barrier also labels itself Close).
 final _closeButton = find.byWidgetPredicate(
-  (widget) => widget is IconBtn && widget.icon == Ico.close,
+  (widget) => widget is Button && widget.icon == Ico.close,
 );
 
 /// Taps the theme select and picks [name] in the popover.

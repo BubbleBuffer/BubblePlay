@@ -94,7 +94,7 @@ class _SettingsPanel extends StatelessWidget {
                 style: ts(context.type.h3, context.colors.textPrimary),
               ),
             ),
-            const IconBtn(
+            const Button.icon(
               Ico.close,
               semanticLabel: 'Close',
               intent: DismissIntent(),
@@ -182,7 +182,7 @@ class _SettingsBodyState extends State<_SettingsBody> {
           SettingsRow(label: 'Key file', description: widget.keyPath),
           SettingsRow(
             label: 'Export key',
-            trailing: const OutlineButton(
+            trailing: const Button.secondary(
               label: 'Export',
               intent: ExportKeyIntent(),
             ),
@@ -283,7 +283,7 @@ class _SettingsBodyState extends State<_SettingsBody> {
           SettingsRow(
             label: 'Report a problem',
             description: 'Send a note with the recent logs from this device.',
-            trailing: const OutlineButton(
+            trailing: const Button.secondary(
               label: 'Report',
               intent: ShowFeedbackIntent(),
             ),

@@ -140,7 +140,7 @@ class _DesktopPane extends StatelessWidget {
             color: c.bgElevated,
             borderRadius: Radii.panel,
             border: Border.all(color: c.border),
-            boxShadow: c.shadowMenu,
+            boxShadow: c.shadowHover,
           ),
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(Space.xl),
@@ -179,7 +179,7 @@ class _PhonePane extends StatelessWidget {
               child: Row(
                 children: [
                   const Gap(Space.xxs),
-                  IconBtn(
+                  Button.icon(
                     Ico.chevronLeft,
                     semanticLabel: 'Back',
                     intent: const ActIntent(CancelFlow()),
@@ -236,7 +236,7 @@ class _UnavailableStep extends StatelessWidget {
               'This step needs streaming, which this version does not have.',
         ),
         const Gap(Space.xl),
-        const SecondaryButton(label: 'Close', intent: ActIntent(CancelFlow())),
+        const Button.secondary(label: 'Close', intent: ActIntent(CancelFlow())),
       ],
     );
   }
@@ -263,7 +263,7 @@ class _RefusedStep extends StatelessWidget {
               'unpaired on the PC, pair again.',
         ),
         const Gap(Space.xl),
-        const SecondaryButton(
+        const Button.secondary(
           label: 'Back to PCs',
           intent: ActIntent(CancelFlow()),
         ),
@@ -310,10 +310,10 @@ class _FailedStep extends StatelessWidget {
         NoticeBanner(kind: NoticeKind.attention, message: _message),
         const Gap(Space.xl),
         if (_retryable) ...[
-          const PrimaryButton(label: 'Try again', intent: ActIntent(Retry())),
+          const Button.primary(label: 'Try again', intent: ActIntent(Retry())),
           const Gap(Space.sm),
         ],
-        const SecondaryButton(
+        const Button.secondary(
           label: 'Back to PCs',
           intent: ActIntent(CancelFlow()),
         ),

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bb_ui/bb_ui.dart' show Button, ButtonTone;
 import 'package:bubbleplay_app/src/app.dart';
 import 'package:bubbleplay_app/src/app_controller.dart';
 import 'package:bubbleplay_app/src/last_used_store.dart';
@@ -96,6 +97,12 @@ Future<TestApp> pumpApp(
   await tester.pump();
   return TestApp._(channel, controller, keyFiles);
 }
+
+/// The filled accent buttons: a view has at most one.
+final findAccentButtons = find.byWidgetPredicate(
+  (widget) => widget is Button && widget.fill && widget.tone == ButtonTone.accent,
+  description: 'accent button',
+);
 
 /// A golden scene: a snapshot, plus an optional [setUp] that drives the UI before the picture
 /// (open a panel, tap a tab). [windows] forces the platform; by default desktop is Windows and

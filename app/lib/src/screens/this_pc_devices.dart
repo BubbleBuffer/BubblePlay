@@ -53,10 +53,9 @@ class DeviceList extends StatelessWidget {
                     intent: (ask) => SetDeviceAskFirstIntent(device.id, ask),
                   ),
                   const Gap(Space.lg),
-                  SecondaryButton(
+                  Button.danger(
                     key: ValueKey('this-pc.revoke.${device.id}'),
                     label: 'Revoke',
-                    danger: true,
                     size: ControlSize.md,
                     intent: RevokeDeviceIntent(device.id),
                   ),

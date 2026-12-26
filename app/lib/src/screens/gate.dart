@@ -68,7 +68,7 @@ class Gate extends StatelessWidget {
                       title: 'That did not work',
                       message: 'The app core could not run it. Try again.',
                       actions: [
-                        TextBtn('Dismiss', intent: DismissErrorIntent()),
+                        Button.quiet(label: 'Dismiss', intent: DismissErrorIntent()),
                       ],
                     ),
                   ),
@@ -94,7 +94,7 @@ class _CoreError extends StatelessWidget {
         kind: NoticeKind.danger,
         title: 'BubblePlay could not start',
         message: 'The app core did not answer. Restart the app.',
-        actions: [TextBtn('Try again', intent: RefreshCoreIntent())],
+        actions: [Button.quiet(label: 'Try again', intent: RefreshCoreIntent())],
       ),
     ),
   );
