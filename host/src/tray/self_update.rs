@@ -19,6 +19,7 @@ use std::process::{Child, Command};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::supervisor::HostEvent;
 use bp_update::TrustedKey;
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +35,8 @@ mod update_menu;
 mod update_mode;
 #[path = "update_pipe.rs"]
 mod update_pipe;
+#[path = "update_signals.rs"]
+mod update_signals;
 #[cfg(feature = "update-test")]
 #[path = "update_test.rs"]
 mod update_test;
@@ -42,12 +45,13 @@ use update_build::{keys_for, running_version, INSTALLER_ARGS};
 use update_fetch::{check_and_download, load_ready};
 pub use update_menu::{decorate, UpdateMenu};
 use update_pipe::PipeCommand;
+use update_signals::NamedMutex;
 
 pub const CMD_UPDATE_APPLY: usize = 17;
 pub const CMD_UPDATE_AUTO: usize = 18;
 pub const CMD_UPDATE_CHECK: usize = 19;
-/// Held by the Flutter app for as long as this PC is a viewer in a session; the installer waits for it to go.
-pub const APP_SESSION_MUTEX: &str = "Local\\BubblePlay.App.ViewerSession";
+/// Held by the Flutter app for as long as this PC is a viewer in a session; setup waits for it to go.
+const APP_SESSION_MUTEX: &str = "Local\\BubblePlay.App.ViewerSession";
 
 const FIRST_CHECK_DELAY: Duration = Duration::from_secs(90);
 const CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
@@ -73,9 +77,29 @@ enum Status {
     Idle,
     Checking,
     Ready(String),
-    /// An update is ready but a session is active.
-    Blocked(String),
     Error(String),
+}
+
+/// The sessions this PC is in right now.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Sessions {
+    /// Someone views or controls this PC.
+    pub hosting: bool,
+    /// The app on this PC views another one.
+    pub viewing: bool,
+}
+
+impl Sessions {
+    pub fn now(hosting: bool) -> Self {
+        Self {
+            hosting,
+            viewing: crate::platform::named_mutex_exists(APP_SESSION_MUTEX),
+        }
+    }
+
+    pub fn any(self) -> bool {
+        self.hosting || self.viewing
+    }
 }
 
 impl Status {
@@ -85,14 +109,13 @@ impl Status {
             Status::Idle => "idle",
             Status::Checking => "checking",
             Status::Ready(_) => "ready",
-            Status::Blocked(_) => "blocked",
             Status::Error(_) => "error",
         }
     }
 
     fn available(&self) -> Option<&str> {
         match self {
-            Status::Ready(version) | Status::Blocked(version) => Some(version),
+            Status::Ready(version) => Some(version),
             _ => None,
         }
     }
@@ -154,7 +177,14 @@ pub struct Updater {
     published: String,
     keys: Vec<TrustedKey>,
     commands: Option<Receiver<PipeCommand>>,
-    session_mutex: update_pipe::SessionMutex,
+    /// The person asked for the update while this PC viewed another one: it starts when that session ends. Only in
+    /// memory, so a restart of the tray forgets it.
+    start_after_viewing: bool,
+    session_mutex: NamedMutex,
+    /// The host is registered with the relay.
+    online: bool,
+    /// Not in test mode: a second tray must not speak for the installed one.
+    online_mutex: Option<NamedMutex>,
 }
 
 impl Updater {
@@ -168,6 +198,7 @@ impl Updater {
     }
 
     fn with_keys(data: &Path, enabled: bool, keys: Vec<TrustedKey>) -> Self {
+        let online_mutex = enabled.then(|| NamedMutex::new(update_signals::RELAY_ONLINE));
         let enabled = enabled && running_version().is_some() && !keys.is_empty();
         let mut updater = Self {
             dir: data.join("update"),
@@ -190,7 +221,10 @@ impl Updater {
             published: String::new(),
             keys,
             commands: None,
-            session_mutex: update_pipe::SessionMutex::default(),
+            start_after_viewing: false,
+            session_mutex: NamedMutex::new(update_signals::HOST_SESSION),
+            online: false,
+            online_mutex,
         };
         if enabled {
             updater.load_config();
@@ -212,21 +246,36 @@ impl Updater {
         }
     }
 
-    /// Called from the tray timer. `session_active` is true while this PC hosts or views a session.
-    pub fn tick(&mut self, session_active: bool) {
+    /// What the supervisor saw of the host, for the online mutex.
+    pub fn host_event(&mut self, event: HostEvent) {
+        match event {
+            HostEvent::Registered => self.online = true,
+            HostEvent::Started | HostEvent::Unregistered | HostEvent::Exited => self.online = false,
+            HostEvent::ViewerStarted | HostEvent::ViewerEnded => {}
+        }
+    }
+
+    /// Called from the tray timer.
+    pub fn tick(&mut self, sessions: Sessions) {
+        let online = self.online;
+        #[cfg(feature = "update-test")]
+        let online = online || update_test::counts_as_online(&self.dir);
+        if let Some(mutex) = &mut self.online_mutex {
+            mutex.sync(online);
+        }
         if !self.enabled {
             return;
         }
-        self.session_now = session_active;
-        self.session_mutex.sync(session_active);
+        self.session_now = sessions.any();
+        self.session_mutex.sync(sessions.any());
         self.collect_result();
         self.reap_installer();
         while let Some(command) = self.commands.as_ref().and_then(|rx| rx.try_recv().ok()) {
             match command {
-                PipeCommand::Apply => self.apply(session_active),
+                PipeCommand::Apply => self.apply(sessions),
                 PipeCommand::Check => self.next_check = Some(Instant::now()),
                 PipeCommand::AutoCheck(on) => self.set_auto_check(on),
-                PipeCommand::AdminMode(on) => self.admin_command(on, session_active),
+                PipeCommand::AdminMode(on) => self.admin_command(on, sessions.any()),
             }
         }
         // Nothing is on offer, so no download belongs here. A restart after an update finds the old installer still
@@ -238,10 +287,9 @@ impl Updater {
         {
             update_fetch::discard(&self.dir);
         }
-        if let Status::Blocked(version) = &self.status {
-            if !session_active {
-                self.status = Status::Ready(version.clone());
-            }
+        if self.start_after_viewing && !sessions.viewing && self.worker.is_none() {
+            self.start_after_viewing = false;
+            self.apply(sessions);
         }
         if self.worker.is_none() && self.next_check.is_some_and(|due| Instant::now() >= due) {
             self.start_check();
@@ -250,12 +298,12 @@ impl Updater {
     }
 
     /// A tray menu command from this module's ids.
-    pub fn command(&mut self, id: usize, session_active: bool) {
+    pub fn command(&mut self, id: usize, sessions: Sessions) {
         if !self.enabled {
             return;
         }
         match id {
-            CMD_UPDATE_APPLY => self.apply(session_active),
+            CMD_UPDATE_APPLY => self.apply(sessions),
             CMD_UPDATE_AUTO => self.set_auto_check(!self.config.auto_check),
             CMD_UPDATE_CHECK => self.next_check = Some(Instant::now()),
             _ => {}
@@ -345,16 +393,18 @@ impl Updater {
         }
     }
 
-    fn apply(&mut self, session_active: bool) {
-        let (Status::Ready(version) | Status::Blocked(version)) = self.status.clone() else {
+    /// The person asked for the update. While this PC is hosting the installer starts at once, so that its prompt can
+    /// be approved through the session; setup itself waits for the session to end before it stops anything.
+    fn apply(&mut self, sessions: Sessions) {
+        let Status::Ready(version) = self.status.clone() else {
             return;
         };
         self.reap_installer();
         if self.held.is_some() {
             return; // the installer started by this tray is still running
         }
-        if session_active {
-            self.status = Status::Blocked(version);
+        if sessions.viewing {
+            self.start_after_viewing = true;
             return;
         }
         match self.launch_installer() {

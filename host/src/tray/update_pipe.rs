@@ -28,39 +28,8 @@ use windows::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE,
     PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
 };
-use windows::Win32::System::Threading::CreateMutexW;
 
 const MAX_COMMAND: usize = 32;
-/// Held while this PC hosts a session; setup looks for it again after the administrator prompt.
-pub const HOST_SESSION_MUTEX: &str = "Local\\BubblePlay.Tray.HostSession";
-
-/// The host-session mutex: exists exactly while a session is active (setup refuses to stop anything then).
-#[derive(Default)]
-pub struct SessionMutex(Option<HANDLE>);
-
-impl SessionMutex {
-    pub fn sync(&mut self, active: bool) {
-        match (active, self.0) {
-            (true, None) => {
-                let name = wide(HOST_SESSION_MUTEX);
-                // SAFETY: NUL-terminated name; the handle is closed on release or drop.
-                self.0 = unsafe { CreateMutexW(None, false, PCWSTR(name.as_ptr())) }.ok();
-            }
-            (false, Some(handle)) => {
-                // SAFETY: the handle was created by us and is closed once.
-                unsafe { CloseHandle(handle).ok() };
-                self.0 = None;
-            }
-            _ => {}
-        }
-    }
-}
-
-impl Drop for SessionMutex {
-    fn drop(&mut self) {
-        self.sync(false);
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PipeCommand {

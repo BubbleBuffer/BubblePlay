@@ -418,6 +418,7 @@ impl App {
         if let Some(mut user) = self.user.take() {
             tracing::info!("stopping user-level host");
             user.stop();
+            self.updater.host_event(HostEvent::Exited);
         }
     }
 
@@ -932,7 +933,7 @@ impl App {
         if turn_on {
             if let Err(error) = bubbleplay_host::secure_helper::trust::protected_image(&helper) {
                 tracing::info!(%error, "no protected install, Admin mode comes with the setup");
-                self.updater.begin_admin_on(self.session_active());
+                self.updater.begin_admin_on(self.sessions().any());
                 return;
             }
         }
@@ -1155,8 +1156,9 @@ impl App {
     fn watch_update(&mut self) {
         let now = unix_ms_now();
         while let Ok(event) = self.events_rx.try_recv() {
+            self.updater.host_event(event);
             match event {
-                HostEvent::Started => {}
+                HostEvent::Started | HostEvent::Unregistered => {}
                 HostEvent::Registered => {
                     if let Some(probation) = self.probation.as_mut() {
                         if !probation.registered() {
@@ -1225,8 +1227,7 @@ impl App {
         self.refresh_admin_mode();
         self.drain_probes();
         self.watch_update();
-        let session_active = self.session_active();
-        self.updater.tick(session_active);
+        self.updater.tick(self.sessions());
         if self.updater.take_admin_request() == Some(!self.admin_on) {
             self.change_admin_mode();
         }
@@ -1248,9 +1249,8 @@ impl App {
         }
     }
 
-    /// This PC hosts or views a session: an update must wait.
-    fn session_active(&self) -> bool {
-        self.viewers.viewer_connected() || named_mutex_exists(self_update::APP_SESSION_MUTEX)
+    fn sessions(&self) -> self_update::Sessions {
+        self_update::Sessions::now(self.viewers.viewer_connected())
     }
 
     fn restart_host(&mut self) {
@@ -1471,8 +1471,7 @@ impl App {
             CMD_RESTART => self.restart_host(),
             CMD_ROLLBACK => self.roll_back("requested from tray menu", false),
             self_update::CMD_UPDATE_APPLY..=self_update::CMD_UPDATE_CHECK => {
-                let session_active = self.session_active();
-                self.updater.command(command, session_active);
+                self.updater.command(command, self.sessions());
             }
             CMD_LOGS => open_folder(&logs_dir(&self.data)),
             CMD_QUIT => {

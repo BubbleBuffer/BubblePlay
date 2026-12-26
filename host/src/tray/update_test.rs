@@ -42,6 +42,14 @@ pub fn load(dir: &Path) -> Option<Source> {
     })
 }
 
+/// Whether this package's tray counts as registered with the relay, which the runner does not have:
+/// `<update folder>\test-online.json` lists the versions that do. Stands in for the host's own registration line.
+pub fn counts_as_online(dir: &Path) -> bool {
+    let text = std::fs::read_to_string(dir.join("test-online.json")).unwrap_or_default();
+    let versions: Vec<String> = serde_json::from_str(&text).unwrap_or_default();
+    installed_version().is_some_and(|own| versions.iter().any(|v| v == own.as_str()))
+}
+
 /// `http://127.0.0.1:<port>/...`: the only plain-HTTP address this build will fetch from.
 pub fn is_loopback(url: &str) -> bool {
     let Some(rest) = url.strip_prefix("http://127.0.0.1:") else {

@@ -24,6 +24,11 @@ use super::logic::{
 };
 use super::platform::KillOnCloseJob;
 
+#[path = "host_events.rs"]
+mod host_events;
+use host_events::line_event;
+pub use host_events::HostEvent;
+
 /// Stdin line that asks the host to tell connected pipe clients to show the
 /// Devices app. The host side defines the same literal.
 pub const SHOW_DEVICES_APP_LINE: &[u8] = b"show-devices-app\n";
@@ -43,35 +48,6 @@ pub struct SupervisorConfig {
     pub events: Option<Sender<HostEvent>>,
     /// Extra environment for the host (the admin agent's pipe name).
     pub extra_env: Vec<(String, String)>,
-}
-
-/// Host lifecycle events observed by the supervisor.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HostEvent {
-    Started,
-    /// The host logged its signaling registration line.
-    Registered,
-    /// The host logged that a viewer's media transport is up.
-    ViewerStarted,
-    /// The host logged that the viewer session ended.
-    ViewerEnded,
-    Exited,
-}
-
-/// The event a host output line signals, if any.
-pub fn line_event(line: &[u8]) -> Option<HostEvent> {
-    use bubbleplay_host::admin_agent::client::{VIEWER_ENDED_MARKER, VIEWER_STARTED_MARKER};
-    [
-        (
-            bubbleplay_host::signaling::REGISTERED_MARKER,
-            HostEvent::Registered,
-        ),
-        (VIEWER_STARTED_MARKER, HostEvent::ViewerStarted),
-        (VIEWER_ENDED_MARKER, HostEvent::ViewerEnded),
-    ]
-    .into_iter()
-    .find(|(marker, _)| contains(line, marker.as_bytes()))
-    .map(|(_, event)| event)
 }
 
 fn emit(events: &Option<Sender<HostEvent>>, event: HostEvent) {
@@ -143,12 +119,6 @@ fn wait_for_stop(stop: &Receiver<()>, duration: Duration) -> bool {
         Ok(()) | Err(RecvTimeoutError::Disconnected) => true,
         Err(RecvTimeoutError::Timeout) => false,
     }
-}
-
-fn contains(haystack: &[u8], needle: &[u8]) -> bool {
-    haystack
-        .windows(needle.len())
-        .any(|window| window == needle)
 }
 
 /// Read a host pipe line by line: lifecycle markers become events and warn/error output goes
@@ -504,27 +474,5 @@ mod tests {
         let output = child.wait_with_output().expect("output");
         let text = String::from_utf8_lossy(&output.stdout);
         assert_eq!(text.trim(), "show-devices-app");
-    }
-
-    #[test]
-    fn host_lines_map_to_events() {
-        let line = |text: &str| line_event(text.as_bytes());
-        assert_eq!(
-            line(&format!(
-                "2026-09-30T10:00:00Z  INFO bubbleplay_host::signaling: {}\n",
-                bubbleplay_host::signaling::REGISTERED_MARKER
-            )),
-            Some(HostEvent::Registered)
-        );
-        assert_eq!(
-            line("2026-09-30T10:00:01Z  INFO bubbleplay_host: viewer session started\n"),
-            Some(HostEvent::ViewerStarted)
-        );
-        assert_eq!(
-            line("2026-09-30T10:00:02Z  INFO bubbleplay_host: viewer session ended\n"),
-            Some(HostEvent::ViewerEnded)
-        );
-        assert_eq!(line("INFO session ended - waiting for next client\n"), None);
-        assert_eq!(line(""), None);
     }
 }
