@@ -7,7 +7,7 @@
 //!   pixel on the second device (the way Flutter's engine reads it).
 //! * `stream_session_against_fake_host`: a real `StreamSession` fed by the loopback fake host
 //!   (`BUBBLEPLAY_FAKE_HOST_EXE` = a built `fake-wss-host.exe`, recordings in
-//!   `BUBBLEPLAY_STREAMS_DIR`, default `F:/build/spike-streams`), about 20 s of 1080p60 H.264.
+//!   `BUBBLEPLAY_STREAMS_DIR`), about 20 s of 1080p60 H.264.
 //!   Prints the session's own decode-to-present figures plus the time from "frame published" to
 //!   "first pixel read on a second device".
 #![cfg(windows)]

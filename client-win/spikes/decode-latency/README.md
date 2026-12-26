@@ -9,21 +9,21 @@ The windowed swap chain uses FLIP_DISCARD, two buffers, ALLOW_TEARING, and a fra
 From this directory in PowerShell:
 
 ```powershell
-$env:FFMPEG_DIR='F:\build\deps\ffmpeg-8.1-lgpl-shared\ffmpeg-n8.1-latest-win64-lgpl-shared-8.1'
+$env:FFMPEG_DIR='<folder of an FFmpeg 8.1 LGPL shared build>'
 ./run-suite.ps1 -Build -Prefix unique-comparison -Runs 3
 python ./analyze-results.py --summary summary-v2.csv --prefix unique-comparison --compare
 python ./analyze-phases.py --summary summary-v2.csv --prefix unique-comparison
 ```
 
-The suite verifies `client-win/target` remains an F: junction and builds only this package. It sets process-local Cargo/FFmpeg variables; `invoke-spike.ps1` puts FFmpeg's bin on PATH only for its bounded child. The C ABI shim compiles against installed headers and links avcodec/avutil: no handwritten FFmpeg struct layouts or global PATH changes.
+The suite verifies `client-win/target` is a junction and builds only this package. It sets process-local Cargo/FFmpeg variables; `invoke-spike.ps1` puts FFmpeg's bin on PATH only for its bounded child. The C ABI shim compiles against installed headers and links avcodec/avutil: no handwritten FFmpeg struct layouts or global PATH changes.
 
 ```powershell
 ./invoke-spike.ps1 -SpikeArgs @('--list-decoders')
 ./invoke-spike.ps1 -SpikeArgs @('--timer-check','--max-frames','1200','--run','unique-timer')
-./invoke-spike.ps1 -SpikeArgs @('--backend','ffmpeg','--codec','hevc','--input','F:\build\spike-streams\hevc.hevc','--present','immediate','--run','unique-single')
+./invoke-spike.ps1 -SpikeArgs @('--backend','ffmpeg','--codec','hevc','--input','<streams>\hevc.hevc','--present','immediate','--run','unique-single')
 ```
 
-Use `--backend mf`, `--codec h264`, `--present vsync`, or `--max-frames 120` for other runs. `make-streams.ps1` generates synthetic content only; accepted fixtures were reused. Streams/evidence are in `F:\build\spike-streams`; CSVs, logs, raw DXGI stats, display snapshots, hashes, RGB checks, analyses and `summary-v2.csv` are in `F:\build\spike-results`. Existing run CSV names are refused. The suite alternates MF/FFmpeg for each codec/mode and repeats three times.
+Use `--backend mf`, `--codec h264`, `--present vsync`, or `--max-frames 120` for other runs. `make-streams.ps1` generates synthetic content only; accepted fixtures were reused. The scripts hold fixed folders for streams and results; change them for another machine. Streams/evidence are in the streams folder; CSVs, logs, raw DXGI stats, display snapshots, hashes, RGB checks, analyses and `summary-v2.csv` are in the results folder. Existing run CSV names are refused. The suite alternates MF/FFmpeg for each codec/mode and repeats three times.
 
 ## What it measures
 
@@ -47,7 +47,7 @@ Fixtures: 1920x1080, 60 fps, 1200 frames/AUs, NVENC p1/ull, B-frames 0, IDR ever
 
 Authoritative fresh matrix: `compare-final-20261014`, harness `fence-v7-ipc`; 24 successful fresh processes, strict MF/FFmpeg alternation, three runs of each codec/mode/backend. All **28,800 frames** decoded/presented, zero decode errors, zero application drops, 1200 fence waits per run, zero GPU query polls, no timed probe copy. Every run passed the sampled final-buffer RGB check; hashes agree by codec (H264 `82ee7cf96f573393`, HEVC `84b304e76b46a5b2`). Independent raw-QPC recount verifies all frame indices, timestamp ordering and summary arithmetic. This proves sampled final-output agreement, not all-frame pixel equivalence.
 
-Input timer p99 lateness was **0.608600–1.954700 ms**, under 1 ms in **22/24 runs**. The loaded-feed sub-1 ms acceptance check did not pass universally. Per-run arrival/FIFO distributions are in [compare-final-20261014-summary.md](F:/build/spike-results/compare-final-20261014-summary.md).
+Input timer p99 lateness was **0.608600–1.954700 ms**, under 1 ms in **22/24 runs**. The loaded-feed sub-1 ms acceptance check did not pass universally. Per-run arrival/FIFO distributions are in `compare-final-20261014-summary.md` in the results folder.
 
 Standalone check: `timer HIGH_RESOLUTION + process HighQoS/no timer-resolution throttling + lean IPC producer MMCSS Pro Audio CRITICAL + process timer period1ms; frames=1200; median_ms=0.319400; p99_ms=1.765900; max_ms=3.590000; p99_under_1ms=false`
 

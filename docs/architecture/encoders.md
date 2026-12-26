@@ -1,12 +1,10 @@
 # Encoders
 
-Current state, 2026-10-14 (lane/encoders, not yet on master).
-
 The host sends captured frames to one of three video encoders. This page covers how the host picks one, what every backend must produce, and the CPU mode path.
 
 ## Backends
 
-- **NVENC** is the NVIDIA SDK encoder. It is unchanged in this lane. It prefers HEVC and falls back to H.264. Both codecs get the NVENC delta-QP map (settled-tile refine, plus the damage, text-edge and feedback experiments): one value per 32 px CTB for HEVC, one per 16 px macroblock for H.264, with a partial last row and column when the size is not a multiple of the cell. The types are still named `Hevc*`.
+- **NVENC** is the NVIDIA SDK encoder. It prefers HEVC and falls back to H.264. Both codecs get the NVENC delta-QP map (settled-tile refine, plus the damage, text-edge and feedback experiments): one value per 32 px CTB for HEVC, one per 16 px macroblock for H.264, with a partial last row and column when the size is not a multiple of the cell. The types are still named `Hevc*`.
 - **Media Foundation hardware H.264** is the Windows hardware MFT. It is **experimental, untested on AMD/Intel hardware**. Only an NVIDIA MFT has been exercised.
 - **Microsoft software H.264** is the inbox software MFT. It is the CPU mode encoder. It is also the auto-mode fallback when no hardware encoder starts.
 
@@ -126,7 +124,7 @@ The completion interval, which is not in the table, also includes texture upload
 
 The paced run has a mean completion interval of 33.3 ms, with a p95 of 40.4 ms. The pacing is not flat.
 
-Raw data is in `F:\build\encoder-task\cpu\`, outside the repository.
+The raw data is not in the repository.
 
 ### End-to-end on VM 105
 
@@ -189,7 +187,7 @@ frame that fails after mapping unmaps and unregisters its resources.
 - **Privileged and cropped paths keep the old preparation.** They get no fused scaling and no adaptation.
 - **The old SYSTEM-agent path (`privileged_backend.rs`) was removed in October 2026.** The shipped secure helper hands BGRA frames to the normal host, which uses the selected encoder.
 - **Quality/speed above 0 is not qualified.** At 100, the HD matrix error is about 87 code values. The cause is unresolved.
-- **NVENC performance is not benchmarked in this lane.** NVENC's encode and config code is unchanged.
+- **NVENC performance is not benchmarked here.** The measurements on this page cover the Media Foundation software path.
 - **CPU mode is tested on a VM only.** The live host runs above were on VM 105, started with `--cpu-mode`. The tray toggle, a GPU-less physical PC and the protected desktop have not been tested live.
 
 See [the architecture index](README.md) for the other pages.

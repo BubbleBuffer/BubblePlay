@@ -1,8 +1,7 @@
 //! Windows client transports: `/ws` signaling and input, str0m WebRTC over
 //! owned UDP, WSS v4 media and auto fallback, epoch gates and reconnects.
 //!
-//! The entry point is [`run`], called on an owned worker thread. The API is
-//! documented in `F:/build/win-client-step1/net-api.md`.
+//! The entry point is [`run`], called on an owned worker thread.
 
 mod approval;
 mod clipboard;
