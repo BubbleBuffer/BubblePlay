@@ -56,6 +56,15 @@ The relay logs structured JSON to the console (Workers observability); `pc` and 
 
 Expected events log at info: media closed by the relay with "viewer departed" or a stale epoch, mDNS `.local` remote candidates, input paused for a native file drag, capture unavailable because the display is off, and the tray's agent probe finding no pipe within 20 s of starting the agent. Anything else in those places stays at warn. Serve failures log the time since the last relay registration; the serve retry delay restarts at 1 s after a run that was registered for over 60 s. The WSS v4 media link pings every 15 s on its own clock, and a silent-link close reports the inbound age and ping count. The tray logs why it stops the admin agent (`reason`). Admin agent client lines (host and tray, target `bubbleplay_host::admin_agent::client`): `admin agent client step slow` (field `step`, `elapsed_ms`) now comes from the background connect thread, so it no longer means the session thread stalled; the session thread's own agent calls are bounded by the 500 ms injection deadline. The agent logs `SendInput slow` when one call takes 250 ms or more. Input error `536870914` (0x20000002) is the host's `ERROR_AGENT_LOST`: no receipt within 500 ms, not a Windows error.
 
+## Viewer session lines
+
+The host logs two info lines per admitted viewer session (target `bubbleplay_host::dk_host::session_log`), both with the relay epoch in `session`:
+
+- `viewer session started`, when the viewer's first `caps` counts (for an "ask first" device, after the owner allowed it). Field `client`: `web`, `windows`, `android-flutter`, `android-native`, or `unknown` when the viewer names no kind or one the host does not know ([where it comes from](architecture/device-keys.md#a-at-the-pc)).
+- `viewer session ended`, with `client`, `duration_s` (whole seconds since the start line) and `transport`, the media transport last in use: `webrtc`, `wss`, or `none` when no media started.
+
+A reconnect is a new session with its own two lines. A host process that is killed writes no end line.
+
 ## Link capacity verdicts
 
 `WSS v4 link constrained` (target `link_capacity`, info) is logged when the WSS v4 rate controller finds the link slower than the sender. Fields: `capacity_bps`, `evidence` (queue-evidence samples), `bursts` (ACK bursts), `span_ms` (first to last evidence), `growth_ms` (how much deeper the queue is at the last evidence sample than at the first) and `samples`, the newest 16 delivery samples, space-separated, each `age_ms/kbps/rtt_ms/A|L/ack_gap_ms/recv_gap_ms`. `A` is an app-limited sample (the pipe had room), `L` a pipe-full one. `ack_gap_ms` is the host-side time since the previous ACK and `recv_gap_ms` the viewer's own receive-time difference to it (`-` if none). A stall in the viewer shows large `recv_gap_ms`; a stall on the way back (relay or WAN) shows a large `ack_gap_ms` with an even `recv_gap_ms`.

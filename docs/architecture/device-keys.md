@@ -125,6 +125,8 @@ Pairing adds a viewer's public key to a PC's trusted list, with a name and permi
 
 **Device name.** The PC stores "Unnamed device" at pairing. Pairing mode carries no ctl, so the name comes in the viewer's next session: its first ctl message is kind `caps`, `{type:"caps", caps:[...], name:"<label, <=64 chars>"}`, mirroring the PC's caps. The PC strips control characters, truncates `name` to 64 characters, and updates the stored name on every session. Devices shows it.
 
+**Kind of viewer.** The same first `caps` may carry `client`, which app it is: `web`, `windows`, `android-flutter` or `android-native`. The PC writes it to its log ([logging](../logging.md#viewer-session-lines)) and uses it for nothing else. A missing `client`, or any other value, counts as `unknown`; a PC that does not know the field ignores it.
+
 This is also the only way to pair the first device on a fresh install, so first setup needs no password.
 
 ### B. Remotely, approved at the PC or by a paired device
