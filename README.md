@@ -72,7 +72,7 @@ flowchart LR
 
 The browser translates Windows cursor types into native local cursors. Clipboard sharing supports text and images, subject to browser permissions. Drag files onto a compatible remote Windows application to supply virtual files, or use the Files menu to upload them into `Downloads\BubblePlay`. Mobile interaction has its own client and validation scope.
 
-Remote input acts with the permissions of the Windows user. Secure desktops, including lock screens and UAC prompts, are captured by a SYSTEM helper; live acceptance is pending. The Windows programs and the installer have no code-signing certificate, so Windows may warn about them.
+Remote input acts with the permissions of the Windows user. Secure desktops, including lock screens and UAC prompts, are captured by a SYSTEM helper; approving a UAC prompt from a remote session works on a real PC, the lock screen is not confirmed yet. The Windows programs and the installer have no code-signing certificate, so Windows may warn about them.
 
 ## Privacy
 
