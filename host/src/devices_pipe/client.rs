@@ -49,7 +49,7 @@ pub(super) fn is_allowed(pipe: HANDLE, program: Option<&Path>) -> bool {
     allowed
 }
 
-fn sid_string(sid: PSID) -> io::Result<String> {
+pub(super) fn sid_string(sid: PSID) -> io::Result<String> {
     let mut text = PWSTR::null();
     // SAFETY: valid SID; text freed with LocalFree.
     unsafe { ConvertSidToStringSidW(sid, &mut text) }.map_err(os_error)?;

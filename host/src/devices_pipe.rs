@@ -1509,7 +1509,7 @@ mod tests {
             // SAFETY: an ACCESS_ALLOWED_ACE; the SID starts at SidStart.
             let allowed = unsafe { &*(ace as *const ACCESS_ALLOWED_ACE) };
             let ace_sid = PSID(std::ptr::addr_of!(allowed.SidStart) as *mut _);
-            sids.push(sid_string(ace_sid).expect("ace sid"));
+            sids.push(client::sid_string(ace_sid).expect("ace sid"));
         }
         // SAFETY: allocated by GetSecurityInfo.
         let _ = unsafe { LocalFree(Some(HLOCAL(descriptor.0))) };
