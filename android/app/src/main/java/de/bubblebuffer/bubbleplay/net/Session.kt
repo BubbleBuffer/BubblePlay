@@ -107,6 +107,8 @@ class Session(
         val state: State, val text: String, val inputWarning: Boolean = false,
         /** Resource name for a terminal failure; [text] remains a usable fallback. */
         val problem: String? = null, val detail: String? = null,
+        /** An [State.ERROR] that ends by itself while the session stays open. */
+        val recovers: Boolean = false,
     )
 
     /** Live values for the settings view's Diagnostics (null: not known yet). */
@@ -1375,7 +1377,7 @@ class Session(
         if (link.inputReconnecting && framesPresented > 0) return Status(State.RECONNECTING, "Input reconnecting…")
         if (!sigOpen || !registered) return Status(if (sigReconnecting) State.RECONNECTING else State.CONNECTING, if (sigReconnecting) "Reconnecting…" else "Connecting…")
         if (approvalWaiting) return Status(State.CONNECTING, "Waiting for the PC to allow this device…")
-        if (!desktopAvailable) return Status(State.ERROR, "Desktop unavailable")
+        if (!desktopAvailable) return Status(State.ERROR, "Desktop unavailable", recovers = true)
         if (mediaOpen && !hostPresent && framesPresented == 0L) return Status(State.CONNECTING, "Waiting for host…")
         val status = when (V4.status(mediaOpen, mediaReconnecting, framesPresented, lastFrameAt, now())) {
             V4.Status.CONNECTED -> Status(State.CONNECTED, "Connected · ${streamLabel()}")

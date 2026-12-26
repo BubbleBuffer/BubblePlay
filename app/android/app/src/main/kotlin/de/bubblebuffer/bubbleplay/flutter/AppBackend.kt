@@ -427,7 +427,7 @@ internal class AppBackend(
         }
 
         override fun onStatus(status: Session.Status) {
-            if (status.state == Session.State.ERROR) {
+            if (status.state == Session.State.ERROR && !status.recovers) {
                 synchronized(this@AppBackend) {
                     if (generation != streamGeneration) return
                     // A failed session ends; the PC card shows why (onPcState saved the problem).
@@ -437,7 +437,7 @@ internal class AppBackend(
                 return
             }
             current { s ->
-                if (status.state == Session.State.RECONNECTING) {
+                if (status.state == Session.State.RECONNECTING || status.recovers) {
                     reconnectAttempt++
                     s.put("link", StateJson.reconnecting(reconnectAttempt))
                 } else {
