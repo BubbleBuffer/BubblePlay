@@ -1,17 +1,17 @@
 # BubblePlay for Windows: first connection
 
-This is the quickstart for an unsigned Windows/browser alpha candidate. A public download is not available yet. Set up the Rust relay ([relay setup](../relay-rs/README.md)) in Docker or on Cloudflare Workers; each new browser is approved through an ntfy notification. Docker runtime and a live desktop connection against the Rust relay remain release checks.
+This is the quickstart for the Windows host and the browser viewer. A public download is not available yet. Set up the Rust relay ([relay setup](../relay-rs/README.md)) in Docker or on Cloudflare Workers; each new browser is approved through an ntfy notification. What is still unproven is listed in [release status](release-status.md).
 
 ## Requirements
 
-- Windows x64 with an NVIDIA GPU and its current display driver. AMD, Intel and software encoding are not supported by the demonstrated host path.
-- A desktop Chromium browser for the receiver. HTTPS is required for normal internet access and browser clipboard features.
+- Windows x64. An NVIDIA GPU with its current display driver is the tested hardware path. AMD and Intel hardware encoding is experimental and untested; without a usable hardware encoder the host encodes in software.
+- A desktop Chromium browser for the receiver, or the BubblePlay app on another Windows PC. HTTPS is required for normal internet access and browser clipboard features.
 - Your own configured BubblePlay relay. The relay address and its `TOKEN` are required. In a source checkout, the relay setup guide is `relay-rs/README.md`; this packaged quickstart assumes that setup is complete.
 - A visible Windows desktop or an existing compatible virtual display. The download does not install a display or mouse driver.
 
-The Windows binaries link the C runtime statically, so no Visual C++ redistributable is needed. The host runs as the signed-in Windows user. Secure desktop capture, including lock screens and UAC prompts, needs the secure-desktop helper. The default install adds it, and `-SkipAgent` leaves it out. Live acceptance of that capture is pending.
+The Windows binaries link the C runtime statically, so no Visual C++ redistributable is needed. The host runs as the signed-in Windows user. Secure desktop capture, including lock screens and UAC prompts, needs the secure-desktop helper. An Admin mode install adds it; a per-user install and `-SkipAgent` leave it out. Live acceptance of that capture is pending.
 
-Use infrastructure you trust: TLS protects each WebSocket connection and input and clipboard are sealed end to end, but the relay can read picture, sound and file payloads, including file names, until [relay end-to-end encryption](architecture/relay-e2ee.md) is in place. WebRTC media uses its own encrypted transport.
+Use infrastructure you trust: TLS protects each WebSocket connection, and input and clipboard are sealed end to end. Picture, sound and files are sealed too when both the PC and the viewer support it; with an older host or viewer the relay can read them, including file names ([relay end-to-end encryption](architecture/relay-e2ee.md)). WebRTC media uses its own encrypted transport.
 
 ## Install with the installer
 

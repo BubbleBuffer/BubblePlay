@@ -1,17 +1,19 @@
 # Architecture
 
-BubblePlay has a native Windows host, a relay that serves the browser receiver, and an optional Android receiver. The relay routes each viewer to a PC by its device ID; one session pairs one host with one viewer. Docker runs the relay and site; it does not capture or encode a Windows desktop.
+BubblePlay has a native Windows host, a relay that serves the browser receiver, a Windows app and an Android receiver. The relay routes each viewer to a PC by its device ID; one session pairs one host with one viewer. Docker runs the relay and site; it does not capture or encode a Windows desktop.
 
 ## Runtime paths
 
 | Component | Entry points | Responsibility |
 | --- | --- | --- |
-| Windows host | [`host/src/main.rs`](../../host/src/main.rs), [`host/src/host_capture.rs`](../../host/src/host_capture.rs), [`host/src/host_encode.rs`](../../host/src/host_encode.rs) | DXGI capture, NVIDIA encoding, session state and input |
+| Windows host | [`host/src/main.rs`](../../host/src/main.rs), [`host/src/host_capture.rs`](../../host/src/host_capture.rs), [`host/src/host_encode.rs`](../../host/src/host_encode.rs) | DXGI capture, NVENC or Media Foundation encoding, session state and input |
 | Per-user tray | [`host/src/bin/bubbleplay_tray.rs`](../../host/src/bin/bubbleplay_tray.rs), [`host/src/tray/`](../../host/src/tray) | Host supervision, settings and startup |
 | Optional admin-input helper | [`host/src/admin_agent/`](../../host/src/admin_agent) | Validated SendInput through a restricted local pipe for elevated apps |
 | Rust relay | [`relay-rs/server/`](../../relay-rs/server), [`relay-rs/core/`](../../relay-rs/core), [`relay-rs/worker/`](../../relay-rs/worker) | The only relay: site gate with ntfy approval, signaling and packet relay; native server (Docker) and Cloudflare Workers adapter (one Durable Object per PC for session sockets, a front object for the gate and the PC directory) |
 | Browser viewer | [`worker/public/dk-app.js`](../../worker/public/dk-app.js), [`dk-session.js`](../../worker/public/dk-session.js), [`devicekey-store.js`](../../worker/public/devicekey-store.js) | Device-key unlock, pairing, paired-PC list and session handshake ([browser viewer](../browser-viewer.md)) |
 | Browser receiver | [`worker/public/receiver.js`](../../worker/public/receiver.js), [`transport.js`](../../worker/public/transport.js), [`media-v4.js`](../../worker/public/media-v4.js) | Session lifecycle, decode/presentation, input and media feedback; assets served by the relay |
+| Windows app | [`app/lib/`](../../app/lib), [`app/rust/`](../../app/rust), [`client-win/src/net/`](../../client-win/src/net) | Flutter screens over a Rust core: WSS receiver, Media Foundation decoding, input capture, clipboard and files ([app](../app/README.md)) |
+| Flutter app on Android | [`app/android/`](../../app/android) | The same screens over the Kotlin pipeline of the Android receiver ([gaps](../app/android-streaming.md)) |
 | Android receiver | [`android/app/src/main/java/de/bubblebuffer/bubbleplay/`](../../android/app/src/main/java/de/bubblebuffer/bubbleplay) | Native Kotlin WSS receiver, MediaCodec and touch input |
 
 Development-only tools in the Rust tree are excluded from the public Windows ZIP. The admin-input helper above is the optional packaged component. Private command-execution companion packages are outside the public product.
@@ -41,7 +43,7 @@ Shared fixtures are the cross-language contract; update them and the affected im
 | [`session-timing-contract.json`](../../fixtures/session-timing-contract.json) | Heartbeats, dead-detection limits, reconnect backoff and auth waits per implementation ([session timing](session-timing.md)) |
 | [`close-codes-contract.json`](../../fixtures/close-codes-contract.json) | Every close code and reason, and what each implementation does on it ([close codes](close-codes.md)) |
 
-See [clipboard](clipboard.md), [file transfer](file-transfer.md), [monitor following](follow-active-window.md), [session UI](session-ui.md), and [secure desktop](secure-desktop.md) for the behavior behind these contracts. [Unattended access](unattended-access.md) is approved (2026-10-13) for access before sign-in and waits for [device IDs and keys](device-keys.md), approved 2026-10-13: per-device key files, pairing, routing by ID and the ntfy site gate. [App focus mode](app-focus-mode.md), approved 2026-11-21, shows one app instead of the whole desktop. The Rust relay's tests also read [browser-generated packet fixtures](../../relay-rs/core/tests/data/worker-contract.json); the Go relay that used them was deleted at CUT-1.
+See [clipboard](clipboard.md), [file transfer](file-transfer.md), [monitor following](follow-active-window.md), [session UI](session-ui.md), and [secure desktop](secure-desktop.md) for the behavior behind these contracts. [Device IDs and keys](device-keys.md) covers per-device key files, pairing, routing by ID and the ntfy site gate. [Relay end-to-end encryption](relay-e2ee.md) covers how picture, sound and file bytes are sealed on the WSS sockets. Two approved designs are not finished: [unattended access](unattended-access.md), for access before sign-in, is not built, and [app focus mode](app-focus-mode.md), which shows one app instead of the whole desktop, has only its host part. The Rust relay's tests also read [browser-generated packet fixtures](../../relay-rs/core/tests/data/worker-contract.json); the Go relay that used them was deleted at CUT-1.
 
 ## Development boundaries
 
