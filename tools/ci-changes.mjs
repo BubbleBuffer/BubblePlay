@@ -12,7 +12,7 @@ export const JOB_PATHS = {
   browser: ["worker/", "fixtures/"],
   e2e: ["worker/", "relay-rs/", "crates/", "fixtures/"],
   host: ["host/", "crates/", "fixtures/"],
-  client: ["client-win/", "crates/", "fixtures/"],
+  client: ["client-win/", "app/rust/", "crates/", "fixtures/"],
   android: ["android/", "app/", "fixtures/"],
   packaging: ["host/", "client-win/", "app/", "branding/", "docs/", "LICENSE", "README.md"],
   // The Windows end-to-end tests (.github/workflows/e2e.yml): the relay, host and app they build, and the tests.
