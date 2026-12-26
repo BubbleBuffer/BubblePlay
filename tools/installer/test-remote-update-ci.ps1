@@ -84,7 +84,7 @@ function Assert-RolledBack([int]$Code, $Before) {
     Assert ($Code -ne 0) 'An update that was taken back reported success.'
     Assert ([bool](Select-String -LiteralPath $script:installerLog -SimpleMatch $rolledBack -Quiet)) 'The installer does not say that the previous version is back.'
     Assert-Same $Before 'The rollback did not bring everything back:'
-    Wait-Until { (Get-Installed 'bubbleplay_tray').Count -eq 1 } 30 'the previous tray to run' | Out-Null
+    Wait-Until { @(Get-Installed 'bubbleplay_tray').Count -eq 1 } 30 'the previous tray to run' | Out-Null
 }
 
 try {
@@ -104,7 +104,7 @@ try {
     Done
 
     Step 'R2 an update started in a session waits for its end; the new version stays offline and is taken back'
-    $tray = (Get-Installed 'bubbleplay_tray')[0]
+    $tray = @(Get-Installed 'bubbleplay_tray')[0]
     $session = New-Object Threading.Mutex($false, 'Local\BubblePlay.Tray.HostSession')
     try {
         $p = Start-Installer $InstallerB
@@ -131,7 +131,7 @@ try {
     Set-OnlineVersions @()
     Wait-Until { -not (Test-Online) } 30 'the older version to be offline' | Out-Null
     $p = Start-Installer $InstallerB
-    Wait-Until { (Get-InstalledVersion) -eq $VersionB -and (Get-Installed 'bubbleplay_tray').Count } 180 'the new tray' | Out-Null
+    Wait-Until { (Get-InstalledVersion) -eq $VersionB -and @(Get-Installed 'bubbleplay_tray').Count } 180 'the new tray' | Out-Null
     Get-Installed 'bubbleplay_tray' | Stop-Process -Force
     Assert-RolledBack (Wait-Installer $p) $before
     Done
@@ -141,9 +141,9 @@ try {
     Wait-Until { Test-Online } 30 'the older version to be online' | Out-Null
     Assert ((Wait-Installer (Start-Installer $InstallerB)) -eq 0) 'The update failed.'
     Assert ((Get-InstalledVersion) -eq $VersionB) "The installed version is $(Get-InstalledVersion), not $VersionB."
-    Assert ((Get-Installed 'bubbleplay_tray').Count -eq 1 -and (Test-Online)) 'The new tray is not running and online.'
+    Assert (@(Get-Installed 'bubbleplay_tray').Count -eq 1 -and (Test-Online)) 'The new tray is not running and online.'
     $left = @(Get-ChildItem -LiteralPath $bp -Recurse -File -Force | Where-Object { $_.Name -like '*.tmp' -or $_.Name -eq 'install-incomplete.json' }) + @(Get-ChildItem -LiteralPath $adminCopies -Force -ErrorAction SilentlyContinue)
-    Assert ($left.Count -eq 0) "The update left files behind: $($left.FullName -join ', ')"
+    Assert ($left.Count -eq 0) "The update left files behind: $(($left | ForEach-Object { $_.FullName }) -join ', ')"
     $kept = Get-Snapshot | Where-Object { $_ -notlike "$bp*" }
     Assert (($kept -join "`n") -eq (($before | Where-Object { $_ -notlike "$bp*" }) -join "`n")) 'Configuration, key, pairings, tasks or Admin mode changed.'
     Done
