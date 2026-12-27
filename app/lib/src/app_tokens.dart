@@ -24,16 +24,6 @@ abstract final class AppSizes {
   /// The value column of a settings row (the device ID) on a wider window.
   static const double settingsValue = 240;
 
-  /// The feedback panel on a wider window.
-  static const double feedbackWidth = 560;
-
-  /// The screenshot preview in the feedback form: in a bottom sheet, and in a panel.
-  static const double screenshotSheet = 140, screenshotPanel = 120;
-
-  /// What the feedback sheet keeps for its title, gaps and buttons below its scrolling body,
-  /// and the smallest that body gets.
-  static const double feedbackSheetChrome = 134, feedbackBodyMin = 120;
-
   /// The display picker panel's largest height on a wider window.
   static const double displayPicker = 420;
 

@@ -1,4 +1,4 @@
-// Opens the "Report a problem" sheet and stores what it sends in the outbox.
+// Opens the kit's feedback sheet ("Report a problem") and stores what it sends in the outbox.
 //
 // Entry points: Ctrl+Shift+F anywhere in the app ([FeedbackHost]), the Settings row, and
 // [showFeedbackSheet] for any other menu (the session chrome menu calls it). The screenshot is
@@ -11,17 +11,17 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:bb_app/bb_app.dart' show redactionMark;
 import 'package:bb_ui/bb_ui.dart';
+import 'package:bb_ui/feedback_sheet.dart' as kit;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' hide Action, Flow;
 
 import '../app.dart';
-import '../app_tokens.dart';
 import '../logging/app_log.dart';
 import '../model/model.dart';
 import '../screens/settings_screen.dart' show appVersion;
-import 'feedback_sheet.dart';
 import 'outbox.dart';
 import 'report.dart';
 
@@ -116,23 +116,24 @@ class FeedbackController {
       final media = MediaQuery.of(context);
       final session = state?.session;
       final screenshot = session == null ? await _capture(media.devicePixelRatio) : null;
-      final pc = session?.pcId;
-      final info = _Info(
+      final draft = await _draft(
         deviceId: state?.thisDevice.id ?? '',
-        pc: pc,
+        pc: session?.pcId,
         route: tracker.current ?? screenName(state),
-        locale: ui.PlatformDispatcher.instance.locale.toLanguageTag(),
       );
       if (!context.mounted) return false;
-      final stored = await _showSheet<bool>(
+      final navigator = Navigator.of(context);
+      final stored = await kit.showFeedbackSheet(
         context,
-        (sheet) => FeedbackSheet(
-          screenshot: screenshot,
-          onSend: (text, kind, shot) => _store(text, kind, shot, info),
-          onStored: _showStored,
-        ),
+        screenshot: screenshot,
+        kinds: [for (final kind in FeedbackKind.values) kind.label],
+        details: draft.details,
+        mark: redactionMark,
+        failure: 'The report could not be saved on this device.',
+        onSend: (message) => _store(draft, message),
       );
-      return stored == true;
+      if (stored && navigator.mounted) _showStored(navigator.context);
+      return stored;
     } catch (e, stack) {
       AppLog.error('Feedback', 'Could not open the report sheet', error: e, stack: stack);
       return false;
@@ -143,7 +144,7 @@ class FeedbackController {
 
   /// The state line: "Saved. ..." and, if the PC takes the report while the line is up
   /// (connected), "Sent to your PC.".
-  void _showStored(BuildContext sheetContext) {
+  void _showStored(BuildContext context) {
     final id = _lastId;
     final sent = ValueNotifier<bool>(false);
     StreamSubscription<String>? sub;
@@ -163,7 +164,7 @@ class FeedbackController {
       stop = Timer(const Duration(seconds: 12), done);
     }
     showToast(
-      sheetContext,
+      context,
       builder: (context, progress) => ListenableBuilder(
         listenable: sent,
         builder: (context, _) => ToastCard(
@@ -174,12 +175,6 @@ class FeedbackController {
       ),
     );
   }
-
-  /// A bottom sheet in a narrow window, a centred panel otherwise (FeedbackSheet matches).
-  Future<T?> _showSheet<T>(BuildContext context, WidgetBuilder builder) =>
-      context.sizeClass.isCompact
-      ? showSheet<T>(context, builder)
-      : showModalPanel<T>(context, builder, width: AppSizes.feedbackWidth, shrink: true);
 
   /// The Flutter UI as PNG, or null when there is no picture to take or it takes too long.
   Future<Uint8List?> _capture(double devicePixelRatio) async {
@@ -203,60 +198,52 @@ class FeedbackController {
     }
   }
 
-  /// Builds the report and queues it. False when it could not be stored.
-  Future<bool> _store(String text, FeedbackKind kind, Uint8List? screenshot, _Info info) async {
-    final outbox = services?.outbox;
-    if (outbox == null) {
-      AppLog.error('Feedback', 'No outbox to store the report in');
-      return false;
-    }
+  /// The report as it stands when the sheet opens: all but what the person adds.
+  Future<FeedbackReport> _draft({
+    required String deviceId,
+    required String? pc,
+    required String route,
+  }) async {
+    final log = _log;
+    return buildReport(
+      log: log,
+      now: DateTime.now().toUtc(),
+      app: const FeedbackApp(version: appVersion, build: _buildNumber, commit: _gitCommit),
+      platform: Platform.operatingSystem,
+      device: FeedbackDevice(id: deviceId, name: _hostName(), model: _osVersion()),
+      pc: pc,
+      session: null,
+      route: route,
+      locale: ui.PlatformDispatcher.instance.locale.toLanguageTag(),
+      logs: await log.reportLogs(pc: pc),
+    );
+  }
+
+  /// Completes the report and queues it. Throws when it could not be stored.
+  Future<void> _store(FeedbackReport draft, kit.FeedbackMessage message) async {
+    final kind = FeedbackKind.values[message.kind];
+    final screenshot = message.screenshot;
     try {
-      final log = _log;
-      final now = DateTime.now().toUtc();
-      final id = newUuid();
-      final logs = await log.reportLogs(pc: info.pc);
-      final report = buildReport(
-        log: log,
-        now: now,
-        id: id,
-        text: text,
+      final outbox = services?.outbox;
+      if (outbox == null) throw Exception('No outbox to store the report in');
+      final report = draft.complete(
+        text: _log.redact(message.text),
         kind: kind,
-        app: const FeedbackApp(version: appVersion, build: _buildNumber, commit: _gitCommit),
-        platform: Platform.operatingSystem,
-        device: FeedbackDevice(id: info.deviceId, name: _hostName(), model: _osVersion()),
-        pc: info.pc,
-        session: null,
-        route: info.route,
-        locale: info.locale,
-        logs: logs,
-        screenshotFile: screenshot == null ? null : Outbox.screenshotName(id, now),
+        screenshotFile: screenshot == null
+            ? null
+            : Outbox.screenshotName(draft.id, draft.created),
       );
       await outbox.add(report, screenshot: screenshot);
-      AppLog.info('Feedback', 'Report stored', fields: {'kind': kind.name, 'id': id});
-      _lastId = id;
+      AppLog.info('Feedback', 'Report stored', fields: {'kind': kind.name, 'id': report.id});
+      _lastId = report.id;
       try {
         services?.onQueued?.call();
       } catch (_) {}
-      return true;
     } catch (e, stack) {
       AppLog.error('Feedback', 'Could not store the report', error: e, stack: stack);
-      return false;
+      rethrow;
     }
   }
-}
-
-class _Info {
-  const _Info({
-    required this.deviceId,
-    required this.pc,
-    required this.route,
-    required this.locale,
-  });
-
-  final String deviceId;
-  final String? pc;
-  final String route;
-  final String locale;
 }
 
 String _hostName() {

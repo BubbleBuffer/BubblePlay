@@ -1,13 +1,13 @@
 # bb_ui API cheat sheet
 
-The app is on bb_ui 0.38.1 (git tag `v0.38.1`, pinned in `app/pubspec.yaml` and for the `bb_lints`
+The app is on bb_ui 0.39.0 (git tag `v0.39.0`, pinned in `app/pubspec.yaml` and for the `bb_lints`
 plugin in `app/analysis_options.yaml`). The root setup, tokens and "Intents and Actions" below are
 current. The component sections from
-`buttons.dart` on were checked against 0.15.2, buttons and text fields against 0.38.1: in 0.8 every size there is a token (`ControlSize`,
+`buttons.dart` on were checked against 0.15.2, buttons and text fields against 0.39.0: in 0.8 every size there is a token (`ControlSize`,
 `IconSize`, `Space`, a `context.type` role) instead of a number, `mobile` parameters are gone
-([migration guide](https://github.com/BubbleBuffer/bb-ui/blob/v0.38.1/docs/migration-0.8.md)),
+([migration guide](https://github.com/BubbleBuffer/bb-ui/blob/v0.39.0/docs/migration-0.8.md)),
 and since 0.12 controls take an `intent:` instead of `onTap`, `onChanged`, `onSelect` or
-`onDismiss` ([guide](https://github.com/BubbleBuffer/bb-ui/blob/v0.38.1/docs/migration-0.12.md)).
+`onDismiss` ([guide](https://github.com/BubbleBuffer/bb-ui/blob/v0.39.0/docs/migration-0.12.md)).
 When a signature here disagrees with the source, the source wins.
 
 ## Intents and Actions
@@ -76,8 +76,8 @@ lint accepts raw values.
 
 ## buttons.dart
 
-- `Button` is the one button. Its looks: `Button.primary` (accent fill), `Button.secondary` (bordered), `Button.quiet` (text on a hover surface), `Button.danger` (bordered, for a destructive step) and `Button.destructive` (filled). All take `{required String label, required Intent intent, ControlSize? size, Ico? icon, bool expand = false, String? tooltip, bool busy = false, bool touchTarget = true, String? semanticLabel}`; with no enabled Action for `intent` the button draws disabled.
-- `Button.icon(Ico icon, {required Intent intent, ControlSize? size, IconSize? glyph, Color? color, bool selected = false, double? width, String? semanticLabel, String? tooltip, String? command, bool busy = false})`: icon only; the tooltip defaults to `semanticLabel`.
+- `Button` is the one button. Its looks: `Button.primary` (accent fill), `Button.secondary` (bordered), `Button.quiet` (text on a hover surface), `Button.danger` (bordered, for a destructive step) and `Button.destructive` (filled). All take `{required String label, required Intent intent, ControlSize? size, Ico? icon, bool expand = false, String? tooltip, bool busy = false, bool touchTarget = true, String? semanticLabel, bool? open}`; `open` draws a chevron for what the button opens; with no enabled Action for `intent` the button draws disabled.
+- `Button.icon(Ico icon, {required Intent intent, ControlSize? size, IconSize? glyph, Color? color, bool selected = false, double? width, String? semanticLabel, String? tooltip, String? command, bool busy = false, ButtonTone tone, bool fill, bool outline})`: icon only; the tooltip defaults to `semanticLabel`.
 - Without a `size` a filled or bordered button is 36 px by pointer and 48 by touch, a quiet or icon-only one 28. Give a `size` only where a row needs one.
 - `StacksCheckbox({required bool checked, double size = Sizes.checkbox, Intent Function(bool checked)? intent, Color? fill, Color? ink})`: the shared task box; with no `intent` it is read-only.
 
@@ -88,7 +88,8 @@ lint accepts raw values.
 - `FieldFrame({required Widget child, double? height, EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: Space.sm)})`: border and focus ring around any field.
 - `CodeField({required TextEditingController controller, required List<int> groups, String separator = '-', String placeholder = '', String? semanticLabel, ValueChanged<String>? onChanged, ValueChanged<String>? onSubmitted, bool autofocus = false, Key? fieldKey})`: monospace upper-case code entry; separators are inserted as the person types or pastes (e.g. `groups: [4, 4, 4, 4]`).
 - `CodeFormatter(List<int> groups, {String separator = '-'})` extends `TextInputFormatter`; `String codeCharacters(String text, List<int> groups)`; `String formatCode(String text, List<int> groups, {String separator = '-'})`: the same rules without the widget (pairing/code_field.dart).
-- `Field({TextEditingController? controller, FocusNode? focusNode, String? label, String placeholder = '', bool obscured = false, int? minLines, int maxLines = 1, bool autofocus = false, Key? fieldKey, String? semanticLabel, ValueChanged<String>? onChanged, ValueChanged<String>? onSubmitted, ...})`: the boxed text field, with its label above it. `obscured: true` is a passphrase, `maxLines` above 1 grows the box with the text.
+- `Field({TextEditingController? controller, FocusNode? focusNode, String? label, String placeholder = '', bool obscured = false, int? minLines, int? maxLines = 1, bool autofocus = false, bool keepHint = false, bool invalid = false, bool clearOnEscape = false, Key? fieldKey, String? semanticLabel, ValueChanged<String>? onChanged, ValueChanged<String>? onSubmitted, ...})`: the boxed text field, with its label above it. `obscured: true` is a passphrase, `maxLines` above 1 grows the box with the text, null without a limit.
+- `Labelled({required String label, required Widget child, String? hint, String? error, bool keepHint = false})`: the same label, hint and error around a control that is not a `Field`.
 
 ## feedback.dart
 
@@ -102,8 +103,9 @@ lint accepts raw values.
 ## modal.dart
 
 - `Future<T?> showModalPanel<T>(BuildContext context, WidgetBuilder builder, {double width = Widths.content, double height = Heights.dialog, bool shrink = false})`: centred panel; Escape or a barrier tap closes it.
-- `Future<bool> showConfirm(BuildContext context, {required String title, String? message, required String confirmLabel, String cancelLabel = 'Cancel', bool danger = false, bool sideBySide = false})`: completes true when confirmed.
-- `ConfirmBox({required String title, String? message, required String confirmLabel, required ValueChanged<bool> onDone, String cancelLabel = 'Cancel', bool danger = false, bool sideBySide = false})`: the dialog body used by showConfirm.
+- `Future<bool> showConfirm(BuildContext context, {required String title, String? message, Widget? body, required String confirmLabel, String cancelLabel = 'Cancel', bool danger = false, bool sideBySide = false})`: completes true when confirmed.
+- `ConfirmBox({required String title, String? message, Widget? body, required String confirmLabel, required ValueChanged<bool> onDone, String cancelLabel = 'Cancel', bool danger = false, bool sideBySide = false})`: the dialog body used by showConfirm.
+- `Future<bool> showFeedbackSheet(BuildContext context, {required String details, required Future<void> Function(FeedbackMessage message) onSend, Uint8List? screenshot, List<String> kinds = const [], FeedbackAttachment? attachment, Pattern? mark, String sendLabel = 'Send', String failure})`: the feedback form, from `package:bb_ui/feedback_sheet.dart`. It filters nothing: `details` is shown as given and `message.text` comes back as typed. `feedback_controller.dart` does the filtering and storing.
 - `Future<T?> pushScreen<T>(BuildContext context, WidgetBuilder builder, {String? name, bool fromLeft = false, bool bidirectional = false, bool swipeBack = true})`: mobile full-screen page route.
 - `ScreenScaffold({required String title, required Widget body, List<Widget> actions = const []})`: 44 px bar with back, title, actions.
 - `Spinner({IconSize size = IconSize.sm, Color? color})`: rotating arc for work in progress.
@@ -113,7 +115,7 @@ lint accepts raw values.
 ## sheet.dart
 
 - `Future<T?> showSheet<T>(BuildContext context, WidgetBuilder builder)`: bottom sheet.
-- `SheetSurface({required List<Widget> children})`: rounded top, grab handle, drag down to close.
+- `SheetSurface({required List<Widget> children, Widget? footer})`: rounded top, grab handle, drag down to close; the footer stays in view.
 - `SheetHeader(String text)`: grey group label.
 - `SheetItem({required String label, required Intent intent, Ico? icon, Widget? leading, bool selected = false, bool danger = false})`: 48 px row.
 
@@ -174,7 +176,7 @@ lint accepts raw values.
 - `SettingsHeading(String text, {double top = 0, bool primary = false})`: section title with hairline.
 - `SettingsRow({required String label, String? description, Widget? trailing, bool stack = false})`: label and description with a trailing control.
 - `Toggle({required bool value, required Intent Function(bool value) intent, String? semanticLabel})`: 30x18 switch.
-- `SelectButton<T>({required T value, required List<T> options, required String Function(T) labelOf, required Intent Function(T value) intent, String? title})`: value plus chevron that opens a popover.
+- `SelectButton<T>({required T value, required List<T> options, required String Function(T) labelOf, required Intent Function(T value) intent, String? title, ControlSize? size})`: value plus chevron that opens a popover.
 - `CopyableText(String text, {Key? textKey, bool inline = false, TypeSpec? type, Color? color})`: text with copy, in the code role unless `type` is given.
 - `CopyButton(String text, {ControlSize size = ControlSize.xs, IconSize glyph = IconSize.sm})`: copies `text`, then shows a check.
 
