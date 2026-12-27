@@ -71,7 +71,9 @@ class _LiveState extends State<_Live> {
     final state = _devices.state;
     if (_dialogOpen) {
       // The host went away under the dialog: nothing it shows is true any more.
-      if (!state.isConnected) Navigator.of(_inner!).maybePop();
+      // A failed save ended the pairing, and its notice is on the page underneath.
+      final saveFailed = state.saveFailed && state.pairing is PairingNone;
+      if (!state.isConnected || saveFailed) Navigator.of(_inner!).maybePop();
       return;
     }
     final phase = state.pairing;
@@ -140,20 +142,28 @@ class _LiveState extends State<_Live> {
       message:
           '${device.name} can no longer connect to this PC. '
           'It can pair again with a new code.',
+      body: DeviceIdRow(device.id),
       confirmLabel: 'Revoke ${device.name}',
       danger: true,
     );
     if (ok) _devices.revoke(device.id);
   }
 
+  // Rebuilt with the controller, so the pairing button follows the relay state.
   @override
-  Widget build(BuildContext context) => Actions(
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _devices,
+    builder: (context, _) => _actions(),
+  );
+
+  Widget _actions() => Actions(
     actions: {
       DismissDevicesNoticeIntent: IntentAction<DismissDevicesNoticeIntent>(
         (intent, context) => _devices.dismiss(),
       ),
       StartDevicePairingIntent: IntentAction<StartDevicePairingIntent>(
         (intent, context) => _start(),
+        enabled: (_) => _devices.state.relayOnline,
       ),
       CancelDevicePairingIntent: IntentAction<CancelDevicePairingIntent>(
         (intent, dialog) => Navigator.of(dialog).maybePop(),
@@ -185,10 +195,7 @@ class _LiveState extends State<_Live> {
     child: Builder(
       builder: (inner) {
         _inner = inner;
-        return ListenableBuilder(
-          listenable: _devices,
-          builder: (context, _) => _Body(devices: _devices),
-        );
+        return _Body(devices: _devices);
       },
     ),
   );
@@ -227,14 +234,18 @@ class _Body extends StatelessWidget {
           if (pcId != null) CopyRow('PC ID', formatCode(pcId, pcIdGroups)),
           if (relay != null) CopyRow('Relay', relayDisplay(relay)),
           const Gap(Space.lg),
-          if (state.saveError case final message?) ...[
-            NoticeBanner(
+          if (state.saveFailed) ...[
+            const NoticeBanner(
               kind: NoticeKind.danger,
-              title: 'Could not save',
-              message: message,
-              intent: const DismissDevicesNoticeIntent(),
+              title: 'Could not save the device list',
+              message: 'Nothing changed. Try again.',
+              intent: DismissDevicesNoticeIntent(),
             ),
             const Gap(Space.lg),
+          ],
+          if (!state.relayOnline) ...[
+            const RelayOfflineNotice(),
+            const Gap(Space.md),
           ],
           const Button.primary(
             key: ValueKey('this-pc.let-connect'),

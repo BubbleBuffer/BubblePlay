@@ -47,32 +47,67 @@ void main() {
         {
           'type': 'list',
           'devices': [
-            {'id': 'dev-a', 'name': 'Pixel 8', 'lastSeen': null, 'connected': false},
-            {'id': 'dev-b', 'name': 'Surface Go', 'lastSeen': null, 'connected': false, 'access': 'ask'},
+            {'id': 'B7QK-2M9X-H4PD-R8TN', 'name': 'Pixel 8', 'lastSeen': null, 'connected': false},
+            {'id': '3FWD-8NCH-QX2J-V6LA', 'name': 'Surface Go', 'lastSeen': null, 'connected': false, 'access': 'ask'},
             // A value this app does not know reads as ask, as on the host.
-            {'id': 'dev-c', 'name': 'Old tablet', 'lastSeen': null, 'connected': false, 'access': 'later'},
+            {'id': 'M2ZT-5PRE-9KGY-C4HW', 'name': 'Old tablet', 'lastSeen': null, 'connected': false, 'access': 'later'},
           ],
         },
       ]);
       expect(find.text('Ask first'), findsNWidgets(3));
       bool on(String id) =>
           tester.widget<Toggle>(find.byKey(ValueKey('this-pc.ask-first.$id'))).value;
-      expect([on('dev-a'), on('dev-b'), on('dev-c')], [false, true, true]);
+      expect([on('B7QK-2M9X-H4PD-R8TN'), on('3FWD-8NCH-QX2J-V6LA'), on('M2ZT-5PRE-9KGY-C4HW')], [false, true, true]);
 
-      await tester.tap(find.byKey(const ValueKey('this-pc.ask-first.dev-a')));
-      await tester.tap(find.byKey(const ValueKey('this-pc.ask-first.dev-b')));
+      await tester.tap(find.byKey(const ValueKey('this-pc.ask-first.B7QK-2M9X-H4PD-R8TN')));
+      await tester.tap(find.byKey(const ValueKey('this-pc.ask-first.3FWD-8NCH-QX2J-V6LA')));
       await tester.pump();
       expect(app.sent, [
-        {'type': 'setAccess', 'id': 'dev-a', 'access': 'ask'},
-        {'type': 'setAccess', 'id': 'dev-b', 'access': 'open'},
+        {'type': 'setAccess', 'id': 'B7QK-2M9X-H4PD-R8TN', 'access': 'ask'},
+        {'type': 'setAccess', 'id': '3FWD-8NCH-QX2J-V6LA', 'access': 'open'},
       ]);
       // The row follows the host's next list, not the tap.
-      expect([on('dev-a'), on('dev-b')], [false, true]);
+      expect([on('B7QK-2M9X-H4PD-R8TN'), on('3FWD-8NCH-QX2J-V6LA')], [false, true]);
     });
 
-    testWidgets('relay offline reads as such', (tester) async {
-      await pumpThisPc(tester, connectedHost(relayOnline: false));
+    testWidgets('without the relay no pairing starts, and the page and the dialog say why', (
+      tester,
+    ) async {
+      const reason = 'Pairing needs the relay, which is offline.';
+      final app = await pumpThisPc(tester, connectedHost(relayOnline: false));
       expect(find.text('Relay offline'), findsWidgets);
+      expect(find.text(reason), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('this-pc.let-connect')));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(app.sent, isEmpty);
+
+      app.channel.emit({'type': 'relay', 'online': true});
+      await tester.pump();
+      expect(find.text(reason), findsNothing);
+      app.channel.emit({'type': 'pairStopped'});
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      app.channel.emit({'type': 'relay', 'online': false});
+      await tester.pump();
+      expect(find.text(reason), findsNWidgets(2));
+      await tester.tap(find.text('Try again'));
+      await tester.pump();
+      expect(app.sent, isEmpty);
+
+      app.channel.emit({'type': 'relay', 'online': true});
+      await tester.pump();
+      await tester.tap(find.text('Try again'));
+      await tester.pump();
+      expect(app.sent.single, {'type': 'startPairing'});
+    });
+
+    testWidgets('a newly paired device is marked New', (tester) async {
+      await pumpThisPc(tester, newlyPaired());
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      final row = find.byKey(const ValueKey('47Z3-3QX1-AJH6-2RKB'));
+      expect(find.text('New'), findsOneWidget);
+      expect(find.descendant(of: row, matching: find.text('New')), findsOneWidget);
     });
 
     testWidgets('Let a device connect starts pairing and opens the dialog', (tester) async {
@@ -94,13 +129,16 @@ void main() {
       expect(find.text('No devices yet'), findsOneWidget);
     });
 
-    testWidgets('a save error shows as an error notice', (tester) async {
-      await pumpThisPc(tester, [
-        ...connectedHost(),
-        {'type': 'saveError', 'message': 'The trusted list could not be written.'},
-      ]);
-      expect(find.text('Could not save'), findsOneWidget);
-      expect(find.text('The trusted list could not be written.'), findsOneWidget);
+    testWidgets('a failed save after Allow closes the dialog and shows no raw text', (tester) async {
+      final app = await pumpThisPc(tester, [...connectedHost(), pairRequestMsg()]);
+      app.channel.emit({'type': 'pairFailed'});
+      app.channel.emit({'type': 'saveError', 'message': r'C:\secret\trusted.json: disk full'});
+      await tester.pumpAndSettle();
+      expect(find.text('Pairing failed'), findsNothing);
+      expect(find.text('Could not save the device list'), findsOneWidget);
+      expect(find.text('Nothing changed. Try again.'), findsOneWidget);
+      expect(find.textContaining('secret'), findsNothing);
+      expect(find.textContaining('disk full'), findsNothing);
     });
   });
 
@@ -164,8 +202,8 @@ void main() {
       await tester.tap(find.text('Deny'));
       await tester.pump(const Duration(milliseconds: 500));
       expect(app.sent, [
-        {'type': 'allow', 'id': 'dev-new'},
-        {'type': 'deny', 'id': 'dev-new'},
+        {'type': 'allow', 'id': '47Z3-3QX1-AJH6-2RKB'},
+        {'type': 'deny', 'id': '47Z3-3QX1-AJH6-2RKB'},
       ]);
     });
 
@@ -180,7 +218,7 @@ void main() {
     testWidgets('done says who paired and Done closes it', (tester) async {
       final app = await pumpThisPc(tester, [
         ...connectedHost(),
-        {'type': 'pairDone', 'id': 'dev-new', 'name': 'Galaxy Tab'},
+        {'type': 'pairDone', 'id': '47Z3-3QX1-AJH6-2RKB', 'name': 'Galaxy Tab'},
       ]);
       expect(find.text('Paired with Galaxy Tab'), findsOneWidget);
       await tester.tap(find.text('Done'));
@@ -228,8 +266,61 @@ void main() {
       await tester.tap(find.text('Revoke Surface Go'));
       await tester.pumpAndSettle();
       expect(app.sent, [
-        {'type': 'revoke', 'id': 'dev-b'},
+        {'type': 'revoke', 'id': '3FWD-8NCH-QX2J-V6LA'},
       ]);
+    });
+  });
+
+  group('This PC device IDs', () {
+    const first = 'B7QK-2M9X-H4PD-R8TN';
+    const second = '3FWD-8NCH-QX2J-V6LA';
+    final twins = [
+      ...connectedHost(),
+      {
+        'type': 'list',
+        'devices': [
+          for (final id in [first, second])
+            {'id': id, 'name': 'Unnamed device', 'lastSeen': null, 'connected': false},
+        ],
+      },
+    ];
+
+    testWidgets('tell two devices of one name apart in the list and when revoking', (tester) async {
+      final handle = tester.ensureSemantics();
+      final app = await pumpThisPc(tester, twins);
+      expect(find.text(first), findsOneWidget);
+      expect(find.text(second), findsOneWidget);
+      // The row itself reads the ID, not only its switch.
+      expect(find.bySemanticsLabel(RegExp('^(?!Ask first)[^]*$second')), findsWidgets);
+      expect(find.bySemanticsLabel('Ask first for Unnamed device, $second'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('this-pc.revoke.$second')));
+      await tester.pumpAndSettle();
+      final dialog = find.byType(ConfirmBox);
+      expect(find.descendant(of: dialog, matching: find.text(second)), findsOneWidget);
+      expect(find.descendant(of: dialog, matching: find.text(first)), findsNothing);
+      expect(find.bySemanticsLabel(RegExp(second)), findsWidgets);
+      await tester.tap(find.byKey(const ValueKey('confirm-ok')));
+      await tester.pumpAndSettle();
+      expect(app.sent, [
+        {'type': 'revoke', 'id': second},
+      ]);
+      handle.dispose();
+    });
+
+    testWidgets('name the device that asks to pair', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpThisPc(tester, [
+        ...twins,
+        {'type': 'pairRequest', 'id': '47Z3-3QX1-AJH6-2RKB', 'name': 'Unnamed device', 'sasDisplay': '482 913'},
+      ]);
+      final dialog = find.byType(PairingDialog);
+      expect(
+        find.descendant(of: dialog, matching: find.text('47Z3-3QX1-AJH6-2RKB')),
+        findsOneWidget,
+      );
+      expect(find.bySemanticsLabel(RegExp('47Z3-3QX1-AJH6-2RKB')), findsWidgets);
+      handle.dispose();
     });
   });
 

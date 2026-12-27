@@ -22,19 +22,19 @@ Map<String, Object?> listMsg() => {
       'type': 'list',
       'devices': [
         {
-          'id': 'dev-a',
+          'id': 'B7QK-2M9X-H4PD-R8TN',
           'name': 'Pixel 8',
           'lastSeen': devicesNow.subtract(const Duration(minutes: 5)).toIso8601String(),
           'connected': true,
         },
         {
-          'id': 'dev-b',
+          'id': '3FWD-8NCH-QX2J-V6LA',
           'name': 'Surface Go',
           'lastSeen': devicesNow.subtract(const Duration(hours: 3)).toIso8601String(),
           'connected': false,
           'access': 'ask',
         },
-        {'id': 'dev-c', 'name': 'Old tablet', 'lastSeen': null, 'connected': false},
+        {'id': 'M2ZT-5PRE-9KGY-C4HW', 'name': 'Old tablet', 'lastSeen': null, 'connected': false},
       ],
     };
 
@@ -48,7 +48,20 @@ Map<String, Object?> pairWaitingMsg() => {
     };
 
 Map<String, Object?> pairRequestMsg() =>
-    {'type': 'pairRequest', 'id': 'dev-new', 'name': 'Galaxy Tab', 'sasDisplay': '482 913'};
+    {'type': 'pairRequest', 'id': '47Z3-3QX1-AJH6-2RKB', 'name': 'Galaxy Tab', 'sasDisplay': '482 913'};
+
+/// A host that has just paired a device: it is in the list, and the dialog says so.
+List<Map<String, Object?>> newlyPaired() => [
+      ...connectedHost(),
+      {
+        'type': 'list',
+        'devices': [
+          ...listMsg()['devices']! as List<Map<String, Object?>>,
+          {'id': '47Z3-3QX1-AJH6-2RKB', 'name': 'Galaxy Tab', 'lastSeen': null, 'connected': false},
+        ],
+      },
+      {'type': 'pairDone', 'id': '47Z3-3QX1-AJH6-2RKB', 'name': 'Galaxy Tab'},
+    ];
 
 /// A connected, listed host.
 List<Map<String, Object?>> connectedHost({bool relayOnline = true}) => [
