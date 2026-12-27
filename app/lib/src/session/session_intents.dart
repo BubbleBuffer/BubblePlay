@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart' hide Action, Flow;
 
 import '../model/model.dart' show Shortcut;
 import 'session_keys.dart' show Modifier;
+import 'session_pointer.dart' show TouchMode;
 
 /// Opens or closes the strip of session controls.
 class ToggleStripIntent extends Intent {
@@ -88,6 +89,36 @@ class SetModifierIntent extends ValueIntent {
 
   @override
   List<Object?> get props => [modifier, latch];
+}
+
+/// Points like a touchpad, or by touching the spot itself.
+class SetTouchModeIntent extends ValueIntent {
+  const SetTouchModeIntent(this.mode);
+
+  final TouchMode mode;
+
+  @override
+  List<Object?> get props => [mode];
+}
+
+/// How far the cursor moves for a finger's movement in trackpad mode, 1 to 9.
+class SetPointerSpeedIntent extends ValueIntent {
+  const SetPointerSpeedIntent(this.speed);
+
+  final int speed;
+
+  @override
+  List<Object?> get props => [speed];
+}
+
+/// Whether a tap clicks in trackpad mode.
+class SetTapToClickIntent extends ValueIntent {
+  const SetTapToClickIntent(this.on);
+
+  final bool on;
+
+  @override
+  List<Object?> get props => [on];
 }
 
 /// Lets go of every modifier of the key bar.

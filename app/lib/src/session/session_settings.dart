@@ -7,6 +7,7 @@ import '../app_intents.dart';
 import '../app_tokens.dart';
 import '../model/model.dart';
 import 'copy_report.dart';
+import 'pointer_controls.dart';
 import 'session_intents.dart';
 
 /// The session's settings, in the web viewer's order: quality, input, the default monitor, the
@@ -61,6 +62,7 @@ class _SessionSettings extends StatelessWidget {
                   ),
                 ],
               ),
+              if (env.pointer case final pointer?) PointerSettingsSection(pointer: pointer),
               if (env.isWindows) ..._stream(settings, session),
               if (env.isWindows) ..._input(settings),
               if (env.isWindows) ..._display(settings, session),

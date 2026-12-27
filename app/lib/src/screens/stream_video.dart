@@ -6,6 +6,8 @@ import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
 
 import '../model/view_parts.dart';
+import '../session/pointer_surface.dart';
+import '../session/session_pointer.dart';
 import '../session/stream_channel.dart';
 import '../session/system_keys.dart';
 import '../session/video_zoom.dart';
@@ -15,15 +17,15 @@ import '../session/video_zoom.dart';
 ///
 /// Until the platform has a picture it shows [waiting]. The video itself never passes through
 /// Dart; this widget only asks for the texture id, reports where the picture sits (Windows
-/// captures the keyboard and mouse on the window and needs the rectangle), and on Android sends
-/// touch to the platform.
+/// captures the keyboard and mouse on the window and needs the rectangle), and on Android puts it
+/// in a [PointerSurface].
 class StreamVideo extends StatefulWidget {
   const StreamVideo({
     super.key,
     required this.stream,
     required this.resolution,
-    required this.forwardPointer,
     required this.waiting,
+    this.pointer,
     this.zoom,
     this.captured = false,
     this.crop,
@@ -37,8 +39,9 @@ class StreamVideo extends StatefulWidget {
   /// The stream size as the model reports it, for example `1920x1080`; empty until known.
   final String resolution;
 
-  /// Send pointer events to the platform (Android); Windows reads them natively.
-  final bool forwardPointer;
+  /// Points, zooms and draws the PC's cursor from the touches here (Android); null where the
+  /// platform reads the mouse itself (Windows).
+  final SessionPointer? pointer;
 
   /// What to show until there is a picture.
   final String waiting;
@@ -255,29 +258,6 @@ class _StreamVideoState extends State<StreamVideo> {
     }
   }
 
-  void _pointer(String kind, PointerEvent event, {Offset scroll = Offset.zero}) {
-    final box = _box.currentContext?.findRenderObject();
-    final area = box is RenderBox && box.hasSize ? box.size : Size.zero;
-    unawaited(
-      widget.stream
-          .pointer(
-            StreamPointer(
-              kind: kind,
-              id: event.pointer,
-              x: event.localPosition.dx,
-              y: event.localPosition.dy,
-              areaWidth: area.width,
-              areaHeight: area.height,
-              buttons: event.buttons,
-              dx: scroll.dx,
-              dy: scroll.dy,
-              timeMs: event.timeStamp.inMilliseconds,
-            ),
-          )
-          .catchError((_) {}),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     _queueReport();
@@ -313,25 +293,15 @@ class _StreamVideoState extends State<StreamVideo> {
         ),
       );
     }
-    if (widget.forwardPointer) {
-      video = Listener(
-        behavior: HitTestBehavior.opaque,
-        onPointerDown: (e) => _pointer('down', e),
-        onPointerMove: (e) => _pointer('move', e),
-        onPointerUp: (e) => _pointer('up', e),
-        onPointerCancel: (e) => _pointer('cancel', e),
-        onPointerSignal: (e) {
-          if (e is PointerScrollEvent) _pointer('scroll', e, scroll: e.scrollDelta);
-        },
-        child: video,
-      );
-    }
     final aspect = _aspect;
     final picture = Center(
       child: aspect == null
           ? SizedBox.expand(key: _box, child: video)
           : AspectRatio(key: _box, aspectRatio: aspect, child: video),
     );
+    if (widget.pointer case final pointer?) {
+      return PointerSurface(stream: widget.stream, pointer: pointer, aspect: aspect, picture: picture);
+    }
     final zoom = widget.zoom;
     if (zoom == null) return picture;
     return Listener(

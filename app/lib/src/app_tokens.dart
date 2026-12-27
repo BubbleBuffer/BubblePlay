@@ -39,3 +39,11 @@ abstract final class AppSizes {
 
 /// Behind the session video: the picture's own black, the same in both themes.
 const videoBackdrop = Color(0xFF000000);
+
+/// The PC's cursor over the picture: white with a black edge on any desktop, as in the native app.
+const cursorInk = Color(0xFFFFFFFF), cursorOutline = Color(0xFF000000);
+
+/// The strokes of the PC's cursor, in the units of its glyphs, and the size it is drawn at.
+abstract final class CursorStyle {
+  static const double scale = 1.1, outline = 1.2, line = 1.7, lineOutline = 3.8;
+}

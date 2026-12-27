@@ -6,6 +6,8 @@ import de.bubblebuffer.bubbleplay.log.CtlPassThrough
 import de.bubblebuffer.bubbleplay.net.ApprovalState
 import de.bubblebuffer.bubbleplay.net.Session
 import de.bubblebuffer.bubbleplay.pcs.PcEntry
+import de.bubblebuffer.bubbleplay.protocol.CursorKind
+import de.bubblebuffer.bubbleplay.protocol.CursorState
 
 /** What a running session reports to the backend. All calls arrive on the main thread. */
 internal interface StreamEvents {
@@ -25,8 +27,18 @@ internal interface StreamEvents {
     /** The session learned when the PC was last seen, or why it cannot be reached (null: no problem). */
     fun onPcState(lastSeen: Long, problem: String?) = Unit
 
-    /** The place typed text goes to may have changed (input came back, another desktop). */
+    /** The place typed text goes to may have changed (another desktop). */
     fun onTypingMoved() = Unit
+
+    /** The PC takes input (again); comes before the cursor is asked for. */
+    fun onInputReady() = Unit
+
+    /** A packet that moves the cursor was sent, with this sequence. */
+    fun onInputSequence(sequence: Int) = Unit
+
+    /** Where the PC's cursor is, and which of the sent sequences that answers. */
+    fun onCursor(state: CursorState) = Unit
+    fun onCursorType(kind: CursorKind) = Unit
 
     /** The signaling socket that carried input was lost. */
     fun onInputLost() = Unit

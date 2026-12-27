@@ -58,6 +58,8 @@ class _SessionScreenState extends State<SessionScreen> {
   final VideoZoom _zoom = VideoZoom();
   double _shownZoom = 1;
 
+  double get _pictureZoom => AppScope.of(context).pointer?.view.value.zoom ?? _zoom.zoom;
+
   Session get _session => widget.session;
 
   /// The selector of the monitor on screen, or null before the host's list.
@@ -241,7 +243,7 @@ class _SessionScreenState extends State<SessionScreen> {
               unawaited(openSessionSettings(
                 context,
                 _diagnostics,
-                () => diagnosticsReport(_session, zoom: _zoom.zoom),
+                () => diagnosticsReport(_session, zoom: _pictureZoom),
               )),
         ),
         ToggleDiagnosticsIntent: IntentAction<ToggleDiagnosticsIntent>(
@@ -255,7 +257,7 @@ class _SessionScreenState extends State<SessionScreen> {
         focusNode: _keys,
         autofocus: true,
         onKeyEvent: _onKey,
-        child: OverKeyBar(keys: AppScope.of(context).keys, live: status.live, child: ColoredBox(
+        child: OverKeyBar(keys: AppScope.of(context).keys, pointer: AppScope.of(context).pointer, live: status.live, child: ColoredBox(
           color: videoBackdrop,
           child: Stack(
             children: [
@@ -263,7 +265,7 @@ class _SessionScreenState extends State<SessionScreen> {
                 child: StreamVideo(
                   stream: AppScope.of(context).stream,
                   resolution: _session.stats.resolution,
-                  forwardPointer: !AppScope.of(context).isWindows,
+                  pointer: AppScope.of(context).pointer,
                   waiting: 'Waiting for video.',
                   zoom: AppScope.of(context).isWindows ? _zoom : null,
                   captured: _session.captured,
@@ -344,7 +346,7 @@ class _SessionScreenState extends State<SessionScreen> {
                                       width: compact
                                           ? double.infinity
                                           : Widths.panel,
-                                      metrics: sessionMetrics(_session, zoom: _zoom.zoom),
+                                      metrics: sessionMetrics(_session, zoom: _pictureZoom),
                                       trend: _session.stats.frameMs,
                                       trendCaption: 'Frame time',
                                     ),

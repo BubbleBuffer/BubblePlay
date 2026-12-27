@@ -4,15 +4,18 @@ import 'package:bb_ui/bb_ui.dart';
 import 'package:flutter/widgets.dart' hide Action, Flow;
 
 import '../app_tokens.dart';
+import 'pointer_controls.dart';
 import 'session_intents.dart';
 import 'session_keys.dart';
+import 'session_pointer.dart';
 
 /// [child] with the key bar under it, both above the phone's keyboard; only [child] where there
 /// are no [keys] to press.
 class OverKeyBar extends StatelessWidget {
-  const OverKeyBar({super.key, required this.keys, required this.live, required this.child});
+  const OverKeyBar({super.key, required this.keys, this.pointer, required this.live, required this.child});
 
   final SessionKeys? keys;
+  final SessionPointer? pointer;
   final bool live;
   final Widget child;
 
@@ -26,7 +29,7 @@ class OverKeyBar extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(child: child),
-          KeyBar(keys: keys, live: live),
+          KeyBar(keys: keys, pointer: pointer, live: live),
         ],
       ),
     );
@@ -34,12 +37,15 @@ class OverKeyBar extends StatelessWidget {
 }
 
 /// The bar at the bottom of a session on a phone: the phone's keyboard, the keys it does not
-/// have, the arrows, and the phone's clipboard. While the keyboard is open the modifiers have a
+/// have, the arrows, the phone's clipboard, and the touch mode. While the keyboard is open the modifiers have a
 /// row of their own right above it. Nothing here takes the focus, so the keyboard stays open.
 class KeyBar extends StatefulWidget {
-  const KeyBar({super.key, required this.keys, required this.live});
+  const KeyBar({super.key, required this.keys, this.pointer, required this.live});
 
   final SessionKeys keys;
+
+  /// How a finger points; without it the bar has no switch for it.
+  final SessionPointer? pointer;
 
   /// The PC takes input. Without it the bar is inert, and an open pad closes.
   final bool live;
@@ -255,6 +261,7 @@ class _KeyBarState extends State<KeyBar> {
                 semanticLabel: 'Paste phone clipboard',
                 intent: PastePhoneClipboardIntent(),
               ),
+              if (widget.pointer case final pointer?) TouchModeButton(pointer: pointer),
               if (state.held.isNotEmpty)
                 EdgeStripButton(
                   key: const ValueKey('session-release-modifiers'),

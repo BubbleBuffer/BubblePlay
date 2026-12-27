@@ -13,6 +13,7 @@ import 'feedback/feedback_controller.dart';
 import 'feedback/shake_detector.dart';
 import 'session/monitor_previews.dart';
 import 'session/session_keys.dart';
+import 'session/session_pointer.dart';
 import 'session/stream_channel.dart';
 import 'screens/gate.dart';
 
@@ -26,6 +27,7 @@ class AppEnv {
     this.theme,
     this.stream = const NoStreamChannel(),
     this.keys,
+    this.pointer,
     this.previews = const NoMonitorPreviews(),
     this.devices,
     this.updates,
@@ -43,6 +45,9 @@ class AppEnv {
 
   /// Typing from the phone (Android); null elsewhere, and the session has no key bar then.
   final SessionKeys? keys;
+
+  /// Pointing from the phone (Android); null where the platform reads the mouse itself.
+  final SessionPointer? pointer;
 
   /// Snapshots of the monitors the host is not streaming (Windows); none elsewhere.
   final MonitorPreviewSource previews;

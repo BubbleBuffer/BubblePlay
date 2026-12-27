@@ -12,6 +12,7 @@ class StreamPointer {
     required this.y,
     required this.areaWidth,
     required this.areaHeight,
+    this.mouse = false,
     this.buttons = 0,
     this.dx = 0,
     this.dy = 0,
@@ -24,6 +25,9 @@ class StreamPointer {
   final double y;
   final double areaWidth;
   final double areaHeight;
+
+  /// A physical mouse, which points where it is; anything else is a touch.
+  final bool mouse;
   final int buttons;
   final double dx;
   final double dy;
@@ -36,6 +40,7 @@ class StreamPointer {
         'y': y,
         'areaWidth': areaWidth,
         'areaHeight': areaHeight,
+        'mouse': mouse,
         'buttons': buttons,
         'dx': dx,
         'dy': dy,
