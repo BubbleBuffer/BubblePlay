@@ -16,7 +16,7 @@ AppBackend  --StreamHost-->  StreamController  --StreamPort-->  Session (net/Ses
 
 - **Staging** (`app/android/app/build.gradle.kts`, task `stageNativeCore`): besides keys, auth and
   pcs, the app now compiles `net/`, `media/`, `input/` and `protocol/` from `android/` as they
-  are, and of `ui/` the classes that turn typing into PC input. `input/Shortcuts.kt` is left out (it needs the native app's `R`); nothing else needed
+  are, and of `ui/` the classes that turn typing into PC input and the stored preferences. `input/Shortcuts.kt` is left out (it needs the native app's `R`); nothing else needed
   changing in `android/`.
 - **AppBackend** (`flutter/AppBackend.kt`): `Connect` opens a session through `StreamHost` with the
   unlocked key and the device label (as `StreamActivity.startSession` does). `Disconnect`,
@@ -44,19 +44,30 @@ AppBackend  --StreamHost-->  StreamController  --StreamPort-->  Session (net/Ses
   is released first); when a new one is there (`onSurfaceAvailable`) it is attached, and the
   decoder asks for a keyframe. The producer is resized to the stream size. `textureId` is null
   until the first live frame.
-- **Input** (`flutter/StreamInput.kt`, `HidKeys.kt`): `pointer` events go through the native
-  `TouchGestures` in direct mode (the finger is the pointer: tap clicks, long press then drag
-  drags, long press and lift right-clicks, two fingers scroll), mapped onto the picture with the
-  native `Viewport` from the area size Dart sends. `scroll` events become wheel units
-  (40 logical px per notch). `key` events map the USB HID usage to the DOM code `KeyMap` uses.
-  The input path is `RemoteInput`, unchanged.
+- **Input** (`flutter/StreamInput.kt`, `HidKeys.kt`): `pointer` events, relative to the whole video
+  area, go through the native `TouchGestures`. Trackpad: a drag moves the cursor, a tap clicks, a
+  long press then drag drags, a two-finger tap right-clicks. Direct touch: a tap clicks there, a
+  long press then drag drags, a long press and lift right-clicks, a drag pans the zoomed picture, a
+  two-finger double tap resets the zoom. Both: two fingers scroll, a pinch zooms. A physical mouse
+  points where it is in either mode. `scroll` events become wheel units (40 logical px per notch).
+  `key` events map the USB HID usage to the DOM code `KeyMap` uses. The input path is `RemoteInput`,
+  unchanged.
+- **Cursor, zoom and settings** (`flutter/PointerRouter.kt`, `MethodChannel` `bubbleplay/pointer`):
+  `StreamInput` owns the zoom and pan (the native `Viewport`, 1x to 4x) and the cursor, which runs
+  ahead of the PC and settles on the PC's position (`CursorReconciler`). It sends Dart a `view`
+  whenever one of them changes. `session/pointer_surface.dart` puts the picture and the cursor there
+  and shows the zoom chip; it decides nothing. The glyphs of the native `CursorView` are redrawn in
+  `session/cursor_shape.dart`, because an Android view would lie over the session's controls. In
+  trackpad mode the zoomed view follows the cursor; with direct touch no cursor is drawn. The touch
+  mode is kept per PC, the pointer speed (1 to 9) and tap to click for all, in the native `Prefs`.
 - **Typing** (`flutter/SessionKeys.kt`, `SoftKeyboard.kt`, `KeysRouter.kt`): text goes through the
   native app's own classes, staged from its `ui` package. `SoftKeyboard` puts the invisible
   `KeyboardInputView` beside the Flutter view and gives it the focus while the keyboard is open,
   so composing text, corrections and deletion behave as in the native app; Flutter has no text
   field. `SessionKeys` holds the sticky modifiers that the soft keyboard, the key bar and
   hardware keys share. A key of the bar has three phases, `down`, `repeat` and `up`; Dart times
-  the repeats. Leaving the app, a lost connection and the end of the session let go of everything.
+  the repeats. Leaving the app, a lost connection and the end of the session let go of everything, mouse buttons included; a click starts the
+  typed text afresh.
   Paste sends the clipboard's text only.
 - **Audio**: `Session` creates the `AudioPlayer` itself when the host streams sound.
 
@@ -65,15 +76,15 @@ AppBackend  --StreamHost-->  StreamController  --StreamPort-->  Session (net/Ses
 - No foreground service, wake lock or Wi-Fi lock. In the background the session stops media at
   once and disconnects after 5 minutes; see "Background" in
   [reconnect](../architecture/reconnect.md).
-- No drawn cursor (trackpad mode), local zoom or pan, clipboard sync, pasting pictures or files,
-  file transfer, follow-window or shortcut list; mouse input is not told apart from touch.
+- No clipboard sync, pasting pictures or files, file transfer, follow-window or shortcut list, and no
+  capture of a physical mouse for games.
 - Quality has no control on Android (`quality_controls_available` is false).
 
 ## Tests
 
 JVM unit tests under `app/android/app/src/test`: `SurfaceHandoffTest` (surface lost, available,
 resize), `AppBackendStreamTest` (session actions against a fake `StreamHost`), `StreamInputTest`
-(pointer and key mapping, the channel router, the HID table against `KeyMap`), `SessionKeysTest`
+(both touch modes, the cursor, zoom, letting go, key mapping, the channel routers, the HID table against `KeyMap`), `SessionKeysTest`
 (modifiers, repeats, typed text, the key bar's channel). Run them on
 linux01 with `flutter build apk --debug` in `app`, then `./gradlew :app:testDebugUnitTest` in
 `app/android`.

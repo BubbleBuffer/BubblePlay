@@ -35,7 +35,7 @@ internal object RealStreamOpener : StreamOpener {
             Session.chooseCodec("auto"), adapter,
             backgroundGraceMs = BackgroundGrace.GRACE_MS, onPcState = events::onPcState,
         )
-        val sink = RemoteInputSink(RemoteInput(session, {}, onDeferredInput), session)
+        val sink = RemoteInputSink(RemoteInput(session, events::onInputSequence, onDeferredInput), session)
         adapter.bind(session, sink)
         return RealStreamPort(session, sink)
     }
@@ -63,7 +63,7 @@ internal object RealStreamOpener : StreamOpener {
         override fun onSoundCapability(enabled: Boolean) = events.onSoundCapability(enabled)
 
         override fun onInputReady() {
-            events.onTypingMoved()
+            events.onInputReady()
             sink?.inputReady()
             session?.requestMonitorList()
         }
@@ -79,9 +79,10 @@ internal object RealStreamOpener : StreamOpener {
 
         override fun onDesktopChanged() = events.onTypingMoved()
 
-        // No drawn cursor, clipboard, files, follow, IME or secure-prompt answer in this milestone.
-        override fun onCursor(state: CursorState) = Unit
-        override fun onCursorType(kind: CursorKind) = Unit
+        override fun onCursor(state: CursorState) = events.onCursor(state)
+        override fun onCursorType(kind: CursorKind) = events.onCursorType(kind)
+
+        // No clipboard, files, follow or secure-prompt answer in this milestone.
         override fun onRemoteClipboard(text: String) = Unit
         override fun onSecureActionResult(ok: Boolean, reason: String) = Unit
         override fun onFileCapability(enabled: Boolean?) = Unit

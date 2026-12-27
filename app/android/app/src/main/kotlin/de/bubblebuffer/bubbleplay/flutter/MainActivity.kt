@@ -4,11 +4,13 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Bundle
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import de.bubblebuffer.bubbleplay.keys.DeviceKeyStore
 import de.bubblebuffer.bubbleplay.keys.UnlockedKey
 import de.bubblebuffer.bubbleplay.log.BpLog
 import de.bubblebuffer.bubbleplay.pcs.PcStore
+import de.bubblebuffer.bubbleplay.ui.Prefs
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -59,7 +61,21 @@ class MainActivity : FlutterActivity() {
         lateinit var controller: StreamController
         val keysChanged = { keysChannel.invokeMethod("state", keysRouter.state()) }
         val soft = SoftKeyboard(this, { controller.keys }, keysChanged)
-        controller = StreamController(flutterEngine.renderer, onCtl = ctlShell::attach, soft = soft, onKeysChanged = keysChanged)
+        val pointerChannel = MethodChannel(messenger, "bubbleplay/pointer")
+        val pointer = object : PointerListener {
+            override fun onPointerSettings(settings: PointerSettings) =
+                pointerChannel.invokeMethod("settings", PointerRouter.map(settings))
+
+            override fun onPointerView(view: PointerView) = pointerChannel.invokeMethod("view", PointerRouter.map(view))
+
+            override fun onLongPressArmed() {
+                window.decorView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            }
+        }
+        controller = StreamController(
+            flutterEngine.renderer, onCtl = ctlShell::attach, soft = soft, onKeysChanged = keysChanged,
+            prefs = Prefs(context), pointer = pointer, density = resources.displayMetrics.density,
+        )
         keysRouter = KeysRouter(controller.keys, soft, soft::clipboardText)
         keyboard = soft
         stream = controller
@@ -113,6 +129,8 @@ class MainActivity : FlutterActivity() {
         MethodChannel(messenger, "bubbleplay/stream").answer("stream", controller::handle)
         // The soft keyboard and the key bar (app/lib/src/session/session_keys.dart).
         keysChannel.answer("keys", keysRouter::handle)
+        // Touch mode, pointer speed, zoom and the PC's cursor (app/lib/src/session/session_pointer.dart).
+        pointerChannel.answer("pointer", controller.pointer::handle)
     }
 
     private fun MethodChannel.answer(name: String, handle: (String, Map<String, Any?>?) -> Any?) =

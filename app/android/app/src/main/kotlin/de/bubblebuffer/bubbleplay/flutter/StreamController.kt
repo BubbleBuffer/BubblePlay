@@ -10,6 +10,9 @@ import de.bubblebuffer.bubbleplay.keys.DeviceKey
 import de.bubblebuffer.bubbleplay.log.CtlPassThrough
 import de.bubblebuffer.bubbleplay.net.Session
 import de.bubblebuffer.bubbleplay.pcs.PcEntry
+import de.bubblebuffer.bubbleplay.protocol.CursorKind
+import de.bubblebuffer.bubbleplay.protocol.CursorState
+import de.bubblebuffer.bubbleplay.ui.Prefs
 import io.flutter.view.TextureRegistry
 
 /**
@@ -25,6 +28,10 @@ internal class StreamController(
     private val soft: SoftInput = SoftInput.None,
     /** The key bar has something new to draw. */
     onKeysChanged: () -> Unit = {},
+    prefs: Prefs,
+    /** Told what the screen draws of the pointer; clicks are handled here. */
+    pointer: PointerListener = PointerListener.None,
+    density: Float = 1f,
 ) : StreamHost {
     private val main = Handler(Looper.getMainLooper())
 
@@ -51,7 +58,16 @@ internal class StreamController(
 
     /** The soft keyboard, the key bar and hardware keys. */
     val keys = SessionKeys({ port?.input }, soft, onKeysChanged)
-    private val input = StreamInput({ port?.input }, timers, onButtons = soft::resetContext)
+    private val input = StreamInput(
+        { port?.input }, timers, prefs,
+        object : PointerListener by pointer {
+            override fun onButtons() = soft.resetContext()
+        },
+        density,
+    )
+
+    /** For the pointer channel. */
+    val pointer = PointerRouter(input)
     private val router = StreamChannelRouter(input, keys) { if (picture) textureValue else null }
 
     /** For the method channel; the result is [StreamChannelRouter.NOT_IMPLEMENTED] for an unknown method. */
@@ -90,8 +106,7 @@ internal class StreamController(
     /** The app is no longer in front: nothing may stay held on the PC. */
     fun letGo() {
         keys.releaseModifiers()
-        port?.input?.releaseAll()
-        input.reset()
+        input.letGo()
         soft.resetContext()
     }
 
@@ -135,14 +150,24 @@ internal class StreamController(
 
             override fun onTypingMoved() = soft.resetContext()
 
+            override fun onInputReady() {
+                soft.resetContext()
+                input.inputReady()
+            }
+
+            override fun onInputSequence(sequence: Int) = input.sequenceSent(sequence)
+            override fun onCursor(state: CursorState) = input.cursor(state)
+            override fun onCursorType(kind: CursorKind) = input.cursorKind(kind)
+
             override fun onInputLost() {
-                input.reset()
+                input.inputLost()
                 soft.resetContext()
                 // The PC let go of everything with the socket.
                 keys.releaseModifiers(send = false)
                 events.onInputLost()
             }
         }
+        input.open(pc.id)
         val opened = try {
             opener.open(pc, key, label, wrapped, input::scheduleFlush)
         } catch (e: Exception) {
@@ -165,8 +190,7 @@ internal class StreamController(
         surfaces?.unbind()
         soft.show(false)
         keys.releaseModifiers()
-        current?.input?.releaseAll()
-        input.reset()
+        input.letGo()
         handoff = null
         producer = null
         port = null

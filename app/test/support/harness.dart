@@ -11,6 +11,7 @@ import 'package:bubbleplay_app/src/devices/devices_controller.dart';
 import 'package:bubbleplay_app/src/feedback/feedback_controller.dart';
 import 'package:bubbleplay_app/src/session/monitor_previews.dart';
 import 'package:bubbleplay_app/src/session/session_keys.dart';
+import 'package:bubbleplay_app/src/session/session_pointer.dart';
 import 'package:bubbleplay_app/src/session/stream_channel.dart';
 import 'package:bubbleplay_app/src/update/update_channel.dart';
 import 'package:flutter/widgets.dart';
@@ -64,6 +65,7 @@ Future<TestApp> pumpApp(
   ValueNotifier<Brightness?>? theme,
   StreamChannel? stream,
   SessionKeys? keys,
+  SessionPointer? pointer,
   MonitorPreviewSource? previews,
   DevicesController? devices,
   UpdateChannel? updates,
@@ -90,6 +92,7 @@ Future<TestApp> pumpApp(
         stream: stream ?? const NoStreamChannel(),
         // Every phone has a keyboard and the key bar; Windows has neither.
         keys: keys ?? (windows ? null : FakeSessionKeys()),
+        pointer: pointer ?? (windows ? null : FakeSessionPointer()),
         previews: previews ?? const NoMonitorPreviews(),
         devices: devices,
         updates: updates,
@@ -131,6 +134,36 @@ class FakeSessionKeys implements SessionKeys {
   Future<PasteResult> pasteClipboard() async => paste;
 }
 
+/// The phone's side of pointing: keeps the settings and records the areas and zoom calls.
+class FakeSessionPointer implements SessionPointer {
+  FakeSessionPointer([PointerView view = const PointerView()]) : view = ValueNotifier(view);
+
+  @override
+  final ValueNotifier<PointerSettings> settings = ValueNotifier(const PointerSettings());
+  @override
+  final ValueNotifier<PointerView> view;
+  final List<Object> calls = [];
+
+  @override
+  Future<void> setMode(TouchMode mode) async => settings.value = settings.value.copyWith(mode: mode);
+
+  @override
+  Future<void> setSpeed(int speed) async => settings.value = settings.value.copyWith(speed: speed);
+
+  @override
+  Future<void> setTapToClick(bool on) async =>
+      settings.value = settings.value.copyWith(tapToClick: on);
+
+  @override
+  Future<void> setArea(Size size) async => calls.add(size);
+
+  @override
+  Future<void> zoomBy(double factor) async => calls.add('zoom $factor');
+
+  @override
+  Future<void> resetZoom() async => calls.add('reset');
+}
+
 /// The filled accent buttons: a view has at most one.
 final findAccentButtons = find.byWidgetPredicate(
   (widget) => widget is Button && widget.fill && widget.tone == ButtonTone.accent,
@@ -141,11 +174,13 @@ final findAccentButtons = find.byWidgetPredicate(
 /// (open a panel, tap a tab). [windows] forces the platform; by default desktop is Windows and
 /// the phone is Android.
 class Scene {
-  const Scene(this.state, {this.setUp, this.windows, this.sizes = Screen.values});
+  const Scene(this.state, {this.setUp, this.windows, this.stream, this.pointer, this.sizes = Screen.values});
 
   final Object? state;
   final Future<void> Function(WidgetTester tester)? setUp;
   final bool? windows;
+  final StreamChannel? stream;
+  final SessionPointer? pointer;
 
   /// The sizes to draw it at.
   final List<Screen> sizes;
@@ -168,6 +203,8 @@ void goldenScenes(String screen, Map<String, Object?> scenes) {
             screen: size,
             brightness: brightness,
             windows: scene.windows ?? size == Screen.desktop,
+            stream: scene.stream,
+            pointer: scene.pointer,
           );
           await scene.setUp?.call(tester);
           await expectLater(

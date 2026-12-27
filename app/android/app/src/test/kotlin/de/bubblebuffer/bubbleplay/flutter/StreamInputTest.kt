@@ -1,7 +1,11 @@
 package de.bubblebuffer.bubbleplay.flutter
 
 import de.bubblebuffer.bubbleplay.protocol.KeyMap
+import de.bubblebuffer.bubbleplay.protocol.CursorState
+import de.bubblebuffer.bubbleplay.ui.PrefStore
+import de.bubblebuffer.bubbleplay.ui.Prefs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -47,9 +51,13 @@ internal class FakeSink : InputSink {
     }
 
     override fun hasPendingInput() = false
+    override fun hasPendingCursorMotion() = false
     override fun inputReady() = Unit
     override fun inputLost() = Unit
-    override fun releaseAll() = Unit
+    override fun releaseAll() {
+        calls += "releaseAll"
+        buttonMask = 0
+    }
 }
 
 /** Pointer and key mapping from Dart events to the Kotlin input path, against fakes. */
@@ -72,11 +80,39 @@ class StreamInputTest {
         }
     }
 
+    private class MapStore : PrefStore, PrefStore.Editor {
+        val values = HashMap<String, Any>()
+        override fun getString(key: String) = values[key] as? String
+        override fun getBoolean(key: String) = values[key] as? Boolean
+        override fun getInt(key: String) = values[key] as? Int
+        override fun edit(block: PrefStore.Editor.() -> Unit) = block()
+        override fun putString(key: String, value: String) { values[key] = value }
+        override fun putBoolean(key: String, value: Boolean) { values[key] = value }
+        override fun putInt(key: String, value: Int) { values[key] = value }
+        override fun remove(key: String) { values.remove(key) }
+    }
+
     private val sink = FakeSink()
     private val timers = FakeTimers()
     private var live: FakeSink? = sink
     private val keys = SessionKeys({ live }, SoftInput.None) {}
-    private val input = StreamInput({ live }, timers).also { it.videoSize(1920, 1080) }
+    private val prefs = Prefs(MapStore())
+    private val views = ArrayList<PointerView>()
+    private var clicks = 0
+    private val listener = object : PointerListener {
+        override fun onPointerView(view: PointerView) {
+            views += view
+        }
+
+        override fun onButtons() {
+            clicks++
+        }
+    }
+    private val input = StreamInput({ live }, timers, prefs, listener).also {
+        prefs.setDirectTouchFor("pc", true)
+        it.open("pc")
+        it.videoSize(1920, 1080)
+    }
 
     private fun pointer(kind: String, x: Double, y: Double, id: Int = 1, areaW: Double = 960.0, areaH: Double = 540.0) =
         input.pointer(
@@ -147,6 +183,98 @@ class StreamInputTest {
         assertEquals(listOf("buttons 32768 32768 2", "buttons 32768 32768 0"), buttons)
     }
 
+    /** A trackpad drag of [dx] in two moves, the finger still down. */
+    private fun drag(dx: Double) {
+        pointer("down", 100.0, 100.0)
+        pointer("move", 100.0 + dx / 2, 100.0)
+        pointer("move", 100.0 + dx, 100.0)
+    }
+
+    private fun pc(ack: Int, x: Int, y: Int, inBounds: Boolean = true) =
+        input.cursor(CursorState(ack, x, y, hasAck = true, inBounds = inBounds, visible = true))
+
+    @Test
+    fun trackpadMovesTheCursorFromWhereItIsAndIsKeptForThePc() {
+        input.setDirect(false)
+        drag(60.0)
+        // 60 px at the default gain of 1.6 over a 960 px picture: a tenth, from the middle.
+        assertEquals("abs 0.600 0.500", sink.calls.last { it.startsWith("abs") })
+        assertEquals(0.6f, views.last().cursorX, 1e-4f)
+        assertTrue(views.last().shown)
+        assertFalse(prefs.directTouchFor("pc"))
+    }
+
+    @Test
+    fun theCursorRunsAheadAndSettlesOnThePcsAnswer() {
+        input.setDirect(false)
+        drag(60.0)
+        pointer("up", 160.0, 100.0)
+        input.sequenceSent(7)
+        pc(ack = 6, x = 0, y = 0)
+        assertEquals("an older answer does not pull it back", 0.6f, views.last().cursorX, 1e-4f)
+        pc(ack = 7, x = 39000, y = 32768)
+        assertEquals(39000 / 65535f, views.last().cursorX, 1e-4f)
+        pc(ack = 7, x = 0, y = 0, inBounds = false)
+        assertFalse("on another monitor", views.last().shown)
+    }
+
+    @Test
+    fun pinchKeepsThePointUnderTheFingersAndTheTrackpadViewFollowsTheCursor() {
+        // Direct touch: fingers 100 px apart around (240, 135) spread to 200 px.
+        pointer("down", 190.0, 135.0, id = 1)
+        pointer("down", 290.0, 135.0, id = 2)
+        pointer("move", 140.0, 135.0, id = 1)
+        pointer("move", 340.0, 135.0, id = 2)
+        val pinched = views.last()
+        assertEquals(2f, pinched.zoom, 1e-3f)
+        assertEquals(240f, pinched.x + 240f * pinched.zoom, 0.5f)
+        pointer("cancel", 0.0, 0.0)
+
+        input.setDirect(false)
+        input.resetZoom()
+        input.zoomBy(4.0)
+        drag(120.0)
+        val followed = views.last()
+        assertEquals("the cursor is in the middle", 480f, followed.x + followed.cursorX * 960f * 4f, 0.5f)
+    }
+
+    @Test
+    fun switchingTheModeOrLeavingTheAppEndsADrag() {
+        input.setDirect(false)
+        fun hold() {
+            pointer("down", 100.0, 100.0)
+            timers.time = timers.scheduled!!.first
+            timers.scheduled!!.second.run()
+            assertEquals(1, sink.buttonMask)
+        }
+        hold()
+        input.setDirect(true)
+        assertEquals("buttons 32768 32768 0", sink.calls.last())
+        pointer("up", 100.0, 100.0)
+
+        input.setDirect(false)
+        hold()
+        assertEquals("every press resets the typing context", 3, clicks)
+        input.letGo()
+        assertEquals("releaseAll", sink.calls.last())
+        pointer("up", 100.0, 100.0)
+        assertEquals("the finger that lifts later clicks nothing", "releaseAll", sink.calls.last())
+    }
+
+    @Test
+    fun aMousePointsWhereItIsInTrackpadModeToo() {
+        input.setDirect(false)
+        fun mouse(kind: String, buttons: Int) = input.pointer(
+            mapOf(
+                "kind" to kind, "id" to 9, "x" to 240.0, "y" to 135.0, "mouse" to true, "buttons" to buttons,
+                "areaWidth" to 960.0, "areaHeight" to 540.0,
+            ),
+        )
+        mouse("down", 2)
+        mouse("up", 0)
+        assertEquals(listOf("buttons 16384 16384 2", "buttons 16384 16384 0"), sink.calls.filter { it.startsWith("buttons") })
+    }
+
     @Test
     fun pointerWithNoSessionIsIgnored() {
         live = null
@@ -203,5 +331,10 @@ class StreamInputTest {
         router.handle("key", mapOf("usage" to 0x70004, "down" to true, "modifiers" to 0))
         assertEquals(listOf("key KeyA down"), sink.calls)
         assertTrue(router.handle("nope", null) === StreamChannelRouter.NOT_IMPLEMENTED)
+        val pointer = PointerRouter(input)
+        pointer.handle("speed", mapOf("value" to 9))
+        pointer.handle("tapToClick", mapOf("value" to false))
+        pointer.handle("direct", mapOf("value" to false))
+        assertEquals(Triple(9, false, false), Triple(prefs.pointerSpeed, prefs.tapToClick, prefs.directTouchFor("pc")))
     }
 }

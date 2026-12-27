@@ -98,7 +98,7 @@ void main() {
     expect(stream.keys, isEmpty);
   });
 
-  testWidgets('Android forwards touch relative to the video area', (tester) async {
+  testWidgets('Android forwards touch relative to the whole video area', (tester) async {
     final stream = RecordingStream()..texture = 3;
     await pumpApp(
       tester,
@@ -109,17 +109,16 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump();
-    // The video box is 390 wide and 219.4 high, centred over the key bar.
-    final top = (tester.getRect(find.byType(KeyBar)).top - 390 * 9 / 16) / 2;
-    final gesture = await tester.startGesture(Offset(100, top + 50));
-    await gesture.moveTo(Offset(120, top + 60));
+    // All of it, beside the picture too: a trackpad needs the room. The platform knows the picture.
+    final gesture = await tester.startGesture(const Offset(100, 550));
+    await gesture.moveTo(const Offset(120, 560));
     await gesture.up();
     expect(stream.pointers.map((p) => p.kind), ['down', 'move', 'up']);
     final down = stream.pointers.first;
     expect(down.x, closeTo(100, 0.5));
-    expect(down.y, closeTo(50, 0.5));
+    expect(down.y, closeTo(550, 0.5));
     expect(down.areaWidth, closeTo(390, 0.5));
-    expect(down.areaHeight, closeTo(219.4, 0.5));
+    expect(down.areaHeight, closeTo(tester.getRect(find.byType(KeyBar)).top, 0.5));
   });
 
   testWidgets('Android forwards physical keys, Escape still opens the strip', (tester) async {

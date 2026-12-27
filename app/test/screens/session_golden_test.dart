@@ -2,10 +2,12 @@
 library;
 
 import 'package:bb_ui/bb_ui.dart';
+import 'package:bubbleplay_app/src/session/session_pointer.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/harness.dart';
+import 'stream_video_test.dart' show RecordingStream;
 
 /// Taps the tab so the strip is open in the picture.
 Future<void> openStrip(WidgetTester tester) async {
@@ -55,6 +57,28 @@ void _connected(Map<String, Object?> state) => (state['session'] as Map)
   ..['secure'] = null
   ..['notice'] = null;
 
+/// Waits for the picture.
+Future<void> _picture(WidgetTester tester) async {
+  await tester.pump(const Duration(milliseconds: 600));
+  await tester.pump();
+}
+
+/// A session on a phone with a picture and the platform's [view] of it.
+Scene _pointing(PointerView view) => Scene(
+      contractState('session', (state) {
+        _connected(state);
+        final session = state['session'] as Map;
+        session
+          ..['captured'] = false
+          ..['crop'] = null;
+        (session['files'] as Map)['drop_progress'] = null;
+      }),
+      setUp: _picture,
+      stream: RecordingStream()..texture = 1,
+      pointer: FakeSessionPointer(view),
+      sizes: const [Screen.phone],
+    );
+
 void main() {
   goldenScenes('session', {
     'closed': contractState('session'),
@@ -63,6 +87,8 @@ void main() {
     'settings': Scene(contractState('session'), setUp: openSettings),
     'typing': Scene(contractState('session', _connected), setUp: openKeyboard, sizes: const [Screen.phone]),
     'keys': Scene(contractState('session', _connected), setUp: openKeysPad, sizes: const [Screen.phone]),
+    'trackpad': _pointing(const PointerView(shown: true, cursor: Offset(.6, .4))),
+    'zoomed': _pointing(const PointerView(shown: true, zoom: 2.5, offset: Offset(-292.5, -535))),
     'placeholder': Scene(contractState('session_placeholder'), setUp: openStrip),
   });
 }
