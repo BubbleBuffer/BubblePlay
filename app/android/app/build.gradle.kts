@@ -76,12 +76,13 @@ flutter {
     source = "../.."
 }
 
-// The Kotlin core (keys, auth, pcs, pairing, and for the stream: net, media, input, protocol) is
+// The Kotlin core (keys, auth, pcs, pairing, and for the stream: net, media, input, protocol, files) is
 // compiled from the native app's source tree. A Sync task stages only the packages the app
 // contract needs (the Kotlin compile task ignores include filters on shared source dirs);
 // of ui only the classes that turn typing into
-// PC input and the stored preferences are taken; everything else there (screens, files) is left out, and so is input/Shortcuts.kt, the one file of
-// those packages that needs the native app's resources (R). The staged copy is build output and
+// PC input, the clipboard, shared files and the stored preferences are taken; everything else there (screens) is left
+// out, and so is input/Shortcuts.kt, which needs the native app's resources (R). The few that files
+// names are in NativeResources.kt. The staged copy is build output and
 // is regenerated on every build.
 val nativeCore = rootProject.file("../../android/app/src/main/java")
 val stageNativeCore by tasks.registering(Sync::class) {
@@ -95,11 +96,14 @@ val stageNativeCore by tasks.registering(Sync::class) {
             "de/bubblebuffer/bubbleplay/media/**",
             "de/bubblebuffer/bubbleplay/input/**",
             "de/bubblebuffer/bubbleplay/protocol/**",
+            "de/bubblebuffer/bubbleplay/files/**",
             "de/bubblebuffer/bubbleplay/ui/Ime*.kt",
             "de/bubblebuffer/bubbleplay/ui/KeyboardInputView.kt",
             "de/bubblebuffer/bubbleplay/ui/LatchedKeySender.kt",
             "de/bubblebuffer/bubbleplay/ui/ModifierKeys.kt",
+            "de/bubblebuffer/bubbleplay/ui/PendingShares.kt",
             "de/bubblebuffer/bubbleplay/ui/Prefs.kt",
+            "de/bubblebuffer/bubbleplay/ui/RemoteClipboard.kt",
             "de/bubblebuffer/bubbleplay/ui/RemoteKeyRepeats.kt",
         )
         exclude("de/bubblebuffer/bubbleplay/input/Shortcuts.kt")

@@ -12,6 +12,7 @@ import 'update/update_channel.dart';
 import 'feedback/feedback_controller.dart';
 import 'feedback/shake_detector.dart';
 import 'session/monitor_previews.dart';
+import 'session/session_files.dart';
 import 'session/session_keys.dart';
 import 'session/session_pointer.dart';
 import 'session/stream_channel.dart';
@@ -28,6 +29,7 @@ class AppEnv {
     this.stream = const NoStreamChannel(),
     this.keys,
     this.pointer,
+    this.phoneFiles,
     this.previews = const NoMonitorPreviews(),
     this.devices,
     this.updates,
@@ -48,6 +50,9 @@ class AppEnv {
 
   /// Pointing from the phone (Android); null where the platform reads the mouse itself.
   final SessionPointer? pointer;
+
+  /// Files from and to the phone (Android); null where the app picks the paths with [files].
+  final SessionFiles? phoneFiles;
 
   /// Snapshots of the monitors the host is not streaming (Windows); none elsewhere.
   final MonitorPreviewSource previews;
@@ -104,10 +109,12 @@ class _BubblePlayAppState extends State<BubblePlayApp> {
   final _tracker = RouteTracker();
   StreamSubscription<void>? _feedbackRequests;
   ShakeService? _shake;
+  FileNotices? _fileNotices;
 
   @override
   void initState() {
     super.initState();
+    if (widget.env.phoneFiles case final files?) _fileNotices = FileNotices(files, _navigatorKey);
     if (widget.env.shakeSamples != null) {
       _shake = ShakeService(
         samples: widget.env.shakeSamples,
@@ -128,6 +135,7 @@ class _BubblePlayAppState extends State<BubblePlayApp> {
   @override
   void dispose() {
     _shake?.dispose();
+    _fileNotices?.dispose();
     _feedbackRequests?.cancel();
     super.dispose();
   }

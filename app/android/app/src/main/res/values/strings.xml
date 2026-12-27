@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The words the native app's file classes and the share sheet need; the same as in android/. -->
+<resources>
+    <string name="share_label">BubblePlay</string>
+    <string name="file_open">Open</string>
+    <string name="file_share">Share</string>
+    <string name="file_share_title">Share file</string>
+    <string name="file_channel">Downloads from PC</string>
+    <string name="file_saved_downloads">Saved to Downloads/BubblePlay</string>
+    <string name="file_nothing">Nothing to send: share a file, not text</string>
+    <plurals name="file_too_many">
+        <item quantity="one">Only the first 64 files are sent; %1$d file left out</item>
+        <item quantity="other">Only the first 64 files are sent; %1$d files left out</item>
+    </plurals>
+</resources>

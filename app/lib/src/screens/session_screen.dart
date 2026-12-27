@@ -96,14 +96,6 @@ class _SessionScreenState extends State<SessionScreen> {
 
   void _toggleStrip() => setState(() => _open = !_open);
 
-  /// The system file dialog; what the person picks goes to the PC.
-  Future<void> _chooseFiles(BuildContext context) async {
-    final picked = await AppScope.of(context).files.pickMany();
-    final paths = [for (final file in picked) ?file.path];
-    if (!mounted || paths.isEmpty) return;
-    _act(Files(SendFiles(paths)));
-  }
-
   void _toggleFullscreen() {
     final next = !_fullscreen;
     final stream = _stream = AppScope.of(context).stream;
@@ -216,8 +208,12 @@ class _SessionScreenState extends State<SessionScreen> {
           (intent, context) => unawaited(openFiles(context)),
         ),
         ChooseFilesIntent: IntentAction<ChooseFilesIntent>(
-          (intent, context) => unawaited(_chooseFiles(context)),
+          (intent, _) => unawaited(chooseFiles(context)),
         ),
+        TakeOfferIntent: IntentAction<TakeOfferIntent>((intent, context) {
+          _act(const Files(DownloadFiles()));
+          unawaited(openFiles(context));
+        }),
         SendShortcutIntent: IntentAction<SendShortcutIntent>((intent, context) {
           Navigator.of(context).pop();
           _act(SendShortcut(intent.shortcut));
@@ -483,6 +479,8 @@ class _SessionScreenState extends State<SessionScreen> {
         NoticeBanner(kind: NoticeKind.attention, message: text),
       if (_session.mode == StreamMode.game)
         GameHint(captured: _session.captured, released: _session.released),
+      if (AppScope.of(context).phoneFiles != null)
+        if (_session.files.offer case final offer?) offerNotice(offer),
       // The card of a large drop shows while the veil does not.
       if (_session.files.dropProgress case final drop? when _session.files.drag == null)
         dropCard(drop),

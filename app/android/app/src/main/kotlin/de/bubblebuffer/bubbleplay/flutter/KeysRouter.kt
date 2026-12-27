@@ -6,6 +6,8 @@ internal class KeysRouter(
     private val soft: SoftInput,
     /** The phone's clipboard as text; null or empty when it holds none. */
     private val clipboard: () -> String?,
+    /** Sends a picture or file on the clipboard to be pasted; false when it holds text. */
+    private val pasteFile: () -> Boolean = { false },
 ) {
     /** What the bar draws; sent as `state` whenever it changes. */
     fun state(): Map<String, Any> = mapOf(
@@ -21,6 +23,10 @@ internal class KeysRouter(
             "modifier" -> keys.setModifier(args?.get("code") as? String ?: "", args?.get("state") as? String ?: "")
             "clear" -> keys.releaseModifiers()
             "paste" -> {
+                if (pasteFile()) {
+                    soft.resetContext()
+                    return "sent"
+                }
                 val text = clipboard()
                 return if (text.isNullOrEmpty()) "empty" else if (keys.paste(text)) "sent" else "failed"
             }

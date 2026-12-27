@@ -32,6 +32,8 @@ internal class StreamController(
     /** Told what the screen draws of the pointer; clicks are handled here. */
     pointer: PointerListener = PointerListener.None,
     density: Float = 1f,
+    /** Told when a session opens and closes, and what it says about the clipboard and files. */
+    private val share: ShareSession = ShareSession.None,
 ) : StreamHost {
     private val main = Handler(Looper.getMainLooper())
 
@@ -65,6 +67,9 @@ internal class StreamController(
         },
         density,
     )
+
+    /** The open session's side of a file transfer; any thread. */
+    val files: FileLink? get() = port?.files
 
     /** For the pointer channel. */
     val pointer = PointerRouter(input)
@@ -136,7 +141,11 @@ internal class StreamController(
                 if (producer === texture) surfaces.cleanup()
             }
         })
+        val sharing = share
         val wrapped = object : StreamEvents by events {
+            // Nothing late from a session that has ended.
+            override val share: ShareEvents get() = if (producer === texture) sharing else ShareEvents.None
+
             override fun onVideoSize(width: Int, height: Int) {
                 input.videoSize(width, height)
                 surfaces.resize(width, height)
@@ -180,6 +189,7 @@ internal class StreamController(
         surfaces.bind()
         surfaces.available(texture.surface)
         opened.start()
+        share.opened()
     }
 
     private fun closeNow() {
@@ -191,6 +201,7 @@ internal class StreamController(
         soft.show(false)
         keys.releaseModifiers()
         input.letGo()
+        share.closed()
         handoff = null
         producer = null
         port = null

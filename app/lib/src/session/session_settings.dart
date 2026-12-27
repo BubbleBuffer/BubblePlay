@@ -65,6 +65,10 @@ class _SessionSettings extends StatelessWidget {
               if (env.pointer case final pointer?) PointerSettingsSection(pointer: pointer),
               if (env.isWindows) ..._stream(settings, session),
               if (env.isWindows) ..._input(settings),
+              if (!env.isWindows) ...[
+                const SettingsHeading('Clipboard', top: Space.lg),
+                _autoCopy(settings),
+              ],
               if (env.isWindows) ..._display(settings, session),
               const SettingsHeading('Diagnostics', top: Space.lg),
               SettingsRow(
@@ -101,6 +105,16 @@ class _SessionSettings extends StatelessWidget {
         ),
       ];
 
+  Widget _autoCopy(ViewerSettings settings) => SettingsRow(
+        label: 'Copy from the PC automatically',
+        trailing: Toggle(
+          key: const ValueKey('session-auto-copy'),
+          value: settings.clipboardAutoCopy,
+          semanticLabel: 'Copy from the PC automatically',
+          intent: (on) => ActIntent(SetAutoCopy(on)),
+        ),
+      );
+
   List<Widget> _input(ViewerSettings settings) => [
         const SettingsHeading('Input', top: Space.lg),
         SettingsRow(
@@ -112,15 +126,7 @@ class _SessionSettings extends StatelessWidget {
             intent: (on) => ActIntent(SetKeyboardLock(on)),
           ),
         ),
-        SettingsRow(
-          label: 'Copy from the PC automatically',
-          trailing: Toggle(
-            key: const ValueKey('session-auto-copy'),
-            value: settings.clipboardAutoCopy,
-            semanticLabel: 'Copy from the PC automatically',
-            intent: (on) => ActIntent(SetAutoCopy(on)),
-          ),
-        ),
+        _autoCopy(settings),
         SettingsRow(
           label: 'Scroll speed',
           trailing: SelectButton<ScrollSpeed>(
