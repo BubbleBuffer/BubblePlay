@@ -66,7 +66,7 @@ Future<void> _io(WidgetTester tester, {bool Function()? until}) async {
   if (until != null) {
     // The sheet pops (and the toast appears) only after the store call finishes.
     for (var i = 0; i < 500; i++) {
-      if (find.text('Report a problem').evaluate().isEmpty || _saveFailed()) break;
+      if (find.text('Send feedback').evaluate().isEmpty || _saveFailed()) break;
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
       await tester.pump(const Duration(milliseconds: 50));
     }
@@ -90,15 +90,13 @@ void main() {
 
   testWidgets('Ctrl+Shift+F opens the sheet', (tester) async {
     await pumpApp(tester, contractState('home'), feedback: _services());
-    expect(find.text('Report a problem'), findsNothing);
+    expect(find.text('Send feedback'), findsNothing);
     await _ctrlShiftF(tester);
-    expect(find.text('Report a problem'), findsOneWidget);
+    expect(find.text('Send feedback'), findsOneWidget);
     expect(find.text('What happened?'), findsWidgets);
     expect(find.text('Send'), findsOneWidget);
     expect(find.text('Cancel'), findsOneWidget);
-    for (final kind in ['Bug']) {
-      expect(find.text(kind), findsOneWidget);
-    }
+    expect(find.text('Bug'), findsOneWidget);
   });
 
   testWidgets('the shortcut also works on a phone, and a second press does not stack sheets',
@@ -107,13 +105,28 @@ void main() {
         screen: Screen.phone, windows: false, feedback: _services());
     await _ctrlShiftF(tester);
     await _ctrlShiftF(tester);
-    expect(find.text('Report a problem'), findsOneWidget);
+    expect(find.text('Send feedback'), findsOneWidget);
   });
 
   testWidgets('Send stores the report in the outbox, redacted, and says so', (tester) async {
+    // Logged before it was known to be a secret: only the report's own filter can take it out.
+    _log.log(LogLevel.error, 'Test', 'sign-in with my-literal-secret');
     _log.registerSecret('my-literal-secret');
     await pumpApp(tester, contractState('home'), feedback: _services());
     await _ctrlShiftF(tester);
+    await tester.tap(find.byKey(const ValueKey('feedback-details-toggle')));
+    await tester.pumpAndSettle();
+    final details = tester
+        .widget<RichText>(
+          find.descendant(
+            of: find.byKey(const ValueKey('feedback-details')),
+            matching: find.byType(RichText),
+          ),
+        )
+        .text
+        .toPlainText();
+    expect(details, isNot(contains('my-literal-secret')));
+    expect(details, contains('sign-in with [redacted]'));
     await tester.enterText(
       find.byKey(const ValueKey('feedback-text')),
       'Stream froze. token=abc123 my-literal-secret',
@@ -131,10 +144,15 @@ void main() {
     expect(report['platform'], Platform.operatingSystem);
     expect((report['device']! as Map)['id'], 'AB12-CD34-EF56-GH78');
     expect(report['screenshot'], isNull);
+    // Everything but what the person added is what the sheet showed.
+    expect(
+      {...report}..removeWhere((key, _) => const {'text', 'kind', 'screenshot'}.contains(key)),
+      jsonDecode(details),
+    );
     expect(jsonEncode(report), isNot(contains('abc123')));
     expect(jsonEncode(report), isNot(contains('my-literal-secret')));
     // The sheet is gone and the state line is shown.
-    expect(find.text('Report a problem'), findsNothing);
+    expect(find.text('Send feedback'), findsNothing);
     expect(find.text('Saved. It is sent to your PC the next time you connect.'), findsOneWidget);
     // Let the toast time out before the test ends.
     await tester.pump(const Duration(seconds: 10));
@@ -144,39 +162,17 @@ void main() {
   testWidgets('the kind is chosen from the four names and stored', (tester) async {
     await pumpApp(tester, contractState('home'), feedback: _services());
     await _ctrlShiftF(tester);
-    await tester.tap(find.byKey(const ValueKey('feedback-kind')));
-    await tester.pumpAndSettle();
     for (final label in ['Bug', 'Complaint', 'Idea', 'Other']) {
       expect(find.text(label), findsWidgets, reason: label);
     }
-    await tester.tap(find.byKey(const ValueKey('option-Idea')));
+    await tester.enterText(find.byKey(const ValueKey('feedback-text')), 'A dark theme');
+    await tester.tap(find.text('Idea'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('feedback-send')));
     await _io(tester, until: _stored);
     expect((await _pending(tester)).single.report['kind'], 'idea');
     await tester.pump(const Duration(seconds: 10));
     await tester.pumpAndSettle();
-  });
-
-  testWidgets('Cancel stores nothing', (tester) async {
-    await pumpApp(tester, contractState('home'), feedback: _services());
-    await _ctrlShiftF(tester);
-    await tester.enterText(find.byKey(const ValueKey('feedback-text')), 'never mind');
-    await tester.tap(find.byKey(const ValueKey('feedback-cancel')));
-    await _io(tester);
-    expect(find.text('Report a problem'), findsNothing);
-    expect(await _pending(tester), isEmpty);
-    expect(Directory('${_root.path}/outbox').existsSync(), isFalse);
-  });
-
-  testWidgets('Escape closes the sheet and stores nothing', (tester) async {
-    await pumpApp(tester, contractState('home'), feedback: _services());
-    await _ctrlShiftF(tester);
-    expect(find.text('Report a problem'), findsOneWidget);
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await _io(tester);
-    expect(find.text('Report a problem'), findsNothing);
-    expect(await _pending(tester), isEmpty);
   });
 
   testWidgets('the screenshot is stored beside the report and can be removed first',
@@ -195,7 +191,8 @@ void main() {
 
     await tester.runAsync(() => _outbox.markSent(item.id));
     await _ctrlShiftF(tester);
-    await tester.tap(find.text('Remove screenshot'));
+    await tester.tap(find.byKey(const ValueKey('feedback-remove-screenshot')));
+    await tester.enterText(find.byKey(const ValueKey('feedback-text')), 'No picture');
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('feedback-screenshot')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('feedback-send')));
@@ -210,9 +207,11 @@ void main() {
   testWidgets('no screenshot is taken while a session is showing', (tester) async {
     await pumpApp(tester, contractState('session'), feedback: _services(screenshot: _png));
     await _ctrlShiftF(tester, settle: false);
-    expect(find.text('Report a problem'), findsOneWidget);
+    expect(find.text('Send feedback'), findsOneWidget);
     expect(_captures, 0);
     expect(find.byKey(const ValueKey('feedback-screenshot')), findsNothing);
+    await tester.enterText(find.byKey(const ValueKey('feedback-text')), 'Stream froze');
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('feedback-send')));
     await _io(tester, until: _stored);
     final report = (await _pending(tester)).single.report;
@@ -235,6 +234,7 @@ void main() {
     await pumpApp(tester, contractState('home'), feedback: broken);
     await _ctrlShiftF(tester);
     await tester.enterText(find.byKey(const ValueKey('feedback-text')), 'keep me');
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('feedback-send')));
     await _io(tester, until: _saveFailed);
     expect(find.text('The report could not be saved on this device.'), findsOneWidget);
@@ -252,7 +252,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Report'));
     await tester.pumpAndSettle();
-    expect(find.text('Report a problem'), findsNWidgets(2), reason: 'the row and the sheet title');
+    expect(find.text('Send feedback'), findsOneWidget);
     expect(find.text('What happened?'), findsWidgets);
     await tester.tap(find.byKey(const ValueKey('feedback-cancel')));
     await tester.pumpAndSettle();

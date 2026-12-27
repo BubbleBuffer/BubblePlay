@@ -2,6 +2,7 @@
 // imports, so unit tests run without either. Shape copied from Scratch's report.dart; the
 // report is JSON instead of a vault page, queued in the outbox for the PC.
 
+import 'dart:convert';
 import 'dart:math';
 
 import '../logging/app_log.dart';
@@ -59,16 +60,29 @@ class FeedbackReport {
 
   /// The report as stored. `screenshot` names the PNG next to it, or is null.
   final Map<String, Object?> json;
+
+  /// The report as text, for the person to read before they send it.
+  String get details => const JsonEncoder.withIndent('  ').convert(json);
+
+  /// This report with what the person added; [text] is already redacted. The
+  /// rest stays as [details] showed it.
+  FeedbackReport complete({
+    required String text,
+    required FeedbackKind kind,
+    String? screenshotFile,
+  }) => FeedbackReport(
+    id: id,
+    created: created,
+    json: {...json, 'text': text, 'kind': kind.name, 'screenshot': screenshotFile},
+  );
 }
 
-/// Builds the report. [text] and every string in the result pass through the logger's
+/// Builds the report. Every string in the result passes through the logger's
 /// redaction (registered secrets included). [logs] and [errors] come from
-/// [AppLogger.reportLogs]. [screenshotFile] is the PNG's file name when one is stored with it.
+/// [AppLogger.reportLogs]. [FeedbackReport.complete] adds the text, kind and screenshot.
 FeedbackReport buildReport({
   required AppLogger log,
   required DateTime now,
-  required String text,
-  required FeedbackKind kind,
   required FeedbackApp app,
   required String platform,
   required FeedbackDevice device,
@@ -77,7 +91,6 @@ FeedbackReport buildReport({
   required String route,
   required String locale,
   required ReportLogs logs,
-  String? screenshotFile,
   String? id,
 }) {
   final reportId = id ?? newUuid();
@@ -86,8 +99,6 @@ FeedbackReport buildReport({
     'version': 1,
     'id': reportId,
     'created': _ts(utc),
-    'text': text,
-    'kind': kind.name,
     'app': {'version': app.version, 'build': app.build, 'commit': app.commit},
     'platform': platform,
     'device': {'id': device.id, 'name': device.name, 'model': device.model},
@@ -101,14 +112,11 @@ FeedbackReport buildReport({
     'errors': logs.errors.length > ringErrors
         ? logs.errors.sublist(logs.errors.length - ringErrors)
         : logs.errors,
-    'screenshot': screenshotFile,
   };
   final clean = log.redactJson(json)! as Map<String, Object?>;
   // The id and time are ours; redaction must not turn them into something else.
   clean['id'] = reportId;
   clean['created'] = _ts(utc);
-  // The file name is a UUID plus a stamp, longer than the blob rule allows.
-  clean['screenshot'] = screenshotFile;
   return FeedbackReport(id: reportId, created: utc, json: clean);
 }
 

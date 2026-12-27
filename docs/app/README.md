@@ -1,6 +1,6 @@
 # BubblePlay app (Flutter)
 
-One Flutter app in `app/` for Windows and Android, built on [bb-ui](https://github.com/BubbleBuffer/bb-ui) 0.38.1 (git dependency, pinned by release tag, no Material; tokens only, enforced by the `bb_lints` analyzer plugin, see [bb-ui-api.md](bb-ui-api.md)). It has the key, PC list, pairing and settings screens and [streaming](#streaming-milestone-2) on both platforms, and on Windows the [This PC](#this-pc-milestone-3-windows) screen, which shows the host's Devices UI over a named pipe. The older interfaces still exist beside it: the egui client in `client-win/`, the Win32 Devices window and the native Android app's View UI. Whether they are removed is not decided.
+One Flutter app in `app/` for Windows and Android, built on [bb-ui](https://github.com/BubbleBuffer/bb-ui) 0.39.0 (git dependency, pinned by release tag, no Material; tokens only, enforced by the `bb_lints` analyzer plugin, see [bb-ui-api.md](bb-ui-api.md)). It has the key, PC list, pairing and settings screens and [streaming](#streaming-milestone-2) on both platforms, and on Windows the [This PC](#this-pc-milestone-3-windows) screen, which shows the host's Devices UI over a named pipe. The older interfaces still exist beside it: the egui client in `client-win/`, the Win32 Devices window and the native Android app's View UI. Whether they are removed is not decided.
 
 ## What is in milestone 1
 

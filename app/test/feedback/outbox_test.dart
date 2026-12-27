@@ -13,8 +13,6 @@ FeedbackReport _report(AppLogger log, {String text = 'it broke', DateTime? now, 
     buildReport(
       log: log,
       now: now ?? DateTime.utc(2026, 11, 2, 13, 45, 12, 345),
-      text: text,
-      kind: FeedbackKind.bug,
       app: const FeedbackApp(version: '0.1.0', build: '1', commit: ''),
       platform: 'windows',
       device: const FeedbackDevice(id: 'DEV-1', name: 'laptop', model: 'Windows 11'),
@@ -23,8 +21,7 @@ FeedbackReport _report(AppLogger log, {String text = 'it broke', DateTime? now, 
       route: 'home',
       locale: 'en-US',
       logs: const ReportLogs([], []),
-      screenshotFile: shot,
-    );
+    ).complete(text: text, kind: FeedbackKind.bug, screenshotFile: shot);
 
 void main() {
   setUp(() => _root = Directory.systemTemp.createTempSync('bp-outbox-test'));
@@ -103,8 +100,6 @@ void main() {
       final r = buildReport(
         log: log,
         now: DateTime.utc(2026, 11, 2),
-        text: 'broke: token=abc123 and lit-secret-value, Bearer zzz.yyy',
-        kind: FeedbackKind.complaint,
         app: const FeedbackApp(version: '0.1.0', build: '1', commit: ''),
         platform: 'android',
         device: const FeedbackDevice(id: 'D', name: 'phone lit-secret-value', model: 'm'),
@@ -115,7 +110,7 @@ void main() {
         logs: ReportLogs([
           {'msg': 'old line with password=hunter2', 'fields': {'secret': 'x', 'ok': 1}},
         ], const []),
-      );
+      ).complete(text: log.redact('broke: token=abc123 and lit-secret-value, Bearer zzz.yyy'), kind: FeedbackKind.complaint);
       final text = jsonEncode(r.json);
       for (final s in ['abc123', 'lit-secret-value', 'zzz.yyy', 'hunter2']) {
         expect(text, isNot(contains(s)), reason: s);
@@ -128,8 +123,6 @@ void main() {
       final r = buildReport(
         log: log,
         now: DateTime.utc(2026, 11, 2),
-        text: '',
-        kind: FeedbackKind.other,
         app: const FeedbackApp(version: 'v', build: '1', commit: ''),
         platform: 'windows',
         device: const FeedbackDevice(id: 'D', name: 'n', model: 'm'),
@@ -141,7 +134,7 @@ void main() {
           [for (var i = 0; i < 300; i++) {'msg': 'l$i'}],
           [for (var i = 0; i < 30; i++) {'msg': 'e$i'}],
         ),
-      );
+      ).complete(text: '', kind: FeedbackKind.other);
       final logs = r.json['logs']! as List;
       final errors = r.json['errors']! as List;
       expect(logs.length, 200);
