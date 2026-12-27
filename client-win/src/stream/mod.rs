@@ -1,4 +1,4 @@
-//! The streaming session core shared by the egui client and the Flutter app: ordered decode,
+//! The streaming session core of the Flutter app and the development tool: ordered decode,
 //! the input capture adapter and the session statistics. Nothing here depends on a window
 //! toolkit.
 

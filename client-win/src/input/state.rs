@@ -73,7 +73,7 @@ impl CaptureState {
     pub fn eligible(&self) -> bool {
         self.active && self.requested && self.focused && self.ready && self.rect
     }
-    /// Work pointer input needs only the video hit-test. Keyboard/egui capture
+    /// Work pointer input needs only the video hit-test. Keyboard/UI capture
     /// engages when the user gives the video focus. Game captures both.
     pub fn captured(&self) -> bool {
         self.eligible() && (self.mode == Mode::Game || self.video_focused)

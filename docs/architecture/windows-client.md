@@ -1,6 +1,6 @@
 # Native Windows client
 
-Status: stack A approved 2026-10-13. Decode route: Media Foundation (spike 2026-10-14). The native shell and WSS v4 development path are implemented in `client-win/`.
+Status: stack A approved 2026-10-13. Decode route: Media Foundation (spike 2026-10-14). `client-win/` holds the streaming core the Windows app links (`app/rust`) and the `bubbleplay-client` development tool. The app's window and screens are Flutter ([app](../app/README.md)). The first interface, an egui window that ran on mock data and in a developer replay session, was removed on 2026-12-27; the dated step notes below that mention its shell, `--ui-demo` or a windowed `--dev-wss` run describe that version.
 
 ## Current state
 
@@ -24,14 +24,14 @@ Run these commands from `client-win/`, after building both crates. `<streams>` i
 
 ```powershell
 .\target\debug\fake-wss-host.exe --streams-dir <streams> --port 19764 --exit-after 35 --input-record <out>\input.jsonl --stats <out>\fake-host.json
-.\target\debug\bubbleplay-client.exe --dev-wss ws://127.0.0.1:19764 --mode work --codec h264 --exit-after 30 --stats <out>\native-client.json
+.\target\debug\bubbleplay-client.exe --dev-wss ws://127.0.0.1:19764 --dev-headless --mode work --codec h264 --exit-after 30 --stats <out>\native-client.json
 ```
 
-Use `--mode game` for Game; omit the flag for Work. Starting Game engages the hook and pointer capture: run desktop qualification only on VM 101, never on the owner's working PC. The fake host records decoded valid/refused packets, held state and disconnect lifecycle in JSON lines, and sends a finite scripted cursor sequence. Its `--seq-gap-at 5 --generation-at 10 --socket-drop-at 15` offsets start at host launch. The normal session now requests audio with `audio:1` (step 3); the input-only fixture keeps its decode-free path. Automatic codec selection uses H.264 for forced WSS and tries HEVC before H.264 for RTC when the decoder supports it; explicit HEVC remains available on `--dev-wss` with an installed hardware decoder.
+`--dev-wss` needs one of `--dev-headless`, `--dev-audio-only` or `--dev-input-only`. Use `--mode game` for Game; omit the flag for Work. `--dev-input-only` opens a plain window with the real input capture; in Game it engages the hook and pointer capture: run desktop qualification only on VM 101, never on the owner's working PC. The fake host records decoded valid/refused packets, held state and disconnect lifecycle in JSON lines, and sends a finite scripted cursor sequence. Its `--seq-gap-at 5 --generation-at 10 --socket-drop-at 15` offsets start at host launch. The normal session now requests audio with `audio:1` (step 3); the input-only fixture keeps its decode-free path. Automatic codec selection uses H.264 for forced WSS and tries HEVC before H.264 for RTC when the decoder supports it; explicit HEVC remains available on `--dev-wss` with an installed hardware decoder.
 
 ### Device key and PC list (phase 2, stage A, 2026-10-25)
 
-The password, TOTP and cookie login is gone: `--password-file`, `--totp-provision`, the `dev-login` feature, `net/login.rs` and `net/cookies.rs` were deleted, and no socket sends an `Origin` header or cookies. The relay admits the viewer by its device key ([device keys](device-keys.md), "Phase 2 relay protocol"). Only the dev CLI path (`--dev-relay`, `--dev-wss`, `net/` and `session/`) uses the key; the egui screens still run against the mock backend.
+The password, TOTP and cookie login is gone: `--password-file`, `--totp-provision`, the `dev-login` feature, `net/login.rs` and `net/cookies.rs` were deleted, and no socket sends an `Origin` header or cookies. The relay admits the viewer by its device key ([device keys](device-keys.md), "Phase 2 relay protocol"). Only the dev CLI path (`--dev-relay`, `--dev-wss`, `net/` and `session/`) uses the key here; the app reads the same store.
 
 - **Key at rest:** `%LOCALAPPDATA%\BubblePlay\viewer\device-key.bpkey`, the portable `.bpkey` JSON (`crates/bp-device-key` `KeyFile`) wrapped in a CurrentUser DPAPI blob (`src/store/key.rs`, `src/store/dpapi.rs`). A key with a passphrase asks for it on the console, without echo, when a session opens it. A key that cannot be unlocked means no connection.
 - **`--key <file.bpkey>`** reads a plain (not DPAPI-wrapped) key file instead, for development.
@@ -47,11 +47,11 @@ The password, TOTP and cookie login is gone: `--password-file`, `--totp-provisio
 .\target\debug\bubbleplay-client.exe pcs remove <id>
 ```
 
-- **Relay session:** `--dev-relay <origin> --pc <id>`. The origin is `https://host[:port]`, or `http://` for a loopback relay only. `--pc` is required here and optional on `--dev-wss`. Since stage B the PC must be paired (a pinned key in `pcs.json`); an unpaired PC is refused with a pointer to `--pair`.
-- **Pairing:** `--pair <code> --pc <id> --dev-relay <origin>` pairs and exits (see "Device-key session (phase 2, stage B)" below).
+- **Relay session:** `--dev-headless --dev-relay <origin> --pc <id>`, for a loopback relay only (`http://127.0.0.1:<port>`). `--pc` is required here and optional on `--dev-wss`. The PC must be paired (a pinned key in `pcs.json`); an unpaired PC is refused with a pointer to `--pair`. To watch a PC through a remote relay, use the app.
+- **Pairing:** `--pair <code> --pc <id> --dev-relay <origin>` pairs and exits; the origin is `https://host[:port]`, or `http://` for a loopback relay only (see "Device-key session (phase 2, stage B)" below).
 
 ```powershell
-.\target\release\bubbleplay-client.exe --dev-relay https://relay.example --pc 77VH-7M56-8GJK-Y12J --codec auto --mode work --exit-after 30 --stats-out <out>\relay-stats.json
+.\target\release\bubbleplay-client.exe --dev-headless --dev-relay http://127.0.0.1:8788 --pc 77VH-7M56-8GJK-Y12J --codec auto --mode work --exit-after 30 --stats-out <out>\relay-stats.json
 ```
 
 On the wire: `/ws?pc=<id>`, then `{"type":"hello","role":"viewer","id","public"}`. The relay answers `register-challenge {nonce}`, and the client replies `{"type":"register-proof","signature"}`, signed with `sign_relay_proof(Role::Viewer, origin, nonce)` where the origin is `relay_origin` of the relay URL. `hello-ok` carries `mediaEpoch`, `iceServers` and a `ticket`. The media socket is `/media-ws?pc=<id>&epoch=<epoch>`, with hello `{"type":"hello","role":"media-viewer","ticket"}`. A 1008 close on `/ws`, before or after `hello-ok`, is fatal (`NetError::NotAdmitted`) and is not retried. A `hello-ok` without a ticket is a protocol error outside pairing. `mediaEpoch` is an opaque 32-lowercase-hex string (decision 22): it is checked, then used byte for byte in the media URL and the handshake transcript, never parsed as a number.
@@ -108,9 +108,9 @@ The session screen (`app/lib/src/screens/session_screen.dart`) answers every con
 
 The `client-win` job in `.github/workflows/checks.yml` runs on windows-latest with the pinned 1.97.1 toolchain:
 
-- `cargo test --locked` for the crate, which includes the `tests/ui_layout.rs` snapshots;
+- `cargo test --locked` for the crate;
 - all-target Clippy with `-D warnings`;
-- `rustfmt --check` from `src/main.rs`. The frozen mock UI (`src/ui`, `src/mock.rs`, `src/model.rs`) is `#[rustfmt::skip]` in `main.rs`, and `tests/ui_layout.rs` is not covered.
+- `rustfmt --check` on `src/main.rs`.
 
 `--stats-out` contains received/decoded/presented rates over the final one-second window, frame intervals p50/p95/p99, receipt-to-new-frame-blit p50/p95, requests/drops/errors, codec/resolution, and Work absolute-input RTT when a matching cursor ACK exists. Presentation timing uses CPU successful video-processor blit callbacks, not scanout. Video quantiles retain the most recent 8192 samples. Input RTT runs from type-8 socket send start to receipt of an ACK_VALID type-128 with the same sequence and epoch; it includes host cursor publication and return transport, excludes UI queueing/display, and remains null without matching echoes. Input quantiles retain the most recent 512 matching echoes in the current epoch; the sample counter is cumulative within that epoch.
 
@@ -121,7 +121,7 @@ Files travel as in the browser (`net/files/`): the `FileHub` holds the offer and
 Limits: device keys remain pending (the PC's clipboard to this computer is in `net/clipboard.rs`). Ctrl+wheel is reserved locally like the browser; viewport zoom is in the Flutter app (see Zoom). Ctrl+Alt+Del and Win+L remain Windows security shortcuts. A simultaneous drop of both sockets cannot guarantee an outgoing release-all packet; the recorder distinguishes actual packets from host disconnect cleanup, and reconnect starts with a release barrier. Work Win/Alt+Tab are not injected in the automated check because local Windows navigation can change foreground midway through a chord; Work's absence of hooks/clipping is checked. Decode-free VM runs qualify input plumbing, not video rendering, WARP shell behavior or real-host interoperability. Colour conversion remains limited-range BT.709. Quality and Follow are live (see step 6); step 6 supplies monitor selection.
 
 
-Step 3 adds `src/audio/`: strict fixture-backed BPA1 parsing, libopus (`opus` 0.4.0) stereo decode and a bounded packet jitter buffer, behind an `AudioSink` trait. BPA1 is demultiplexed before BPV4; it has no ACK, keyframe or input-readiness side effects. A normal WSS start includes `audio:1` after the audio decoder is created. Socket epochs, host departure/rejoin and reconnect flush ingress, decoder and output; video gaps, video generations and desktop gating leave audio running. `SessionStats.audio` exposes `SessionAudioControl` (`set_volume`, `set_muted`, `stats`). The session sound toggle (`Action::SetAudio`) is a local mute, like the web viewer: `control::act` calls `set_muted(!on)` and `overlay_controls` reads the state back, so the control shows the real state and is available whenever a live player exists. Each session starts at volume 1 and unmuted. Development flags `--audio-volume 0..1` and `--audio-mute` exercise these local controls without drawing UI.
+Step 3 adds `src/audio/`: strict fixture-backed BPA1 parsing, libopus (`opus` 0.4.0) stereo decode and a bounded packet jitter buffer, behind an `AudioSink` trait. BPA1 is demultiplexed before BPV4; it has no ACK, keyframe or input-readiness side effects. A normal WSS start includes `audio:1` after the audio decoder is created. Socket epochs, host departure/rejoin and reconnect flush ingress, decoder and output; video gaps, video generations and desktop gating leave audio running. `SessionStats.audio` exposes the player's `AudioHandle` (`set_volume`, `set_muted`, `stats`). The session sound toggle (`Action::SetAudio`) is a local mute, like the web viewer: `control::act` calls `set_muted(!on)` and `overlay_controls` reads the state back, so the control shows the real state and is available whenever a live player exists. Each session starts at volume 1 and unmuted. Development flags `--audio-volume 0..1` and `--audio-mute` exercise these local controls without drawing UI.
 
 The initial lead is **40 ms**, matching the browser. Audio depth (software plus device padding) is capped at **150 ms**; excess discards old audio, keeps the newest **60 ms** sequence window and flushes old decoded/device PCM. Frames arriving after their deadline are dropped, and every emitted PCM sample is refused if its projected device time is more than 150 ms after local socket receipt. The native reorder window and PLC extend the browser's gap handling: it waits for missing packets until their playout deadline, uses libopus PLC for at most **three 10 ms frames**, then goes silent and rebases instead of generating audio indefinitely while the host suppresses silence. The host disables FEC, so `decode_fec` is false. A discontinuity flushes/rebases immediately. Sequence ordering wraps at u32; sustained sender/device drift is handled by bounded drops/rebases rather than growing latency. There is no additional A/V synchronization.
 
@@ -274,35 +274,6 @@ All dated 2026-10-13.
 - **Decode route: Media Foundation** (2026-10-14, from the spike in [`client-win/spikes/decode-latency`](../../client-win/spikes/decode-latency/README.md)). Median submit-to-presented is within 0.3 ms of FFmpeg d3d11va for both codecs on the GTX 1660 Super (H.264 about 4.5 ms, HEVC about 3.3 ms, present-on-decode). MF H.264 has much tighter tails (p99 about 11 ms against 54 ms). Both backends show HEVC stalls of 100-500 ms. The machine was under heavy memory and build load during the runs, so the tails are not reliable; a quiet-machine rerun is still owed. The MF HEVC MFT here has no ICodecAPI; low latency is set through the `MF_LOW_LATENCY` attribute instead. FFmpeg stays out of the client.
 - **Step 6 scope** (2026-10-15, main session). Rule for every case: copy what the browser does today, with no new protocol messages. Monitor switch uses `media-control` `monitor` on signaling with one pending switch, as `monitor-selection.js` does. On WebRTC the client keeps the peer and switches in place, admitting frames by the host's `rtpTimestamp`; a new epoch is used only if that cannot map onto str0m, with the reason recorded here. Work/Game changes live with `media-control` `mode`, as the browser does. Quality and audio controls come later: on the live path they are disabled, not hidden, so the approved layout stays. The Follow row stays out. The saved default monitor per PC is applied once per session.
 
-## UI layout tests
-
-`client-win/tests/ui_layout.rs` renders every `--ui-demo` state (50, from
-`src/mock.rs`) with egui_kittest, at 1100x720 and at the 760x520 shell
-minimum, and checks the accesskit tree. The UI marks its containers and
-texts through `src/ui/contract.rs` (`box:`, `row:`, `scroll:` names; a text
-class with its baseline and whether it may truncate). Invariants:
-
-- every item lies inside its container, and siblings in a container do not
-  overlap (scroll bars excepted);
-- nothing lies outside the window, after clipping to scroll viewports;
-- no text is elided unless it was marked as allowed to truncate;
-- buttons are at least 32 px high;
-- texts in one row share a baseline;
-- no run-on line: more than three texts on one line with gaps under 16 px;
-- egui's "First use / Second use of ... ID" warning is not painted.
-
-Run on Windows (it needs a wgpu adapter): `cargo test --test ui_layout` in
-`client-win/`. A failure lists each problem as `[state @size] what: item`.
-
-Snapshots: `snapshots_at_default_size` compares each state at 1100x720 with
-`client-win/tests/snapshots/<state>.png` (threshold 0.8, at most 400 differing
-pixels); `snapshots_at_minimum_size` does the same at 760x520 for the
-pairing screens and the step-4 states, as `<state>-min.png`. Snapshots leave
-the demo scene label out of the title bar. After an intended visual change, regenerate them with
-`UPDATE_SNAPSHOTS=1 cargo test --test ui_layout`, look at the new PNGs and
-commit them with the change. Without a local cargo run, dispatch the Checks workflow on the branch with `update_client_snapshots` set; it uploads the regenerated `client-win/tests/snapshots` as the `client-win-snapshots` artifact (kept 3 days). The mockup comparison behind the current layout
-is in `client-win/src/ui/REFINEMENT.md`.
-
 ## Open questions
 
-- None open. Stack A (all Rust, egui on D3D11) was approved 2026-10-13.
+- None open. Stack A was approved 2026-10-13; its egui interface has since been replaced by the Flutter app.

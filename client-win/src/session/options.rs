@@ -23,8 +23,7 @@ pub enum InputScript {
     Game,
 }
 
-/// Development-only connection controls. The regular UI/demo path keeps its
-/// existing argument handling. The relay admits the viewer by its device key
+/// Development-only connection controls. The relay admits the viewer by its device key
 /// (`--key` or the stored key); no credentials are accepted on the command line.
 #[derive(Clone, Debug)]
 pub struct DevOptions {
@@ -32,7 +31,6 @@ pub struct DevOptions {
     pub codec: CodecChoice,
     pub exit_after: Option<Duration>,
     pub stats_path: Option<PathBuf>,
-    pub capture_path: Option<PathBuf>,
     pub mode: crate::input::Mode,
     /// Separate decode-free input qualification window (VM only).
     pub input_only: bool,
@@ -49,7 +47,7 @@ pub struct DevOptions {
     pub transport: TransportChoice,
     /// Development override of the Auto ICE checking deadline (1 to 60000 ms).
     pub ice_timeout: Option<Duration>,
-    /// Window-free transport session with real decode; no shell or presentation.
+    /// Window-free transport session with real decode; no presentation.
     pub headless: bool,
     /// Explicit decode-free counters inside a headless session.
     pub count_only: bool,
@@ -78,7 +76,6 @@ impl DevOptions {
         let mut codec = CodecChoice::Auto;
         let mut exit_after = None;
         let mut stats_path = None;
-        let mut capture_path = None;
         let mut mode = crate::input::Mode::Work;
         let mut input_only = false;
         let mut audio_only = false;
@@ -182,11 +179,6 @@ impl DevOptions {
                         iter.next().context("--stats requires a file path")?,
                     ))
                 }
-                "--capture" => {
-                    capture_path = Some(PathBuf::from(
-                        iter.next().context("--capture requires a PNG file path")?,
-                    ))
-                }
                 "--dev-headless" => headless = true,
                 "--dev-session-script" => session_script = true,
                 "--dev-count-only" => count_only = true,
@@ -228,9 +220,6 @@ impl DevOptions {
                     }
                     ice_timeout = Some(Duration::from_millis(millis));
                 }
-                "--ui-demo" | "--shots" => {
-                    bail!("--dev-wss cannot be combined with UI demo options")
-                }
                 _ => bail!("unknown development argument: {arg}"),
             }
         }
@@ -269,10 +258,6 @@ impl DevOptions {
         }
         if audio_wasapi && !audio_only {
             bail!("--dev-audio-wasapi requires --dev-audio-only");
-        }
-        if (audio_only || audio_render_test || decoder_probe || headless) && capture_path.is_some()
-        {
-            bail!("headless modes cannot capture a window");
         }
         let local_probe = audio_render_test || decoder_probe;
         if local_probe && (transport.is_some() || ice_timeout.is_some()) {
@@ -330,7 +315,6 @@ impl DevOptions {
             codec,
             exit_after,
             stats_path,
-            capture_path,
             mode,
             input_only,
             audio_only,
@@ -436,8 +420,8 @@ mod tests {
         DevOptions::from_args(args.iter().map(|a| a.to_string()))
     }
     #[test]
-    fn demo_is_untouched_and_auto_is_default() {
-        assert!(parse(&["--ui-demo", "--shots", "shots"]).unwrap().is_none());
+    fn other_flags_are_not_ours_and_auto_is_default() {
+        assert!(parse(&["--help"]).unwrap().is_none());
         assert_eq!(
             parse(&["--dev-wss", "ws://127.0.0.1:9876"])
                 .unwrap()
@@ -482,7 +466,7 @@ mod tests {
             vec!["--dev-wss", "ws://127.0.0.1", "--codec", "vp9"],
             vec!["--dev-wss", "ws://127.0.0.1", "--exit-after", "NaN"],
             vec!["--dev-wss", "ws://127.0.0.1", "--exit-after", "0"],
-            vec!["--dev-wss", "ws://127.0.0.1", "--ui-demo"],
+            vec!["--dev-wss", "ws://127.0.0.1", "--unknown"],
             vec!["--dev-wss", "ws://127.0.0.1", "--mode", "other"],
         ] {
             assert!(parse(&args).is_err(), "{args:?}");
@@ -490,7 +474,7 @@ mod tests {
     }
 
     #[test]
-    fn headless_modes_are_explicit_and_cannot_start_input_or_capture_a_window() {
+    fn headless_modes_are_explicit_and_cannot_start_input() {
         let fake = parse(&[
             "--dev-wss",
             "ws://127.0.0.1:19764",
@@ -521,13 +505,6 @@ mod tests {
                 "ws://127.0.0.1",
                 "--dev-audio-only",
                 "--dev-input-only",
-            ],
-            vec![
-                "--dev-wss",
-                "ws://127.0.0.1",
-                "--dev-audio-only",
-                "--capture",
-                "bad.png",
             ],
             vec!["--dev-decoder-probe", "--dev-wss", "ws://127.0.0.1"],
             vec!["--dev-audio-only", "--dev-audio-render-test"],
@@ -673,7 +650,7 @@ mod tests {
     }
 
     #[test]
-    fn headless_is_loopback_only_and_refuses_window_and_harness_mixing() {
+    fn headless_is_loopback_only_and_refuses_harness_mixing() {
         let ok = parse(&[
             "--dev-headless",
             "--dev-wss",
@@ -711,13 +688,6 @@ mod tests {
         }
         assert!(parse(&["--dev-headless"]).is_err());
         for args in [
-            vec![
-                "--dev-headless",
-                "--dev-wss",
-                "ws://127.0.0.1",
-                "--capture",
-                "x.png",
-            ],
             vec![
                 "--dev-headless",
                 "--dev-wss",

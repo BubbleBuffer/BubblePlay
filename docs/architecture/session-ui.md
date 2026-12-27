@@ -58,13 +58,7 @@ Android shows Follow active window in the switch-screen popover when the host ad
 
 ## Windows
 
-The native Windows client ([windows-client.md](windows-client.md), code in `client-win/src/ui/session.rs`) draws its chrome in egui over the video, attached to the top edge. Every piece floats over the video; nothing shrinks the picture.
-
-- A small collapsed tab sits at the top edge. Opening it shows the toolbar strip: display, Work/Game mode (one button showing the current mode; a click switches to the other), quality, audio, stats and leave. Below 1000 px of window width the strip goes compact (no release chord in the capture group, quality as an icon only).
-- The display button opens the picker ("Show display"): a map of the host's monitors and one row per monitor, with the current one marked. Keys 1-9 pick a display and Esc closes the picker. A pick sends the browser's `monitor` request. Until the host answers, the rows are disabled and a notice says the display is switching. If the host refuses, an error notice shows its reason. The Follow row is not drawn.
-- Mode changes are sent live, as the browser sends them.
-- Quality and audio controls are drawn disabled on a live session (same place and size, with a "not available yet" tooltip) until the client can send those changes.
-- Other pieces: the stats panel, the capture/released toasts, a reconnecting card over a dimmed video, the Admin-required banner and the secure-desktop badge.
+The Windows app draws its session chrome in Flutter (`app/lib/src/screens/session_screen.dart`, `app/lib/src/session/`) over the video of the native core; see [the app](../app/README.md) and [windows-client.md](windows-client.md).
 
 ## Input sequencing and scroll
 

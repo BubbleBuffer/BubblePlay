@@ -1,16 +1,44 @@
-use super::*;
-use crate::model::PcKind;
-use crate::net::MonitorEntry;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
+use super::*;
 use crate::{
     input::Mode,
-    model::{Quality, Session, StreamMode},
+    model::{Backend, Notifier, Quality, Session, StreamMode},
     net::MonitorError,
-    session::live_input::{CaptureFactory, LiveInput},
-    shell::{InputCapture, Rect},
+    stream::live_input::{CaptureFactory, LiveInput},
+    surface::{InputCapture, Rect},
 };
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+
+/// A session backend over fixed media state: the controls are overlaid on a snapshot, and an
+/// action that changed something wakes the UI.
+struct SessionBackend {
+    handles: SessionHandles,
+    stop: AtomicBool,
+    notifier: Option<Notifier>,
+}
+
+impl Backend for SessionBackend {
+    fn snapshot(&self) -> AppState {
+        let mut state = AppState {
+            session: Some(Session::default()),
+            ..Default::default()
+        };
+        overlay_controls(&mut state, &self.handles, None);
+        state
+    }
+    fn act(&mut self, action: Action) {
+        if act(&self.handles, &self.stop, action) {
+            if let Some(notify) = &self.notifier {
+                notify();
+            }
+        }
+    }
+    fn set_notifier(&mut self, notify: Notifier) {
+        self.handles.controls.set_notifier(notify.clone());
+        self.notifier = Some(notify);
+    }
+}
 
 /// Captures nothing. The tests here look at state, not at input.
 struct Idle;
@@ -59,14 +87,6 @@ fn live(mode: Mode, controls: &SessionControls) -> (LiveInput, LiveInputControl)
     )
 }
 
-fn studio() -> RemotePc {
-    RemotePc {
-        id: "studio".into(),
-        name: "Studio PC".into(),
-        ..Default::default()
-    }
-}
-
 fn handles(controls: SessionControls, input: LiveInputControl) -> SessionHandles {
     SessionHandles {
         controls,
@@ -77,26 +97,12 @@ fn handles(controls: SessionControls, input: LiveInputControl) -> SessionHandles
     }
 }
 
-/// The production constructor, as the windowed session calls it, for `pc`.
-fn backend_for(
-    controls: SessionControls,
-    input: LiveInputControl,
-    pc: &RemotePc,
-) -> SessionBackend {
-    SessionBackend::new(
-        Arc::new(|| AppState {
-            session: Some(Session::default()),
-            ..Default::default()
-        }),
-        controls,
-        input,
-        pc,
-        Arc::new(AtomicBool::new(false)),
-    )
-}
-
 fn backend(controls: SessionControls, input: LiveInputControl) -> SessionBackend {
-    backend_for(controls, input, &studio())
+    SessionBackend {
+        handles: handles(controls, input),
+        stop: AtomicBool::new(false),
+        notifier: None,
+    }
 }
 
 /// Monitor 1 is the primary and is selected; monitor 2 sits to its right.
@@ -241,24 +247,6 @@ fn a_valid_empty_list_clears_the_monitors_and_none_show_before_the_first_list() 
 }
 
 #[test]
-fn a_saved_default_is_read_by_the_constructor_and_applied_on_the_first_list() {
-    let controls = connected();
-    let (_, input) = live(Mode::Work, &controls);
-    let saved = RemotePc {
-        default_monitor: Some("mon-2".into()),
-        ..studio()
-    };
-    let _backend = backend_for(controls.clone(), input, &saved);
-
-    feed(&controls, list());
-    assert_eq!(
-        controls.snapshot().pending.as_deref(),
-        Some("mon-2"),
-        "the first valid list applies the saved default"
-    );
-}
-
-#[test]
 fn the_overlay_keeps_other_pcs_and_the_viewed_pcs_own_fields() {
     let controls = connected();
     controls.initialize_mode(StreamMode::Game);
@@ -369,7 +357,7 @@ fn set_mode_reaches_the_net_now_and_the_capture_only_after_the_write() {
 }
 
 #[test]
-fn the_shell_wake_is_registered_with_the_net_controls() {
+fn the_ui_wake_is_registered_with_the_net_controls() {
     let controls = connected();
     let input = live(Mode::Work, &controls).1;
     let mut backend = backend(controls.clone(), input);
@@ -379,7 +367,7 @@ fn the_shell_wake_is_registered_with_the_net_controls() {
         counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }));
 
-    // A net-side change, not a UI action, must wake the shell.
+    // A net-side change, not a UI action, must wake the UI.
     controls.epoch_restart();
     assert_eq!(wakes.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
