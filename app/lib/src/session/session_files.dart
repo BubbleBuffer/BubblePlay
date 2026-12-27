@@ -162,6 +162,7 @@ class FileNotices {
       context,
       // Twice as long when there is something to tap, as in the native app.
       duration: notice.id == null ? Motion.toast : Motion.toast * 2,
+      margin: const EdgeInsets.fromLTRB(Space.md, Space.xxxl, Space.md, 0),
       builder: (context, progress) => ToastCard(
         title: notice.title,
         message: notice.message,
