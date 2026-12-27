@@ -123,9 +123,9 @@ class PairDoneEvent extends DevicesEvent {
   final String name;
 }
 
+/// The host could not save the device list. Its raw text can carry file paths, so it is not kept.
 class SaveErrorEvent extends DevicesEvent {
-  const SaveErrorEvent(this.message);
-  final String message;
+  const SaveErrorEvent();
 }
 
 class ShowEvent extends DevicesEvent {
@@ -186,7 +186,7 @@ DevicesEvent? _parse(Map<String, Object?> m) => switch (m['type']) {
           sasDisplay: _string(m, 'sasDisplay'),
         ),
       'pairDone' => PairDoneEvent(id: _string(m, 'id'), name: _string(m, 'name')),
-      'saveError' => SaveErrorEvent(_string(m, 'message')),
+      'saveError' => const SaveErrorEvent(),
       'show' => const ShowEvent(),
       'openFeedback' => const OpenFeedbackEvent(),
       _ => null,

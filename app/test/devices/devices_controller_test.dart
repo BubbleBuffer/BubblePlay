@@ -51,7 +51,7 @@ void main() {
     expect(get().pairing, isA<PairingWaiting>());
     channel.emit(pairRequestMsg());
     final phase = get().pairing as PairingRequest;
-    expect(phase.id, 'dev-new');
+    expect(phase.id, '47Z3-3QX1-AJH6-2RKB');
     expect(phase.name, 'Galaxy Tab');
     expect(phase.sasDisplay, '482 913');
   });
@@ -84,7 +84,7 @@ void main() {
   });
 
   test('the ending pair events each set their phase', () {
-    channel.emit({'type': 'pairDone', 'id': 'dev-new', 'name': 'Galaxy Tab'});
+    channel.emit({'type': 'pairDone', 'id': '47Z3-3QX1-AJH6-2RKB', 'name': 'Galaxy Tab'});
     expect((get().pairing as PairingDone).name, 'Galaxy Tab');
     channel.emit({'type': 'pairDenied'});
     expect(get().pairing, isA<PairingDenied>());
@@ -96,11 +96,25 @@ void main() {
     expect(get().pairing, isA<PairingStopped>());
   });
 
-  test('saveError is kept until dismissed', () {
+  test('a failed save is kept until dismissed and ends a pairing, but not an open code', () {
+    channel.emit(pairWaitingMsg());
     channel.emit({'type': 'saveError', 'message': 'Disk is full.'});
-    expect(get().saveError, 'Disk is full.');
+    expect(get().saveFailed, isTrue);
+    expect(get().pairing, isA<PairingWaiting>());
+    channel.emit({'type': 'pairFailed'});
+    channel.emit({'type': 'saveError', 'message': 'Disk is full.'});
+    expect(get().pairing, isA<PairingNone>());
     controller.dismiss();
-    expect(get().saveError, isNull);
+    expect(get().saveFailed, isFalse);
+  });
+
+  test('a paired device is new until the next pairing starts', () {
+    channel.emit({'type': 'pairDone', 'id': '47Z3-3QX1-AJH6-2RKB', 'name': 'Galaxy Tab'});
+    controller.dismiss();
+    channel.emit(listMsg());
+    expect(get().newDeviceId, '47Z3-3QX1-AJH6-2RKB');
+    channel.emit(pairWaitingMsg());
+    expect(get().newDeviceId, isNull);
   });
 
   test('show fires the stream and stays pending until consumed', () async {
@@ -147,7 +161,7 @@ void main() {
     expect(get().isConnected, isTrue);
     expect(get().devices, isEmpty);
     expect(get().pairing, isA<PairingNone>());
-    expect(get().saveError, isNull);
+    expect(get().saveFailed, isFalse);
   });
 
   test('unknown types and malformed lines are ignored', () {
@@ -167,22 +181,22 @@ void main() {
   test('commands go out as the pipe documents them', () {
     controller
       ..open()
-      ..revoke('dev-a')
-      ..setAccess('dev-a', ask: true)
-      ..setAccess('dev-a', ask: false)
+      ..revoke('B7QK-2M9X-H4PD-R8TN')
+      ..setAccess('B7QK-2M9X-H4PD-R8TN', ask: true)
+      ..setAccess('B7QK-2M9X-H4PD-R8TN', ask: false)
       ..startPairing()
       ..cancelPairing()
-      ..allow('dev-new')
-      ..deny('dev-new');
+      ..allow('47Z3-3QX1-AJH6-2RKB')
+      ..deny('47Z3-3QX1-AJH6-2RKB');
     expect(channel.sent, [
       {'type': 'open'},
-      {'type': 'revoke', 'id': 'dev-a'},
-      {'type': 'setAccess', 'id': 'dev-a', 'access': 'ask'},
-      {'type': 'setAccess', 'id': 'dev-a', 'access': 'open'},
+      {'type': 'revoke', 'id': 'B7QK-2M9X-H4PD-R8TN'},
+      {'type': 'setAccess', 'id': 'B7QK-2M9X-H4PD-R8TN', 'access': 'ask'},
+      {'type': 'setAccess', 'id': 'B7QK-2M9X-H4PD-R8TN', 'access': 'open'},
       {'type': 'startPairing'},
       {'type': 'cancelPairing'},
-      {'type': 'allow', 'id': 'dev-new'},
-      {'type': 'deny', 'id': 'dev-new'},
+      {'type': 'allow', 'id': '47Z3-3QX1-AJH6-2RKB'},
+      {'type': 'deny', 'id': '47Z3-3QX1-AJH6-2RKB'},
     ]);
   });
 

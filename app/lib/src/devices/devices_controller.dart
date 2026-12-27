@@ -92,7 +92,8 @@ class DevicesState {
     this.relayOnline = false,
     this.devices = const [],
     this.pairing = const PairingNone(),
-    this.saveError,
+    this.saveFailed = false,
+    this.newDeviceId,
   });
 
   final DevicesConnection connection;
@@ -102,7 +103,12 @@ class DevicesState {
   final bool relayOnline;
   final List<PairedDevice> devices;
   final PairingPhase pairing;
-  final String? saveError;
+
+  /// The host could not save the device list.
+  final bool saveFailed;
+
+  /// The device paired last, marked as new until the next pairing starts.
+  final String? newDeviceId;
 
   bool get isConnected => connection is LinkConnected;
 
@@ -114,7 +120,8 @@ class DevicesState {
     bool? relayOnline,
     List<PairedDevice>? devices,
     PairingPhase? pairing,
-    Object? saveError = _keep,
+    bool? saveFailed,
+    Object? newDeviceId = _keep,
   }) =>
       DevicesState(
         connection: connection ?? this.connection,
@@ -124,7 +131,8 @@ class DevicesState {
         relayOnline: relayOnline ?? this.relayOnline,
         devices: devices ?? this.devices,
         pairing: pairing ?? this.pairing,
-        saveError: identical(saveError, _keep) ? this.saveError : saveError as String?,
+        saveFailed: saveFailed ?? this.saveFailed,
+        newDeviceId: identical(newDeviceId, _keep) ? this.newDeviceId : newDeviceId as String?,
       );
 
   @override
@@ -217,13 +225,14 @@ class DevicesController extends ChangeNotifier {
             pcId: event.pcId,
             expiresAt: event.expiresAt,
           ),
+          newDeviceId: null,
         );
       case PairRequestEvent():
         _state = _state.copyWith(
           pairing: PairingRequest(id: event.id, name: event.name, sasDisplay: event.sasDisplay),
         );
-      case PairDoneEvent(:final name):
-        _state = _state.copyWith(pairing: PairingDone(name));
+      case PairDoneEvent(:final id, :final name):
+        _state = _state.copyWith(pairing: PairingDone(name), newDeviceId: id);
       case PairDeniedEvent():
         _state = _state.copyWith(pairing: const PairingDenied());
       case PairFailedEvent():
@@ -232,8 +241,14 @@ class DevicesController extends ChangeNotifier {
         _state = _state.copyWith(pairing: const PairingExpired());
       case PairStoppedEvent():
         _state = _state.copyWith(pairing: const PairingStopped());
-      case SaveErrorEvent(:final message):
-        _state = _state.copyWith(saveError: message);
+      case SaveErrorEvent():
+        // A pairing that could not be saved is over. A code still waiting stays open on the host,
+        // so it stays here too.
+        final phase = _state.pairing;
+        _state = _state.copyWith(
+          pairing: phase is PairingWaiting ? phase : const PairingNone(),
+          saveFailed: true,
+        );
       case ShowEvent():
         _showPending = true;
         _shows.add(null);
@@ -270,13 +285,13 @@ class DevicesController extends ChangeNotifier {
   /// Closes an ended pairing (done, denied, failed, expired, stopped) and the save error. Local
   /// only; nothing is sent.
   void dismiss() {
-    _state = _state.copyWith(pairing: const PairingNone(), saveError: null);
+    _state = _state.copyWith(pairing: const PairingNone(), saveFailed: false);
     notifyListeners();
   }
 
   void _clearEnded() {
-    if (_state.pairing is PairingNone && _state.saveError == null) return;
-    _state = _state.copyWith(pairing: const PairingNone(), saveError: null);
+    if (_state.pairing is PairingNone && !_state.saveFailed) return;
+    _state = _state.copyWith(pairing: const PairingNone(), saveFailed: false);
     notifyListeners();
   }
 

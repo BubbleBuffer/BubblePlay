@@ -39,18 +39,21 @@ class PairingDialog extends StatelessWidget {
             message: 'It can now connect to this PC and is in the list.',
             label: 'Done',
             primary: true,
+            relayOnline: true,
           ),
         ),
         PairingDenied() => (
           'Pairing denied',
-          const _Ended(
+          _Ended(
+            relayOnline: state.relayOnline,
             kind: NoticeKind.info,
             message: 'You denied the request. The device was not added.',
           ),
         ),
         PairingFailed() => (
           'Pairing failed',
-          const _Ended(
+          _Ended(
+            relayOnline: state.relayOnline,
             kind: NoticeKind.danger,
             message:
                 'Pairing did not complete and no device was added. Start again for a new code.',
@@ -58,14 +61,16 @@ class PairingDialog extends StatelessWidget {
         ),
         PairingExpired() => (
           'Code expired',
-          const _Ended(
+          _Ended(
+            relayOnline: state.relayOnline,
             kind: NoticeKind.attention,
             message: 'No device paired in time. Start again for a new code.',
           ),
         ),
         PairingStopped() => (
           'Pairing stopped',
-          const _Ended(
+          _Ended(
+            relayOnline: state.relayOnline,
             kind: NoticeKind.info,
             message: 'Pairing was stopped on this PC. No device was added.',
           ),
@@ -165,7 +170,7 @@ class _Waiting extends StatelessWidget {
   }
 }
 
-/// A pairing request: the number to compare, Deny first and Allow as the accent action.
+/// A pairing request: the device's ID, the number to compare, Deny first and Allow as the accent action.
 class _Request extends StatelessWidget {
   const _Request({required this.request});
 
@@ -175,6 +180,8 @@ class _Request extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      DeviceIdRow(request.id),
+      const Gap(Space.md),
       ComparisonNumber(
         request.sasDisplay,
         label: 'Comparison number',
@@ -211,12 +218,16 @@ class _Ended extends StatelessWidget {
   const _Ended({
     required this.kind,
     required this.message,
+    required this.relayOnline,
     this.label = 'Close',
     this.primary = false,
   });
 
   final NoticeKind kind;
   final String message;
+
+  /// Without the relay a new attempt is not possible, and the dialog says why.
+  final bool relayOnline;
   final String label;
   final bool primary;
 
@@ -225,6 +236,10 @@ class _Ended extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       NoticeBanner(kind: kind, message: message),
+      if (!relayOnline) ...[
+        const Gap(Space.md),
+        const RelayOfflineNotice(),
+      ],
       const Gap(Space.lg),
       if (primary)
         Button.primary(
@@ -244,16 +259,43 @@ class _Ended extends StatelessWidget {
               ),
             ),
             const Gap(Space.sm),
-            const Expanded(
-              child: Button.primary(
-                key: ValueKey('this-pc.pair-again'),
-                label: 'Try again',
-                intent: StartDevicePairingIntent(),
+            Expanded(
+              // A const button in a dialog does not hear the Action's enabled state change, so a
+              // new key builds it again when the relay goes or comes back.
+              child: KeyedSubtree(
+                key: ValueKey(relayOnline),
+                child: const Button.primary(
+                  key: ValueKey('this-pc.pair-again'),
+                  label: 'Try again',
+                  intent: StartDevicePairingIntent(),
+                ),
               ),
             ),
           ],
         ),
     ],
+  );
+}
+
+/// A device's ID, in the text form the PC's ask-first popup shows.
+class DeviceIdRow extends StatelessWidget {
+  const DeviceIdRow(this.id, {super.key});
+
+  final String id;
+
+  @override
+  Widget build(BuildContext context) => KeyValueRow('Device ID', id, mono: true);
+}
+
+/// Why no pairing can start.
+class RelayOfflineNotice extends StatelessWidget {
+  const RelayOfflineNotice({super.key});
+
+  @override
+  Widget build(BuildContext context) => const NoticeBanner(
+    kind: NoticeKind.attention,
+    message: 'Pairing needs the relay, which is offline.',
+    compact: true,
   );
 }
 
