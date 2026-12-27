@@ -134,16 +134,19 @@ class AppBackendStreamTest {
     }
 
     @Test
-    fun cancelWhileWaitingClosesTheSessionSoThePcHearsBye() {
-        val events = connect()
-        events.onApproval(ApprovalState.Waiting(30))
-        backend.act("\"CancelFlow\"")
-        assertEquals("close", host.log.last())
-        assertTrue(noSession())
-        assertTrue(JSONObject(backend.snapshot()).isNull("flow"))
-        // A late answer of the cancelled attempt changes nothing.
-        events.onApproval(ApprovalState.Allowed("tok"))
-        assertTrue(noSession())
+    fun cancelOrDisconnectWhileWaitingClosesTheSessionSoThePcHearsBye() {
+        for (action in listOf("CancelFlow", "Disconnect")) { // Disconnect: files came from the share sheet
+            val events = connect()
+            events.onApproval(ApprovalState.Waiting(30))
+            assertTrue(backend.hasSession)
+            backend.act("\"$action\"")
+            assertEquals("close", host.log.last())
+            assertFalse(backend.hasSession)
+            assertTrue(JSONObject(backend.snapshot()).isNull("flow"))
+            // A late answer of the cancelled attempt changes nothing.
+            events.onApproval(ApprovalState.Allowed("tok"))
+            assertTrue(noSession())
+        }
     }
 
     @Test

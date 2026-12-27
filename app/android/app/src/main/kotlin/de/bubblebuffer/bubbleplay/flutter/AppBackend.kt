@@ -349,7 +349,6 @@ internal class AppBackend(
             }
             current.has("Approval") -> { // the user cancels the wait (the PC hears "bye") or closes the answer
                 endSession()
-                flow = null
             }
             current.has("PairConfirm") -> {
                 pairGeneration++
@@ -386,6 +385,7 @@ internal class AppBackend(
         streamGeneration++
         stream.close()
         session = null
+        if (flow?.has("Approval") == true) flow = null
     }
 
     /** Refreshes the live numbers of the session (call about once a second while one is open). */
@@ -401,7 +401,7 @@ internal class AppBackend(
 
     /** True while a session is open (the app ticks [refreshStats] then). */
     @get:Synchronized
-    val hasSession: Boolean get() = session != null
+    val hasSession: Boolean get() = session != null || held != null
 
     private fun updateStats(current: JSONObject) {
         val live = stream.stats() ?: return
