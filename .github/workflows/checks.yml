@@ -271,7 +271,7 @@ jobs:
       # Read by the nvidia-video-codec-sdk build script. Set for every step, because
       # clippy and fmt run cargo from the repo root, which skips host/.cargo/config.toml.
       NVIDIA_VIDEO_CODEC_SDK_PATH: ${{ github.workspace }}/host/sdk-stub/
-      # The host's window screenshot tests (Devices window, access popup) write their images here.
+      # The access popup's screenshot test writes its images here.
       BP_SCREENSHOT_DIR: ${{ github.workspace }}/host-screenshots
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

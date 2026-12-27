@@ -402,7 +402,7 @@ sealed class Answerer {
   Object? toJson();
 }
 
-/// Someone at the PC (tray or Devices window).
+/// Someone at the PC (tray or app).
 class Pc extends Answerer {
   const Pc();
 

@@ -33,21 +33,24 @@ use windows::Win32::UI::HiDpi::{
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+mod native;
 mod paint;
 mod popup;
 mod procs;
 #[cfg(test)]
+mod shots;
+#[cfg(test)]
 mod tests;
 mod theme;
 
+use native::{
+    colorref, message_font_logfont, register_class, wide, FontKind, RGB_DUVET, RGB_INK, RGB_MILK,
+};
 use procs::{host_proc, popup_proc};
 
 use super::ignore;
 use super::model::{popup_origin, Answer, Change, Prompts, DEFAULT_ANSWER};
 use crate::devices_ui_api::{DevicesCommand, DevicesEvent};
-use crate::devices_window::{
-    colorref, message_font_logfont, register_class, wide, FontKind, RGB_DUVET, RGB_INK, RGB_MILK,
-};
 
 const CLIENT_W: i32 = 360;
 const CLIENT_H: i32 = 152;

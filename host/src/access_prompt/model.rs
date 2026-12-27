@@ -8,7 +8,23 @@ use std::time::{Duration, SystemTime};
 
 use super::text::one_line;
 use crate::devices_ui_api::{DevicesCommand, DevicesEvent};
-use crate::devices_window::{display_name, format_countdown};
+
+/// Text shown for a device that sent no name.
+const UNNAMED: &str = "Unnamed device";
+
+fn display_name(name: &str) -> &str {
+    if name.trim().is_empty() {
+        UNNAMED
+    } else {
+        name
+    }
+}
+
+/// `4:32`, rounded up so the last second reads `0:01`, not `0:00`.
+pub(super) fn format_countdown(remaining: Duration) -> String {
+    let secs = remaining.as_secs() + u64::from(remaining.subsec_nanos() > 0);
+    format!("{}:{:02}", secs / 60, secs % 60)
+}
 
 /// What the owner can answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

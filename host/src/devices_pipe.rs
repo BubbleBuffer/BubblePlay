@@ -890,47 +890,17 @@ fn read_client(pipe: &Pipe, kill: &Event, commands: &Sender<DevicesCommand>, id:
 // Host wiring
 // ---------------------------------------------------------------------------
 
-/// Gives every event to `ui` (the Win32 window or a logger) and to the pipe.
-pub struct TeeDevicesUi<U> {
-    pub ui: U,
-    pub pipe: Option<DevicesPipeHandle>,
-}
-
-impl<U: DevicesUi> DevicesUi for TeeDevicesUi<U> {
-    fn show(&mut self, event: DevicesEvent) {
-        if let Some(pipe) = &mut self.pipe {
-            pipe.show(event.clone());
-        }
-        self.ui.show(event);
-    }
-}
-
-/// Handles the tray's stdin requests: `open-devices` opens the Win32 window
-/// (`open_window`) and asks for a fresh list; `show-devices-app` only tells
-/// pipe clients to show Devices; `open-feedback` tells them to open the report
-/// sheet. Ends when `requests` or `commands` closes.
-pub fn route_stdin_requests(
-    requests: Receiver<StdinRequest>,
-    mut open_window: impl FnMut(),
-    commands: Sender<DevicesCommand>,
-    pipe: Option<DevicesPipeHandle>,
-) {
+/// Handles the tray's stdin requests: `show-devices-app` tells pipe clients to show Devices,
+/// `open-feedback` tells them to open the report sheet. Ends when `requests` closes.
+pub fn route_stdin_requests(requests: Receiver<StdinRequest>, pipe: Option<DevicesPipeHandle>) {
     for request in requests {
+        let Some(pipe) = &pipe else {
+            tracing::info!(?request, "tray request ignored: Devices pipe not running");
+            continue;
+        };
         match request {
-            StdinRequest::OpenDevices => {
-                open_window();
-                if commands.send(DevicesCommand::Open).is_err() {
-                    return;
-                }
-            }
-            StdinRequest::ShowDevicesApp => match &pipe {
-                Some(pipe) => pipe.show_app(),
-                None => tracing::info!("show-devices-app ignored: Devices pipe not running"),
-            },
-            StdinRequest::OpenFeedback => match &pipe {
-                Some(pipe) => pipe.open_feedback(),
-                None => tracing::info!("open-feedback ignored: Devices pipe not running"),
-            },
+            StdinRequest::ShowDevicesApp => pipe.show_app(),
+            StdinRequest::OpenFeedback => pipe.open_feedback(),
         }
     }
 }
@@ -1740,60 +1710,21 @@ mod tests {
     }
 
     #[test]
-    fn show_app_reaches_clients_and_never_opens_the_window() {
+    fn tray_requests_reach_clients_and_send_the_host_nothing() {
         let fixture = start();
         let client = fixture.connect();
         client.greeting(0);
         let (requests_tx, requests) = mpsc::channel();
-        let (commands_tx, commands) = mpsc::channel();
-        let opened = Arc::new(AtomicU64::new(0));
-        let router = {
-            let (opened, pipe) = (opened.clone(), Some(fixture.handle()));
-            std::thread::spawn(move || {
-                route_stdin_requests(
-                    requests,
-                    move || {
-                        opened.fetch_add(1, Ordering::Relaxed);
-                    },
-                    commands_tx,
-                    pipe,
-                )
-            })
-        };
         requests_tx
             .send(StdinRequest::ShowDevicesApp)
             .expect("send");
-        assert_eq!(client.next_type(), "show");
-        assert_eq!(opened.load(Ordering::Relaxed), 0);
-        assert!(commands.recv_timeout(Duration::from_millis(100)).is_err());
-        requests_tx.send(StdinRequest::OpenDevices).expect("send");
-        assert_eq!(
-            commands.recv_timeout(WAIT).expect("open"),
-            DevicesCommand::Open
-        );
-        assert_eq!(opened.load(Ordering::Relaxed), 1);
-        client.nothing_more();
-        drop(requests_tx);
-        router.join().expect("router");
-    }
-
-    #[test]
-    fn open_feedback_reaches_clients() {
-        let fixture = start();
-        let client = fixture.connect();
-        client.greeting(0);
-        let (requests_tx, requests) = mpsc::channel();
-        let (commands_tx, commands) = mpsc::channel();
-        let router = {
-            let pipe = Some(fixture.handle());
-            std::thread::spawn(move || route_stdin_requests(requests, || {}, commands_tx, pipe))
-        };
         requests_tx.send(StdinRequest::OpenFeedback).expect("send");
-        assert_eq!(client.next_type(), "openFeedback");
-        assert!(commands.recv_timeout(Duration::from_millis(100)).is_err());
-        client.nothing_more();
         drop(requests_tx);
-        router.join().expect("router");
+        route_stdin_requests(requests, Some(fixture.handle()));
+        assert_eq!(client.next_type(), "show");
+        assert_eq!(client.next_type(), "openFeedback");
+        client.nothing_more();
+        fixture.no_command();
     }
 
     #[test]
@@ -1807,59 +1738,6 @@ mod tests {
         let second = fixture.connect();
         second.greeting(0);
         second.nothing_more();
-    }
-
-    #[test]
-    fn open_feedback_without_a_pipe_is_ignored() {
-        let (requests_tx, requests) = mpsc::channel();
-        let (commands_tx, commands) = mpsc::channel();
-        requests_tx.send(StdinRequest::OpenFeedback).expect("send");
-        drop(requests_tx);
-        route_stdin_requests(requests, || {}, commands_tx, None);
-        assert!(commands.try_recv().is_err());
-    }
-
-    #[test]
-    fn show_app_without_a_pipe_is_ignored() {
-        let (requests_tx, requests) = mpsc::channel();
-        let (commands_tx, commands) = mpsc::channel();
-        requests_tx
-            .send(StdinRequest::ShowDevicesApp)
-            .expect("send");
-        drop(requests_tx);
-        let mut opened = 0;
-        route_stdin_requests(requests, || opened += 1, commands_tx, None);
-        assert_eq!(opened, 0);
-        assert!(commands.try_recv().is_err());
-    }
-
-    struct Recording(Arc<Mutex<Vec<DevicesEvent>>>);
-
-    impl DevicesUi for Recording {
-        fn show(&mut self, event: DevicesEvent) {
-            lock(&self.0).push(event);
-        }
-    }
-
-    #[test]
-    fn tee_feeds_the_window_and_the_pipe() {
-        let fixture = start();
-        let client = fixture.connect();
-        client.greeting(0);
-        let seen = Arc::new(Mutex::new(Vec::new()));
-        let mut tee = TeeDevicesUi {
-            ui: Recording(seen.clone()),
-            pipe: Some(fixture.handle()),
-        };
-        tee.show(DevicesEvent::PairExpired);
-        assert_eq!(client.next_type(), "pairExpired");
-        assert_eq!(*lock(&seen), vec![DevicesEvent::PairExpired]);
-        let mut alone = TeeDevicesUi {
-            ui: Recording(seen.clone()),
-            pipe: None,
-        };
-        alone.show(DevicesEvent::PairStopped);
-        assert_eq!(lock(&seen).len(), 2);
     }
 
     #[derive(Clone, Default)]

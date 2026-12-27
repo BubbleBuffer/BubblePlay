@@ -13,9 +13,9 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::UI::Controls::{ODS_FOCUS, ODS_SELECTED};
 use windows::Win32::UI::Input::KeyboardAndMouse::GetFocus;
 
+use super::native::{RGB_APRICOT, RGB_CLOTH, RGB_CREAM, RGB_RAISED, RGB_SOFT, RGB_TAUPE};
 use super::*;
 use crate::access_prompt::text::fit;
-use crate::devices_window::{RGB_APRICOT, RGB_CLOTH, RGB_CREAM, RGB_RAISED, RGB_SOFT, RGB_TAUPE};
 
 /// The words after the device name in the heading.
 const HEADING_TAIL: &str = " wants to connect";

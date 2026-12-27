@@ -1258,12 +1258,9 @@ impl App {
         self.start_user();
     }
 
-    /// Opens Devices. With the Flutter app beside the tray: raise its window or
-    /// start it, then ask the host to tell it to show This PC (skipped quietly
-    /// when the host is down). Without the app: ask the host child that is
-    /// running now to open its Win32 Devices window; a replaced or exited
-    /// child never receives the request. "Open BubblePlay" stays enabled while
-    /// the host is down, so that path explains instead.
+    /// Opens Devices: raises the Flutter app's window or starts it, then asks the host to tell it
+    /// to show This PC (skipped quietly when the host is down). Without the app beside the tray
+    /// the user gets a message.
     fn open_devices(&self) {
         let app = std::env::current_exe()
             .ok()
@@ -1277,9 +1274,15 @@ impl App {
                 if let Some(Err(error)) = self.user.as_ref().map(|u| u.request_show_devices_app()) {
                     tracing::debug!(?error, "show-devices-app not delivered");
                 }
-                return;
             }
-            Ok(app_launch::OpenOutcome::Legacy) => {}
+            Ok(app_launch::OpenOutcome::AppMissing) => {
+                tracing::warn!("Devices: the app is not installed");
+                self.balloon(
+                    "BubblePlay",
+                    "The BubblePlay app is missing. Install BubblePlay again.",
+                    NIIF_WARNING,
+                );
+            }
             Err(error) => {
                 tracing::warn!(?error, "could not start the Devices app");
                 self.balloon(
@@ -1287,20 +1290,7 @@ impl App {
                     "The Devices app could not start.",
                     NIIF_WARNING,
                 );
-                return;
             }
-        }
-        let delivered = match &self.user {
-            Some(user) => user.request_open_devices(),
-            None => Err(std::io::Error::other("no host child")),
-        };
-        if let Err(error) = delivered {
-            tracing::warn!(?error, "devices window request not delivered");
-            self.balloon(
-                "BubblePlay",
-                "The host is not running, so Devices can't open.",
-                NIIF_WARNING,
-            );
         }
     }
 
@@ -1321,7 +1311,7 @@ impl App {
                     tracing::warn!("Windows refused to raise the app window");
                 }
             }
-            Ok(app_launch::OpenOutcome::Legacy) => {
+            Ok(app_launch::OpenOutcome::AppMissing) => {
                 tracing::warn!("Report a problem: the app is not installed");
                 self.balloon(
                     "BubblePlay",

@@ -47,16 +47,28 @@ try {
     }
     [void][IO.Directory]::CreateDirectory((Join-Path $binaryDir 'drivers'))
     Write-Fixture (Join-Path $binaryDir 'drivers\private.inf') 'EXCLUDED_SYNTHETIC_PRIVATE_MARKER'
+    # The Flutter runtime belongs to the same protected program package: root DLLs and nested
+    # assets, never symbols, configs or tools.
+    $appDir = Join-Path $fixture 'flutter-release'
+    [void][IO.Directory]::CreateDirectory((Join-Path $appDir 'data\flutter_assets'))
+    foreach ($name in @('bubbleplay_app.exe', 'flutter_windows.dll', 'bubbleplay_app_core.dll')) {
+        Copy-Item -LiteralPath (Join-Path $binaryDir 'bubbleplay-host.exe') -Destination (Join-Path $appDir $name)
+    }
+    Write-Fixture (Join-Path $appDir 'data\icudtl.dat') 'Synthetic runtime data.'
+    Write-Fixture (Join-Path $appDir 'data\flutter_assets\AssetManifest.bin') 'Synthetic asset manifest.'
+    foreach ($name in @('host.json', '.env', 'symbols.pdb', 'probe.exe', 'host.log')) {
+        Write-Fixture (Join-Path $appDir $name) 'EXCLUDED_SYNTHETIC_PRIVATE_MARKER'
+    }
     $parameters = @{
         Version = '0.1.0-alpha.1'; SourceRevision = ('a' * 40); SourceDirty = $true
-        BinaryDir = $binaryDir; ScriptDir = $scriptDir
+        BinaryDir = $binaryDir; ScriptDir = $scriptDir; AppDir = $appDir
         QuickstartPath = (Join-Path $docs 'quickstart.md'); DependencyNoticesPath = (Join-Path $docs 'notices.md')
         OutputDir = (Join-Path $fixture 'out-one')
     }
     $first = & $Builder @parameters
     $zip = [IO.Compression.ZipFile]::OpenRead($first.path)
     try {
-        $expected = @('bubbleplay-host.exe', 'bubbleplay_tray.exe', 'bubbleplay_admin_agent.exe', 'bubbleplay_secure_helper.exe', 'setup-tray.ps1', 'setup-package.ps1', 'setup-user.ps1', 'setup-peruser.ps1', 'setup-stage.ps1', 'setup-machine.ps1', 'setup-relay.ps1', 'update-tray.ps1', 'uninstall-tray.ps1', 'QUICKSTART.md', 'THIRD-PARTY-NOTICES.md', 'release-manifest.json')
+        $expected = @('bubbleplay-host.exe', 'bubbleplay_tray.exe', 'bubbleplay_admin_agent.exe', 'bubbleplay_secure_helper.exe', 'setup-tray.ps1', 'setup-package.ps1', 'setup-user.ps1', 'setup-peruser.ps1', 'setup-stage.ps1', 'setup-machine.ps1', 'setup-relay.ps1', 'update-tray.ps1', 'uninstall-tray.ps1', 'bubbleplay_app.exe', 'flutter_windows.dll', 'bubbleplay_app_core.dll', 'data/icudtl.dat', 'data/flutter_assets/AssetManifest.bin', 'QUICKSTART.md', 'THIRD-PARTY-NOTICES.md', 'release-manifest.json')
         Assert ($zip.Entries.Count -eq $expected.Count) 'Only the explicit public allowlist is packaged.'
         foreach ($entry in $zip.Entries) {
             Assert ($expected -ccontains $entry.FullName) "Entry excluded from allowlist: $($entry.FullName)"
@@ -67,7 +79,7 @@ try {
         try { $manifest = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
         Assert ($manifest.sourceDirty -eq $true -and $manifest.sourceState -eq 'uncommitted') 'Dirty candidate is explicitly identified.'
         Assert ($manifest.releaseIntent -eq 'candidate' -and -not $manifest.productLicenseIncluded) 'Candidate does not imply product licensing.'
-        Assert ($manifest.files.Count -eq 15) 'Manifest inventories every payload file.'
+        Assert ($manifest.files.Count -eq 20) 'Manifest inventories every payload file.'
         Assert ($manifest.profile -eq 'per-machine-tray') 'Release declares the protected machine install layout.'
     }
     finally { $zip.Dispose() }
@@ -97,6 +109,16 @@ try {
     Move-Item -LiteralPath ($missing + '.saved') -Destination $missing
     $count++
 
+    # A package without the app can't be built: the tray would have nothing to open.
+    $mandatory = @((Get-Command $Builder).Parameters['AppDir'].Attributes | Where-Object { $_ -is [Parameter] -and $_.Mandatory })
+    Assert ($mandatory.Count -eq 1) '-AppDir is mandatory.'
+    $missing = Join-Path $appDir 'bubbleplay_app.exe'
+    Move-Item -LiteralPath $missing -Destination ($missing + '.saved')
+    Expect-Failure { & $Builder @parameters } 'Required release file missing'
+    Assert (-not (Test-Path -LiteralPath $parameters.OutputDir)) 'A missing app fails before output creation.'
+    Move-Item -LiteralPath ($missing + '.saved') -Destination $missing
+    $count++
+
     $null = New-Item -ItemType Junction -Path $junction -Target $binaryDir
     $parameters.BinaryDir = $junction
     Expect-Failure { & $Builder @parameters } 'Reparse/symbolic'
@@ -111,7 +133,7 @@ try {
     Expect-Failure { & $Builder @parameters -PublicRelease } 'requires.*LicensePath'
     $parameters.LicensePath = Join-Path $docs 'license'
     $public = & $Builder @parameters -PublicRelease
-    Assert ($public.entries -eq 17) 'Explicit supplied license is included for public release intent.'
+    Assert ($public.entries -eq 22) 'Explicit supplied license is included for public release intent.'
     $count++
 
     $parameters.OutputDir = Join-Path $fixture 'hash-mismatch'
@@ -119,35 +141,6 @@ try {
     Assert (-not (Test-Path -LiteralPath $parameters.OutputDir)) 'Wrong binary identity never reaches output.'
     $count++
 
-    # Optional Flutter runtime belongs to the same protected program package.
-    # It includes root DLLs and nested assets, never symbols/configs or tools.
-    $appDir = Join-Path $fixture 'flutter-release'
-    [void][IO.Directory]::CreateDirectory((Join-Path $appDir 'data\flutter_assets'))
-    foreach ($name in @('bubbleplay_app.exe', 'flutter_windows.dll', 'bubbleplay_app_core.dll')) {
-        Copy-Item -LiteralPath (Join-Path $binaryDir 'bubbleplay-host.exe') -Destination (Join-Path $appDir $name)
-    }
-    Write-Fixture (Join-Path $appDir 'data\icudtl.dat') 'Synthetic runtime data.'
-    Write-Fixture (Join-Path $appDir 'data\flutter_assets\AssetManifest.bin') 'Synthetic asset manifest.'
-    foreach ($name in @('host.json', '.env', 'symbols.pdb', 'probe.exe', 'host.log')) {
-        Write-Fixture (Join-Path $appDir $name) 'EXCLUDED_SYNTHETIC_PRIVATE_MARKER'
-    }
-    $parameters.AppDir = $appDir
-    $parameters.OutputDir = Join-Path $fixture 'with-app'
-    $appPackage = & $Builder @parameters
-    $zip = [IO.Compression.ZipFile]::OpenRead($appPackage.path)
-    try {
-        foreach ($name in @('bubbleplay_app.exe', 'flutter_windows.dll', 'bubbleplay_app_core.dll', 'data/icudtl.dat', 'data/flutter_assets/AssetManifest.bin')) {
-            Assert ($null -ne $zip.GetEntry($name)) "App runtime file is packaged: $name"
-        }
-        foreach ($name in @('host.json', '.env', 'symbols.pdb', 'probe.exe', 'host.log')) {
-            Assert ($null -eq $zip.GetEntry($name)) "Unrelated app output stays excluded: $name"
-        }
-        $reader = New-Object IO.StreamReader($zip.GetEntry('release-manifest.json').Open())
-        try { $manifest = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
-        Assert ($manifest.files.Count -eq 21) 'Manifest covers the licensed base payload and every Flutter runtime file.'
-    }
-    finally { $zip.Dispose() }
-    $count++
     Write-Output "$count package checks passed; no executables or installer scripts were run."
 }
 finally {

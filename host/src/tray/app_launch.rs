@@ -15,8 +15,8 @@ pub const APP_SECTION_ARG: &str = "--section=this-pc";
 /// What the tray does for the Devices action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpenPlan {
-    /// No app installed: write `open-devices` (the Win32 Devices window).
-    LegacyWindow,
+    /// No app beside the tray: say so.
+    AppMissing,
     /// The app is running: bring its window to the front.
     FocusApp,
     /// The app is not running: start it detached.
@@ -25,7 +25,7 @@ pub enum OpenPlan {
 
 pub fn plan_open(app_exists: bool, window_found: bool) -> OpenPlan {
     match (app_exists, window_found) {
-        (false, _) => OpenPlan::LegacyWindow,
+        (false, _) => OpenPlan::AppMissing,
         (true, true) => OpenPlan::FocusApp,
         (true, false) => OpenPlan::StartApp,
     }
@@ -49,11 +49,11 @@ pub trait AppOps {
     fn spawn(&self, exe: &Path) -> io::Result<()>;
 }
 
-/// What happened, so the caller knows which stdin line to write.
+/// What happened, so the caller knows what to tell the host or the user.
 #[derive(Debug, PartialEq, Eq)]
 pub enum OpenOutcome {
-    /// The app is not installed: the caller writes `open-devices`.
-    Legacy,
+    /// The app is not beside the tray: the caller shows a message.
+    AppMissing,
     /// The app was raised or started: the caller writes `show-devices-app`.
     /// `focus_refused` is true when Windows refused to raise the window.
     App { focus_refused: bool },
@@ -76,7 +76,7 @@ pub fn open_app(app_exe: Option<&Path>, ops: &dyn AppOps) -> io::Result<OpenOutc
                 focus_refused: false,
             })
         }
-        _ => Ok(OpenOutcome::Legacy),
+        _ => Ok(OpenOutcome::AppMissing),
     }
 }
 
@@ -211,8 +211,8 @@ mod tests {
 
     #[test]
     fn decision_table() {
-        assert_eq!(plan_open(false, false), OpenPlan::LegacyWindow);
-        assert_eq!(plan_open(false, true), OpenPlan::LegacyWindow);
+        assert_eq!(plan_open(false, false), OpenPlan::AppMissing);
+        assert_eq!(plan_open(false, true), OpenPlan::AppMissing);
         assert_eq!(plan_open(true, true), OpenPlan::FocusApp);
         assert_eq!(plan_open(true, false), OpenPlan::StartApp);
     }
@@ -253,9 +253,9 @@ mod tests {
     }
 
     #[test]
-    fn missing_app_is_legacy_and_touches_nothing() {
+    fn missing_app_is_reported_and_touches_nothing() {
         let fake = Fake::default();
-        assert_eq!(open_app(None, &fake).unwrap(), OpenOutcome::Legacy);
+        assert_eq!(open_app(None, &fake).unwrap(), OpenOutcome::AppMissing);
         assert!(fake.calls.borrow().is_empty());
     }
 
