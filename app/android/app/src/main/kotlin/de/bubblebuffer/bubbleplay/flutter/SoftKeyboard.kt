@@ -90,7 +90,7 @@ internal class SoftKeyboard(private val activity: Activity, private val keys: ()
         return created
     }
 
-    @Suppress("DEPRECATION") // Before Android 11 only the size of the bottom inset tells.
+    /** Before Android 11 only the size of the bottom inset tells, with calls that are deprecated since. */
     private fun imeVisible(insets: WindowInsets): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) insets.isVisible(WindowInsets.Type.ime())
         else insets.systemWindowInsetBottom > insets.stableInsetBottom
@@ -98,7 +98,7 @@ internal class SoftKeyboard(private val activity: Activity, private val keys: ()
     // ---- KeyboardInputView.Sink --------------------------------------------------------------
 
     @SuppressLint("GestureBackNavigation") // Back is not handled here, only passed keys are read.
-    @Suppress("DEPRECATION") // ACTION_MULTIPLE still arrives from some keyboards.
+    // ACTION_MULTIPLE is deprecated, but still arrives from some keyboards.
     override fun onImeKey(event: KeyEvent): Boolean = keys().imeKey(
         code = KeyMap.ANDROID_TO_CODE[event.keyCode],
         unicode = event.getUnicodeChar(event.metaState),

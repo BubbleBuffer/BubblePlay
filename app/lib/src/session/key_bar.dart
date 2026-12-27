@@ -7,6 +7,32 @@ import '../app_tokens.dart';
 import 'session_intents.dart';
 import 'session_keys.dart';
 
+/// [child] with the key bar under it, both above the phone's keyboard; only [child] where there
+/// are no [keys] to press.
+class OverKeyBar extends StatelessWidget {
+  const OverKeyBar({super.key, required this.keys, required this.live, required this.child});
+
+  final SessionKeys? keys;
+  final bool live;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final keys = this.keys;
+    if (keys == null) return child;
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: child),
+          KeyBar(keys: keys, live: live),
+        ],
+      ),
+    );
+  }
+}
+
 /// The bar at the bottom of a session on a phone: the phone's keyboard, the keys it does not
 /// have, the arrows, and the phone's clipboard. While the keyboard is open the modifiers have a
 /// row of their own right above it. Nothing here takes the focus, so the keyboard stays open.
