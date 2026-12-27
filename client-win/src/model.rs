@@ -330,7 +330,7 @@ pub enum Outcome {
 /// Who answered a pairing request.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Answerer {
-    /// Someone at the PC (tray or Devices window).
+    /// Someone at the PC (tray or app).
     Pc,
     /// A paired device, by name (a voucher).
     Device(String),
