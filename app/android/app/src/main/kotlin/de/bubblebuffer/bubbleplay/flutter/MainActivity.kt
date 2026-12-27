@@ -4,6 +4,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Bundle
+import android.view.KeyEvent
 import de.bubblebuffer.bubbleplay.keys.DeviceKeyStore
 import de.bubblebuffer.bubbleplay.keys.UnlockedKey
 import de.bubblebuffer.bubbleplay.log.BpLog
@@ -22,6 +23,7 @@ class MainActivity : FlutterActivity() {
     private val main = Handler(Looper.getMainLooper())
     private var backend: AppBackend? = null
     private var stream: StreamController? = null
+    private var keyboard: SoftKeyboard? = null
 
     // While a session is open the snapshot's live numbers (fps, RTT, ...) are refreshed once a second.
     private val statsTick = object : Runnable {
@@ -52,7 +54,14 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
-        val controller = StreamController(flutterEngine.renderer, onCtl = ctlShell::attach)
+        val keysChannel = MethodChannel(messenger, "bubbleplay/keys")
+        lateinit var keysRouter: KeysRouter
+        lateinit var controller: StreamController
+        val keysChanged = { keysChannel.invokeMethod("state", keysRouter.state()) }
+        val soft = SoftKeyboard(this, { controller.keys }, keysChanged)
+        controller = StreamController(flutterEngine.renderer, onCtl = ctlShell::attach, soft = soft, onKeysChanged = keysChanged)
+        keysRouter = KeysRouter(controller.keys, soft, soft::clipboardText)
+        keyboard = soft
         stream = controller
         val backend = try {
             AppBackend(
@@ -101,15 +110,27 @@ class MainActivity : FlutterActivity() {
         )
         // The video seam (app/lib/src/session/stream_channel.dart): the texture id of the session
         // video, and touch and key input from Dart.
-        MethodChannel(messenger, "bubbleplay/stream").setMethodCallHandler { call, result ->
+        MethodChannel(messenger, "bubbleplay/stream").answer("stream", controller::handle)
+        // The soft keyboard and the key bar (app/lib/src/session/session_keys.dart).
+        keysChannel.answer("keys", keysRouter::handle)
+    }
+
+    private fun MethodChannel.answer(name: String, handle: (String, Map<String, Any?>?) -> Any?) =
+        setMethodCallHandler { call, result ->
             val args = (call.arguments as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value }
             try {
-                val value = controller.handle(call.method, args)
+                val value = handle(call.method, args)
                 if (value === StreamChannelRouter.NOT_IMPLEMENTED) result.notImplemented() else result.success(value)
             } catch (e: Exception) {
-                result.error("stream", e.javaClass.simpleName, null)
+                result.error(name, e.javaClass.simpleName, null)
             }
         }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean = keyboard?.forward(event) == true || super.dispatchKeyEvent(event)
+
+    override fun onPause() {
+        super.onPause()
+        stream?.letGo()
     }
 
     // No foreground service. In the background the session closes media at once, keeps signaling for

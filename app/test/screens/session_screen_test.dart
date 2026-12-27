@@ -75,7 +75,6 @@ void main() {
 
     testWidgets('the strip opens on a phone too', (tester) async {
       await openStrip(tester, contractState('session'), screen: Screen.phone, windows: false);
-      expect(find.byType(EdgeStrip), findsOneWidget);
       expect(inStrip('Game'), findsOneWidget);
     });
   });

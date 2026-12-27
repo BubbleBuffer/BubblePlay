@@ -12,6 +12,7 @@ import 'update/update_channel.dart';
 import 'feedback/feedback_controller.dart';
 import 'feedback/shake_detector.dart';
 import 'session/monitor_previews.dart';
+import 'session/session_keys.dart';
 import 'session/stream_channel.dart';
 import 'screens/gate.dart';
 
@@ -24,6 +25,7 @@ class AppEnv {
     required this.files,
     this.theme,
     this.stream = const NoStreamChannel(),
+    this.keys,
     this.previews = const NoMonitorPreviews(),
     this.devices,
     this.updates,
@@ -38,6 +40,9 @@ class AppEnv {
 
   /// The native session video and input (see session/stream_channel.dart).
   final StreamChannel stream;
+
+  /// Typing from the phone (Android); null elsewhere, and the session has no key bar then.
+  final SessionKeys? keys;
 
   /// Snapshots of the monitors the host is not streaming (Windows); none elsewhere.
   final MonitorPreviewSource previews;

@@ -2,6 +2,7 @@ import 'package:bb_ui/bb_ui.dart';
 import 'package:flutter/widgets.dart' hide Action, Flow;
 
 import '../model/model.dart' show Shortcut;
+import 'session_keys.dart' show Modifier;
 
 /// Opens or closes the strip of session controls.
 class ToggleStripIntent extends Intent {
@@ -66,4 +67,35 @@ class SendShortcutIntent extends ValueIntent {
 
   @override
   List<Object?> get props => [shortcut.wire];
+}
+
+/// Opens the phone's keyboard over the session, or puts it away.
+class ShowKeyboardIntent extends ValueIntent {
+  const ShowKeyboardIntent(this.show);
+
+  final bool show;
+
+  @override
+  List<Object?> get props => [show];
+}
+
+/// Sets a modifier of the key bar: off, on for the next key, or held down on the PC.
+class SetModifierIntent extends ValueIntent {
+  const SetModifierIntent(this.modifier, this.latch);
+
+  final Modifier modifier;
+  final KeyLatch latch;
+
+  @override
+  List<Object?> get props => [modifier, latch];
+}
+
+/// Lets go of every modifier of the key bar.
+class ReleaseModifiersIntent extends Intent {
+  const ReleaseModifiersIntent();
+}
+
+/// Pastes the text on the phone's clipboard on the PC.
+class PastePhoneClipboardIntent extends Intent {
+  const PastePhoneClipboardIntent();
 }

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bubbleplay_app/src/session/key_bar.dart';
 import 'package:bubbleplay_app/src/session/stream_channel.dart';
 import 'package:bubbleplay_app/src/session/system_keys.dart' as keys;
 import 'package:flutter/gestures.dart';
@@ -108,8 +109,8 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump();
-    // The video box is 390 wide and 219.4 high, centred in 780 high.
-    final top = (780 - 390 * 9 / 16) / 2;
+    // The video box is 390 wide and 219.4 high, centred over the key bar.
+    final top = (tester.getRect(find.byType(KeyBar)).top - 390 * 9 / 16) / 2;
     final gesture = await tester.startGesture(Offset(100, top + 50));
     await gesture.moveTo(Offset(120, top + 60));
     await gesture.up();

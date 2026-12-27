@@ -15,6 +15,7 @@ import '../session/diagnostics.dart';
 import '../session/drop_notices.dart';
 import '../session/files_panel.dart';
 import '../session/game_hint.dart';
+import '../session/key_bar.dart';
 import '../session/notice_intents.dart';
 import '../session/secure_notice.dart';
 import '../session/session_intents.dart';
@@ -254,7 +255,7 @@ class _SessionScreenState extends State<SessionScreen> {
         focusNode: _keys,
         autofocus: true,
         onKeyEvent: _onKey,
-        child: ColoredBox(
+        child: _overKeyBar(context, live: status.live, child: ColoredBox(
           color: videoBackdrop,
           child: Stack(
             children: [
@@ -358,8 +359,25 @@ class _SessionScreenState extends State<SessionScreen> {
               ),
             ],
           ),
+        )),
         ),
-        ),
+      ),
+    );
+  }
+
+  /// [child] with the key bar under it, both above the phone's keyboard; only [child] where
+  /// there is no key bar.
+  Widget _overKeyBar(BuildContext context, {required bool live, required Widget child}) {
+    final keys = AppScope.of(context).keys;
+    if (keys == null) return child;
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: child),
+          KeyBar(keys: keys, live: live),
+        ],
       ),
     );
   }
