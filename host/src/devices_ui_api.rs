@@ -1,9 +1,9 @@
-//! Boundary between the host and the Devices window.
+//! Boundary between the host and what shows its paired devices: the app, over the Devices pipe,
+//! and the ask-first popup.
 //!
 //! Host -> UI is [`DevicesEvent`], UI -> host is [`DevicesCommand`], both over
 //! std mpsc channels. The tray's "Devices..." item reaches the host as one of
-//! fixed stdin lines: [`OPEN_DEVICES_LINE`] (open the Win32 window),
-//! [`SHOW_DEVICES_APP_LINE`] (show the Devices section of the Flutter app) or
+//! fixed stdin lines: [`SHOW_DEVICES_APP_LINE`] (show the Devices section of the Flutter app) or
 //! [`OPEN_FEEDBACK_LINE`] (open the app's report sheet);
 //! any other stdin input is ignored.
 //!
@@ -19,7 +19,7 @@ pub use crate::trusted_devices::Access;
 mod stdin;
 pub use stdin::*;
 
-/// One paired device, as the Devices window lists it.
+/// One paired device, as the app lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceRow {
     pub id: String,
@@ -174,13 +174,12 @@ pub fn channel() -> (HostEnds, UiEnds) {
     )
 }
 
-/// What the Devices window implements. The window thread calls `show` for
-/// each event in order.
+/// What receives the events. `show` is called for each event in order.
 pub trait DevicesUi: Send {
     fn show(&mut self, event: DevicesEvent);
 }
 
-/// Logs each event with its secrets redacted. Used until the window exists.
+/// Logs each event with its secrets redacted. Used when there is no Devices pipe.
 pub struct LogDevicesUi;
 
 impl DevicesUi for LogDevicesUi {
@@ -191,7 +190,7 @@ impl DevicesUi for LogDevicesUi {
             }
             DevicesEvent::PairStopped => tracing::info!("Pairing stopped by relay or cancelled"),
             DevicesEvent::PairExpired => tracing::info!("Pairing expired"),
-            _ => tracing::info!(?event, "devices window event"),
+            _ => tracing::info!(?event, "devices event"),
         }
     }
 }
@@ -248,41 +247,6 @@ mod tests {
         serde_json::from_str(text).expect("device-keys fixture parses")
     }
 
-    fn read_all(input: &[u8]) -> Vec<DevicesCommand> {
-        let (tx, rx) = mpsc::channel();
-        let handle = spawn_stdin_reader(Cursor::new(input.to_vec()), tx).expect("spawn");
-        handle.join().expect("reader thread");
-        rx.try_iter().collect()
-    }
-
-    #[test]
-    fn only_the_exact_open_devices_line_is_a_command() {
-        assert_eq!(
-            parse_stdin_line(b"open-devices\n"),
-            Some(DevicesCommand::Open)
-        );
-        assert_eq!(
-            parse_stdin_line(b"open-devices\r\n"),
-            Some(DevicesCommand::Open)
-        );
-        assert_eq!(
-            parse_stdin_line(b"open-devices"),
-            Some(DevicesCommand::Open)
-        );
-        let others: [&[u8]; 7] = [
-            b"\n",
-            b"Open-Devices\n",
-            b"open-devices \n",
-            b"open-devices extra\n",
-            b"open-devices\n\n",
-            b"revoke ABCD\n",
-            b"allow\n",
-        ];
-        for other in others {
-            assert_eq!(parse_stdin_line(other), None, "{other:?}");
-        }
-    }
-
     fn read_requests(input: &[u8]) -> Vec<StdinRequest> {
         let (tx, rx) = mpsc::channel();
         let handle = spawn_stdin_request_reader(Cursor::new(input.to_vec()), tx).expect("spawn");
@@ -304,11 +268,8 @@ mod tests {
             parse_stdin_request(b"show-devices-app"),
             Some(StdinRequest::ShowDevicesApp)
         );
-        assert_eq!(
-            parse_stdin_request(OPEN_DEVICES_LINE),
-            Some(StdinRequest::OpenDevices)
-        );
-        let others: [&[u8]; 6] = [
+        let others: [&[u8]; 7] = [
+            b"open-devices\n",
             b"Show-Devices-App\n",
             b"show-devices-app \n",
             b" show-devices-app\n",
@@ -318,26 +279,22 @@ mod tests {
         ];
         for other in others {
             assert_eq!(parse_stdin_request(other), None, "{other:?}");
-            assert_eq!(parse_stdin_line(other), None, "{other:?}");
         }
         assert_eq!(
             parse_stdin_request(OPEN_FEEDBACK_LINE),
             Some(StdinRequest::OpenFeedback)
         );
-        assert_eq!(parse_stdin_line(OPEN_FEEDBACK_LINE), None);
         assert_eq!(parse_stdin_request(b"open-feedback x\n"), None);
-        // The show line is never a window command.
-        assert_eq!(parse_stdin_line(SHOW_DEVICES_APP_LINE), None);
     }
 
     #[test]
-    fn request_reader_forwards_both_lines_in_order() {
-        let input = b"noise\nshow-devices-app\nopen-devices\nshow-devices-app-x\nshow-devices-app\r\nshow-devices-app";
+    fn request_reader_forwards_only_exact_lines_in_order() {
+        let input = b"noise\nshow-devices-app\nopen-feedback\nshow-devices-app-x\nshow-devices-app\r\nshow-devices-app";
         assert_eq!(
             read_requests(input),
             vec![
                 StdinRequest::ShowDevicesApp,
-                StdinRequest::OpenDevices,
+                StdinRequest::OpenFeedback,
                 StdinRequest::ShowDevicesApp,
                 StdinRequest::ShowDevicesApp,
             ]
@@ -352,40 +309,11 @@ mod tests {
     }
 
     #[test]
-    fn command_reader_ignores_the_show_line() {
-        assert_eq!(
-            read_all(b"show-devices-app\nopen-devices\n"),
-            vec![DevicesCommand::Open]
-        );
-    }
-
-    #[test]
-    fn reader_forwards_only_exact_lines_and_stops_at_eof() {
-        let input =
-            b"noise\nopen-devices\nopen-devices-x\n  open-devices\nopen-devices\r\nopen-devices";
-        assert_eq!(
-            read_all(input),
-            vec![
-                DevicesCommand::Open,
-                DevicesCommand::Open,
-                DevicesCommand::Open
-            ]
-        );
-    }
-
-    #[test]
-    fn reader_skips_over_long_lines_and_keeps_going() {
-        let mut input = vec![b'x'; 5000];
-        input.extend_from_slice(b"\nopen-devices\n");
-        assert_eq!(read_all(&input), vec![DevicesCommand::Open]);
-    }
-
-    #[test]
-    fn reader_ends_when_the_command_receiver_is_gone() {
+    fn reader_ends_when_the_receiver_is_gone() {
         let (tx, rx) = mpsc::channel();
         drop(rx);
-        let handle = spawn_stdin_reader(Cursor::new(b"open-devices\nopen-devices\n".to_vec()), tx)
-            .expect("spawn");
+        let input = b"open-feedback\nopen-feedback\n".to_vec();
+        let handle = spawn_stdin_request_reader(Cursor::new(input), tx).expect("spawn");
         handle.join().expect("reader thread");
     }
 

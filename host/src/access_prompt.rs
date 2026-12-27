@@ -4,16 +4,15 @@
 //! [`DevicesEvent::AccessRequest`] and [`DevicesEvent::AccessEnded`] in,
 //! [`DevicesCommand::AccessAllow`] and [`DevicesCommand::AccessDeny`] out. The popups are their
 //! own topmost windows on their own thread, so they show with no BubblePlay window open. The
-//! model is plain Rust and unit-tested; the Win32 shell is in `window`. Layout, colours and
-//! wording follow the Devices window (`docs/design/devices-window-mockup.html`).
+//! model is plain Rust and unit-tested; the Win32 shell is in `window`. What they show and how
+//! they behave: `docs/architecture/device-access.md`.
 
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::devices_pipe::{DevicesPipeHandle, TeeDevicesUi};
+use crate::devices_pipe::DevicesPipeHandle;
 use crate::devices_ui_api::{run_ui, DevicesCommand, DevicesEvent, DevicesUi, LogDevicesUi};
-use crate::devices_window::DevicesWindow;
 
 mod model;
 #[cfg(test)]
@@ -27,7 +26,7 @@ pub use model::{popup_capacity, popup_origin, Answer, Change, Prompt, Prompts, D
 pub(crate) fn ignore<T>(_value: T) {}
 
 /// The access popups. Events go in through [`DevicesUi::show`]; answers leave on the command
-/// channel the Devices window uses.
+/// channel the Devices pipe uses.
 pub struct AccessPrompt {
     shared: Arc<window::Shared>,
 }
@@ -80,23 +79,16 @@ impl<U: DevicesUi> DevicesUi for PromptedUi<U> {
     }
 }
 
-/// The host's UI loop: events go to the Devices window and the pipe (or the log when there is no
-/// window), and the access events also to the popups. Returns when the host drops its end.
+/// The host's UI loop: events go to the Devices pipe (or the log when there is no pipe), and the
+/// access events also to the popups. Returns when the host drops its end.
 pub fn run_devices_ui(
-    window: Option<DevicesWindow>,
     pipe: Option<DevicesPipeHandle>,
     commands: Sender<DevicesCommand>,
     events: Receiver<DevicesEvent>,
 ) {
     let prompt = AccessPrompt::new(commands);
-    match window {
-        Some(window) => run_ui(
-            PromptedUi {
-                ui: TeeDevicesUi { ui: window, pipe },
-                prompt,
-            },
-            events,
-        ),
+    match pipe {
+        Some(ui) => run_ui(PromptedUi { ui, prompt }, events),
         None => run_ui(
             PromptedUi {
                 ui: LogDevicesUi,

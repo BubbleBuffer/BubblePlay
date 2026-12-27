@@ -22,9 +22,9 @@ param(
     [switch]$SourceDirty,
     [string]$BinaryDir,
     [string]$ScriptDir,
-    # Optional Flutter Release bundle. Only its executable, root DLLs and data
-    # tree are shipped; symbols, logs, configs and unrelated root files stay out.
-    [string]$AppDir,
+    # Flutter Release bundle. Only its executable, root DLLs and data tree are
+    # shipped; symbols, logs, configs and unrelated root files stay out.
+    [Parameter(Mandatory = $true)][string]$AppDir,
     [Parameter(Mandatory = $true)][string]$QuickstartPath,
     [Parameter(Mandatory = $true)][string]$DependencyNoticesPath,
     [string]$LicensePath,
@@ -125,15 +125,13 @@ foreach ($name in @('bubbleplay-host.exe', 'bubbleplay_tray.exe', 'bubbleplay_ad
 foreach ($name in @('setup-tray.ps1', 'setup-package.ps1', 'setup-user.ps1', 'setup-peruser.ps1', 'setup-stage.ps1', 'setup-machine.ps1', 'setup-relay.ps1', 'update-tray.ps1', 'uninstall-tray.ps1')) {
     $sources[$name] = Join-Path $ScriptDir $name
 }
-if ($AppDir) {
-    $AppDir = [IO.Path]::GetFullPath($AppDir).TrimEnd('\')
-    Assert-File (Join-Path $AppDir 'bubbleplay_app.exe')
-    foreach ($file in Get-AppFiles $AppDir $AppDir) {
-        $relative = $file.FullName.Substring($AppDir.Length + 1).Replace('\', '/')
-        if ($sources.Contains($relative)) { throw "App bundle collides with release file: $relative" }
-        if ($relative -notlike 'data/*') { Assert-X64Executable $file.FullName }
-        $sources[$relative] = $file.FullName
-    }
+$AppDir = [IO.Path]::GetFullPath($AppDir).TrimEnd('\')
+Assert-File (Join-Path $AppDir 'bubbleplay_app.exe')
+foreach ($file in Get-AppFiles $AppDir $AppDir) {
+    $relative = $file.FullName.Substring($AppDir.Length + 1).Replace('\', '/')
+    if ($sources.Contains($relative)) { throw "App bundle collides with release file: $relative" }
+    if ($relative -notlike 'data/*') { Assert-X64Executable $file.FullName }
+    $sources[$relative] = $file.FullName
 }
 $sources['QUICKSTART.md'] = [IO.Path]::GetFullPath($QuickstartPath)
 $sources['THIRD-PARTY-NOTICES.md'] = [IO.Path]::GetFullPath($DependencyNoticesPath)

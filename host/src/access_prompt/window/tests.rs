@@ -5,8 +5,8 @@ use std::sync::mpsc::{channel, Receiver};
 use std::time::Duration;
 
 use super::paint::ring;
+use super::shots::{capture_crop, settle};
 use super::*;
-use crate::devices_window::shots::{capture_crop, settle};
 use windows::Win32::Foundation::POINT;
 use windows::Win32::Graphics::Gdi::{ClientToScreen, GetDC, ReleaseDC};
 use windows::Win32::UI::Input::KeyboardAndMouse::GetFocus;

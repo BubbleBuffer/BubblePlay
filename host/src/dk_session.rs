@@ -124,7 +124,7 @@ pub struct Viewer {
     pub caps: Vec<String>,
 }
 
-/// What the Devices window shows while pairing: the viewer and the six-digit comparison number.
+/// What the app shows while pairing: the viewer and the six-digit comparison number.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PairRequest {
     pub viewer_id: String,

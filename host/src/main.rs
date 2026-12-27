@@ -631,12 +631,17 @@ fn remembered_monitor_attempt_exhausted(attempts: u32) -> bool {
     attempts >= REMEMBERED_MONITOR_MAX_ATTEMPTS
 }
 
-/// Starts the per-user Devices pipe for the Flutter app, or logs why not.
+/// Starts the per-user Devices pipe for the Flutter app, or logs why not. It needs the PC key.
 fn start_devices_pipe(
-    info: &bubbleplay_host::devices_window::DevicesWindowInfo,
+    args: &Args,
+    relay_online: std::sync::Arc<std::sync::atomic::AtomicBool>,
     commands: std::sync::mpsc::Sender<bubbleplay_host::devices_ui_api::DevicesCommand>,
 ) -> Option<bubbleplay_host::devices_pipe::DevicesPipe> {
     use bubbleplay_host::devices_pipe as pipe;
+    let Some(identity) = args.device_identity.as_ref() else {
+        info!("no device identity; Devices pipe not started");
+        return None;
+    };
     let sid = match pipe::current_user_sid() {
         Ok(sid) => sid,
         Err(error) => {
@@ -648,10 +653,14 @@ fn start_devices_pipe(
         pipe_name: pipe::pipe_name_for_sid(&sid),
         sid,
         client: pipe::installed_client(),
-        pc_name: info.pc_name.clone(),
-        pc_id: info.pc_id.clone(),
-        relay_origin: info.relay_origin.clone(),
-        relay_online: info.relay_online.clone(),
+        pc_name: std::env::var("COMPUTERNAME").unwrap_or_else(|_| "This PC".into()),
+        pc_id: identity.id().to_string(),
+        relay_origin: args
+            .worker
+            .as_deref()
+            .and_then(bubbleplay_host::device_key::relay_origin)
+            .unwrap_or_default(),
+        relay_online,
         relay_poll: Duration::from_secs(1),
     };
     pipe::DevicesPipe::start(config, commands)
@@ -668,70 +677,26 @@ fn run_serve_forever(args: &Args) -> Result<()> {
     let _vdd = start_vdd_keepalive(args)?;
     let (devices_host, devices_ui) = bubbleplay_host::devices_ui_api::channel();
     let relay_online = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    // The real Devices window and the Devices pipe need the PC key; without
-    // one the events are only logged.
-    let devices_info = args.device_identity.as_ref().map(|identity| {
-        bubbleplay_host::devices_window::DevicesWindowInfo {
-            pc_name: std::env::var("COMPUTERNAME").unwrap_or_else(|_| "This PC".into()),
-            pc_id: identity.id().to_string(),
-            relay_origin: args
-                .worker
-                .as_deref()
-                .and_then(bubbleplay_host::device_key::relay_origin)
-                .unwrap_or_default(),
-            relay_online: relay_online.clone(),
-        }
-    });
     // The Flutter app's Devices section. Optional: the host runs on if the
     // pipe cannot be created, and nothing waits for a client.
-    let devices_pipe = match &devices_info {
-        Some(info) => start_devices_pipe(info, devices_ui.commands.clone()),
-        None => {
-            info!("no device identity; Devices pipe not started");
-            None
-        }
-    };
+    let devices_pipe = start_devices_pipe(args, relay_online.clone(), devices_ui.commands.clone());
     let pipe_handle = devices_pipe
         .as_ref()
         .map(bubbleplay_host::devices_pipe::DevicesPipe::handle);
-    let devices_window = devices_info.map(|info| {
-        bubbleplay_host::devices_window::DevicesWindow::new(info, devices_ui.commands.clone())
-    });
-    match devices_window.clone() {
-        // The tray's "Devices..." line also raises an already-open window;
-        // its "show-devices-app" line only reaches the pipe clients.
-        Some(window) => {
-            let (stdin_requests, stdin_lines) = std::sync::mpsc::channel();
-            bubbleplay_host::devices_ui_api::spawn_stdin_request_reader(
-                std::io::stdin(),
-                stdin_requests,
-            )?;
-            let commands = devices_ui.commands.clone();
-            let pipe = pipe_handle.clone();
-            std::thread::Builder::new()
-                .name("devices-open".into())
-                .spawn(move || {
-                    bubbleplay_host::devices_pipe::route_stdin_requests(
-                        stdin_lines,
-                        || window.open(),
-                        commands,
-                        pipe,
-                    )
-                })?;
-        }
-        None => {
-            bubbleplay_host::devices_ui_api::spawn_stdin_reader(
-                std::io::stdin(),
-                devices_ui.commands.clone(),
-            )?;
-        }
-    }
+    // The tray's stdin lines only reach the pipe clients.
+    let (stdin_requests, stdin_lines) = std::sync::mpsc::channel();
+    bubbleplay_host::devices_ui_api::spawn_stdin_request_reader(std::io::stdin(), stdin_requests)?;
+    let stdin_pipe = pipe_handle.clone();
+    std::thread::Builder::new()
+        .name("devices-open".into())
+        .spawn(move || {
+            bubbleplay_host::devices_pipe::route_stdin_requests(stdin_lines, stdin_pipe)
+        })?;
     let prompt_commands = devices_ui.commands.clone();
     std::thread::Builder::new()
         .name("devices-ui".into())
         .spawn(move || {
             bubbleplay_host::access_prompt::run_devices_ui(
-                devices_window,
                 pipe_handle,
                 prompt_commands,
                 devices_ui.events,

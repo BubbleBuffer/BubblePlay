@@ -44,4 +44,4 @@ On connect the server sends `hello`, then the current state: the last `list` (an
 
 ## Tray
 
-With the Flutter app installed beside the tray (`bubbleplay_app.exe`), the tray's "Devices" item finds the app's window and brings it to the front, or starts `bubbleplay_app.exe --section=this-pc` detached; it then writes the stdin line `show-devices-app` to the host, which sends `show` to connected pipe clients (the app switches to This PC). Without the app installed the tray writes `open-devices` as before and the Win32 Devices window opens.
+With the Flutter app installed beside the tray (`bubbleplay_app.exe`), the tray's "Devices" item finds the app's window and brings it to the front, or starts `bubbleplay_app.exe --section=this-pc` detached; it then writes the stdin line `show-devices-app` to the host, which sends `show` to connected pipe clients (the app switches to This PC). Without the app beside the tray, a tray message says it is missing. `tools/package-release.ps1` can't build a package without the app.

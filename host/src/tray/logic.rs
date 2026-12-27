@@ -549,7 +549,7 @@ pub const CMD_AUDIO: usize = 11;
 pub const CMD_CPU_MODE: usize = 12;
 pub const CMD_EXPORT_KEY: usize = 13;
 pub const CMD_IMPORT_KEY: usize = 14;
-/// "Open BubblePlay": opens the Devices window. Also what a left-click on the icon does.
+/// "Open BubblePlay": opens the app on This PC. Also what a left-click on the icon does.
 pub const CMD_DEVICES: usize = 15;
 /// "Report a problem": brings the app forward and opens its report sheet.
 pub const CMD_FEEDBACK: usize = 16;

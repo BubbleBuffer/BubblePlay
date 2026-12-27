@@ -137,3 +137,12 @@ fn a_device_name_is_one_clean_line_cut_to_fit() {
     prompts.apply(request("A", "\u{202E}\n", 30));
     assert_eq!(prompts.name_text("A"), "Unnamed device");
 }
+
+#[test]
+fn countdown_reads_minutes_and_rounds_up() {
+    let read = |millis| super::model::format_countdown(Duration::from_millis(millis));
+    assert_eq!(read(272_000), "4:32");
+    assert_eq!(read(61_000), "1:01");
+    assert_eq!(read(900), "0:01");
+    assert_eq!(read(0), "0:00");
+}

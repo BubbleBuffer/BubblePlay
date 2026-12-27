@@ -27,7 +27,7 @@ The browser, the Windows app and Android send key down and up events with scan c
 ## Features
 
 ### Device IDs and keys
-Status: approved 2026-10-13. Built: device keys, pairing at the PC, the Devices window, the encrypted control channel, routing by ID, the ntfy site gate, and unattended or ask-first access per device ([device-access.md](architecture/device-access.md)).
+Status: approved 2026-10-13. Built: device keys, pairing at the PC, the device list in the app, the encrypted control channel, routing by ID, the ntfy site gate, and unattended or ask-first access per device ([device-access.md](architecture/device-access.md)).
 Still open: view, input and file permissions per device; remote pairing, off by default and approved at the PC or by a voucher from an already-paired device; and ID rotation, where a device vouches for its own new key. Design and decisions: [device-keys.md](architecture/device-keys.md).
 
 ### Wake-on-LAN

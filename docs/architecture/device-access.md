@@ -6,7 +6,7 @@ Each paired device has an access setting, chosen by the PC's owner: **Unattended
 
 - Stored per device in the trusted list (`trusted-devices.json`) as `access`: `"open"` or `"ask"`. A missing field reads as `open`; the host writes the field only for `ask`, so a list with no ask devices is byte-compatible with older hosts. An unreadable or unknown value reads as `ask`.
 - New pairings start as `open`. Existing devices stay `open` until the owner changes them.
-- The switch sits with each device in the Devices window (Win32) and in the Flutter app's device list. It is the devices pipe command `setAccess {id, access}`; the pipe's `list` rows carry `access`.
+- The switch sits with each device in the app's device list (This PC). It is the devices pipe command `setAccess {id, access}`; the pipe's `list` rows carry `access`.
 - A change applies from the next connection. A running session is not cut.
 
 ## The gate (host)
@@ -32,11 +32,11 @@ The relay forwards ctl kinds it does not know (`^[a-z0-9-]{1,32}$`), so no relay
 
 ## Popup
 
-A small topmost native window in the host process (`host/src/access_prompt.rs`; works with the BubblePlay window closed): the heading "<name> wants to connect", the device's ID below it (the same text the Devices list shows), a countdown that reads as the time left to answer ("Closes in 0:27"), **Allow** and **Deny**. The name is a device-supplied string, so the popup shows it as one clean line: line breaks, control characters and bidi/format characters are dropped, and it is measured with the real font and cut with an ellipsis to the room beside "wants to connect". It is drawn in its own clipped rectangle, so it can neither push the buttons out nor reorder or imitate other text in the popup. The buttons are owner-drawn in BubblePlay's colours (the plain system buttons ignore the dark theme); the focused button wears a strong ring, and **Deny** is the default button and has it: Enter, Esc and the close button all deny. The layout is checked at 100, 150 and 200 percent scaling. The popup is shown without taking the foreground, so typing in the owner's current window is never swallowed; a click on it activates it. There is one popup per device: a second request for the same device refreshes it. Several devices at once get one popup each, stacked upward from the bottom-right corner of the work area (a new column to the left when a column is full), so none covers another. It follows the Devices window's colours and fonts, in light and dark (the system "apps" theme) and in high contrast.
+A small topmost native window in the host process (`host/src/access_prompt.rs`; works with the BubblePlay window closed): the heading "<name> wants to connect", the device's ID below it (the same text the Devices list shows), a countdown that reads as the time left to answer ("Closes in 0:27"), **Allow** and **Deny**. The name is a device-supplied string, so the popup shows it as one clean line: line breaks, control characters and bidi/format characters are dropped, and it is measured with the real font and cut with an ellipsis to the room beside "wants to connect". It is drawn in its own clipped rectangle, so it can neither push the buttons out nor reorder or imitate other text in the popup. The buttons are owner-drawn in BubblePlay's colours (the plain system buttons ignore the dark theme); the focused button wears a strong ring, and **Deny** is the default button and has it: Enter, Esc and the close button all deny. The layout is checked at 100, 150 and 200 percent scaling. The popup is shown without taking the foreground, so typing in the owner's current window is never swallowed; a click on it activates it. There is one popup per device: a second request for the same device refreshes it. Several devices at once get one popup each, stacked upward from the bottom-right corner of the work area (a new column to the left when a column is full), so none covers another. It uses BubblePlay's colours and fonts, in light and dark (the system "apps" theme) and in high contrast.
 
 The host answers the timeout itself: the popup closes when the 30 seconds end, on `AccessEnded` (the viewer cancelled, the connection was lost or another answer came) and after Allow or Deny. Only Allow and Deny send a command. Allow sends `AccessAllow(id)`, Deny sends `AccessDeny(id)`, each once. After Deny or no answer the same device is answered `denied`/`timeout` at once for 15 seconds without a popup, so repeated attempts do not stack popups or take the focus.
 
-The Devices window lists an **Ask first** check box in every device row. It shows the device's current setting and sends `SetAccess(id, ask|open)`; the host answers with a fresh list.
+The app's This PC section has an **Ask first** switch in every device row. It shows the device's current setting and sends `SetAccess(id, ask|open)`; the host answers with a fresh list.
 
 ## Reconnects
 
@@ -44,7 +44,7 @@ On Allow the host mints a random 128-bit resume token and binds it, in memory on
 
 ### When the PC's own relay connection drops
 
-A relay restart or any other cut of the PC's connection to the relay makes the host open a new protocol state for the next connection. The resume token and the cool-down are handed over to it (in memory only, kept in the channel pair that the host and the Devices window share), so the approval survives under the same limits:
+A relay restart or any other cut of the PC's connection to the relay makes the host open a new protocol state for the next connection. The resume token and the cool-down are handed over to it (in memory only, kept in the channel pair that the host and the Devices pipe share), so the approval survives under the same limits:
 
 - The 60 seconds count from the first cut. A reconnect does not restart the clock, and repeated cuts do not extend it.
 - The token is still bound to the device ID and public key, and the device must still be paired and set to ask when the new connection opens. Everything above that ends the token still ends it, including a revoke or a setting change that arrives while the relay is away (the command waits for the new connection and is applied before any viewer message).

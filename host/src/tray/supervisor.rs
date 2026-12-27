@@ -13,7 +13,6 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use bubbleplay_host::devices_ui_api::OPEN_DEVICES_LINE;
 use windows::Win32::Foundation::HANDLE;
 
 use zeroize::Zeroizing;
@@ -70,12 +69,6 @@ impl HostStdin {
             Ok(mut guard) => *guard = stdin,
             Err(poisoned) => *poisoned.into_inner() = stdin,
         }
-    }
-
-    /// Writes the fixed `open-devices` line to the current child. Fails with
-    /// `NotConnected` when no child is running.
-    pub fn request_open_devices(&self) -> io::Result<()> {
-        self.write_line(OPEN_DEVICES_LINE)
     }
 
     /// Writes the fixed `show-devices-app` line to the current child. Fails
@@ -372,12 +365,6 @@ impl SupervisorThread {
         }
     }
 
-    /// Asks the running host to open its Devices window. Fails with
-    /// `NotConnected` when no host child is running.
-    pub fn request_open_devices(&self) -> io::Result<()> {
-        self.stdin.request_open_devices()
-    }
-
     /// Asks the running host to tell the Devices app to show itself. Fails
     /// with `NotConnected` when no host child is running.
     pub fn request_show_devices_app(&self) -> io::Result<()> {
@@ -417,17 +404,6 @@ mod tests {
             tray_settings_path(host),
             PathBuf::from(r"C:\Users\me\AppData\Local\BubblePlay\tray.json")
         );
-    }
-
-    #[test]
-    fn devices_request_without_a_running_host_is_refused() {
-        let stdin = HostStdin::default();
-        let error = stdin
-            .request_open_devices()
-            .expect_err("no child is running");
-        assert_eq!(error.kind(), io::ErrorKind::NotConnected);
-        stdin.set(None);
-        assert!(stdin.request_open_devices().is_err());
     }
 
     #[test]
