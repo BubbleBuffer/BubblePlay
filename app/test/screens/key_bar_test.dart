@@ -1,0 +1,106 @@
+import 'package:bb_ui/bb_ui.dart';
+import 'package:bubbleplay_app/src/session/session_keys.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/harness.dart';
+import 'stream_video_test.dart' show RecordingStream;
+
+/// A session whose PC takes input.
+Object? _live() => contractState('session', _connect);
+
+void _connect(Map<String, Object?> state) => (state['session'] as Map)
+  ..['link'] = 'Live'
+  ..['secure'] = null
+  ..['notice'] = null;
+
+Finder _button(String name) => find.byKey(ValueKey('session-$name'));
+Finder _key(String code) => find.byKey(ValueKey('key-$code'));
+
+void main() {
+  testWidgets('the modifiers sit above the open keyboard, and say what is held', (tester) async {
+    final keys = FakeSessionKeys();
+    await pumpApp(tester, _live(), screen: Screen.phone, windows: false, keys: keys);
+    expect(find.byType(LatchKey), findsNothing);
+    await tester.tap(_button('keyboard'));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.byType(EdgeStrip)).bottom, Screen.phone.height - 300);
+
+    await tester.tap(find.text('Ctrl'));
+    await tester.longPress(find.text('Shift'));
+    await tester.pumpAndSettle();
+    expect(keys.state.value.modifiers, {Modifier.ctrl: KeyLatch.once, Modifier.shift: KeyLatch.locked});
+    await tester.tap(find.text('Ctrl+Shift'));
+    await tester.pumpAndSettle();
+    expect(keys.state.value.modifiers, isEmpty);
+    expect(keys.state.value.keyboard, isTrue, reason: 'letting go does not close the keyboard');
+  });
+
+  testWidgets('a held key goes down once, repeats and comes up; hardware keys go on meanwhile',
+      (tester) async {
+    final keys = FakeSessionKeys();
+    final stream = RecordingStream();
+    await pumpApp(tester, _live(), screen: Screen.phone, windows: false, keys: keys, stream: stream);
+    await tester.tap(_button('keys'));
+    await tester.pumpAndSettle();
+    await tester.tap(_key('F5'));
+    expect(keys.calls, ['F5 down', 'F5 up']);
+    keys.calls.clear();
+    final finger = await tester.startGesture(tester.getCenter(_key('ArrowUp')));
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(const Duration(milliseconds: 40));
+    await finger.up();
+    expect(keys.calls.first, 'ArrowUp down');
+    expect(keys.calls.last, 'ArrowUp up');
+    expect(keys.calls.sublist(1, keys.calls.length - 1), everyElement('ArrowUp repeat'));
+    expect(keys.calls.length, greaterThan(3));
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+    expect(stream.keys, isNotEmpty);
+  });
+
+  testWidgets('losing the PC lets go of a held key and closes the pad', (tester) async {
+    final keys = FakeSessionKeys();
+    final app = await pumpApp(tester, _live(), screen: Screen.phone, windows: false, keys: keys);
+    await tester.tap(_button('arrows'));
+    await tester.pumpAndSettle();
+    final finger = await tester.startGesture(tester.getCenter(find.bySemanticsLabel('Down')));
+    app.channel.push(contractState('session')); // reconnecting
+    await tester.pumpAndSettle();
+    expect(keys.calls, ['ArrowDown down', 'ArrowDown up']);
+    expect(find.byType(ArrowPad), findsNothing);
+    await finger.up();
+    await tester.tap(_button('arrows'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ArrowPad), findsNothing);
+  });
+
+  testWidgets('a paste that does not reach the PC says why', (tester) async {
+    final keys = FakeSessionKeys()..paste = PasteResult.empty;
+    await pumpApp(tester, _live(), screen: Screen.phone, windows: false, keys: keys);
+    await tester.tap(_button('paste'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('The phone clipboard is empty'), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+  });
+
+  testWidgets('the platform\u2019s state arrives as the modifiers of the bar', (tester) async {
+    final keys = MethodSessionKeys();
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'bubbleplay/keys',
+      const StandardMethodCodec().encodeMethodCall(
+        const MethodCall('state', {
+          'keyboard': true,
+          'latched': ['ControlLeft'],
+          'locked': ['MetaLeft'],
+        }),
+      ),
+      (_) {},
+    );
+    expect(keys.state.value.keyboard, isTrue);
+    expect(keys.state.value.held, 'Ctrl+Win');
+    expect(keys.state.value.latch(Modifier.win), KeyLatch.locked);
+  });
+}

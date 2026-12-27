@@ -16,7 +16,7 @@ AppBackend  --StreamHost-->  StreamController  --StreamPort-->  Session (net/Ses
 
 - **Staging** (`app/android/app/build.gradle.kts`, task `stageNativeCore`): besides keys, auth and
   pcs, the app now compiles `net/`, `media/`, `input/` and `protocol/` from `android/` as they
-  are. `input/Shortcuts.kt` is left out (it needs the native app's `R`); nothing else needed
+  are, and of `ui/` the classes that turn typing into PC input. `input/Shortcuts.kt` is left out (it needs the native app's `R`); nothing else needed
   changing in `android/`.
 - **AppBackend** (`flutter/AppBackend.kt`): `Connect` opens a session through `StreamHost` with the
   unlocked key and the device label (as `StreamActivity.startSession` does). `Disconnect`,
@@ -50,6 +50,14 @@ AppBackend  --StreamHost-->  StreamController  --StreamPort-->  Session (net/Ses
   native `Viewport` from the area size Dart sends. `scroll` events become wheel units
   (40 logical px per notch). `key` events map the USB HID usage to the DOM code `KeyMap` uses.
   The input path is `RemoteInput`, unchanged.
+- **Typing** (`flutter/SessionKeys.kt`, `SoftKeyboard.kt`, `KeysRouter.kt`): text goes through the
+  native app's own classes, staged from its `ui` package. `SoftKeyboard` puts the invisible
+  `KeyboardInputView` beside the Flutter view and gives it the focus while the keyboard is open,
+  so composing text, corrections and deletion behave as in the native app; Flutter has no text
+  field. `SessionKeys` holds the sticky modifiers that the soft keyboard, the key bar and
+  hardware keys share. A key of the bar has three phases, `down`, `repeat` and `up`; Dart times
+  the repeats. Leaving the app, a lost connection and the end of the session let go of everything.
+  Paste sends the clipboard's text only.
 - **Audio**: `Session` creates the `AudioPlayer` itself when the host streams sound.
 
 ## Not in this milestone
@@ -57,14 +65,15 @@ AppBackend  --StreamHost-->  StreamController  --StreamPort-->  Session (net/Ses
 - No foreground service, wake lock or Wi-Fi lock. In the background the session stops media at
   once and disconnects after 5 minutes; see "Background" in
   [reconnect](../architecture/reconnect.md).
-- No drawn cursor (trackpad mode), local zoom or pan, clipboard, file transfer, follow-window or
-  soft keyboard text; mouse input is not told apart from touch.
+- No drawn cursor (trackpad mode), local zoom or pan, clipboard sync, pasting pictures or files,
+  file transfer, follow-window or shortcut list; mouse input is not told apart from touch.
 - Quality has no control on Android (`quality_controls_available` is false).
 
 ## Tests
 
 JVM unit tests under `app/android/app/src/test`: `SurfaceHandoffTest` (surface lost, available,
 resize), `AppBackendStreamTest` (session actions against a fake `StreamHost`), `StreamInputTest`
-(pointer and key mapping, the channel router, the HID table against `KeyMap`). Run them on
+(pointer and key mapping, the channel router, the HID table against `KeyMap`), `SessionKeysTest`
+(modifiers, repeats, typed text, the key bar's channel). Run them on
 linux01 with `flutter build apk --debug` in `app`, then `./gradlew :app:testDebugUnitTest` in
 `app/android`.

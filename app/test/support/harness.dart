@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bb_files/testing.dart';
-import 'package:bb_ui/bb_ui.dart' show Button, ButtonTone;
+import 'package:bb_ui/bb_ui.dart' show Button, ButtonTone, KeyLatch;
 import 'package:bubbleplay_app/src/app.dart';
 import 'package:bubbleplay_app/src/app_controller.dart';
 import 'package:bubbleplay_app/src/last_used_store.dart';
@@ -10,6 +10,7 @@ import 'package:bubbleplay_app/src/backend/fake_channel.dart';
 import 'package:bubbleplay_app/src/devices/devices_controller.dart';
 import 'package:bubbleplay_app/src/feedback/feedback_controller.dart';
 import 'package:bubbleplay_app/src/session/monitor_previews.dart';
+import 'package:bubbleplay_app/src/session/session_keys.dart';
 import 'package:bubbleplay_app/src/session/stream_channel.dart';
 import 'package:bubbleplay_app/src/update/update_channel.dart';
 import 'package:flutter/widgets.dart';
@@ -62,6 +63,7 @@ Future<TestApp> pumpApp(
   bool windows = true,
   ValueNotifier<Brightness?>? theme,
   StreamChannel? stream,
+  SessionKeys? keys,
   MonitorPreviewSource? previews,
   DevicesController? devices,
   UpdateChannel? updates,
@@ -86,6 +88,8 @@ Future<TestApp> pumpApp(
         files: files,
         theme: theme,
         stream: stream ?? const NoStreamChannel(),
+        // Every phone has a keyboard and the key bar; Windows has neither.
+        keys: keys ?? (windows ? null : FakeSessionKeys()),
         previews: previews ?? const NoMonitorPreviews(),
         devices: devices,
         updates: updates,
@@ -98,6 +102,35 @@ Future<TestApp> pumpApp(
   return TestApp._(channel, controller, files);
 }
 
+/// The phone's side of typing: keeps the state and records what the key bar asks for.
+class FakeSessionKeys implements SessionKeys {
+  FakeSessionKeys([SessionKeysState state = const SessionKeysState()]) : state = ValueNotifier(state);
+
+  @override
+  final ValueNotifier<SessionKeysState> state;
+  final List<String> calls = [];
+  PasteResult paste = PasteResult.sent;
+
+  @override
+  Future<void> showKeyboard(bool show) async =>
+      state.value = SessionKeysState(keyboard: show, modifiers: state.value.modifiers);
+
+  @override
+  Future<void> key(String code, KeyPhase phase) async => calls.add('$code ${phase.name}');
+
+  @override
+  Future<void> setModifier(Modifier modifier, KeyLatch latch) async => state.value = SessionKeysState(
+        keyboard: state.value.keyboard,
+        modifiers: {...state.value.modifiers, modifier: latch},
+      );
+
+  @override
+  Future<void> releaseModifiers() async => state.value = SessionKeysState(keyboard: state.value.keyboard);
+
+  @override
+  Future<PasteResult> pasteClipboard() async => paste;
+}
+
 /// The filled accent buttons: a view has at most one.
 final findAccentButtons = find.byWidgetPredicate(
   (widget) => widget is Button && widget.fill && widget.tone == ButtonTone.accent,
@@ -108,11 +141,14 @@ final findAccentButtons = find.byWidgetPredicate(
 /// (open a panel, tap a tab). [windows] forces the platform; by default desktop is Windows and
 /// the phone is Android.
 class Scene {
-  const Scene(this.state, {this.setUp, this.windows});
+  const Scene(this.state, {this.setUp, this.windows, this.sizes = Screen.values});
 
   final Object? state;
   final Future<void> Function(WidgetTester tester)? setUp;
   final bool? windows;
+
+  /// The sizes to draw it at.
+  final List<Screen> sizes;
 }
 
 /// Registers one golden per size and theme for each scene of [screen]. `scenes` maps a scene
@@ -122,7 +158,7 @@ class Scene {
 void goldenScenes(String screen, Map<String, Object?> scenes) {
   for (final MapEntry(key: sceneName, value: value) in scenes.entries) {
     final scene = value is Scene ? value : Scene(value);
-    for (final size in Screen.values) {
+    for (final size in scene.sizes) {
       for (final brightness in Brightness.values) {
         final name = '${screen}_${sceneName}_${size.name}_${brightness.name}';
         testWidgets('golden $name', (tester) async {

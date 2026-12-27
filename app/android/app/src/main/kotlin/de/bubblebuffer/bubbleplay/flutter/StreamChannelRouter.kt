@@ -3,6 +3,7 @@ package de.bubblebuffer.bubbleplay.flutter
 /** The `bubbleplay/stream` method calls, away from the Flutter classes. */
 internal class StreamChannelRouter(
     private val input: StreamInput,
+    private val keys: SessionKeys,
     private val textureId: () -> Int?,
 ) {
     /** The result of [method], or [NOT_IMPLEMENTED]. */
@@ -17,7 +18,7 @@ internal class StreamChannelRouter(
         }
         "key" -> {
             if (args != null) {
-                input.key((args["usage"] as? Number)?.toInt() ?: 0, args["down"] as? Boolean ?: false)
+                keys.hardware((args["usage"] as? Number)?.toInt() ?: 0, args["down"] as? Boolean ?: false)
             }
             null
         }

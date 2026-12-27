@@ -1,5 +1,6 @@
 import 'package:bb_ui/bb_ui.dart';
 import 'package:bb_ui_testing/bb_ui_testing.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/devices_fixtures.dart';
@@ -79,6 +80,19 @@ void main() {
         'session',
         setUp: (tester) async {
           await tester.tap(find.byType(EdgeTab));
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('session keys, phone', (tester) async {
+      await check(
+        tester,
+        'session-keys',
+        'session_placeholder',
+        screen: Screen.phone,
+        setUp: (tester) async {
+          await tester.tap(find.byKey(const ValueKey('session-keyboard')));
           await tester.pumpAndSettle();
         },
       );

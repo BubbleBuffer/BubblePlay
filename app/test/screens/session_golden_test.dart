@@ -33,12 +33,36 @@ Future<void> openStats(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// Opens the keyboard and holds Ctrl for the next key.
+Future<void> openKeyboard(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('session-keyboard')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Ctrl'));
+  await tester.pumpAndSettle();
+}
+
+/// The pad of keys, with Shift locked.
+Future<void> openKeysPad(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('session-keys')));
+  await tester.pumpAndSettle();
+  await tester.longPress(find.text('Shift'));
+  await tester.pumpAndSettle();
+}
+
+/// The session with a PC that takes input.
+void _connected(Map<String, Object?> state) => (state['session'] as Map)
+  ..['link'] = 'Live'
+  ..['secure'] = null
+  ..['notice'] = null;
+
 void main() {
   goldenScenes('session', {
     'closed': contractState('session'),
     'strip': Scene(contractState('session'), setUp: openStrip),
     'stats': Scene(contractState('session'), setUp: openStats),
     'settings': Scene(contractState('session'), setUp: openSettings),
+    'typing': Scene(contractState('session', _connected), setUp: openKeyboard, sizes: const [Screen.phone]),
+    'keys': Scene(contractState('session', _connected), setUp: openKeysPad, sizes: const [Screen.phone]),
     'placeholder': Scene(contractState('session_placeholder'), setUp: openStrip),
   });
 }

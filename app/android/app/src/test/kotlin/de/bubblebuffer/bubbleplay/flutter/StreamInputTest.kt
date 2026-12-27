@@ -6,41 +6,54 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Pointer and key mapping from Dart events to the Kotlin input path, against fakes. */
-class StreamInputTest {
-    private class FakeSink : InputSink {
-        val calls = ArrayList<String>()
-        override var buttonMask = 0
-        override fun key(code: String, up: Boolean): Boolean {
-            calls += "key $code ${if (up) "up" else "down"}"
-            return true
-        }
-
-        override fun absoluteNormalized(nx: Float, ny: Float) {
-            calls += "abs %.3f %.3f".format(java.util.Locale.US, nx, ny)
-        }
-
-        override fun buttonsAt(x: Int, y: Int, mask: Int): Boolean {
-            calls += "buttons $x $y $mask"
-            buttonMask = mask
-            return true
-        }
-
-        override fun motion(dx: Int, dy: Int, wheelX: Int, wheelY: Int) {
-            calls += "motion $dx $dy $wheelX $wheelY"
-        }
-
-        override fun flushMotion(): Boolean {
-            calls += "flush"
-            return true
-        }
-
-        override fun hasPendingInput() = false
-        override fun inputReady() = Unit
-        override fun inputLost() = Unit
-        override fun releaseAll() = Unit
+/** Records what reaches the PC, one line per call. */
+internal class FakeSink : InputSink {
+    val calls = ArrayList<String>()
+    var open = true
+    override fun inputOpen() = open
+    override fun text(value: String): Boolean {
+        calls += "text $value"
+        return true
     }
 
+    override fun paste(text: String): Boolean {
+        calls += "paste $text"
+        return true
+    }
+
+    override var buttonMask = 0
+    override fun key(code: String, up: Boolean): Boolean {
+        calls += "key $code ${if (up) "up" else "down"}"
+        return true
+    }
+
+    override fun absoluteNormalized(nx: Float, ny: Float) {
+        calls += "abs %.3f %.3f".format(java.util.Locale.US, nx, ny)
+    }
+
+    override fun buttonsAt(x: Int, y: Int, mask: Int): Boolean {
+        calls += "buttons $x $y $mask"
+        buttonMask = mask
+        return true
+    }
+
+    override fun motion(dx: Int, dy: Int, wheelX: Int, wheelY: Int) {
+        calls += "motion $dx $dy $wheelX $wheelY"
+    }
+
+    override fun flushMotion(): Boolean {
+        calls += "flush"
+        return true
+    }
+
+    override fun hasPendingInput() = false
+    override fun inputReady() = Unit
+    override fun inputLost() = Unit
+    override fun releaseAll() = Unit
+}
+
+/** Pointer and key mapping from Dart events to the Kotlin input path, against fakes. */
+class StreamInputTest {
     private class FakeTimers : InputTimers {
         var time = 1_000L
         val frames = ArrayList<Runnable>()
@@ -62,6 +75,7 @@ class StreamInputTest {
     private val sink = FakeSink()
     private val timers = FakeTimers()
     private var live: FakeSink? = sink
+    private val keys = SessionKeys({ live }, SoftInput.None) {}
     private val input = StreamInput({ live }, timers).also { it.videoSize(1920, 1080) }
 
     private fun pointer(kind: String, x: Double, y: Double, id: Int = 1, areaW: Double = 960.0, areaH: Double = 540.0) =
@@ -142,17 +156,17 @@ class StreamInputTest {
 
     @Test
     fun keyUsageGoesToTheDomCodeAndDownIsNotUp() {
-        input.key(0x70004, down = true)
-        input.key(0x70004, down = false)
-        input.key(0x700E1, down = true)
-        input.key(0x70052, down = true)
+        keys.hardware(0x70004, isDown = true)
+        keys.hardware(0x70004, isDown = false)
+        keys.hardware(0x700E1, isDown = true)
+        keys.hardware(0x70052, isDown = true)
         assertEquals(listOf("key KeyA down", "key KeyA up", "key ShiftLeft down", "key ArrowUp down"), sink.calls)
     }
 
     @Test
     fun unknownKeyUsageIsDropped() {
-        input.key(0x70001, down = true)
-        input.key(0x7FFFF, down = true)
+        keys.hardware(0x70001, isDown = true)
+        keys.hardware(0x7FFFF, isDown = true)
         assertTrue(sink.calls.isEmpty())
     }
 
@@ -181,7 +195,7 @@ class StreamInputTest {
     @Test
     fun routerAnswersTheChannelMethods() {
         var texture: Int? = null
-        val router = StreamChannelRouter(input) { texture }
+        val router = StreamChannelRouter(input, keys) { texture }
         assertNull(router.handle("textureId", null))
         texture = 7
         assertEquals(7, router.handle("textureId", null))

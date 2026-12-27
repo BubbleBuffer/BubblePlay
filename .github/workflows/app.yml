@@ -21,6 +21,11 @@ on:
       - "android/app/src/main/java/de/bubblebuffer/bubbleplay/media/**"
       - "android/app/src/main/java/de/bubblebuffer/bubbleplay/input/**"
       - "android/app/src/main/java/de/bubblebuffer/bubbleplay/protocol/**"
+      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/Ime*.kt"
+      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/KeyboardInputView.kt"
+      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/LatchedKeySender.kt"
+      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/ModifierKeys.kt"
+      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/RemoteKeyRepeats.kt"
       - ".github/workflows/app.yml"
   pull_request:
     branches: [master, "lane/**"]
@@ -36,6 +41,11 @@ on:
       - "android/app/src/main/java/de/bubblebuffer/bubbleplay/media/**"
       - "android/app/src/main/java/de/bubblebuffer/bubbleplay/input/**"
       - "android/app/src/main/java/de/bubblebuffer/bubbleplay/protocol/**"
+      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/Ime*.kt"
+      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/KeyboardInputView.kt"
+      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/LatchedKeySender.kt"
+      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/ModifierKeys.kt"
+      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/RemoteKeyRepeats.kt"
       - ".github/workflows/app.yml"
   workflow_dispatch:
     inputs:

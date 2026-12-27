@@ -25,6 +25,9 @@ internal interface StreamEvents {
     /** The session learned when the PC was last seen, or why it cannot be reached (null: no problem). */
     fun onPcState(lastSeen: Long, problem: String?) = Unit
 
+    /** The place typed text goes to may have changed (input came back, another desktop). */
+    fun onTypingMoved() = Unit
+
     /** The signaling socket that carried input was lost. */
     fun onInputLost() = Unit
 
