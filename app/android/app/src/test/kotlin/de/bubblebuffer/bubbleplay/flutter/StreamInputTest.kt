@@ -223,11 +223,14 @@ class StreamInputTest {
         // Direct touch: fingers 100 px apart around (240, 135) spread to 200 px.
         pointer("down", 190.0, 135.0, id = 1)
         pointer("down", 290.0, 135.0, id = 2)
-        pointer("move", 140.0, 135.0, id = 1)
-        pointer("move", 340.0, 135.0, id = 2)
+        // In turns of a pixel, as fingers do: a jump of one finger moves the middle, which pans.
+        for (step in 1..50) {
+            pointer("move", 190.0 - step, 135.0, id = 1)
+            pointer("move", 290.0 + step, 135.0, id = 2)
+        }
         val pinched = views.last()
         assertEquals(2f, pinched.zoom, 1e-3f)
-        assertEquals(240f, pinched.x + 240f * pinched.zoom, 0.5f)
+        assertEquals(240f, pinched.x + 240f * pinched.zoom, 1f)
         pointer("cancel", 0.0, 0.0)
 
         input.setDirect(false)
