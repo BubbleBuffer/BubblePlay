@@ -12,26 +12,14 @@ path = "src/lib.rs"
 [[bin]]
 name = "bubbleplay-client"
 path = "src/main.rs"
-required-features = ["egui-client"]
 
 [features]
-# The egui window client (shell, ui, mock, and the windowed dev session). The Flutter app's
-# core library builds with `default-features = false`.
-default = ["egui-client"]
-egui-client = ["dep:egui", "dep:egui-directx11", "dep:resvg", "dep:png"]
 # Software H.264 decoding for test machines with no GPU video decoder (the live test VMs). Off in
 # every shipped build; the live test kit turns it on, and even then it needs the process switch
 # BUBBLEPLAY_SOFT_DECODE=1. The package workflow fails if that name is in a release binary.
 soft-decode = []
 
 [dependencies]
-# --- UI track: shell, ui, model, mock ---
-# egui-directx11 0.13 pins egui 0.35 and windows 0.62; every D3D11 type the
-# shell hands out (VideoLayer) comes from this windows version.
-egui = { version = "0.35", optional = true }
-egui-directx11 = { version = "0.13", optional = true }
-resvg = { version = "0.48", optional = true }
-png = { version = "0.18", optional = true }
 serde = { version = "1", features = ["derive"] }
 anyhow = "1"
 windows = { version = "0.62", features = [
@@ -42,7 +30,6 @@ windows = { version = "0.62", features = [
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
-    "Win32_Graphics_Dwm",
     "Win32_System_LibraryLoader",
     "Win32_System_Threading",
     "Win32_System_DataExchange",
@@ -50,15 +37,10 @@ windows = { version = "0.62", features = [
     "Win32_System_Ole",
     "Win32_System_SystemServices",
     "Win32_Security",
-    "Win32_UI_Controls",
-    "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
-# --- end UI track ---
-
-# --- plumbing ---
 str0m = "0.21.0"
 if-addrs = "0.15"
 rand = "0.9"
@@ -68,7 +50,7 @@ serde_json = "1"
 tokio = { version = "1", features = ["rt", "net", "time", "sync", "macros"] }
 tokio-tungstenite = { version = "0.28", features = ["rustls-tls-webpki-roots"] }
 # The TLS provider for wss:// (src/net/tls.rs). tokio-tungstenite enables rustls without one, and the
-# app core builds this crate without the egui feature set that happens to bring `ring` in.
+# app core has nothing else that brings `ring` in.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 futures-util = { version = "0.3", features = ["sink"] }
 url = "2"
@@ -77,7 +59,6 @@ bp-device-key = { path = "../crates/bp-device-key", features = ["keygen", "keyfi
 base64 = "0.22"
 zeroize = "1"
 
-# The same windows package as the shell; Cargo unions these target features.
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.62.2"
 windows = { version = "0.62", features = [
@@ -92,7 +73,6 @@ windows = { version = "0.62", features = [
     "Win32_Security_Cryptography",
     "Win32_System_Console",
 ] }
-# --- end plumbing ---
 
 [profile.release]
 debug = "line-tables-only"
@@ -105,14 +85,6 @@ opt-level = 3
 [profile.dev.package.blake2]
 opt-level = 3
 
-# --- UI track: layout and snapshot tests ---
-# TOML cannot reopen [dependencies]' neighbour table from inside the UI block
-# above, so the UI test dependencies live in their own block here.
 [dev-dependencies]
-egui_kittest = { version = "0.35", features = ["wgpu", "snapshot"] }
-# --- end UI track tests ---
-
-# --- plumbing tests ---
 # The relay end-to-end tests (src/session/relay_e2e_tests.rs) start the native relay in-process.
 bp-relay-server = { path = "../relay-rs/server" }
-# --- end plumbing tests ---

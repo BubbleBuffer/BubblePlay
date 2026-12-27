@@ -4,7 +4,7 @@
     "empty catch": 25
   },
   "client-win": {
-    "#[allow(": 21
+    "#[allow(": 12
   },
   "host": {
     "#[allow(": 43,

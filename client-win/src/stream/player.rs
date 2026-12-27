@@ -2,7 +2,7 @@
 //!
 //! One owner thread (MTA, so Media Foundation and COM work) creates the session's own D3D11
 //! device, picks the hardware codec, and draws every decoded frame into a pair of shared
-//! textures (see `target`). The network and decode threads are the ones the egui client uses.
+//! textures (see `target`). The headless development session uses the same network and decode threads.
 //! The input capture lives on the caller's thread, the Flutter platform thread, because it
 //! needs that window's messages.
 

@@ -250,7 +250,7 @@ pub fn live_session_input_factory(
 }
 
 /// The live factory: a real [`SessionInput`] per mode, on the session's input
-/// mailbox and stop flag, as the windowed session built it before.
+/// mailbox and stop flag.
 pub fn session_input_factory(
     link: InputLink,
     stop: Arc<AtomicBool>,

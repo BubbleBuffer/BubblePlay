@@ -136,7 +136,7 @@ struct Processor {
 }
 
 /// `VideoLayer` that draws the newest decoded frame into the viewport, scaled to
-/// fit and letterboxed. Drawn before egui; never draws UI.
+/// fit and letterboxed. Never draws UI.
 ///
 /// Thread: the UI thread only. Frames arrive through [`VideoRenderer::sink`].
 pub struct VideoRenderer {

@@ -10,7 +10,10 @@
 BubblePlay is alpha software under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later). There is no public release yet: the Windows installer and ZIP exist only as build artifacts of the [package workflow](.github/workflows/package.yml), and [release status](docs/release-status.md) lists what is left before the first one. You run your own relay: the Rust relay in a Docker container, or on Cloudflare Workers ([relay setup](relay-rs/README.md)). A new browser must be approved through an ntfy notification ([site gate](docs/architecture/device-keys.md#site-gate)); it then unlocks or creates a device key and picks your PC ([browser viewer](docs/browser-viewer.md)).
 
 <p align="center">
-  <img src="design/readme/shots/windows-your-pcs.png" alt="The older client-win interface with sample data, showing its PC list: this PC hosting, three paired PCs with their IDs and online state, and the selected PC's details with a Connect button" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="app/test/screens/goldens/home_three_desktop_dark.png">
+    <img src="app/test/screens/goldens/home_three_desktop_light.png" alt="The Windows app with sample data, showing its PC list: three paired PCs with their IDs, connection state and Connect buttons" width="100%">
+  </picture>
 </p>
 
 ## What it is
@@ -65,7 +68,7 @@ flowchart LR
 | bp-device-key | [`crates/bp-device-key/`](crates/bp-device-key) | Device-key primitives: device IDs, relay proofs and the key file, encrypted when it has a passphrase |
 | Browser viewer | [`worker/public/`](worker/public) | Browser receiver served by the relay, with no frontend bundler |
 | BubblePlay app | [`app/`](app) | Flutter app for Windows and Android; its Windows core is [`app/rust/`](app/rust) on top of `client-win` |
-| bubbleplay-client | [`client-win/`](client-win) | Rust streaming, decoding and input core of the Windows app, and an older egui interface |
+| bubbleplay-client | [`client-win/`](client-win) | Rust streaming, decoding and input core of the Windows app, with a command-line tool for development |
 | Native Android app | [`android/`](android) | Native Kotlin receiver, gestures, codec and APK build |
 
 ## Desktop interaction

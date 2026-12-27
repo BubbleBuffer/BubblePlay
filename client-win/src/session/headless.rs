@@ -436,7 +436,6 @@ pub(super) fn run(options: DevOptions) -> Result<()> {
     let mut running = Running {
         stop: stop.clone(),
         handles: Vec::new(),
-        timer_cancel: None,
         diagnostics: diagnostics.clone(),
     };
     running.handles.push(

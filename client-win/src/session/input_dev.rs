@@ -5,7 +5,7 @@ use super::DevOptions;
 use crate::{
     input::{CaptureStatus, SessionInput},
     net::{self, DecoderFeedback, NetConfig, NetEvent, TransportStats},
-    shell::{InputCapture, Rect},
+    surface::{InputCapture, Rect},
 };
 use anyhow::{bail, Context, Result};
 use std::{

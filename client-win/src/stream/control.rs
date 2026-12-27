@@ -1,6 +1,5 @@
 //! What the network, the input adapter and the session view share, and how the network's
-//! monitor and mode state is laid over the session state the UI shows. Used by the egui client
-//! and by the Flutter app.
+//! monitor and mode state is laid over the session state the UI shows.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -14,7 +13,7 @@ use super::live_input::{input_mode, LiveInputControl};
 
 /// What the session backend shares with the network and the input adapter.
 /// `controls` is the same handle as `NetConfig.controls`; `input` is the
-/// handle of the shell's live capture.
+/// handle of the window's live capture.
 #[derive(Clone)]
 pub struct SessionHandles {
     pub controls: SessionControls,
@@ -22,8 +21,7 @@ pub struct SessionHandles {
     /// The PC being viewed. Its last mode is shown on its entry in `pcs`.
     pub pc_id: String,
     pub pc_name: String,
-    /// The sound player, when the session plays the stream's sound and the person can mute it
-    /// (the Flutter app's session). The egui client has no sound control and passes None.
+    /// The sound player, when the session plays the stream's sound and the person can mute it.
     pub audio: Option<AudioHandle>,
 }
 
@@ -187,3 +185,6 @@ pub fn act(handles: &SessionHandles, stop: &AtomicBool, action: Action) -> bool 
         _ => false,
     }
 }
+
+#[cfg(test)]
+mod tests;

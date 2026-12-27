@@ -1,7 +1,4 @@
-//! Window-system types the core media and input modules share with the egui shell.
-//!
-//! They live here, not in `shell`, so the core builds without the `egui-client`
-//! feature. `shell` re-exports them.
+//! Window-system types the core media and input modules share with whoever owns the window.
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Direct3D11::{ID3D11DeviceContext, ID3D11RenderTargetView};
@@ -15,7 +12,7 @@ pub struct Rect {
     pub h: f32,
 }
 
-/// Draws video (or a placeholder) into the back buffer before egui.
+/// Draws video into the back buffer.
 pub trait VideoLayer {
     fn draw(&mut self, ctx: &ID3D11DeviceContext, rtv: &ID3D11RenderTargetView, viewport: Rect);
 }
@@ -25,18 +22,16 @@ pub trait VideoLayer {
 /// Contract:
 /// - The WndProc calls [`InputCapture::on_message`] first, for every message
 ///   (Raw Input, keys, mouse, focus, activation, WM_SETCURSOR, size/move),
-///   before any egui mapping. `Some(result)` consumes the message: the shell
+///   before the window handles it. `Some(result)` consumes the message: the window
 ///   returns that result and does nothing else with it.
-/// - While [`InputCapture::captured`] is true, the shell withholds pointer and
-///   keyboard events from egui. When it turns false, egui gets them again.
-///   The shell releases its own mouse capture and clears stale egui pointer
-///   state on each transition.
+/// - While [`InputCapture::captured`] is true, the window keeps pointer and keyboard events from
+///   its own UI.
 /// - [`InputCapture::on_frame`] is called once per rendered frame, after the
 ///   UI has laid out, with the video rect in client-area physical pixels
 ///   (None when no video is shown). The capture uses it for absolute mapping
 ///   and ClipCursor.
 /// - The capture owns ClipCursor, cursor visibility and the cursor shape
-///   while captured (it answers WM_SETCURSOR itself). The shell must not
+///   while captured (it answers WM_SETCURSOR itself). The window must not
 ///   change them then.
 /// - The low-level keyboard hook lives on its own thread inside
 ///   `crate::input`, never on the UI/render thread, so it can't be stalled by
