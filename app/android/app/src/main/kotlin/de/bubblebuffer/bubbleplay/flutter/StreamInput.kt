@@ -6,11 +6,20 @@ import de.bubblebuffer.bubbleplay.input.TouchGestures
 import de.bubblebuffer.bubbleplay.input.TouchMode
 import de.bubblebuffer.bubbleplay.input.Viewport
 import de.bubblebuffer.bubbleplay.input.WheelAccumulator
+import de.bubblebuffer.bubbleplay.net.Session
 import kotlin.math.roundToInt
 
 /** The part of [RemoteInput] the stream screen uses; a fake in tests. */
 internal interface InputSink {
+    /** Whether the PC takes input now. */
+    fun inputOpen(): Boolean
     fun key(code: String, up: Boolean): Boolean
+
+    /** Types [value] as characters, whatever the PC's keyboard layout. */
+    fun text(value: String): Boolean
+
+    /** Pastes [text]: through the PC's clipboard where it takes one, typed otherwise. */
+    fun paste(text: String): Boolean
     fun absoluteNormalized(nx: Float, ny: Float)
     fun buttonsAt(x: Int, y: Int, mask: Int): Boolean
     val buttonMask: Int
@@ -26,7 +35,12 @@ internal interface InputSink {
     fun releaseAll()
 }
 
-internal class RemoteInputSink(private val remote: RemoteInput) : InputSink {
+internal class RemoteInputSink(private val remote: RemoteInput, private val session: Session) : InputSink {
+    override fun inputOpen() = session.inputOpen()
+    override fun text(value: String) = remote.text(value)
+    override fun paste(text: String) =
+        if (session.clipboardEnabled()) remote.clipboard(text, paste = true, fresh = true) else remote.text(text)
+
     override fun key(code: String, up: Boolean) = remote.key(code, up)
     override fun absoluteNormalized(nx: Float, ny: Float) = remote.absoluteNormalized(nx, ny)
     override fun buttonsAt(x: Int, y: Int, mask: Int) = remote.buttonsAt(x, y, mask)
@@ -52,7 +66,7 @@ internal interface InputTimers {
 }
 
 /**
- * Touch and key events from Dart into the Kotlin input path of the native app. The finger is
+ * Touch events from Dart into the Kotlin input path of the native app. The finger is
  * the pointer (the DIRECT gesture mode of `TouchGestures`): a tap clicks where touched, a long
  * press then drag drags, two fingers scroll. Pinch and pan are local zoom of the native view
  * and have no meaning for a Flutter texture, so they are dropped. Main thread only.
@@ -61,6 +75,8 @@ internal class StreamInput(
     private val sink: () -> InputSink?,
     private val timers: InputTimers,
     private val notchLogicalPx: Float = SCROLL_PX_PER_NOTCH,
+    /** A mouse button went down or up: a click can move the caret on the PC. */
+    private val onButtons: () -> Unit = {},
 ) {
     private val gestures = TouchGestures(TouchMode.DIRECT)
     private val viewport = Viewport()
@@ -128,14 +144,6 @@ internal class StreamInput(
         }
     }
 
-    /** A physical key. [usage] is the USB HID usage; modifiers arrive as keys of their own. */
-    fun key(usage: Int, down: Boolean) {
-        val remote = sink() ?: return
-        val code = HidKeys.code(usage) ?: return
-        remote.key(code, !down)
-        scheduleFlush()
-    }
-
     private fun run(actions: List<GestureAction>, remote: InputSink) {
         timers.cancel(longPress)
         gestures.longPressDeadline?.let { timers.postAt(it, longPress) }
@@ -172,6 +180,7 @@ internal class StreamInput(
     }
 
     private fun buttons(remote: InputSink, mask: Int) {
+        onButtons()
         remote.flushMotion()
         remote.buttonsAt((cursorX * 65535f).roundToInt(), (cursorY * 65535f).roundToInt(), mask)
         if (remote.hasPendingInput()) scheduleFlush()

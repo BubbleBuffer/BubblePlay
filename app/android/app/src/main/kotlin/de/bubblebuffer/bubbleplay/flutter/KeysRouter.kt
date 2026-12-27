@@ -1,0 +1,31 @@
+package de.bubblebuffer.bubbleplay.flutter
+
+/** The `bubbleplay/keys` method calls of the key bar, away from the Flutter classes. */
+internal class KeysRouter(
+    private val keys: SessionKeys,
+    private val soft: SoftInput,
+    /** The phone's clipboard as text; null or empty when it holds none. */
+    private val clipboard: () -> String?,
+) {
+    /** What the bar draws; sent as `state` whenever it changes. */
+    fun state(): Map<String, Any> = mapOf(
+        "keyboard" to soft.shown,
+        "latched" to keys.latched.toList(),
+        "locked" to keys.locked.toList(),
+    )
+
+    fun handle(method: String, args: Map<String, Any?>?): Any? {
+        when (method) {
+            "keyboard" -> soft.show(args?.get("show") == true)
+            "key" -> keys.barKey(args?.get("code") as? String ?: "", args?.get("phase") as? String ?: "")
+            "modifier" -> keys.setModifier(args?.get("code") as? String ?: "", args?.get("state") as? String ?: "")
+            "clear" -> keys.releaseModifiers()
+            "paste" -> {
+                val text = clipboard()
+                return if (text.isNullOrEmpty()) "empty" else if (keys.paste(text)) "sent" else "failed"
+            }
+            else -> return StreamChannelRouter.NOT_IMPLEMENTED
+        }
+        return null
+    }
+}

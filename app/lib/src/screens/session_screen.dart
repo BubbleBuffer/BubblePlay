@@ -15,6 +15,7 @@ import '../session/diagnostics.dart';
 import '../session/drop_notices.dart';
 import '../session/files_panel.dart';
 import '../session/game_hint.dart';
+import '../session/key_bar.dart';
 import '../session/notice_intents.dart';
 import '../session/secure_notice.dart';
 import '../session/session_intents.dart';
@@ -254,7 +255,7 @@ class _SessionScreenState extends State<SessionScreen> {
         focusNode: _keys,
         autofocus: true,
         onKeyEvent: _onKey,
-        child: ColoredBox(
+        child: OverKeyBar(keys: AppScope.of(context).keys, live: status.live, child: ColoredBox(
           color: videoBackdrop,
           child: Stack(
             children: [
@@ -358,7 +359,7 @@ class _SessionScreenState extends State<SessionScreen> {
               ),
             ],
           ),
-        ),
+        )),
         ),
       ),
     );

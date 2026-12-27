@@ -22,6 +22,9 @@ internal class StreamController(
     private val opener: StreamOpener = RealStreamOpener,
     /** Told the ctl pass-through of each new session, and null when it ends (the log upload bridge). */
     private val onCtl: (CtlPassThrough?) -> Unit = {},
+    private val soft: SoftInput = SoftInput.None,
+    /** The key bar has something new to draw. */
+    onKeysChanged: () -> Unit = {},
 ) : StreamHost {
     private val main = Handler(Looper.getMainLooper())
 
@@ -46,8 +49,10 @@ internal class StreamController(
     @Volatile private var picture = false
     @Volatile private var textureValue: Int = 0
 
-    private val input = StreamInput({ port?.input }, timers)
-    private val router = StreamChannelRouter(input) { if (picture) textureValue else null }
+    /** The soft keyboard, the key bar and hardware keys. */
+    val keys = SessionKeys({ port?.input }, soft, onKeysChanged)
+    private val input = StreamInput({ port?.input }, timers, onButtons = soft::resetContext)
+    private val router = StreamChannelRouter(input, keys) { if (picture) textureValue else null }
 
     /** For the method channel; the result is [StreamChannelRouter.NOT_IMPLEMENTED] for an unknown method. */
     fun handle(method: String, args: Map<String, Any?>?): Any? = router.handle(method, args)
@@ -61,7 +66,10 @@ internal class StreamController(
     }
 
     override fun requestMonitor(selector: String) {
-        main.post { port?.requestMonitor(selector) }
+        main.post {
+            soft.resetContext()
+            port?.requestMonitor(selector)
+        }
     }
 
     override fun setGameMode(game: Boolean) {
@@ -77,6 +85,14 @@ internal class StreamController(
     /** The app went to the background (false) or came back (true). */
     fun setForeground(value: Boolean) {
         main.post { port?.setForeground(value) }
+    }
+
+    /** The app is no longer in front: nothing may stay held on the PC. */
+    fun letGo() {
+        keys.releaseModifiers()
+        port?.input?.releaseAll()
+        input.reset()
+        soft.resetContext()
     }
 
     private fun openNow(pc: PcEntry, key: DeviceKey, label: String, events: StreamEvents) {
@@ -117,8 +133,13 @@ internal class StreamController(
                 events.onLiveFrame()
             }
 
+            override fun onTypingMoved() = soft.resetContext()
+
             override fun onInputLost() {
                 input.reset()
+                soft.resetContext()
+                // The PC let go of everything with the socket.
+                keys.releaseModifiers(send = false)
                 events.onInputLost()
             }
         }
@@ -142,6 +163,8 @@ internal class StreamController(
         val current = port
         // The codec lets go of the surface first, while the port is still there to do it.
         surfaces?.unbind()
+        soft.show(false)
+        keys.releaseModifiers()
         current?.input?.releaseAll()
         input.reset()
         handoff = null

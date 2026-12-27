@@ -27,6 +27,9 @@ abstract final class AppSizes {
   /// The display picker panel's largest height on a wider window.
   static const double displayPicker = 420;
 
+  /// The pad of keys a phone's keyboard does not have, over the key bar.
+  static const double keysPad = 312;
+
   /// Notices over the session video.
   static const double sessionNotice = 620;
 
