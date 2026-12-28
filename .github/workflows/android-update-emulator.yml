@@ -65,6 +65,8 @@ jobs:
       - name: Build the native app and the test that writes its data
         working-directory: old/android
         run: |
+          # Its own instrumented test no longer compiles, and is not needed here.
+          rm app/src/androidTest/java/de/bubblebuffer/bubbleplay/SealedRunTest.kt
           cp ../../tools/android-update/OldAppWritesTest.kt app/src/androidTest/java/de/bubblebuffer/bubbleplay/
           for attempt in 1 2 3; do
             bash ./gradlew --no-daemon -PversionCode=29973813 assembleDebug assembleDebugAndroidTest && break
