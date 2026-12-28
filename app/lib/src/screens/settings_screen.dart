@@ -190,6 +190,7 @@ class _SettingsBodyState extends State<_SettingsBody> {
             label: 'Export key',
             trailing: const Button.secondary(
               label: 'Export',
+              semanticLabel: 'Export key',
               intent: ExportKeyIntent(),
             ),
           ),
@@ -303,6 +304,7 @@ class _SettingsBodyState extends State<_SettingsBody> {
             description: 'Send a note with the recent logs from this device.',
             trailing: const Button.secondary(
               label: 'Report',
+              semanticLabel: 'Report a problem',
               intent: ShowFeedbackIntent(),
             ),
           ),

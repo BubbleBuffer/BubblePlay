@@ -331,7 +331,7 @@ void main() {
     testWidgets('pair_timed_out explains why nobody answered', (tester) async {
       final app = await pumpApp(tester, contractState('pair_timed_out'));
       expect(find.text('Pairing timed out'), findsOneWidget);
-      expect(find.text('Nobody answered before the request expired.'), findsOneWidget);
+      expect(find.text('Nobody answered.'), findsOneWidget);
       await tester.tap(find.text('Close'));
       await tester.pump();
       expect(app.actions.single, 'CancelFlow');
@@ -346,7 +346,7 @@ void main() {
       expect(app.actions.single, 'CancelFlow');
     });
 
-    // Every outcome has its own title and words; only the causes another connect can cure offer Try again.
+    // Every outcome has its own title and words; only the causes another connect can cure offer Retry.
     for (final (fixture, title, message, retry) in [
       ('failed_offline', 'PC not reachable', 'Its BubblePlay host is not running', true),
       ('failed_relay', 'Session unavailable', 'The relay could not be reached', true),
@@ -361,8 +361,8 @@ void main() {
         expect(find.text(title), findsOneWidget);
         expect(find.textContaining(message), findsOneWidget);
         if (fixture != 'failed_offline') expect(find.textContaining('not reachable'), findsNothing);
-        expect(find.text('Try again'), retry ? findsOneWidget : findsNothing);
-        await tester.tap(find.text(retry ? 'Try again' : 'Back to PCs'));
+        expect(find.text('Retry'), retry ? findsOneWidget : findsNothing);
+        await tester.tap(find.text(retry ? 'Retry' : 'Back'));
         await tester.pump();
         expect(app.actions.single, retry ? 'Retry' : 'CancelFlow');
       });
@@ -375,7 +375,7 @@ void main() {
       expect(find.text('Not admitted'), findsOneWidget);
       expect(find.textContaining('did not let this device through'), findsOneWidget);
       expect(find.textContaining('streaming'), findsNothing);
-      await tester.tap(find.text('Back to PCs'));
+      await tester.tap(find.text('Back'));
       await tester.pump();
       expect(app.actions.single, 'CancelFlow');
     });
@@ -387,7 +387,7 @@ void main() {
         find.descendant(of: find.byType(FlowLayer), matching: find.text('Studio')),
         findsOneWidget,
       );
-      expect(find.text('Try again'), findsNothing);
+      expect(find.text('Retry'), findsNothing);
       await tester.tap(find.text('Cancel'));
       await tester.pump();
       expect(app.actions.single, 'CancelFlow');
@@ -395,16 +395,16 @@ void main() {
 
     // A PC that said no and a PC nobody answered for are two outcomes with their own words; both retry.
     for (final (fixture, title) in [
-      ('approval_denied', 'Not allowed'),
-      ('approval_timed_out', 'No answer'),
+      ('approval_denied', 'Denied at the PC.'),
+      ('approval_timed_out', 'Nobody at the PC answered.'),
     ]) {
-      testWidgets('an ask-first connect that ended, $fixture, says $title and offers Try again', (
+      testWidgets('an ask-first connect that ended, $fixture, says so and offers Retry', (
         tester,
       ) async {
         final app = await pumpApp(tester, contractState(fixture));
         expect(find.text(title), findsOneWidget);
         expect(find.text('Waiting for the PC to allow this'), findsNothing);
-        await tester.tap(find.text('Try again'));
+        await tester.tap(find.text('Retry'));
         await tester.pump();
         expect(app.actions.single, 'Retry');
       });

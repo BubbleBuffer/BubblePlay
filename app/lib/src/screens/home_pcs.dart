@@ -52,7 +52,8 @@ class ConnectPane extends StatelessWidget {
     final addPc = IntrinsicWidth(
       child: Button.secondary(
         key: const ValueKey('home.add-pc'),
-        label: 'Add a PC',
+        label: 'Add',
+        semanticLabel: 'Add a PC',
         icon: Ico.plus,
         intent: const ActIntent(StartPairing()),
       ),
@@ -75,7 +76,8 @@ class ConnectPane extends StatelessWidget {
           title: 'No PCs yet',
           action: const Button.primary(
             key: ValueKey('home.add-pc'),
-            label: 'Add a PC',
+            label: 'Add',
+            semanticLabel: 'Add a PC',
             icon: Ico.plus,
             intent: ActIntent(StartPairing()),
           ),

@@ -73,7 +73,7 @@ AppBackend  --StreamHost-->  StreamController  --StreamPort-->  Session (net/Ses
 - **Clipboard** (`flutter/SessionClipboard.kt`): the native `RemoteClipboard` decides when the PC's text may be
   written, which is only while the app is resumed with the window's focus. A newer copy on the phone or the end of
   the session drops it. "Copy from the PC automatically" is the native `Prefs` value; without it the strip shows
-  "Copy remote clipboard". Of the phone's clipboard only the time of the last change is read, except to paste.
+  Copy (read aloud as "Copy remote clipboard"). Of the phone's clipboard only the time of the last change is read, except to paste.
 - **Files** (`flutter/SessionFiles.kt`, `SessionShare.kt`, `PhoneShare.kt`, `MethodChannel` `bubbleplay/files`): the
   transfers, their limits, names, checks and storage are the native `files` package, staged unchanged. An offer is
   fetched only when the person taps Download. Files picked before the host said it takes files wait for that, and

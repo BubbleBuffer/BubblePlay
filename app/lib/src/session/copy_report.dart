@@ -9,8 +9,8 @@ class CopyReportIntent extends Intent {
   const CopyReportIntent();
 }
 
-/// The "Copy report" button of Settings, Diagnostics. Its label says "Copied" for a moment, as the
-/// web viewer's does, or "Copy unavailable" when the clipboard refuses.
+/// The report's Copy button of Settings, Diagnostics. Its label says "Copied" for a moment, as the
+/// web viewer's does, or "Not copied" when the clipboard refuses.
 class CopyReportButton extends StatefulWidget {
   const CopyReportButton({super.key, required this.report});
 
@@ -22,8 +22,10 @@ class CopyReportButton extends StatefulWidget {
 }
 
 class _CopyReportButtonState extends State<CopyReportButton> {
-  String _label = 'Copy report';
+  String _label = _copyLabel;
   Timer? _reset;
+
+  static const _copyLabel = 'Copy';
 
   @override
   void dispose() {
@@ -37,13 +39,13 @@ class _CopyReportButtonState extends State<CopyReportButton> {
       await Clipboard.setData(ClipboardData(text: widget.report()));
       label = 'Copied';
     } catch (_) {
-      label = 'Copy unavailable';
+      label = 'Not copied';
     }
     if (!mounted) return;
     setState(() => _label = label);
     _reset?.cancel();
     _reset = Timer(const Duration(milliseconds: 1400), () {
-      if (mounted) setState(() => _label = 'Copy report');
+      if (mounted) setState(() => _label = _copyLabel);
     });
   }
 
@@ -54,6 +56,10 @@ class _CopyReportButtonState extends State<CopyReportButton> {
             (intent, context) => unawaited(_copy()),
           ),
         },
-        child: Button.secondary(label: _label, intent: const CopyReportIntent()),
+        child: Button.secondary(
+          label: _label,
+          semanticLabel: _label == _copyLabel ? 'Copy report' : null,
+          intent: const CopyReportIntent(),
+        ),
       );
 }

@@ -30,7 +30,7 @@ class _SessionSettings extends StatelessWidget {
 
   final ValueListenable<bool> diagnostics;
 
-  /// The diagnostics report as it stands when Copy report is pressed.
+  /// The diagnostics report as it stands when Copy is pressed.
   final String Function() report;
 
   @override
@@ -95,6 +95,7 @@ class _SessionSettings extends StatelessWidget {
                 trailing: Button.secondary(
                   key: const ValueKey('session-diagnostics-toggle'),
                   label: diagnostics.value ? 'Hide' : 'Show',
+                  semanticLabel: '${diagnostics.value ? 'Hide' : 'Show'} stream metrics',
                   intent: const ToggleDiagnosticsIntent(),
                 ),
               ),

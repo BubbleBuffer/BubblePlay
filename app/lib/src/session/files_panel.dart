@@ -11,7 +11,7 @@ import 'session_files.dart';
 import 'session_intents.dart';
 
 /// The Files panel, in the web viewer's places and words: the offer chip, one row per transfer
-/// with its progress, and "Choose files…". Its state is the session's, so it follows the
+/// with its progress, and "Choose". Its state is the session's, so it follows the
 /// transfers while it is open.
 Future<void> openFiles(BuildContext context) => showModalPanel<void>(
       context,
@@ -80,7 +80,7 @@ class _FilesPanel extends StatelessWidget {
                 ),
               if (files.available) ...[
                 const MenuItem(
-                  label: 'Choose files…',
+                  label: 'Choose',
                   icon: Ico.upload,
                   intent: ChooseFilesIntent(),
                 ),

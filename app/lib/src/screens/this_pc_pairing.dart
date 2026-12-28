@@ -9,7 +9,7 @@ import '../pairing/relay_address.dart';
 import '../pairing/pairing_link.dart';
 import 'this_pc_intents.dart';
 
-/// The dialog "Let a device connect" opens: the one-time code, the PC ID and relay to type by
+/// The dialog "Pair" opens: the one-time code, the PC ID and relay to type by
 /// hand, and a QR code and a link that carry all three; then the request to allow or deny, and
 /// how the pairing ended. It follows [DevicesController]'s pairing phase.
 class PairingDialog extends StatelessWidget {
@@ -23,9 +23,9 @@ class PairingDialog extends StatelessWidget {
     builder: (context, _) {
       final state = devices.state;
       final (title, body) = switch (state.pairing) {
-        PairingNone() => ('Let a device connect', const _Starting()),
+        PairingNone() => ('Pair a device', const _Starting()),
         final PairingWaiting waiting => (
-          'Let a device connect',
+          'Pair a device',
           _Waiting(devices: devices, waiting: waiting),
         ),
         final PairingRequest request => (
@@ -36,7 +36,7 @@ class PairingDialog extends StatelessWidget {
           'Paired with $name',
           const _Ended(
             kind: NoticeKind.success,
-            message: 'It can now connect to this PC and is in the list.',
+            message: 'It can now connect to this PC.',
             label: 'Done',
             primary: true,
             relayOnline: true,
@@ -47,7 +47,7 @@ class PairingDialog extends StatelessWidget {
           _Ended(
             relayOnline: state.relayOnline,
             kind: NoticeKind.info,
-            message: 'You denied the request. The device was not added.',
+            message: 'The device was not added.',
           ),
         ),
         PairingFailed() => (
@@ -55,8 +55,7 @@ class PairingDialog extends StatelessWidget {
           _Ended(
             relayOnline: state.relayOnline,
             kind: NoticeKind.danger,
-            message:
-                'Pairing did not complete and no device was added. Start again for a new code.',
+            message: 'No device was added.',
           ),
         ),
         PairingExpired() => (
@@ -64,7 +63,7 @@ class PairingDialog extends StatelessWidget {
           _Ended(
             relayOnline: state.relayOnline,
             kind: NoticeKind.attention,
-            message: 'No device paired in time. Start again for a new code.',
+            message: 'No device paired in time.',
           ),
         ),
         PairingStopped() => (
@@ -72,7 +71,7 @@ class PairingDialog extends StatelessWidget {
           _Ended(
             relayOnline: state.relayOnline,
             kind: NoticeKind.info,
-            message: 'Pairing was stopped on this PC. No device was added.',
+            message: 'No device was added.',
           ),
         ),
       };
@@ -142,7 +141,8 @@ class _Waiting extends StatelessWidget {
             ),
             Button.secondary(
               key: ValueKey('this-pc.cancel-pairing'),
-              label: 'Cancel pairing',
+              label: 'Cancel',
+              semanticLabel: 'Cancel pairing',
               intent: CancelDevicePairingIntent(),
             ),
           ],
@@ -213,7 +213,7 @@ class _Request extends StatelessWidget {
   );
 }
 
-/// How an ended pairing reads, with Close (or Done) to leave and Try again to start over.
+/// How an ended pairing reads, with Close (or Done) to leave and Retry to start over.
 class _Ended extends StatelessWidget {
   const _Ended({
     required this.kind,
@@ -266,7 +266,7 @@ class _Ended extends StatelessWidget {
                 key: ValueKey(relayOnline),
                 child: const Button.primary(
                   key: ValueKey('this-pc.pair-again'),
-                  label: 'Try again',
+                  label: 'Retry',
                   intent: StartDevicePairingIntent(),
                 ),
               ),

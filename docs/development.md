@@ -269,7 +269,7 @@ user (local DXGI capture + SendInput). The relay token reaches the host only as
   saves them in the target folder; compatible browser drop zones receive files.
   A small marker shows the intended spot; compatible hosts show a native hover
   while dragging, then replace that preview with the real files on release.
-  Files > Choose files… keeps saving to `%USERPROFILE%\Downloads\BubblePlay`
+  Files > Choose keeps saving to `%USERPROFILE%\Downloads\BubblePlay`
   with Mark-of-the-Web and PC clipboard placement. Paste uploads still paste
   into the focused app. Mobile and older hosts keep the existing save behavior.
 - PC to browser: copy files in Explorer or use Send To > BubblePlay; the

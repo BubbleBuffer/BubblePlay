@@ -69,6 +69,7 @@ class _KeyPassphraseRowState extends State<KeyPassphraseRow> {
         trailing: Button.secondary(
           key: const ValueKey('key-passphrase'),
           label: isSet ?? false ? 'Change' : 'Set',
+          semanticLabel: isSet ?? false ? 'Change passphrase' : 'Set passphrase',
           intent: const EditKeyPassphraseIntent(),
         ),
       ),
@@ -189,7 +190,11 @@ class _PassphraseFormState extends State<_PassphraseForm> {
                 Button.primary(label: 'Save', intent: const _SaveIntent()),
                 if (widget.isSet) ...[
                   const Gap(Space.sm),
-                  Button.secondary(label: 'Remove passphrase', intent: const _RemoveIntent()),
+                  Button.secondary(
+                    label: 'Remove',
+                    semanticLabel: 'Remove passphrase',
+                    intent: const _RemoveIntent(),
+                  ),
                 ],
                 const Gap(Space.sm),
                 const Button.secondary(label: 'Cancel', intent: DismissIntent()),

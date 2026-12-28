@@ -71,7 +71,7 @@ void main() {
       await _openSettings(tester);
       await tester.tap(find.text('Export'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Export without passphrase'));
+      await tester.tap(find.text('Skip'));
       await tester.pumpAndSettle();
       // Nothing is exported until the warning is confirmed.
       expect(app.channel.exportPassphrases, isEmpty);
