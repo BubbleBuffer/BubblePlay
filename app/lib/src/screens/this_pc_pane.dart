@@ -140,10 +140,9 @@ class _LiveState extends State<_Live> {
       context,
       title: 'Revoke ${device.name}?',
       message:
-          '${device.name} can no longer connect to this PC. '
-          'It can pair again with a new code.',
+          'Connecting again needs a new pairing.',
       body: DeviceIdRow(device.id),
-      confirmLabel: 'Revoke ${device.name}',
+      confirmLabel: 'Revoke',
       danger: true,
     );
     if (ok) _devices.revoke(device.id);
@@ -249,7 +248,8 @@ class _Body extends StatelessWidget {
           ],
           const Button.primary(
             key: ValueKey('this-pc.let-connect'),
-            label: 'Let a device connect',
+            label: 'Pair',
+            semanticLabel: 'Pair a device',
             icon: Ico.qrCode,
             expand: true,
             intent: StartDevicePairingIntent(),

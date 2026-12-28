@@ -117,7 +117,8 @@ class _PassphraseBoxState extends State<_PassphraseBox> {
             ),
             const Gap(Space.sm),
             const Button.secondary(
-              label: 'Export without passphrase',
+              label: 'Skip',
+              semanticLabel: 'Skip the passphrase',
               intent: _SkipPassphraseIntent(),
             ),
             const Gap(Space.sm),

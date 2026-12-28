@@ -195,7 +195,7 @@ void main() {
   group('the remote clipboard', () {
     testWidgets('the button is not there until the PC has sent a clipboard', (tester) async {
       await openStrip(tester, contractState('session_placeholder'));
-      expect(inStrip('Copy remote clipboard'), findsNothing);
+      expect(inStrip('Copy'), findsNothing);
     });
 
     testWidgets('a pending clipboard shows the button and tapping it asks for the copy', (tester) async {
@@ -203,7 +203,7 @@ void main() {
         (snapshot['session']! as Map<String, Object?>)['clipboard_pending'] = true;
       });
       final app = await openStrip(tester, state);
-      await tester.tap(inStrip('Copy remote clipboard'));
+      await tester.tap(inStrip('Copy'));
       await tester.pump();
       expect(app.actions.single, 'CopyRemoteClipboard');
     });
@@ -255,7 +255,7 @@ void main() {
       await tester.tap(
         find.byWidgetPredicate((w) => w is Button && w.semanticLabel == 'Hide the files offered by the PC'),
       );
-      await tester.tap(find.text('Choose files…'));
+      await tester.tap(find.text('Choose'));
       await tester.pump();
       expect(app.actions, [
         {'Files': 'Download'},
@@ -271,7 +271,7 @@ void main() {
       await tester.tap(inStrip('Files'));
       await tester.pumpAndSettle();
       expect(find.text('Files are paused on the Windows secure desktop.'), findsOneWidget);
-      expect(find.text('Choose files…'), findsNothing);
+      expect(find.text('Choose'), findsNothing);
     });
 
     testWidgets('dropped and pasted files read as the web viewer words them', (tester) async {
@@ -616,7 +616,7 @@ void main() {
         find.text('View only. Turn on Admin mode on the PC to approve prompts.'),
         findsOneWidget,
       );
-      await tester.tap(find.text('Deny prompt'));
+      await tester.tap(find.text('Deny'));
       await tester.pump();
       expect(app.actions.single, 'DenySecurePrompt');
     });
@@ -636,7 +636,7 @@ void main() {
       await pumpApp(tester, state);
       expect(find.text('PC is locked'), findsOneWidget);
       expect(find.text('You can sign in with the keyboard.'), findsOneWidget);
-      expect(find.text('Deny prompt'), findsNothing);
+      expect(find.text('Deny'), findsNothing);
     });
 
     testWidgets('a host that sends no secure details keeps the plain notice', (tester) async {

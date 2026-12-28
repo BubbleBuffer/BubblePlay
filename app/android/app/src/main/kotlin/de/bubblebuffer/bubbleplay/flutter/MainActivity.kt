@@ -26,7 +26,8 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
-class MainActivity : FlutterActivity() {
+/** The app's one screen. The manifest names its subclass `ui.MainActivity`, the name home screens know from the native app. */
+open class MainActivity : FlutterActivity() {
     // Key work (Argon2id, Keystore) must not run on the main thread: actions go to one worker.
     private val worker = Executors.newSingleThreadExecutor { task -> Thread(task, "bp-app-backend") }
     private val main = Handler(Looper.getMainLooper())

@@ -96,7 +96,7 @@ class _StepPage extends StatelessWidget {
   }
 }
 
-/// No key yet: Create key or import one from another device.
+/// No key yet: create one or import one from another device.
 class _Choose extends StatelessWidget {
   const _Choose();
 
@@ -107,17 +107,18 @@ class _Choose extends StatelessWidget {
         const SectionHeader(
           'Set up this device',
           subtitle:
-              'BubblePlay identifies this device with a key. Create one here or '
-              'import a key file from another device.',
+              'This device needs a key: a new one, or a key file from another device.',
         ),
         const Gap(Space.xl),
         const Button.primary(
-          label: 'Create key',
+          label: 'Create',
+          semanticLabel: 'Create key',
           intent: ActIntent(CreateKey()),
         ),
         const Gap(Space.sm),
         const Button.secondary(
-          label: 'Import key file',
+          label: 'Import',
+          semanticLabel: 'Import key file',
           intent: ImportKeyFileIntent(),
         ),
       ],
@@ -160,7 +161,7 @@ class _CreatedState extends State<_Created> {
         children: [
           const SectionHeader(
             'Key created',
-            subtitle: 'Export a copy of the key to restore this device later.',
+            subtitle: 'A copy of the key restores this device later.',
           ),
           const Gap(Space.xl),
           SectionLabel('Device ID'),
@@ -195,7 +196,8 @@ class _CreatedState extends State<_Created> {
           ),
           const Gap(Space.sm),
           const Button.secondary(
-            label: 'Export key',
+            label: 'Export',
+            semanticLabel: 'Export key',
             icon: Ico.copy,
             intent: ExportKeyIntent(),
           ),
@@ -270,9 +272,7 @@ class _UnlockState extends State<_Unlock> {
         children: [
           SectionHeader(
             own ? 'Unlock your key' : 'Import key file',
-            subtitle: own
-                ? 'This device has a key. Enter its passphrase to use it.'
-                : '${widget.fileName} is protected with a passphrase.',
+            subtitle: own ? null : '${widget.fileName} is protected with a passphrase.',
           ),
           const Gap(Space.xl),
           if (error != null) ...[
@@ -321,15 +321,13 @@ class _Refused extends StatelessWidget {
   Widget build(BuildContext context) {
     return _StepPage(
       children: [
-        const SectionHeader(
-          'Key file not accepted',
-          subtitle: 'Choose another file, or go back and create a key instead.',
-        ),
+        const SectionHeader('Key file not accepted'),
         const Gap(Space.xl),
         NoticeBanner(kind: NoticeKind.danger, title: fileName, message: reason),
         const Gap(Space.xl),
         const Button.primary(
-          label: 'Choose another file',
+          label: 'Choose another',
+          semanticLabel: 'Choose another file',
           intent: ImportKeyFileIntent(),
         ),
         const Gap(Space.sm),

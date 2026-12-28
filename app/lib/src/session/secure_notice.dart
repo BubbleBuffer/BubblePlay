@@ -41,7 +41,8 @@ Widget secureNotice(SecureDesktop secure) {
       if (secure.deny)
         const Button.secondary(
           key: ValueKey('session-deny-prompt'),
-          label: 'Deny prompt',
+          label: 'Deny',
+          semanticLabel: 'Deny prompt',
           intent: DenyPromptIntent(),
         ),
     ],

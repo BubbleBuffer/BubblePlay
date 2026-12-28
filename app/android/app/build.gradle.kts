@@ -29,8 +29,10 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "de.bubblebuffer.bubbleplay.flutter"
+        // The id of the native app that came before: this app installs over it and keeps its data. The key, the
+        // PC list and the settings are read by the same classes from the same places (docs/architecture/device-keys.md).
+        applicationId = "de.bubblebuffer.bubbleplay"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 29
@@ -57,7 +59,7 @@ android {
     buildTypes {
         release {
             // Never the debug key: unsigned unless the release keystore is supplied. The
-            // published APK is signed on linux01 (apk-publish bubbleplay-flutter).
+            // published APK is signed on linux01 (apk-publish).
             signingConfig = signingConfigs.findByName("release")
             // Not R8-tested with the Kotlin core (BouncyCastle, OkHttp): ship it unshrunk.
             isMinifyEnabled = false
@@ -123,6 +125,9 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    // The update run in an emulator (.github/workflows/android-update-emulator.yml); never part of the unit tests.
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
 
 android.testOptions.unitTests.all {

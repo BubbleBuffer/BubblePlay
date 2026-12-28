@@ -44,7 +44,7 @@ class PairConfirmView extends StatelessWidget {
       context,
       kind: NoticeKind.attention,
       title: 'Pairing timed out',
-      message: 'Nobody answered before the request expired.',
+      message: 'Nobody answered.',
       label: 'Close',
       primary: false,
     ),

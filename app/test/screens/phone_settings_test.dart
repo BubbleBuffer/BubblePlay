@@ -126,12 +126,12 @@ void main() {
       expect(app.channel.exportPassphrases, [null]);
 
       await _tapKey(tester, 'key-passphrase');
-      await tester.tap(find.text('Remove passphrase'));
+      await tester.tap(find.text('Remove'));
       await tester.pumpAndSettle();
       expect(passphrase.now, 'old', reason: 'the old one is not typed yet');
       await tester.enterText(field(0), 'old');
       await tester.pump();
-      await tester.tap(find.text('Remove passphrase'));
+      await tester.tap(find.text('Remove'));
       await tester.pumpAndSettle();
       expect(passphrase.now, isNull);
       expect(find.widgetWithText(Button, 'Set'), findsOneWidget);

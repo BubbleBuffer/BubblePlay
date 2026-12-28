@@ -25,13 +25,11 @@ class ApprovalView extends StatelessWidget {
         switch (approval.outcome) {
           Denied() => _ended(
             kind: NoticeKind.danger,
-            title: 'Not allowed',
-            message: 'Someone at the PC chose Deny.',
+            message: 'Denied at the PC.',
           ),
           TimedOut() => _ended(
             kind: NoticeKind.attention,
-            title: 'No answer',
-            message: 'Nobody at the PC answered in time.',
+            message: 'Nobody at the PC answered.',
           ),
           _ => _waiting(context),
         },
@@ -69,22 +67,22 @@ class ApprovalView extends StatelessWidget {
 
   Widget _ended({
     required NoticeKind kind,
-    required String title,
     required String message,
   }) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     mainAxisSize: MainAxisSize.min,
     children: [
-      NoticeBanner(kind: kind, title: title, message: message),
+      NoticeBanner(kind: kind, message: message),
       const Gap(Space.xl),
       const Button.primary(
-        label: 'Try again',
+        label: 'Retry',
         expand: true,
         intent: ActIntent(Retry()),
       ),
       const Gap(Space.sm),
       const Button.secondary(
-        label: 'Back to PCs',
+        label: 'Back',
+        semanticLabel: 'Back to PCs',
         intent: ActIntent(CancelFlow()),
       ),
     ],

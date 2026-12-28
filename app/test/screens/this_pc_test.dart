@@ -14,7 +14,7 @@ void main() {
     testWidgets('says Not connected and offers nothing', (tester) async {
       await pumpApp(tester, contractState('home'));
       expect(find.text('Not connected'), findsOneWidget);
-      expect(find.text('Let a device connect'), findsNothing);
+      expect(find.text('Pair'), findsNothing);
     });
   });
 
@@ -31,7 +31,7 @@ void main() {
       expect(find.text('Last seen 3 h ago'), findsOneWidget);
       expect(find.text('Never seen'), findsOneWidget);
       expect(find.text('Revoke'), findsNWidgets(3));
-      expect(find.text('Let a device connect'), findsOneWidget);
+      expect(find.text('Pair'), findsOneWidget);
       // One accent action on this side.
       expect(
         find.descendant(of: find.byType(ThisPcPane), matching: findAccentButtons),
@@ -90,13 +90,13 @@ void main() {
       app.channel.emit({'type': 'relay', 'online': false});
       await tester.pump();
       expect(find.text(reason), findsNWidgets(2));
-      await tester.tap(find.text('Try again'));
+      await tester.tap(find.text('Retry'));
       await tester.pump();
       expect(app.sent, isEmpty);
 
       app.channel.emit({'type': 'relay', 'online': true});
       await tester.pump();
-      await tester.tap(find.text('Try again'));
+      await tester.tap(find.text('Retry'));
       await tester.pump();
       expect(app.sent.single, {'type': 'startPairing'});
     });
@@ -110,7 +110,7 @@ void main() {
       expect(find.descendant(of: row, matching: find.text('New')), findsOneWidget);
     });
 
-    testWidgets('Let a device connect starts pairing and opens the dialog', (tester) async {
+    testWidgets('Pair starts pairing and opens the dialog', (tester) async {
       final app = await pumpThisPc(tester, connectedHost());
       await tester.tap(find.byKey(const ValueKey('this-pc.let-connect')));
       await tester.pump(const Duration(milliseconds: 500));
@@ -148,7 +148,7 @@ void main() {
       expect(find.text('70Q1K-9MXR1'), findsOneWidget);
       expect(find.text('Expires in 4:32'), findsOneWidget);
       expect(find.text('Copy link'), findsOneWidget);
-      await tester.tap(find.text('Cancel pairing'));
+      await tester.tap(find.text('Cancel'));
       await tester.pump(const Duration(milliseconds: 500));
       expect(app.sent.single, {'type': 'cancelPairing'});
       expect(find.text('70Q1K-9MXR1'), findsNothing);
@@ -225,7 +225,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump(const Duration(seconds: 1));
       expect(find.text('Paired with Galaxy Tab'), findsNothing);
-      expect(find.text('Let a device connect'), findsOneWidget);
+      expect(find.text('Pair'), findsOneWidget);
       expect(app.sent, isEmpty);
     });
 
@@ -241,7 +241,7 @@ void main() {
           {'type': type},
         ]);
         expect(find.text(title), findsOneWidget);
-        await tester.tap(find.text('Try again'));
+        await tester.tap(find.text('Retry'));
         await tester.pump();
         expect(app.sent.single, {'type': 'startPairing'});
       });
@@ -263,7 +263,7 @@ void main() {
       final app = await pumpThisPc(tester, connectedHost());
       await tester.tap(find.text('Revoke').at(1));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Revoke Surface Go'));
+      await tester.tap(find.text('Revoke').last);
       await tester.pumpAndSettle();
       expect(app.sent, [
         {'type': 'revoke', 'id': '3FWD-8NCH-QX2J-V6LA'},
@@ -338,7 +338,7 @@ void main() {
           {'type': 'disconnected', 'reason': reason.name},
         ]);
         expect(find.text(title), findsOneWidget);
-        expect(find.text('Let a device connect'), findsNothing);
+        expect(find.text('Pair'), findsNothing);
         expect(find.text('Revoke'), findsNothing);
         expect(app.sent, isEmpty);
       });

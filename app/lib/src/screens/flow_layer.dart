@@ -284,7 +284,8 @@ class _RefusedStep extends StatelessWidget {
         ),
         const Gap(Space.xl),
         const Button.secondary(
-          label: 'Back to PCs',
+          label: 'Back',
+          semanticLabel: 'Back to PCs',
           intent: ActIntent(CancelFlow()),
         ),
       ],
@@ -292,7 +293,7 @@ class _RefusedStep extends StatelessWidget {
   }
 }
 
-/// A session that ended: what happened, with Try again where another connect can help.
+/// A session that ended: what happened, with Retry where another connect can help.
 class _FailedStep extends StatelessWidget {
   const _FailedStep({required this.error});
 
@@ -301,7 +302,7 @@ class _FailedStep extends StatelessWidget {
   /// What happened, said for the person; each outcome has its own, none says "not reachable"
   /// for another cause.
   String get _message => switch (error) {
-    NoFirstFrame() => 'The PC accepted this device but sent no video. Try again.',
+    NoFirstFrame() => 'The PC accepted this device but sent no video.',
     RelayUnreachable() =>
       'The relay could not be reached. Check the relay address and the network.',
     PcOffline() =>
@@ -330,11 +331,12 @@ class _FailedStep extends StatelessWidget {
         NoticeBanner(kind: NoticeKind.attention, message: _message),
         const Gap(Space.xl),
         if (_retryable) ...[
-          const Button.primary(label: 'Try again', intent: ActIntent(Retry())),
+          const Button.primary(label: 'Retry', intent: ActIntent(Retry())),
           const Gap(Space.sm),
         ],
         const Button.secondary(
-          label: 'Back to PCs',
+          label: 'Back',
+          semanticLabel: 'Back to PCs',
           intent: ActIntent(CancelFlow()),
         ),
       ],

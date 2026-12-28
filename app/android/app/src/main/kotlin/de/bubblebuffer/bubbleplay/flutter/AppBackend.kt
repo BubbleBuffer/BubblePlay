@@ -5,7 +5,6 @@ import de.bubblebuffer.bubbleplay.auth.PairingCode
 import de.bubblebuffer.bubbleplay.keys.DeviceId
 import de.bubblebuffer.bubbleplay.keys.DeviceKey
 import de.bubblebuffer.bubbleplay.keys.DeviceKeyException
-import de.bubblebuffer.bubbleplay.keys.DeviceKeyStore
 import de.bubblebuffer.bubbleplay.keys.KeyFile
 import de.bubblebuffer.bubbleplay.keys.KeyFileCodec
 import de.bubblebuffer.bubbleplay.keys.UnlockedKey
@@ -24,20 +23,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-
-/** Where the portable key text lives. Production is [DeviceKeyStore] (Keystore-wrapped). */
-internal interface KeyStorage {
-    /** Null only when there is no key. */
-    fun load(): String?
-
-    /** Writes the key. Only [KeyPassphrase] replaces a stored one, by the same key. */
-    fun save(text: String)
-}
-
-internal class StoreKeyStorage(private val store: DeviceKeyStore) : KeyStorage {
-    override fun load(): String? = store.loadPortable()
-    override fun save(text: String) = store.savePortable(text)
-}
 
 /** Starts one pairing at a PC. Production is [PairingClient]; the returned function cancels it. */
 internal fun interface PairingRunner {
@@ -94,6 +79,7 @@ internal class AppBackend(
     private var held: JSONObject? = null // the session while the PC's owner is asked (the Approval flow shows instead)
     private var approvalStarted = 0L
     private var stored: KeyFile? = null // a protected stored key waiting for its passphrase
+    private var unreadable = false // a key is stored but could not be opened: nothing may take its place unasked
     private var importPending: KeyFile? = null // an imported protected file waiting for its passphrase
     private var importName = ""
     private var cancelPairing: (() -> Unit)? = null
@@ -205,10 +191,12 @@ internal class AppBackend(
 
     private fun loadKey() {
         stored = null
+        unreadable = false
         val text = try {
             keys.load()
         } catch (e: Exception) {
             BpLog.e(TAG, "the stored key cannot be read", null, emptyMap(), e)
+            unreadable = true
             flow = refused(KEY_FILE_NAME, "The stored key cannot be read.")
             return
         }
@@ -222,6 +210,7 @@ internal class AppBackend(
             KeyFileCodec.parse(text)
         } catch (e: DeviceKeyException) {
             BpLog.e(TAG, "the stored key cannot be parsed", null, mapOf("reason" to e.reason.name), e)
+            unreadable = true
             flow = refused(KEY_FILE_NAME, "The stored key cannot be read.")
             return
         }
@@ -238,12 +227,21 @@ internal class AppBackend(
             if (flow?.has("Enroll") == true) flow = null
         } catch (e: DeviceKeyException) {
             BpLog.e(TAG, "the stored key cannot be opened", null, mapOf("reason" to e.reason.name), e)
+            unreadable = true
             flow = refused(KEY_FILE_NAME, "The stored key cannot be opened.")
         }
     }
 
+    /** True when a key is stored. One that could not be opened is tried again, and what became of it shows. */
+    private fun keyStored(): Boolean {
+        if (!unreadable) return keys.load() != null
+        flow = null
+        loadKey()
+        return unreadable || deviceId.isNotEmpty()
+    }
+
     private fun createKey() {
-        if (keys.load() != null) return
+        if (keyStored()) return
         try {
             val fresh = KeyFileCodec.create(deviceLabel, null)
             keys.save(KeyFileCodec.serialize(fresh.file))
@@ -260,7 +258,7 @@ internal class AppBackend(
     }
 
     private fun importKey(fileName: String, text: String) {
-        if (keys.load() != null) return
+        if (keyStored()) return
         val file = try {
             KeyFileCodec.parse(text)
         } catch (e: DeviceKeyException) {
@@ -345,7 +343,7 @@ internal class AppBackend(
             current.optString("Enroll") == "Created" -> flow = null
             current.has("Enroll") -> {
                 importPending = null
-                flow = StateJson.choose
+                if (!unreadable || !keyStored()) flow = StateJson.choose
             }
             current.has("Approval") -> { // the user cancels the wait (the PC hears "bye") or closes the answer
                 endSession()

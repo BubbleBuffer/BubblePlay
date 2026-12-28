@@ -90,7 +90,7 @@ class UpdateState {
 abstract interface class UpdateChannel {
   ValueListenable<UpdateState> get state;
 
-  /// "Update ready" was pressed: the tray installs, with the usual administrator prompt.
+  /// "Update" was pressed: the tray installs, with the usual administrator prompt.
   Future<void> apply();
 
   /// The Settings switch.

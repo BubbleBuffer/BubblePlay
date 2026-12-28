@@ -149,7 +149,7 @@ Future<void> forgetPc(BuildContext context, RemotePc pc) async {
   final yes = await showConfirm(
     context,
     title: 'Forget ${pc.name}?',
-    message: 'This device will no longer be paired with it. Pair again to reconnect.',
+    message: 'Connecting again needs a new pairing.',
     confirmLabel: 'Forget',
     danger: true,
   );

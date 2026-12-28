@@ -24,16 +24,16 @@ const String fixtureKeyPath =
 
 void main() {
   group('choose a key on desktop', () {
-    testWidgets('offers Create key and Import key file', (tester) async {
+    testWidgets('offers Create and Import', (tester) async {
       await pumpApp(tester, contractState('first_run'));
       expect(find.text('Set up this device'), findsOneWidget);
-      expect(find.text('Create key'), findsOneWidget);
-      expect(find.text('Import key file'), findsOneWidget);
+      expect(find.text('Create'), findsOneWidget);
+      expect(find.text('Import'), findsOneWidget);
     });
 
     testWidgets('Create key sends CreateKey', (tester) async {
       final app = await pumpApp(tester, contractState('first_run'));
-      await tester.tap(find.text('Create key'));
+      await tester.tap(find.text('Create'));
       await tester.pump();
       expect(app.actions.single, 'CreateKey');
     });
@@ -41,7 +41,7 @@ void main() {
     testWidgets('Import key file sends the picked file text', (tester) async {
       final app = await pumpApp(tester, contractState('first_run'));
       app.files.picked = [PickedFile.bytes('a.bpkey', utf8.encode('T'))];
-      await tester.tap(find.text('Import key file'));
+      await tester.tap(find.text('Import'));
       await tester.pumpAndSettle();
       expect(app.actions.single, {
         'ImportKeyText': {'file_name': 'a.bpkey', 'text': 'T'},
@@ -50,7 +50,7 @@ void main() {
 
     testWidgets('Import key file sends nothing when no file is picked', (tester) async {
       final app = await pumpApp(tester, contractState('first_run'));
-      await tester.tap(find.text('Import key file'));
+      await tester.tap(find.text('Import'));
       await tester.pumpAndSettle();
       expect(app.actions, isEmpty);
     });
@@ -65,8 +65,8 @@ void main() {
         windows: false,
       );
       expect(find.text('Set up this device'), findsOneWidget);
-      expect(find.text('Import key file'), findsOneWidget);
-      await tester.tap(find.text('Create key'));
+      expect(find.text('Import'), findsOneWidget);
+      await tester.tap(find.text('Create'));
       await tester.pump();
       expect(app.actions.single, 'CreateKey');
     });
@@ -79,7 +79,7 @@ void main() {
       expect(find.text('AB12-CD34-EF56-GH78'), findsOneWidget);
       expect(find.text('Stored at'), findsOneWidget);
       expect(find.text(fixtureKeyPath), findsOneWidget);
-      expect(find.text('Export key'), findsOneWidget);
+      expect(find.text('Export'), findsOneWidget);
       expect(find.text('Continue'), findsOneWidget);
       expect(find.byType(NoticeBanner), findsNothing);
       expect(find.text('Key file saved.'), findsNothing);
@@ -87,11 +87,11 @@ void main() {
 
     testWidgets('Export key seals the file with the typed passphrase and says so', (tester) async {
       final app = await pumpApp(tester, contractState('enroll_created'));
-      await tester.tap(find.text('Export key'));
+      await tester.tap(find.text('Export'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(EditableText), 'pw');
       await tester.pump();
-      await tester.tap(find.text('Export'));
+      await tester.tap(find.text('Export').last);
       await tester.pumpAndSettle();
       expect(app.channel.exportPassphrases, ['pw']);
       expect(utf8.decode(app.files.saved[savedKeyFile]!), '${app.channel.keyText}#sealed:pw');
@@ -117,7 +117,7 @@ void main() {
       expect(find.text('Key created'), findsOneWidget);
       expect(find.text('AB12-CD34-EF56-GH78'), findsOneWidget);
       expect(find.text(fixtureKeyPath), findsOneWidget);
-      expect(find.text('Export key'), findsOneWidget);
+      expect(find.text('Export'), findsOneWidget);
       expect(find.text('Continue'), findsOneWidget);
     });
   });
@@ -219,14 +219,14 @@ void main() {
       expect(find.text('Key file not accepted'), findsOneWidget);
       expect(find.text('notes.txt'), findsOneWidget);
       expect(find.text('This is not a BubblePlay key file.'), findsOneWidget);
-      expect(find.text('Choose another file'), findsOneWidget);
+      expect(find.text('Choose another'), findsOneWidget);
       expect(find.text('Back'), findsOneWidget);
     });
 
     testWidgets('Choose another file imports the newly picked file', (tester) async {
       final app = await pumpApp(tester, contractState('enroll_refused'));
       app.files.picked = [PickedFile.bytes('b.bpkey', utf8.encode('K'))];
-      await tester.tap(find.text('Choose another file'));
+      await tester.tap(find.text('Choose another'));
       await tester.pumpAndSettle();
       expect(app.actions.single, {
         'ImportKeyText': {'file_name': 'b.bpkey', 'text': 'K'},
@@ -249,7 +249,7 @@ void main() {
       );
       expect(find.text('notes.txt'), findsOneWidget);
       expect(find.text('This is not a BubblePlay key file.'), findsOneWidget);
-      expect(find.text('Choose another file'), findsOneWidget);
+      expect(find.text('Choose another'), findsOneWidget);
       expect(find.text('Back'), findsOneWidget);
     });
   });
@@ -258,7 +258,7 @@ void main() {
     testWidgets('the first_run snapshot opens the key setup', (tester) async {
       await pumpApp(tester, contractState('first_run'));
       expect(find.text('Set up this device'), findsOneWidget);
-      expect(find.text('Create key'), findsOneWidget);
+      expect(find.text('Create'), findsOneWidget);
     });
 
     testWidgets('the first_run snapshot opens the key setup on a phone too', (tester) async {
@@ -269,7 +269,7 @@ void main() {
         windows: false,
       );
       expect(find.text('Set up this device'), findsOneWidget);
-      expect(find.text('Import key file'), findsOneWidget);
+      expect(find.text('Import'), findsOneWidget);
     });
   });
 }

@@ -16,7 +16,7 @@ void main() {
       expect(find.text('Studio'), findsOneWidget);
       expect(find.text('This PC'), findsOneWidget);
       expect(find.text('Not connected'), findsOneWidget);
-      expect(find.text('Add a PC'), findsOneWidget);
+      expect(find.text('Add'), findsOneWidget);
       expect(find.text('Settings'), findsOneWidget);
       // What the rework removed.
       expect(find.text('Pair a new PC'), findsNothing);
@@ -123,7 +123,7 @@ void main() {
       await pumpApp(tester, contractState('home'), screen: Screen.phone, windows: false);
       expect(find.text('This PC'), findsNothing);
       expect(find.text('Your PCs'), findsOneWidget);
-      expect(find.text('Add a PC'), findsOneWidget);
+      expect(find.text('Add'), findsOneWidget);
     });
 
     testWidgets('each row has a labelled Connect button', (tester) async {

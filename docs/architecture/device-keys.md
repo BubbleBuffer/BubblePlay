@@ -87,6 +87,8 @@ One text file per key, extension `.bpkey`, UTF-8 JSON in the format `bubblebuffe
 | Pre-login logon host | `ProgramData\BubblePlay\prelogin\device-key.bpkey`, LocalMachine DPAPI, ACL SYSTEM and `NT SERVICE\BubblePlayLogon`. | None. | Not exported; it is created by the elevated pre-login opt-in. Its own ID, as decided in [unattended access](unattended-access.md#decisions). |
 | Wake-on-LAN helper | Key file in its state volume, mode 600, no passphrase. | None. | Plain file. |
 
+**Update from the native Android app to the Flutter app:** both have the id `de.bubblebuffer.bubbleplay` and the release key, and read the same places with the same classes (`DeviceKeyStore`, `KeystoreKeyWrap`, `PcListStore`, `Prefs`), so nothing is converted or copied: the key file, its Keystore entry `bubbleplay-device-key-wrap`, the PC list (preferences `pcs`) and the settings (preferences `bubbleplay`) stay where they are. Those names and formats must not change without a migration. A stored key that cannot be opened is never replaced: the app says so and tries again on **Back** and at the next start. `.github/workflows/android-update-emulator.yml` runs the update from the last native build in an emulator.
+
 **First open of a viewer:** with no key yet, the browser and the Android app offer **Create key** and **Import key**. Create asks for an optional passphrase (recommended, with a short note that without one anyone who copies the file is this device) and offers export right away.
 
 **Unlocked-key lifetime:** never written back as key bytes.

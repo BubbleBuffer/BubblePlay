@@ -196,7 +196,7 @@ class _Footer extends StatelessWidget {
       top: false,
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: pad, vertical: Space.md),
-        // Settings sits at the left edge; "Update ready" appears beside it when the tray has a verified update.
+        // Settings sits at the left edge; "Update" appears beside it when the tray has a verified update.
         child: Row(
           children: [
             const IntrinsicWidth(
@@ -215,7 +215,8 @@ class _Footer extends StatelessWidget {
                         padding: EdgeInsets.only(left: Space.lg),
                         child: IntrinsicWidth(
                           child: Button.quiet(
-                            label: 'Update ready',
+                            label: 'Update',
+                            semanticLabel: 'Update ready',
                             key: ValueKey('home.update'),
                             icon: Ico.download,
                             intent: ApplyUpdateIntent(),
