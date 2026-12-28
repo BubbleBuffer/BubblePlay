@@ -528,9 +528,12 @@ jobs:
           BP_E2E_REQUIRED: "1"
         # app/android/gradlew is generated without the executable bit, so run it via bash.
         # Retried twice: a transient registry error (429 and the like) must not fail the whole job.
+        # A retry asks the registry again: Gradle remembers a "not found" and would fail on it without asking.
         run: |
+          refresh=
           for attempt in 1 2 3; do
-            bash ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug && exit 0
+            bash ./gradlew --no-daemon $refresh :app:testDebugUnitTest :app:lintDebug && exit 0
+            refresh=--refresh-dependencies
             echo "Gradle attempt $attempt failed"; sleep $((attempt * 30))
           done
           exit 1
