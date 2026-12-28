@@ -459,6 +459,8 @@ jobs:
     # Rust relay lane pushes only need the relay-rs job; the full suite runs on PRs to master.
     if: "!startsWith(github.ref, 'refs/heads/lane/rust-relay') && needs.changes.outputs.android == 'true'"
     timeout-minutes: 45
+    env:
+      FLUTTER_VERSION: "3.47.5"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -468,7 +470,32 @@ jobs:
           distribution: temurin
           java-version: "17"
           cache: gradle
-      # The relay e2e tests (android/app/src/test/.../e2e) run the viewer code against a real bp-relay.
+      - name: Flutter SDK
+        # Not subosito/flutter-action: its cache step uses actions/cache@v5, which the repository's
+        # pin-to-SHA policy rejects. Same install as flutter-apk.yml: one copy per version in the home.
+        run: |
+          dir="$HOME/flutter-$FLUTTER_VERSION"
+          if [ ! -x "$dir/bin/flutter" ]; then
+            tmp="$(mktemp -d)"
+            curl --proto '=https' --tlsv1.2 -sSfL -o "$tmp/flutter.tar.xz" \
+              "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz"
+            tar -xJf "$tmp/flutter.tar.xz" -C "$tmp"
+            rm -rf "$dir"
+            mv "$tmp/flutter" "$dir"
+            rm -rf "$tmp"
+          fi
+          echo "$dir/bin" >> "$GITHUB_PATH"
+          echo "PUB_CACHE=$HOME/.pub-cache" >> "$GITHUB_ENV"
+      - name: Flutter configuration
+        run: |
+          flutter --version
+          flutter config --no-analytics --no-cli-animations
+      - name: Dependencies
+        working-directory: app
+        run: |
+          rm -rf .dart_tool
+          flutter pub get
+      # The relay e2e tests (app/android/app/src/test/.../e2e) run the viewer code against a real bp-relay.
       - name: Install pinned Rust toolchain
         run: |
           rustup toolchain install 1.97.1 --profile minimal --no-self-update
@@ -492,26 +519,15 @@ jobs:
             echo "Robolectric SDK jar: not in the restored Gradle cache (Gradle downloads it in the next step)"
           fi
       - name: Gradle unit tests and lint
-        working-directory: android
+        working-directory: app/android
         env:
           # A missing relay binary fails the e2e tests instead of skipping them.
           BP_E2E_REQUIRED: "1"
-        # android/gradlew is committed without the executable bit (mode 100644), so run it via bash.
+        # app/android/gradlew is generated without the executable bit, so run it via bash.
         # Retried twice: a transient registry error (429 and the like) must not fail the whole job.
         run: |
           for attempt in 1 2 3; do
-            bash ./gradlew --no-daemon testDebugUnitTest lintDebug && exit 0
+            bash ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug && exit 0
             echo "Gradle attempt $attempt failed"; sleep $((attempt * 30))
           done
           exit 1
-      # PNGs from ReadmeScreenshotTest (Robolectric renders of the app's screens), kept even when the tests fail.
-      - name: Upload Android screenshots
-        if: always()
-        # A full artifact storage quota must not fail the tests.
-        continue-on-error: true
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
-        with:
-          name: android-screenshots
-          path: android/app/build/screenshots/
-          if-no-files-found: error
-          retention-days: 14
