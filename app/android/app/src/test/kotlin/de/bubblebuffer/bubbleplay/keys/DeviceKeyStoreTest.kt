@@ -1,7 +1,5 @@
 package de.bubblebuffer.bubbleplay.keys
 
-import de.bubblebuffer.bubbleplay.ui.DeviceKeyLogic
-import de.bubblebuffer.bubbleplay.ui.StoredKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -46,21 +44,20 @@ class DeviceKeyStoreTest {
         writeEnvelope(foreign)
         val store = newStore()
 
-        assertTrue(DeviceKeyLogic.read(store) is StoredKey.Missing)
+        refusedWith(DeviceKeyException.Reason.UNSUPPORTED_FORMAT) { store.loadPortable() }
 
         val created = KeyFileCodec.create("New phone", null).also { it.key.close() }
         store.savePortable(KeyFileCodec.serialize(created.file))
 
-        val stored = DeviceKeyLogic.read(store)
-        assertTrue(stored is StoredKey.Present)
-        assertEquals(created.file.id, (stored as StoredKey.Present).file.id)
+        val stored = KeyFileCodec.parse(store.loadPortable()!!)
+        assertEquals(created.file.id, stored.id)
         assertEquals(listOf(path.name), folder.root.list()!!.toList())
     }
 
     @Test
     fun aCorruptStoredFileIsStillUnreadableNotMissing() {
         writeEnvelope("not json".toByteArray())
-        assertTrue(DeviceKeyLogic.read(newStore()) is StoredKey.Unreadable)
+        refusedWith(DeviceKeyException.Reason.MALFORMED) { newStore().loadPortable() }
     }
 
     // ---- fixtures: the Keystore is not available on the JVM, so the wrap is the identity and the

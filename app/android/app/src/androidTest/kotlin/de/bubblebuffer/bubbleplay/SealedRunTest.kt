@@ -18,6 +18,7 @@ import de.bubblebuffer.bubbleplay.net.MonitorPreviews
 import de.bubblebuffer.bubbleplay.net.SecureDesktop
 import de.bubblebuffer.bubbleplay.net.ServerConfig
 import de.bubblebuffer.bubbleplay.net.Session
+import de.bubblebuffer.bubbleplay.net.ViewerApp
 import de.bubblebuffer.bubbleplay.net.ViewerGrant
 import de.bubblebuffer.bubbleplay.pcs.PcEntry
 import de.bubblebuffer.bubbleplay.protocol.CursorKind
@@ -116,7 +117,7 @@ class SealedRunTest {
         val reader = ImageReader.newInstance(320, 240, ImageFormat.YUV_420_888, 4)
         reader.setOnImageAvailableListener({ r -> r.acquireLatestImage()?.let { it.close(); images.incrementAndGet() } }, Handler(imageThread.looper))
 
-        val s = Session(config, entry, key, "emulator", "h264", events, null)
+        val s = Session(config, entry, key, "emulator", ViewerApp.FLUTTER, "h264", events, null)
         session = s
         try {
             s.decoder.setSurface(reader.surface)
