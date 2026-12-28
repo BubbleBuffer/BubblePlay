@@ -30,6 +30,9 @@ class UpdateTest {
         override fun set(key: DeviceKey) {
             this.key = key
         }
+        override fun clear() {
+            key = null
+        }
     }
 
     private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext

@@ -17,6 +17,11 @@ class RenamePcIntent extends Intent {
   const RenamePcIntent();
 }
 
+/// Shows what is stored about the PC the surrounding actions are for.
+class ShowPcDetailsIntent extends Intent {
+  const ShowPcDetailsIntent();
+}
+
 /// Asks to forget the PC the surrounding actions are for.
 class ForgetPcIntent extends Intent {
   const ForgetPcIntent();
@@ -74,6 +79,9 @@ Future<void> showPcMenu(BuildContext context, RemotePc pc) {
         RenamePcIntent: IntentAction<RenamePcIntent>((intent, menu) {
           unawaited(_closeThen(menu, () async { if (opener.mounted) await renamePc(opener, pc); }));
         }),
+        ShowPcDetailsIntent: IntentAction<ShowPcDetailsIntent>((intent, menu) {
+          unawaited(_closeThen(menu, () async { if (opener.mounted) await showPcDetails(opener, pc); }));
+        }),
         ForgetPcIntent: IntentAction<ForgetPcIntent>((intent, menu) {
           Navigator.of(menu).pop();
           forgetPc(opener, pc);
@@ -86,6 +94,12 @@ Future<void> showPcMenu(BuildContext context, RemotePc pc) {
             label: 'Rename',
             icon: Ico.pencil,
             intent: RenamePcIntent(),
+          ),
+          MenuItem(
+            key: ValueKey('home.pc.details'),
+            label: 'Details',
+            icon: Ico.info,
+            intent: ShowPcDetailsIntent(),
           ),
           MenuItem(
             key: ValueKey('home.pc.forget'),
@@ -114,6 +128,9 @@ Future<void> showPcActions(BuildContext context, RemotePc pc) {
         RenamePcIntent: IntentAction<RenamePcIntent>((intent, sheet) {
           unawaited(_closeThen(sheet, () async { if (context.mounted) await renamePc(context, pc); }));
         }),
+        ShowPcDetailsIntent: IntentAction<ShowPcDetailsIntent>((intent, sheet) {
+          unawaited(_closeThen(sheet, () async { if (context.mounted) await showPcDetails(context, pc); }));
+        }),
         ForgetPcIntent: IntentAction<ForgetPcIntent>((intent, sheet) {
           Navigator.of(sheet).pop();
           forgetPc(context, pc);
@@ -133,6 +150,11 @@ Future<void> showPcActions(BuildContext context, RemotePc pc) {
             intent: RenamePcIntent(),
           ),
           const SheetItem(
+            label: 'Details',
+            icon: Ico.info,
+            intent: ShowPcDetailsIntent(),
+          ),
+          const SheetItem(
             label: 'Forget',
             icon: Ico.trash,
             danger: true,
@@ -143,6 +165,28 @@ Future<void> showPcActions(BuildContext context, RemotePc pc) {
     ),
   );
 }
+
+/// The ID and the relay of [pc], to compare or copy.
+Future<void> showPcDetails(BuildContext context, RemotePc pc) => showModalPanel<void>(
+  context,
+  (panel) => SingleChildScrollView(
+    padding: const EdgeInsets.all(Space.xl),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(pc.name, style: ts(panel.type.h3, panel.colors.textPrimary)),
+        const Gap(Space.md),
+        SettingsRow(label: 'PC ID', stack: true, trailing: CopyableText(pc.id)),
+        SettingsRow(label: 'Relay', stack: true, trailing: CopyableText(pc.relay)),
+        const Gap(Space.lg),
+        const Button.secondary(label: 'Close', intent: DismissIntent()),
+      ],
+    ),
+  ),
+  width: Widths.form,
+  shrink: true,
+);
 
 Future<void> forgetPc(BuildContext context, RemotePc pc) async {
   final controller = AppScope.of(context).controller;

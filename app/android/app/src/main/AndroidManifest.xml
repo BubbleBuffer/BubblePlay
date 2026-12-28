@@ -5,6 +5,8 @@
     <!-- Keeps an open session while another app is in front (SessionService). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- A device with a mouse or a remote control instead of a touch screen can use the app too. -->
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"

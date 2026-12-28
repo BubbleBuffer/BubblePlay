@@ -112,6 +112,10 @@ AppBackend  --StreamHost-->  StreamController  --StreamPort-->  Session (net/Ses
 - **Passphrase of the key** (`flutter/KeyPassphrase.kt`, `MethodChannel` `bubbleplay/key`): Settings sets, changes and
   removes it; with one, the app asks for it when it is opened. Changing or removing takes the current one. A key that has
   a passphrase is exported under it, as it is stored.
+- **Removing the key** (`AppBackend.removeKey`, the same channel): in Settings, on the passphrase question and where the
+  stored key cannot be opened, always behind a confirm. A stored key that cannot be opened is never replaced by itself:
+  Retry reads it again, and only Remove leads to the setup of a new one. The PCs stay listed.
+- **Back** closes the session's strip, then asks before it leaves.
 - **Audio**: `Session` creates the `AudioPlayer` itself when the host streams sound.
 
 ## Not in this milestone

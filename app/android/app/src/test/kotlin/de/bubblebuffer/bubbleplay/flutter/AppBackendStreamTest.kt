@@ -53,6 +53,7 @@ class AppBackendStreamTest {
         override fun set(key: DeviceKey) {
             this.key = key
         }
+        override fun clear() = Unit
     }
 
     private class MemoryKeys : KeyStorage {
@@ -61,6 +62,7 @@ class AppBackendStreamTest {
         override fun save(text: String) {
             this.text = text
         }
+        override fun remove() = Unit
     }
 
     private val noPairing = object : PairingRunner {
@@ -270,7 +272,7 @@ class AppBackendStreamTest {
     @Test
     fun statsComeFromTheSessionAndNotifyOnlyWhenTheyChange() {
         connect()
-        host.stats = StreamStats(1920, 1080, 59.5, 12_000.0, 18, "HEVC", 3)
+        host.stats = StreamStats(1920, 1080, 59.5, 12_000.0, 18, "HEVC", 3, sealed = true)
         val before = notified
         backend.refreshStats()
         assertEquals(before + 1, notified)
@@ -285,6 +287,7 @@ class AppBackendStreamTest {
         assertEquals(18, s.getInt("rtt_ms"))
         assertEquals(3, stats.getInt("dropped"))
         assertEquals("HEVC", stats.getString("codec"))
+        assertEquals("End to end", stats.getString("encryption"))
     }
 
     @Test

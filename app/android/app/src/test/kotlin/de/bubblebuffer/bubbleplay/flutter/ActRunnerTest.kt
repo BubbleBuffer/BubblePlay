@@ -26,6 +26,7 @@ class ActRunnerTest {
             if (failSave) throw java.io.IOException("keystore unavailable")
             this.text = text
         }
+        override fun remove() = Unit
     }
 
     private class Holder : AppBackend.UnlockedHolder {
@@ -34,6 +35,7 @@ class ActRunnerTest {
         override fun set(key: DeviceKey) {
             this.key = key
         }
+        override fun clear() = Unit
     }
 
     private val pool = Executors.newSingleThreadExecutor()

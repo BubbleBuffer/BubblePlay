@@ -161,7 +161,7 @@ internal class RealStreamPort(
 
     override fun stats(): StreamStats {
         val d = session.diagnostics
-        return StreamStats(d.width, d.height, d.fps, d.kbps, d.rttMs, d.codec, session.decoder.skippedFrames)
+        return StreamStats(d.width, d.height, d.fps, d.kbps, d.rttMs, d.codec, session.decoder.skippedFrames, d.sealed)
     }
 
     override fun attachSurface(surface: Surface) {
