@@ -8,7 +8,7 @@
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
-        android:label="bubbleplay_app"
+        android:label="BubblePlay"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

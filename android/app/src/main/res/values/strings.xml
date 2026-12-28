@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">BubblePlay</string>
+    <!-- The launcher and the share sheet say which of the two apps this is; its own screens keep the name. -->
+    <string name="app_name">BubblePlay (old)</string>
+    <string name="setup_title">BubblePlay</string>
     <string name="codec_auto">Auto</string>
     <string name="codec_hevc">HEVC</string>
     <string name="codec_h264">H.264</string>
@@ -87,7 +89,7 @@
 
     <!-- File transfer v1 -->
     <string name="bar_attach">Send files to PC</string>
-    <string name="share_label">BubblePlay</string>
+    <string name="share_label">BubblePlay (old)</string>
     <string name="file_open">Open</string>
     <string name="file_share">Share</string>
     <string name="file_share_title">Share file</string>

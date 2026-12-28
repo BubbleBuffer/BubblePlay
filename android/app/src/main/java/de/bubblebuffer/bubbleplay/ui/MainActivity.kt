@@ -116,7 +116,7 @@ class MainActivity : Activity(), SettingsView.Host {
     // ---- start screens ----------------------------------------------------------------------------
 
     private fun showSetup(unreadable: Boolean) {
-        column.addView(views.title(R.string.app_name))
+        column.addView(views.title(R.string.setup_title))
         if (unreadable) {
             column.addView(views.body(R.string.main_setup_unreadable))
             column.addView(views.button(R.string.dk_import, KeyViews.Style.PRIMARY) { openKeys(DeviceKeyActivity.START_IMPORT) })
