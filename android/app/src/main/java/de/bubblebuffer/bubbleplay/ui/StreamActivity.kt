@@ -229,7 +229,7 @@ class StreamActivity : Activity(), Session.Listener, SurfaceHolder.Callback, Key
         enterImmersive() // also sets up edge-to-edge and the cutout mode
         if (!immersive) exitImmersive()
         startSession()
-        takeShares(intent)
+        if (savedInstanceState == null) takeShares(intent) // a restored screen gets the same intent again
     }
 
     override fun onNewIntent(intent: Intent) {
