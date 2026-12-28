@@ -11,6 +11,7 @@ import '../session/phone_settings_section.dart';
 import '../update/update_channel.dart';
 import 'key_export.dart';
 import 'key_passphrase_row.dart';
+import 'key_removal.dart';
 
 /// The app version shown in About.
 const appVersion = '0.1.0';
@@ -201,6 +202,8 @@ class _SettingsBodyState extends State<_SettingsBody> {
               message: 'The key could not be exported.',
             ),
           ],
+          if (env.passphrase != null)
+            const SettingsRow(label: 'Remove key', trailing: RemoveKeyButton()),
           if (updates != null)
             ValueListenableBuilder<UpdateState>(
               valueListenable: updates.state,
@@ -290,6 +293,14 @@ class _SettingsBodyState extends State<_SettingsBody> {
             label: 'Version',
             trailing: Text(
               appVersion,
+              style: ts(context.type.ui, context.colors.textSecondary),
+            ),
+          ),
+          SettingsRow(
+            label: 'Source code',
+            stack: compact,
+            trailing: Text(
+              'github.com/BubbleBuffer/BubblePlay',
               style: ts(context.type.ui, context.colors.textSecondary),
             ),
           ),

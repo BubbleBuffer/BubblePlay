@@ -254,6 +254,37 @@ void main() {
     });
   });
 
+  testWidgets('a stored key that cannot be opened is tried again, or removed after a yes', (tester) async {
+    final key = FakeKeyPassphrase();
+    final app = await pumpApp(
+      tester,
+      contractState('enroll_refused', (state) {
+        (state['flow'] as Map)['Enroll'] = {
+          'ImportRefused': {'file_name': 'device-key.bpkey', 'reason': 'The stored key cannot be opened.'},
+        };
+      }),
+      screen: Screen.phone,
+      windows: false,
+      passphrase: key,
+    );
+    expect(find.text('Create'), findsNothing);
+    expect(find.text('Choose another'), findsNothing);
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    expect(app.actions.last, 'CancelFlow');
+
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(key.removed, 0);
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove').last);
+    await tester.pumpAndSettle();
+    expect(key.removed, 1);
+  });
+
   group('through the gate', () {
     testWidgets('the first_run snapshot opens the key setup', (tester) async {
       await pumpApp(tester, contractState('first_run'));

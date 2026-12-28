@@ -200,7 +200,7 @@ open class MainActivity : FlutterActivity() {
         // Full screen, screen on, background, codec (app/lib/src/session/phone_settings.dart).
         settingsChannel.answer("settings", settings::handle)
         // The passphrase of the key (app/lib/src/key_passphrase.dart).
-        MethodChannel(messenger, "bubbleplay/key").answer("key", KeyPassphrase(keyStorage)::handle, worker)
+        MethodChannel(messenger, "bubbleplay/key").answer("key", KeyPassphrase(keyStorage, backend::removeKey)::handle, worker)
     }
 
     /** The screen stays on, or goes dark after the phone's own time. */

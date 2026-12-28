@@ -73,6 +73,8 @@ internal data class StreamStats(
     val rttMs: Long?,
     val codec: String?,
     val dropped: Long,
+    /** Whether the picture is sealed end to end; null before the media socket is open. */
+    val sealed: Boolean? = null,
 )
 
 /** The boundary around one real [Session] (production: [RealStreamPort]); fakes stand in for tests. */

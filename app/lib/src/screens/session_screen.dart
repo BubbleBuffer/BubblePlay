@@ -100,6 +100,28 @@ class _SessionScreenState extends State<SessionScreen> {
     if (start != _fullscreen) _toggleFullscreen();
   }
 
+  /// The PC refused the monitor that was picked.
+  @override
+  void didUpdateWidget(SessionScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final error = _session.monitorError;
+    if (error == null || error == oldWidget.session.monitorError) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      showToast(
+        context,
+        builder: (context, progress) => ToastCard(title: 'Monitor not switched', message: error, progress: progress),
+      );
+    });
+  }
+
+  /// Back closes the strip; with nothing left to close it asks, so a stray swipe does not end the session.
+  Future<void> _back() async {
+    if (_open) return _toggleStrip();
+    final leave = await showConfirm(context, title: 'Leave ${_session.pcName}?', confirmLabel: 'Leave');
+    if (leave && mounted) _act(const Disconnect());
+  }
+
   /// Only a new zoom level changes the screen (chip, diagnostics); following the cursor moves
   /// the picture alone.
   void _zoomed() {
@@ -207,7 +229,12 @@ class _SessionScreenState extends State<SessionScreen> {
           (intent, context) => _diagnostics.value = !_diagnostics.value,
         ),
       },
-      child: ChromeScope(
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (popped, _) {
+          if (!popped) unawaited(_back());
+        },
+        child: ChromeScope(
         stream: AppScope.of(context).stream,
         enabled: AppScope.of(context).isWindows,
         child: Focus(
@@ -320,6 +347,7 @@ class _SessionScreenState extends State<SessionScreen> {
             ],
           ),
         )),
+        ),
         ),
       ),
     );
