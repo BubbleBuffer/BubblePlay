@@ -9,7 +9,6 @@ import de.bubblebuffer.bubbleplay.keys.KeyFile
 import de.bubblebuffer.bubbleplay.keys.KeyFileCodec
 import de.bubblebuffer.bubbleplay.keys.UnlockedKey
 import de.bubblebuffer.bubbleplay.log.BpLog
-import de.bubblebuffer.bubbleplay.net.PairingClient
 import de.bubblebuffer.bubbleplay.net.PairingFailure
 import de.bubblebuffer.bubbleplay.net.PairingListener
 import de.bubblebuffer.bubbleplay.net.PairingStage
@@ -23,19 +22,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-
-/** Starts one pairing at a PC. Production is [PairingClient]; the returned function cancels it. */
-internal fun interface PairingRunner {
-    fun start(key: DeviceKey, link: PairLink, name: String, listener: PairingListener): () -> Unit
-}
-
-internal object ClientPairingRunner : PairingRunner {
-    override fun start(key: DeviceKey, link: PairLink, name: String, listener: PairingListener): () -> Unit {
-        val client = PairingClient(key, link, name, listener)
-        client.start()
-        return client::cancel
-    }
-}
 
 /**
  * The Android side of the app contract: the same snapshot / act / notify shape as the Windows
@@ -65,10 +51,12 @@ internal class AppBackend(
     interface UnlockedHolder {
         fun get(): DeviceKey?
         fun set(key: DeviceKey)
+        fun clear()
 
         object Global : UnlockedHolder {
             override fun get(): DeviceKey? = UnlockedKey.get()
             override fun set(key: DeviceKey) = UnlockedKey.set(key)
+            override fun clear() = UnlockedKey.clear()
         }
     }
 
@@ -230,6 +218,17 @@ internal class AppBackend(
             unreadable = true
             flow = refused(KEY_FILE_NAME, "The stored key cannot be opened.")
         }
+    }
+
+    /** Deletes the stored key, after the person's yes: also one that cannot be opened. Throws when it is not gone. */
+    @Synchronized
+    fun removeKey() {
+        keys.remove()
+        endSession()
+        unlocked.clear()
+        importPending = null
+        loadKey()
+        notify()
     }
 
     /** True when a key is stored. One that could not be opened is tried again, and what became of it shows. */
@@ -411,6 +410,7 @@ internal class AppBackend(
         stats.put("dropped", live.dropped)
         stats.put("transport", "wss")
         stats.put("codec", live.codec.orEmpty())
+        stats.put("encryption", live.sealed?.let { if (it) "End to end" else "Relay can read" }.orEmpty()) // as on Windows
         // The Android decoder does not time single frames: decode_ms and frame_ms stay empty.
         current.put("rtt_ms", live.rttMs ?: 0)
     }

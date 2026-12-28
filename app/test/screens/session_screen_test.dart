@@ -41,6 +41,41 @@ void _noSecureNotice(Map<String, Object?> state) {
 }
 
 void main() {
+  testWidgets('Back closes the strip, then asks before it leaves', (tester) async {
+    final app = await openStrip(tester, contractState('session', _noSecureNotice), windows: false);
+    Future<void> back() async {
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    }
+
+    await back();
+    expect(find.text('Leave'), findsNothing); // the strip has that button
+    await back();
+    await tester.tap(find.text('Cancel').last);
+    await tester.pumpAndSettle();
+    expect(app.actions, isNot(contains('Disconnect')));
+    await back();
+    await tester.tap(find.text('Leave'));
+    await tester.pumpAndSettle();
+    expect(app.actions.last, 'Disconnect');
+  });
+
+  testWidgets('a monitor the PC refuses is said once', (tester) async {
+    final app = await pumpApp(tester, contractState('session', _noSecureNotice));
+    final refused = contractState('session', (state) {
+      _noSecureNotice(state);
+      (state['session'] as Map)['monitor_error'] = 'That monitor is off.';
+    });
+    app.channel.push(refused);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    app.channel.push(refused);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('That monitor is off.'), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+  });
+
   group('the placeholder session', () {
     testWidgets('fills the screen with black and says there is no video', (tester) async {
       await pumpApp(tester, contractState('session'));

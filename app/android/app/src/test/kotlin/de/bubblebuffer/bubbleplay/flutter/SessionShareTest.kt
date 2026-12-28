@@ -214,6 +214,7 @@ class SessionShareTest {
         object : KeyStorage {
             override fun load(): String? = null
             override fun save(text: String) = Unit
+            override fun remove() = Unit
         },
         PcListStore(object : PcListStore.Backing {
             override fun read(): String? = null

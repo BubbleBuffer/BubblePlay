@@ -269,6 +269,11 @@ class FakeKeyPassphrase implements KeyPassphrase {
     now = next;
     return null;
   }
+
+  int removed = 0;
+
+  @override
+  Future<void> remove() async => removed++;
 }
 
 /// The phone's side of files: records what is asked and says what a test [say]s.

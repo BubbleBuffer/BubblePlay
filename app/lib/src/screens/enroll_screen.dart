@@ -8,6 +8,7 @@ import '../app_intents.dart';
 import '../app_tokens.dart';
 import '../model/model.dart';
 import 'key_export.dart';
+import 'key_removal.dart';
 
 /// The file this device stores its own key in. Its passphrase prompt is the unlock step, not an
 /// import from another device.
@@ -303,6 +304,9 @@ class _UnlockState extends State<_Unlock> {
               label: 'Cancel',
               intent: ActIntent(CancelFlow()),
             ),
+          ] else if (AppScope.of(context).passphrase != null) ...[
+            const Gap(Space.sm),
+            const RemoveKeyButton(), // for a passphrase that is lost
           ],
         ],
       ),
@@ -319,6 +323,20 @@ class _Refused extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The stored key could not be opened: it stays until it opens again or the person removes it.
+    if (fileName == ownKeyFileName && AppScope.of(context).passphrase != null) {
+      return _StepPage(
+        children: [
+          const SectionHeader("This device's key"),
+          const Gap(Space.xl),
+          NoticeBanner(kind: NoticeKind.danger, message: reason),
+          const Gap(Space.xl),
+          const Button.primary(label: 'Retry', intent: ActIntent(CancelFlow())),
+          const Gap(Space.sm),
+          const RemoveKeyButton(),
+        ],
+      );
+    }
     return _StepPage(
       children: [
         const SectionHeader('Key file not accepted'),

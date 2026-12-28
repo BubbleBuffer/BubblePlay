@@ -25,6 +25,9 @@ class AppBackendTest {
         override fun save(text: String) {
             this.text = text
         }
+        override fun remove() {
+            text = null
+        }
     }
 
     private class Holder : AppBackend.UnlockedHolder {
@@ -32,6 +35,9 @@ class AppBackendTest {
         override fun get() = key
         override fun set(key: DeviceKey) {
             this.key = key
+        }
+        override fun clear() {
+            key = null
         }
     }
 
@@ -111,6 +117,28 @@ class AppBackendTest {
         assertTrue(refused.getString("reason").isNotEmpty())
         backend.act("\"CancelFlow\"")
         assertEquals("Choose", backend.state().getJSONObject("flow").getString("Enroll"))
+    }
+
+    @Test
+    fun aStoredKeyThatCannotBeOpenedStaysUntilThePersonRemovesIt() {
+        val f = Fixture(MemoryKeys().apply { text = "damaged" })
+        val backend = f.backend()
+        val other = KeyFileCodec.serialize(KeyFileCodec.create("Other", null).file)
+        for (action in listOf("\"CreateKey\"", importAction("other.bpkey", other), "\"CancelFlow\"")) {
+            backend.act(action)
+            assertTrue(action.take(14), backend.state().getJSONObject("flow").getJSONObject("Enroll").has("ImportRefused"))
+            assertEquals("damaged", f.keys.text)
+        }
+        KeyPassphrase(f.keys, backend::removeKey).handle("remove", null)
+        assertEquals("Choose", backend.state().getJSONObject("flow").getString("Enroll"))
+        backend.act("\"CreateKey\"")
+        assertNotNull(f.holder.key)
+
+        // A working key goes the same way: nothing of it stays open.
+        backend.removeKey()
+        assertNull(f.keys.text)
+        assertNull(f.holder.key)
+        assertEquals("", backend.state().getJSONObject("this_device").getString("id"))
     }
 
     /** The rules of the native app's DeviceKeyActivity. */

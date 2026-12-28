@@ -8,10 +8,14 @@ import de.bubblebuffer.bubbleplay.keys.KeyFileCodec
  * `DeviceKeyActivity`: a protected key takes its passphrase first, and the key itself never changes. A
  * passphrase is neither kept nor logged, and no error text quotes one. Argon2id: not on the main thread.
  */
-internal class KeyPassphrase(private val keys: KeyStorage) {
+internal class KeyPassphrase(private val keys: KeyStorage, private val remove: () -> Unit = keys::remove) {
     /** The `bubbleplay/key` calls. */
     fun handle(method: String, args: Map<String, Any?>?): Any? = when (method) {
         "protected" -> keys.load()?.let(KeyFileCodec::parse)?.isProtected == true
+        "remove" -> {
+            remove()
+            null
+        }
         "change" -> change(args?.get("current") as? String, args?.get("next") as? String)
         else -> StreamChannelRouter.NOT_IMPLEMENTED
     }
