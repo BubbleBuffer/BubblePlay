@@ -67,7 +67,7 @@ abstract interface class StreamChannel {
   /// changes; an empty list when the chrome is gone.
   Future<void> setChromeRects(List<Rect> rects);
 
-  /// Fills the monitor the window is on (Windows), or gives the window back.
+  /// Fills the monitor the window is on (Windows) or hides the system bars (Android), or gives them back.
   Future<void> setFullscreen(bool on);
 
   /// The PC's cursor as fractions of the desktop (Windows), newest sample only. It runs only
@@ -136,6 +136,16 @@ class MethodStreamChannel implements StreamChannel {
   @override
   Future<void> key({required int usage, required bool down, required int modifiers}) =>
       _channel.invokeMethod<void>('key', {'usage': usage, 'down': down, 'modifiers': modifiers});
+}
+
+/// Android's side: the app draws behind the system bars anyway, so full screen only hides them.
+/// A swipe from the edge shows them for a moment.
+class AndroidStreamChannel extends MethodStreamChannel {
+  AndroidStreamChannel();
+
+  @override
+  Future<void> setFullscreen(bool on) =>
+      SystemChrome.setEnabledSystemUIMode(on ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge);
 }
 
 /// A stand-in with no video, for tests and platforms without a stream.

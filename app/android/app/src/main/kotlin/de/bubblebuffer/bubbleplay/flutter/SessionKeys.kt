@@ -1,5 +1,6 @@
 package de.bubblebuffer.bubbleplay.flutter
 
+import de.bubblebuffer.bubbleplay.input.MetaSync
 import de.bubblebuffer.bubbleplay.input.Shortcuts
 import de.bubblebuffer.bubbleplay.protocol.KeyMap
 import de.bubblebuffer.bubbleplay.ui.ImeDispatchCoordinator.Action
@@ -36,6 +37,8 @@ internal interface SoftInput {
 internal class SessionKeys(
     private val sink: () -> InputSink?,
     private val soft: SoftInput,
+    /** The keyboard lock: the PC gets the Win combinations Android leaves to the app. */
+    private val lock: () -> Boolean = { false },
     /** The modifiers changed, for the key bar to draw. */
     private val changed: () -> Unit,
 ) {
@@ -44,6 +47,10 @@ internal class SessionKeys(
 
     /** Hardware keys that are down: a second press of one is its repeat. */
     private val hardwareDown = HashSet<String>()
+    private val metaSync = MetaSync()
+
+    /** Android says that Win is held, with the latest hardware key; it may keep the Win key itself. */
+    var metaHeld = false
 
     val latched: Set<String> get() = modifiers.latched
     val locked: Set<String> get() = modifiers.locked
@@ -85,6 +92,7 @@ internal class SessionKeys(
     fun releaseModifiers(send: Boolean = true) {
         modifiers.releaseAll(release = send)
         hardwareDown.clear()
+        metaSync.reset()
         changed()
     }
 
@@ -106,6 +114,14 @@ internal class SessionKeys(
     /** A physical key. [usage] is the USB HID usage; modifiers arrive as keys of their own. */
     fun hardware(usage: Int, isDown: Boolean) {
         val code = HidKeys.code(usage) ?: return
+        if (code == "MetaLeft" || code == "MetaRight") metaSync.observeMeta(code, !isDown)
+        val synced = lock() && code !in KeyMap.MODIFIERS && sink() != null
+        if (synced && isDown && metaSync.beforeDown(metaHeld)) send(MetaSync.META, false)
+        press(code, isDown)
+        if (synced && !isDown && metaSync.afterUp()) send(MetaSync.META, true)
+    }
+
+    private fun press(code: String, isDown: Boolean) {
         if (code == "Backspace" || code == "Delete") {
             // A held key does not repeat on the PC, so each repeat is a whole tap.
             if (isDown) tap(code, resetContext = true)

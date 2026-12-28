@@ -156,9 +156,28 @@ void main() {
       expect(stream.fullscreen, [true, false]);
     });
 
-    testWidgets('a phone has no fullscreen button', (tester) async {
-      await openStrip(tester, contractState('session'), screen: Screen.phone, windows: false);
-      expect(inStrip('Fullscreen'), findsNothing);
+    testWidgets('a phone starts in full screen as the setting says and follows a change of it', (tester) async {
+      final stream = RecordingStream();
+      final settings = FakePhoneSettings();
+      await pumpApp(
+        tester,
+        contractState('session'),
+        screen: Screen.phone,
+        windows: false,
+        stream: stream,
+        phoneSettings: settings,
+      );
+      expect(stream.fullscreen, [true]);
+      await settings.setStartFullscreen(false);
+      await tester.pump();
+      expect(stream.fullscreen, [true, false]);
+      await tester.tap(find.byType(EdgeTab));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(inStrip('Fullscreen'));
+      await tester.tap(inStrip('Fullscreen'));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox());
+      expect(stream.fullscreen, [true, false, true, false], reason: 'leaving gives the screen back');
     });
 
     testWidgets('Escape opens and closes the strip', (tester) async {

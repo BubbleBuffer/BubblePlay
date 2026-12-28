@@ -7,8 +7,10 @@ import '../app_tokens.dart';
 import '../feedback/feedback_controller.dart';
 import '../logging/app_log.dart';
 import '../model/model.dart';
+import '../session/phone_settings_section.dart';
 import '../update/update_channel.dart';
 import 'key_export.dart';
+import 'key_passphrase_row.dart';
 
 /// The app version shown in About.
 const appVersion = '0.1.0';
@@ -146,6 +148,7 @@ class _SettingsBodyState extends State<_SettingsBody> {
     final compact = context.sizeClass.isCompact;
     final theme = env.theme;
     final updates = env.updates;
+    final phone = env.phoneSettings;
     return Actions(
       actions: {
         ExportKeyIntent: IntentAction<ExportKeyIntent>(
@@ -182,6 +185,7 @@ class _SettingsBodyState extends State<_SettingsBody> {
             ),
           ),
           SettingsRow(label: 'Key file', description: widget.keyPath),
+          if (env.passphrase case final passphrase?) KeyPassphraseRow(passphrase: passphrase),
           SettingsRow(
             label: 'Export key',
             trailing: const Button.secondary(
@@ -229,6 +233,18 @@ class _SettingsBodyState extends State<_SettingsBody> {
                       ],
                     ),
             ),
+          if (phone != null) ...[
+            PhoneSettingsSection.connection(settings: phone, top: Space.xl),
+            ListenableBuilder(
+              listenable: env.controller,
+              builder: (context, _) => PhoneSettingsSection.display(
+                settings: phone,
+                defaultMonitor: env.controller.state?.settings.defaultMonitor,
+                top: Space.xl,
+              ),
+            ),
+            PhoneSettingsSection.video(settings: phone, top: Space.xl),
+          ],
           if (theme != null) ...[
             const SettingsHeading('Appearance', top: Space.xl),
             const Gap(Space.sm),

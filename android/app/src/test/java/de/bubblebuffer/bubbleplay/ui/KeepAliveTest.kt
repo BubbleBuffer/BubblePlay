@@ -3,10 +3,20 @@ package de.bubblebuffer.bubbleplay.ui
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 
 /** Background survival: the service state the stream screen relies on. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = android.app.Application::class)
 class KeepAliveTest {
     private class Recorder : KeepAlive.Owner {
         var disconnects = 0
@@ -18,6 +28,7 @@ class KeepAliveTest {
     private val owner = Recorder().also { KeepAlive.owner = it }
 
     @After fun tearDown() {
+        while (KeepAlive.starting) KeepAlive.started()
         KeepAlive.stopped()
         KeepAlive.owner = null
     }
@@ -30,6 +41,24 @@ class KeepAliveTest {
         KeepAlive.stopped()
         assertFalse(KeepAlive.active)
         assertEquals("a requested stop is not an end", 0, owner.ended)
+    }
+
+    /** Android ends the app when the service is stopped between startForegroundService and startForeground. */
+    @Test fun aSessionThatClosesAtOnceLetsTheServiceReachTheForegroundFirst() {
+        val app = RuntimeEnvironment.getApplication()
+        SessionService.start(app, "relay.example")
+        SessionService.stop(app)
+        assertNull("not stopped before it arrived", shadowOf(app).nextStoppedService)
+        val service = Robolectric.buildService(SessionService::class.java, shadowOf(app).nextStartedService)
+            .create().startCommand(0, 1).get()
+        assertNotNull(shadowOf(service).lastForegroundNotification)
+        assertTrue(shadowOf(service).isForegroundStopped)
+        assertTrue(shadowOf(service).isStoppedBySelf)
+        assertFalse(KeepAlive.active)
+        SessionService.start(app, "relay.example")
+        KeepAlive.started()
+        SessionService.stop(app)
+        assertNotNull("a running one is stopped", shadowOf(app).nextStoppedService)
     }
 
     @Test fun refusalOrTimeoutTellsTheOwnerOnce() {

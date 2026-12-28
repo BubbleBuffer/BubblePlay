@@ -34,6 +34,13 @@ internal interface StreamEvents {
     /** The session learned when the PC was last seen, or why it cannot be reached (null: no problem). */
     fun onPcState(lastSeen: Long, problem: String?) = Unit
 
+    /** Whether the PC can follow the active window, and whether it does. */
+    fun onFollowCapability(enabled: Boolean) = Unit
+    fun onFollowState(follow: Boolean) = Unit
+
+    /** A picture of the monitor the PC just switched to, until its first live frame; null: take it away. */
+    fun onMonitorPreview(jpeg: ByteArray?) = Unit
+
     /** The place typed text goes to may have changed (another desktop). */
     fun onTypingMoved() = Unit
 
@@ -80,6 +87,10 @@ internal interface StreamPort {
     fun start()
     fun stop()
     fun requestMonitor(selector: String)
+    fun setFollow(enabled: Boolean) = Unit
+
+    /** The codec setting now asks for another codec than this session runs with. */
+    val codecOutdated: Boolean get() = false
     fun setGameMode(game: Boolean)
     fun setSoundMuted(muted: Boolean)
 

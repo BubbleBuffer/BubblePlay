@@ -23,13 +23,13 @@ import io.flutter.view.TextureRegistry
  */
 internal class StreamController(
     private val textures: TextureRegistry,
-    private val opener: StreamOpener = RealStreamOpener,
     /** Told the ctl pass-through of each new session, and null when it ends (the log upload bridge). */
     private val onCtl: (CtlPassThrough?) -> Unit = {},
     private val soft: SoftInput = SoftInput.None,
     /** The key bar has something new to draw. */
     onKeysChanged: () -> Unit = {},
     private val prefs: Prefs,
+    private val opener: StreamOpener = RealStreamOpener(prefs),
     /** Told what the screen draws of the pointer; clicks are handled here. */
     pointer: PointerListener = PointerListener.None,
     density: Float = 1f,
@@ -38,6 +38,12 @@ internal class StreamController(
     grab: MouseGrab,
     /** Work or Game was switched from the keyboard. */
     switchTo: (game: Boolean) -> Unit,
+    /** Switches to a monitor by its index in the PC's list. */
+    pickMonitor: (index: Int) -> Unit,
+    /** Another default monitor was picked. */
+    defaultMonitorChanged: () -> Unit,
+    cover: CoverListener = CoverListener.None,
+    private val picture: VideoPicture,
     /** The snapshot has something new to show. */
     private val changed: () -> Unit,
     /** The PC of a session that opened; null when it closed. */
@@ -63,11 +69,16 @@ internal class StreamController(
     @Volatile private var port: StreamPort? = null
     private var producer: TextureRegistry.SurfaceProducer? = null
     private var handoff: SurfaceHandoff<Surface>? = null
-    @Volatile private var picture = false
+    @Volatile private var live = false
+    private var videoWidth = 0
+    private var videoHeight = 0
+
+    /** Opens the session again as it was opened; null without one. */
+    private var reopen: (() -> Unit)? = null
     @Volatile private var textureValue: Int = 0
 
     /** The soft keyboard, the key bar and hardware keys. */
-    val keys: SessionKeys = SessionKeys({ port?.input }, soft, onKeysChanged)
+    val keys: SessionKeys = SessionKeys({ port?.input }, soft, { prefs.keyboardLock }, onKeysChanged)
     val mouse: MouseCapture = MouseCapture(
         { port?.input }, timers, prefs, grab, { task -> main.post(task) },
         escape = { down -> keys.hardware(ESCAPE_USAGE, down) }, switchTo = switchTo,
@@ -76,6 +87,12 @@ internal class StreamController(
 
     /** The PC's secure screen in the snapshot. */
     val secure: SecurePrompt = SecurePrompt({ task -> main.post(task) }, { port?.denySecurePrompt() }, changed)
+
+    /** The default monitor and following the active window. */
+    val monitors: SessionMonitors = SessionMonitors(
+        prefs, { task -> main.post(task) }, pickMonitor, { port?.setFollow(it) }, defaultMonitorChanged, changed,
+    )
+    private val covers = StreamCovers(cover)
     private val input: StreamInput = StreamInput(
         { port?.input }, timers, prefs,
         object : PointerListener by pointer {
@@ -89,7 +106,7 @@ internal class StreamController(
 
     /** For the pointer channel. */
     val pointer = PointerRouter(input)
-    private val router = StreamChannelRouter(input, keys) { if (picture) textureValue else null }
+    private val router = StreamChannelRouter(input, keys) { if (live) textureValue else null }
 
     /** For the method channel; the result is [StreamChannelRouter.NOT_IMPLEMENTED] for an unknown method. */
     fun handle(method: String, args: Map<String, Any?>?): Any? = router.handle(method, args)
@@ -129,8 +146,17 @@ internal class StreamController(
         main.post { port?.setForeground(value) }
     }
 
-    /** The app is no longer in front: nothing may stay held on the PC. */
+    /** The codec setting changed. A session keeps its codec, so one that runs with another is opened again; true then. */
+    fun codecChanged(): Boolean {
+        val again = reopen
+        if (again == null || port?.codecOutdated != true) return false
+        again()
+        return true
+    }
+
+    /** The app is no longer in front: nothing may stay held on the PC, and the last frame is kept for the way back. */
     fun letGo() {
+        if (live) covers.leaving { done -> picture.copy(producer?.surface, videoWidth, videoHeight, done) }
         keys.releaseModifiers()
         input.letGo()
         soft.resetContext()
@@ -147,7 +173,6 @@ internal class StreamController(
         closeNow()
         val texture = textures.createSurfaceProducer()
         textureValue = texture.id().toInt()
-        picture = false
         producer = texture
         val sink = object : SurfaceHandoff.Sink<Surface> {
             override fun attach(surface: Surface) {
@@ -166,7 +191,9 @@ internal class StreamController(
             }
 
             override fun onSurfaceCleanup() {
-                if (producer === texture) surfaces.cleanup()
+                if (producer !== texture) return
+                surfaces.cleanup()
+                covers.surfaceLost()
             }
         })
         val sharing = share
@@ -174,14 +201,40 @@ internal class StreamController(
             // Nothing late from a session that has ended.
             override val share: ShareEvents get() = if (producer === texture) sharing else ShareEvents.None
 
+            override fun onStatus(status: Session.Status) {
+                if (producer === texture) covers.status(status.state == Session.State.ERROR)
+                events.onStatus(status)
+            }
+
+            // After the backend has the list: the default monitor is an action on it.
+            override fun onMonitors(monitors: List<Session.Monitor>, error: String?) {
+                events.onMonitors(monitors, error)
+                if (producer === texture) this@StreamController.monitors.listed(monitors, error)
+            }
+
+            override fun onFollowCapability(enabled: Boolean) {
+                if (producer === texture) monitors.followCapability(enabled)
+            }
+
+            override fun onFollowState(follow: Boolean) {
+                if (producer === texture) monitors.followState(follow)
+            }
+
+            override fun onMonitorPreview(jpeg: ByteArray?) {
+                if (producer === texture) covers.preview(jpeg)
+            }
+
             override fun onVideoSize(width: Int, height: Int) {
+                videoWidth = width
+                videoHeight = height
                 input.videoSize(width, height)
                 surfaces.resize(width, height)
                 events.onVideoSize(width, height)
             }
 
             override fun onLiveFrame() {
-                picture = true
+                live = true
+                covers.liveFrame()
                 events.onLiveFrame()
             }
 
@@ -218,6 +271,7 @@ internal class StreamController(
             return
         }
         port = opened
+        reopen = { openNow(pc, key, label, events) }
         onCtl(opened.ctl)
         surfaces.bind()
         surfaces.available(texture.surface)
@@ -240,10 +294,15 @@ internal class StreamController(
         secure.show(null)
         share.closed()
         onSession(null)
+        monitors.reset()
+        covers.clear()
+        reopen = null
         handoff = null
         producer = null
         port = null
-        picture = false
+        live = false
+        videoWidth = 0
+        videoHeight = 0
         current?.stop()
         onCtl(null)
         texture?.setCallback(null)

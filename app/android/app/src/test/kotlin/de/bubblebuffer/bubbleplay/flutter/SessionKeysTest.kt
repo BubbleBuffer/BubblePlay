@@ -47,6 +47,23 @@ class SessionKeysTest {
         )
     }
 
+    /** Android keeps the Win key itself; the PC still gets Win+E while the lock is on. */
+    @Test
+    fun winHeldOnTheHardwareGoesWithTheKeyWhenTheLockIsOn() {
+        var lock = true
+        val keys = SessionKeys({ live }, soft, { lock }) {}
+        fun e() {
+            keys.hardware(0x70008, true)
+            keys.hardware(0x70008, false)
+        }
+        keys.metaHeld = true
+        e()
+        assertEquals(listOf("key MetaLeft down", "key KeyE down", "key KeyE up", "key MetaLeft up"), sent())
+        lock = false
+        e()
+        assertEquals(listOf("key KeyE down", "key KeyE up"), sent())
+    }
+
     @Test
     fun aLockedModifierStaysDownUntilItIsReleasedOrInputIsLost() {
         keys.setModifier("ShiftLeft", "locked")

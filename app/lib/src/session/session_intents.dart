@@ -30,7 +30,7 @@ class ToggleAudioIntent extends Intent {
   const ToggleAudioIntent();
 }
 
-/// Fills the screen with the session, or gives the window back (Windows).
+/// Fills the screen with the session, or gives it back.
 class ToggleFullscreenIntent extends Intent {
   const ToggleFullscreenIntent();
 }

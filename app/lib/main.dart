@@ -20,12 +20,15 @@ import 'src/logging/error_hooks.dart';
 import 'src/logging/upload/ctl_bridge_factory.dart';
 import 'src/logging/upload/upload_coordinator.dart';
 import 'src/pairing/incoming_link.dart';
+import 'src/key_passphrase.dart';
 import 'src/session/monitor_previews.dart';
 import 'src/session/monitor_previews_windows.dart';
+import 'src/session/phone_settings.dart';
 import 'src/session/session_files.dart';
 import 'src/session/session_keys.dart';
 import 'src/session/session_pointer.dart';
 import 'src/session/stream_channel.dart';
+import 'src/session/stream_covers.dart';
 import 'src/update/file_update_channel.dart';
 import 'src/last_used_store.dart';
 import 'src/presence/presence_lifecycle.dart';
@@ -79,11 +82,14 @@ Future<void> _start(List<String> args) async {
         controller: controller,
         isWindows: isWindows,
         files: systemFiles,
-        stream: MethodStreamChannel(),
+        stream: Platform.isAndroid ? AndroidStreamChannel() : MethodStreamChannel(),
         keys: Platform.isAndroid ? MethodSessionKeys() : null,
         pointer: Platform.isAndroid ? MethodSessionPointer() : null,
         phoneFiles: Platform.isAndroid ? MethodSessionFiles() : null,
         links: Platform.isAndroid ? MethodIncomingLinks() : null,
+        phoneSettings: Platform.isAndroid ? MethodPhoneSettings() : null,
+        covers: Platform.isAndroid ? MethodStreamCovers() : null,
+        passphrase: Platform.isAndroid ? const MethodKeyPassphrase() : null,
         previews: isWindows ? const RustMonitorPreviews() : const NoMonitorPreviews(),
         theme: ValueNotifier<Brightness?>(null),
         devices: devicesChannel == null ? null : DevicesController(devicesChannel),

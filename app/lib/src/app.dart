@@ -13,10 +13,13 @@ import 'feedback/feedback_controller.dart';
 import 'feedback/shake_detector.dart';
 import 'pairing/incoming_link.dart';
 import 'session/monitor_previews.dart';
+import 'session/phone_settings.dart';
 import 'session/session_files.dart';
 import 'session/session_keys.dart';
 import 'session/session_pointer.dart';
 import 'session/stream_channel.dart';
+import 'session/stream_covers.dart';
+import 'key_passphrase.dart';
 import 'screens/gate.dart';
 
 /// What every screen needs besides the snapshot: the controller to act through, the platform
@@ -32,6 +35,9 @@ class AppEnv {
     this.pointer,
     this.phoneFiles,
     this.links,
+    this.phoneSettings,
+    this.covers,
+    this.passphrase,
     this.previews = const NoMonitorPreviews(),
     this.devices,
     this.updates,
@@ -58,6 +64,15 @@ class AppEnv {
 
   /// Pairing links other apps open (Android); null where the system hands the app none.
   final IncomingLinks? links;
+
+  /// Full screen, screen on, background and codec (Android); null where there are none of these.
+  final PhoneSettings? phoneSettings;
+
+  /// The last frame and the monitor previews the platform puts over the video (Android); null elsewhere.
+  final StreamCovers? covers;
+
+  /// Sets and changes the passphrase of this device's key (Android); null where the app cannot.
+  final KeyPassphrase? passphrase;
 
   /// Snapshots of the monitors the host is not streaming (Windows); none elsewhere.
   final MonitorPreviewSource previews;

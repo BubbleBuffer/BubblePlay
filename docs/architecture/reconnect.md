@@ -57,7 +57,7 @@ When the first frame is shown again each client logs one info line with the tota
 
 ## Android phone app: background (2026-11-09)
 
-The Flutter app has no foreground service, wake lock or Wi-Fi lock (the foreground service `SessionService` belongs to the native app's `ui/` package, which the phone app does not compile). Before this change, going to the background only paused reconnect attempts and muted the sound: the media socket, the decoder, the audio track (volume 0, still decoding), the host's encoder and a 250 ms session tick all kept running.
+The Flutter app has no wake lock or Wi-Fi lock. While "Stay connected in the background" is on, the foreground service `SessionService` (shared with the native app) keeps the session as it is and what follows does not apply; it applies with the setting off, or once Android ends the service. Before this change, going to the background only paused reconnect attempts and muted the sound: the media socket, the decoder, the audio track (volume 0, still decoding), the host's encoder and a 250 ms session tick all kept running.
 
 `BackgroundGrace` ([`net/BackgroundGrace.kt`](../../android/app/src/main/java/de/bubblebuffer/bubbleplay/net/BackgroundGrace.kt)) is the state machine; `Session` owns it only when constructed with `backgroundGraceMs` (the phone app passes 5 minutes; the native app does not, so it is unchanged). `MainActivity.onStop` and `onStart` drive it through `Session.setForeground`.
 

@@ -1,9 +1,13 @@
 @Tags(['golden'])
 library;
 
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
 import 'package:bb_ui/bb_ui.dart';
 import 'package:bubbleplay_app/src/session/session_files.dart';
 import 'package:bubbleplay_app/src/session/session_pointer.dart';
+import 'package:bubbleplay_app/src/session/stream_covers.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -137,6 +141,55 @@ Scene _saved() {
   );
 }
 
+/// The picker of the PC's monitors.
+Future<void> openMonitors(WidgetTester tester) async {
+  await openStrip(tester);
+  await tester.tap(find.byKey(const ValueKey('session-monitors')));
+  await tester.pumpAndSettle();
+}
+
+/// Back from the background: the last frame until the picture is live.
+Scene _frozen() {
+  final covers = FakeStreamCovers();
+  return Scene(
+    contractState('session', (state) {
+      _connected(state);
+      final session = state['session'] as Map;
+      session
+        ..['link'] = {'Reconnecting': {'attempt': 1, 'secs': 1}}
+        ..['captured'] = false
+        ..['crop'] = null;
+      (session['files'] as Map)['drop_progress'] = null;
+    }),
+    setUp: (tester) async {
+      await _picture(tester);
+      final image = MemoryImage(await _desktop(tester));
+      await tester.runAsync(() => precacheImage(image, tester.element(find.byType(EdgeTab))));
+      covers.frozen.value = FrozenPicture(image);
+      await tester.pump();
+      await tester.pump();
+    },
+    stream: RecordingStream()..texture = 1,
+    covers: covers,
+    sizes: const [Screen.phone],
+  );
+}
+
+/// A drawn desktop with one window.
+Future<Uint8List> _desktop(WidgetTester tester) async {
+  final recorder = ui.PictureRecorder();
+  Canvas(recorder)
+    ..drawColor(const Color(0xFF2F6F9F), BlendMode.src)
+    ..drawRect(const Rect.fromLTWH(24, 16, 80, 46), Paint()..color = const Color(0xFFF2F2F2))
+    ..drawRect(const Rect.fromLTWH(24, 16, 80, 6), Paint()..color = const Color(0xFFB0B8C0))
+    ..drawRect(const Rect.fromLTWH(0, 84, 160, 6), Paint()..color = const Color(0xFF202830));
+  final bytes = await tester.runAsync(() async {
+    final image = await recorder.endRecording().toImage(160, 90);
+    return (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+  });
+  return bytes!;
+}
+
 void main() {
   goldenScenes('session', {
     'closed': contractState('session'),
@@ -162,6 +215,20 @@ void main() {
       },
     ),
     'phonesettings': _files(then: openPhoneSettings),
+    'phonedisplay': _files(
+      then: (tester) async {
+        await openPhoneSettings(tester);
+        await tester.drag(find.text('Keep screen on'), const Offset(0, -900), warnIfMissed: false);
+        await tester.pumpAndSettle();
+      },
+    ),
+    'monitors': _phone(
+      edit: (session) => session
+        ..['follow_window_available'] = true
+        ..['follow_window'] = true,
+      then: openMonitors,
+    ),
+    'frozen': _frozen(),
     'placeholder': Scene(contractState('session_placeholder'), setUp: openStrip),
   });
 }
