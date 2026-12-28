@@ -431,12 +431,6 @@ jobs:
       - name: Client tests (unit and session contracts)
         if: ${{ !cancelled() }}
         run: cargo test --locked --offline --manifest-path client-win/Cargo.toml
-      - name: Temporary strict controls repeat (200 runs)
-        shell: bash
-        run: |
-          for i in $(seq 1 200); do
-            cargo test --locked --offline --manifest-path client-win/Cargo.toml --lib net::session_tests::strict_controls_on_the_media_socket_are_counted_and_dropped -- --exact
-          done
       - name: Software decoder (test-machine feature)
         if: ${{ !cancelled() }}
         shell: bash
