@@ -41,7 +41,7 @@ object PendingShares {
         return (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
     }
 
-    /** Clears the marker so a re-delivered intent (recreation) does not upload twice. */
+    /** Clears the marker for as long as the screen lives; a restored screen gets its intent with the marker again. */
     fun consume(intent: Intent?) {
         intent?.removeExtra(EXTRA)
     }

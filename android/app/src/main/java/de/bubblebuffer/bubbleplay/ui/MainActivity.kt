@@ -43,8 +43,17 @@ class MainActivity : Activity(), SettingsView.Host {
     /** The unlock prompt opens by itself once per activity, so cancelling it does not loop. */
     private var unlockPrompted = false
 
+    /**
+     * The files of the intent that launched this screen were sent, or newer ones took their place. Android
+     * hands that intent out again, files and all, when it restores the screen or reopens it from Recents.
+     */
+    private var launchSharesUsed = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        launchSharesUsed = savedInstanceState?.getBoolean(STATE_SHARES_USED)
+            ?: (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0)
+        if (launchSharesUsed) PendingShares.consume(intent)
         prefs = Prefs(this)
         pcs = PcStore.from(this)
         views = KeyViews(this)
@@ -71,6 +80,12 @@ class MainActivity : Activity(), SettingsView.Host {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent) // shares from the share sheet, kept until a PC is chosen
+        launchSharesUsed = true
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_SHARES_USED, launchSharesUsed)
     }
 
     override fun onDestroy() {
@@ -252,7 +267,7 @@ class MainActivity : Activity(), SettingsView.Host {
 
     // ---- PC actions -------------------------------------------------------------------------------
 
-    private fun connect(pc: PcEntry) {
+    internal fun connect(pc: PcEntry) {
         startActivity(
             PendingShares.attach(
                 Intent(this, StreamActivity::class.java).putExtra(StreamActivity.EXTRA_PC_ID, pc.id),
@@ -260,6 +275,7 @@ class MainActivity : Activity(), SettingsView.Host {
             ),
         )
         PendingShares.consume(intent)
+        launchSharesUsed = true
     }
 
     /** The PC's actions as a bottom sheet: its name and ID on top, Remove set apart, Cancel last. */
@@ -427,5 +443,9 @@ class MainActivity : Activity(), SettingsView.Host {
     override fun onBackPressed() {
         // Android 12+ only sends a launcher screen to the back here; leaving the PC list closes the app and locks the key.
         if (settingsView != null) closeSettings() else finish()
+    }
+
+    private companion object {
+        const val STATE_SHARES_USED = "sharesUsed"
     }
 }
