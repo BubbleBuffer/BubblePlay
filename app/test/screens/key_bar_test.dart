@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/harness.dart';
+import '../support/phone_files.dart';
 import 'stream_video_test.dart' show RecordingStream;
 
 /// A session whose PC takes input.
@@ -19,6 +20,31 @@ Finder _button(String name) => find.byKey(ValueKey('session-$name'));
 Finder _key(String code) => find.byKey(ValueKey('key-$code'));
 
 void main() {
+  testWidgets('the monitors and sending files are one tap away, the rest is in More', (tester) async {
+    final files = FakeSessionFiles();
+    final app = await pumpApp(tester, phoneFilesState(), screen: Screen.phone, windows: false, phoneFiles: files);
+    await tester.tap(_button('attach'));
+    await tester.pumpAndSettle();
+    expect(files.calls, ['pick']);
+
+    await tester.tap(_button('monitors'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Display 2'));
+    await tester.pumpAndSettle();
+    expect(app.actions, [
+      {'SetMonitor': 1},
+    ]);
+
+    await tester.tap(_button('more'));
+    await tester.pumpAndSettle();
+    for (final name in ['files', 'mode', 'sound', 'fullscreen', 'settings']) {
+      expect(_button(name), findsOneWidget, reason: name);
+    }
+    await tester.tap(_button('leave'));
+    await tester.pumpAndSettle();
+    expect(app.actions.last, 'Disconnect');
+  });
+
   testWidgets('the modifiers sit above the open keyboard, and say what is held', (tester) async {
     final keys = FakeSessionKeys();
     await pumpApp(tester, _live(), screen: Screen.phone, windows: false, keys: keys);

@@ -4,7 +4,6 @@ library;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:bb_ui/bb_ui.dart';
 import 'package:bubbleplay_app/src/session/session_files.dart';
 import 'package:bubbleplay_app/src/session/session_pointer.dart';
 import 'package:bubbleplay_app/src/session/stream_covers.dart';
@@ -15,32 +14,11 @@ import '../support/harness.dart';
 import '../support/phone_files.dart';
 import 'stream_video_test.dart' show RecordingStream;
 
-/// Taps the tab so the strip is open in the picture.
-Future<void> openStrip(WidgetTester tester) async {
-  await tester.tap(find.byType(EdgeTab));
-  await tester.pumpAndSettle();
-}
+/// Opens the session's Settings.
+Future<void> openSettings(WidgetTester tester) => tapControl(tester, 'settings');
 
-/// Opens Settings from the open strip.
-Future<void> openSettings(WidgetTester tester) async {
-  await openStrip(tester);
-  final settings = find.descendant(of: find.byType(EdgeStrip), matching: find.text('Settings'));
-  // The strip scrolls when its controls do not fit the width, so bring Settings into view first.
-  await tester.ensureVisible(settings);
-  await tester.pumpAndSettle();
-  await tester.tap(settings);
-  await tester.pumpAndSettle();
-}
-
-/// Opens the Shortcuts menu from the strip.
-Future<void> openShortcutsMenu(WidgetTester tester) async {
-  await openStrip(tester);
-  final shortcuts = find.descendant(of: find.byType(EdgeStrip), matching: find.text('Shortcuts'));
-  await tester.ensureVisible(shortcuts);
-  await tester.pumpAndSettle();
-  await tester.tap(shortcuts);
-  await tester.pumpAndSettle();
-}
+/// Opens the Shortcuts menu.
+Future<void> openShortcutsMenu(WidgetTester tester) => tapControl(tester, 'shortcuts');
 
 /// Shows the stream metrics through Settings, Diagnostics.
 Future<void> openStats(WidgetTester tester) async {
@@ -142,11 +120,7 @@ Scene _saved() {
 }
 
 /// The picker of the PC's monitors.
-Future<void> openMonitors(WidgetTester tester) async {
-  await openStrip(tester);
-  await tester.tap(find.byKey(const ValueKey('session-monitors')));
-  await tester.pumpAndSettle();
-}
+Future<void> openMonitors(WidgetTester tester) => tapControl(tester, 'monitors');
 
 /// Back from the background: the last frame until the picture is live.
 Scene _frozen() {
@@ -164,7 +138,7 @@ Scene _frozen() {
     setUp: (tester) async {
       await _picture(tester);
       final image = MemoryImage(await _desktop(tester));
-      await tester.runAsync(() => precacheImage(image, tester.element(find.byType(EdgeTab))));
+      await tester.runAsync(() => precacheImage(image, tester.element(find.byKey(const ValueKey('session-more')))));
       covers.frozen.value = FrozenPicture(image);
       await tester.pump();
       await tester.pump();
@@ -193,7 +167,7 @@ Future<Uint8List> _desktop(WidgetTester tester) async {
 void main() {
   goldenScenes('session', {
     'closed': contractState('session'),
-    'strip': Scene(contractState('session'), setUp: openStrip),
+    'strip': Scene(contractState('session'), setUp: openControls),
     'stats': Scene(contractState('session'), setUp: openStats),
     'settings': Scene(contractState('session'), setUp: openSettings),
     'typing': Scene(contractState('session', _connected), setUp: openKeyboard, sizes: const [Screen.phone]),
@@ -229,6 +203,6 @@ void main() {
       then: openMonitors,
     ),
     'frozen': _frozen(),
-    'placeholder': Scene(contractState('session_placeholder'), setUp: openStrip),
+    'placeholder': Scene(contractState('session_placeholder'), setUp: openControls),
   });
 }

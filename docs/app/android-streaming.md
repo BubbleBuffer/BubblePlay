@@ -69,23 +69,29 @@ AppBackend  --StreamHost-->  StreamController  --StreamPort-->  Session (net/Ses
   so composing text, corrections and deletion work against the PC's focused field; Flutter has no
   text field. `SessionKeys` holds the sticky modifiers that the soft keyboard, the key bar and
   hardware keys share. A key of the bar has three phases, `down`, `repeat` and `up`; Dart times
-  the repeats. Leaving the app, a lost connection and the end of the session let go of everything, mouse buttons included; a click starts the
+  the repeats. A modifier tapped once goes with the next key, click or drag (`SessionKeys.buttons`), so Ctrl and a tap
+  select a second thing; one that is locked stays down on the PC for all of them. Leaving the app, a lost connection and the end of the session let go of everything, mouse buttons included; a click starts the
   typed text afresh.
   Paste sends a picture or file on the phone's clipboard as a file and pastes it on the PC, when the host takes
   files; anything else goes as text.
 - **Clipboard** (`flutter/SessionClipboard.kt`): Kotlin `protocol/RemoteClipboard` decides when the PC's text may be
   written, which is only while the app is resumed with the window's focus. A newer copy on the phone or the end of
-  the session drops it. "Copy from the PC automatically" is the `ui/Prefs` value; without it the strip shows
-  Copy (read aloud as "Copy remote clipboard"). Of the phone's clipboard only the time of the last change is read, except to paste.
+  the session drops it. "Copy from the PC automatically" is the `ui/Prefs` value; without it the key bar's More
+  menu shows "Copy remote clipboard". Of the phone's clipboard only the time of the last change is read, except to paste.
+- **Session controls** (`session/key_bar.dart`): the bar along the bottom has the keyboard, the monitors, the touch mode,
+  the shortcuts, the keys, the arrows, paste and sending files, each one tap away. Its More menu has the Files panel,
+  Copy, Work/Game, sound, fullscreen, Settings and Leave. There is no tab at the top; a notice there says when the
+  connection is gone.
 - **Files** (`flutter/SessionFiles.kt`, `SessionShare.kt`, `PhoneShare.kt`, `MethodChannel` `bubbleplay/files`): the
   transfers, their limits, names, checks and storage are the Kotlin `files` package (`files/FileTransfers.kt`,
   `protocol/FileWire.kt`). An offer is
-  fetched only when the person taps Download. Files picked before the host said it takes files wait for that, and
+  fetched only when the person taps Download. The phone's picker takes several files
+  at once. Files picked before the host said it takes files wait for that, and
   are dropped with the session. The share sheet (`ShareActivity.kt`) ends an open session and keeps the files until
   the person picks a PC. The running upload and download are one row each in `session.files`, with `queued` for the
   files behind them. What happened to a file is a toast (`session/session_files.dart`); a finished download has Open
   and Share there and in the Files panel. The notification permission is asked for on the first download.
-- **Shortcuts**: the strip's menu shows the Kotlin list (`input/Shortcuts.kt`), sent to Dart over `bubbleplay/keys`;
+- **Shortcuts**: the menu shows the Kotlin list (`input/Shortcuts.kt`), sent to Dart over `bubbleplay/keys`;
   Dart sends back the place of the picked one. Esc of a hardware keyboard goes to the PC.
 - **Mouse in Game mode** (`flutter/MouseCapture.kt`, `PointerGrab.kt`): a click on the picture captures the mouse and
   is not sent; movement, wheel and buttons then go to the PC from Android's captured events, not through Dart. With
@@ -119,7 +125,7 @@ AppBackend  --StreamHost-->  StreamController  --StreamPort-->  Session (net/Ses
 - **Removing the key** (`AppBackend.removeKey`, the same channel): in Settings, on the passphrase question and where the
   stored key cannot be opened, always behind a confirm. A stored key that cannot be opened is never replaced by itself:
   Retry reads it again, and only Remove leads to the setup of a new one. The PCs stay listed.
-- **Back** closes the session's strip, then asks before it leaves.
+- **Back** closes an open menu, then asks before it leaves.
 - **Audio**: `Session` creates the `AudioPlayer` itself on the first sound packet when the device has an Opus decoder.
 
 ## Not in this milestone

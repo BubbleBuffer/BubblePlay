@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bb_files/testing.dart';
-import 'package:bb_ui/bb_ui.dart' show Button, ButtonTone, KeyLatch;
+import 'package:bb_ui/bb_ui.dart' show Button, ButtonTone, EdgeTab, KeyLatch;
 import 'package:bubbleplay_app/src/app.dart';
 import 'package:bubbleplay_app/src/app_controller.dart';
 import 'package:bubbleplay_app/src/key_passphrase.dart';
@@ -294,6 +294,24 @@ class FakeSessionFiles implements SessionFiles {
 
   @override
   Future<void> share(int id) async => calls.add('share $id');
+}
+
+/// Opens what holds the session's controls: the menu of the key bar on a phone, else the strip.
+Future<void> openControls(WidgetTester tester) async {
+  final more = find.byKey(const ValueKey('session-more'));
+  await tester.tap(more.evaluate().isEmpty ? find.byType(EdgeTab) : more);
+  await tester.pumpAndSettle();
+}
+
+/// Taps the session's control `session-<name>`, opening what holds it if it is not in sight.
+Future<void> tapControl(WidgetTester tester, String name) async {
+  final control = find.byKey(ValueKey('session-$name'));
+  if (control.evaluate().isEmpty) await openControls(tester);
+  // The bar and the strip scroll when their controls do not fit the width.
+  await tester.ensureVisible(control);
+  await tester.pumpAndSettle();
+  await tester.tap(control);
+  await tester.pumpAndSettle();
 }
 
 /// The filled accent buttons: a view has at most one.

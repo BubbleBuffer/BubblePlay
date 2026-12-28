@@ -2,17 +2,17 @@ package de.bubblebuffer.bubbleplay.ui
 
 /**
  * Soft-keyboard modifier state: Ctrl, Alt, Shift and Win are off, latched (one-shot, sent
- * with the next key by [LatchedKeySender]) or locked (held down on the PC until unlocked).
+ * with the next key or click by [LatchedKeySender]) or locked (held down on the PC until unlocked).
  * [send] sends one key press or release to the PC.
  */
 internal class ModifierKeys(private val send: (code: String, up: Boolean) -> Boolean) {
     enum class State { OFF, LATCHED, LOCKED }
 
-    /** One-shot modifiers waiting for the next key; consumed by [LatchedKeySender]. */
+    /** One-shot modifiers waiting for the next key or click; consumed by [LatchedKeySender]. */
     val latched = LinkedHashSet<String>()
     /** Modifiers held down on the PC. */
     val locked = LinkedHashSet<String>()
-    /** Modifiers a currently pressed key took along; owned by [LatchedKeySender]. */
+    /** Modifiers a currently pressed key or mouse button took along; owned by [LatchedKeySender]. */
     val active = HashMap<String, Set<String>>()
 
     val any: Boolean get() = latched.isNotEmpty() || locked.isNotEmpty()
@@ -57,11 +57,11 @@ internal class ModifierKeys(private val send: (code: String, up: Boolean) -> Boo
     }
 
     /**
-     * Forget every latch and lock. With [release], held locks are released on the PC first;
+     * Forget every latch and lock. With [release], what is held on the PC is released there first;
      * without it the PC already dropped its held input.
      */
     fun releaseAll(release: Boolean) {
-        if (release) locked.forEach { send(it, true) }
+        if (release) (locked + active.values.flatten()).forEach { send(it, true) }
         latched.clear(); locked.clear(); active.clear()
     }
 }

@@ -2,7 +2,6 @@
 // at large system text sizes, with no overflow and no layout error. Nothing is compared with
 // PNGs, so it runs with the other widget tests.
 
-import 'package:bb_ui/bb_ui.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -30,16 +29,8 @@ const textScales = [1.0, 1.3, 2.0];
 
 const _height = 900.0;
 
-/// Opens the session strip, then Settings.
-Future<void> _openSettings(WidgetTester tester) async {
-  await tester.tap(find.byType(EdgeTab));
-  await tester.pumpAndSettle();
-  final settings = find.descendant(of: find.byType(EdgeStrip), matching: find.text('Settings'));
-  await tester.ensureVisible(settings);
-  await tester.pumpAndSettle();
-  await tester.tap(settings);
-  await tester.pumpAndSettle();
-}
+/// Opens the session's Settings.
+Future<void> _openSettings(WidgetTester tester) => tapControl(tester, 'settings');
 
 /// Shows the stream metrics through Settings, then closes the panel.
 Future<void> _openStats(WidgetTester tester) async {

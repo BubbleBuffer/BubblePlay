@@ -124,6 +124,8 @@ internal class StreamInput(
     density: Float = 1f,
     /** A mouse in Game mode; null where there is none. */
     private val mouse: MouseCapture? = null,
+    /** Sends the buttons of a mask together with the sticky modifiers (`SessionKeys.buttons`). */
+    private val withModifiers: (mask: Int, send: () -> Boolean) -> Boolean = { _, send -> send() },
 ) {
     private val gestures = TouchGestures(slopPx = SLOP_PX / density, pinchThresholdPx = PINCH_PX / density)
     private val viewport = Viewport()
@@ -398,7 +400,7 @@ internal class StreamInput(
     private fun buttons(remote: InputSink, mask: Int) {
         listener.onButtons()
         remote.flushMotion()
-        remote.buttonsAt((cursorX * AXIS).roundToInt(), (cursorY * AXIS).roundToInt(), mask)
+        withModifiers(mask) { remote.buttonsAt((cursorX * AXIS).roundToInt(), (cursorY * AXIS).roundToInt(), mask) }
         if (remote.hasPendingInput()) scheduleFlush()
     }
 

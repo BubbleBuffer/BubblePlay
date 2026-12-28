@@ -35,6 +35,8 @@ internal class MouseCapture(
     /** Asks for a flush on the next frame. */
     private val flush: () -> Unit,
     private val changed: () -> Unit,
+    /** Sends the buttons of a mask together with the sticky modifiers (`SessionKeys.buttons`). */
+    private val withModifiers: (mask: Int, send: () -> Boolean) -> Boolean = { _, send -> send() },
 ) : SessionExtras {
     private val click = CaptureClick()
     private val wheel = WheelAccumulator()
@@ -125,7 +127,7 @@ internal class MouseCapture(
         val remote = sink() ?: return
         clicked()
         remote.flushMotion()
-        remote.buttons(mask)
+        withModifiers(mask) { remote.buttons(mask) }
         if (remote.hasPendingInput()) flush()
     }
 

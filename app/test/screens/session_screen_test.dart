@@ -41,15 +41,17 @@ void _noSecureNotice(Map<String, Object?> state) {
 }
 
 void main() {
-  testWidgets('Back closes the strip, then asks before it leaves', (tester) async {
-    final app = await openStrip(tester, contractState('session', _noSecureNotice), windows: false);
+  testWidgets('Back closes the menu of the key bar, then asks before it leaves', (tester) async {
+    final app = await pumpApp(tester, contractState('session', _noSecureNotice), screen: Screen.phone, windows: false);
+    await openControls(tester);
+    expect(find.text('Leave'), findsOneWidget);
     Future<void> back() async {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
     }
 
     await back();
-    expect(find.text('Leave'), findsNothing); // the strip has that button
+    expect(find.text('Leave'), findsNothing);
     await back();
     await tester.tap(find.text('Cancel').last);
     await tester.pumpAndSettle();
@@ -89,7 +91,8 @@ void main() {
       await pumpApp(tester, contractState('session'), screen: Screen.phone, windows: false);
       expect(blackArea, findsOneWidget);
       expect(find.text('Waiting for video.'), findsOneWidget);
-      expect(find.byType(EdgeTab), findsOneWidget);
+      expect(find.text('Reconnecting\u2026'), findsOneWidget);
+      expect(find.byType(EdgeTab), findsNothing, reason: 'the controls are in the key bar');
     });
 
     testWidgets('the tab names the PC and the state of the connection', (tester) async {
@@ -106,11 +109,6 @@ void main() {
       expect(inStrip('Mute'), findsOneWidget);
       expect(inStrip('Settings'), findsOneWidget);
       expect(inStrip('Leave'), findsOneWidget);
-    });
-
-    testWidgets('the strip opens on a phone too', (tester) async {
-      await openStrip(tester, contractState('session'), screen: Screen.phone, windows: false);
-      expect(inStrip('Game'), findsOneWidget);
     });
   });
 
@@ -206,11 +204,7 @@ void main() {
       await settings.setStartFullscreen(false);
       await tester.pump();
       expect(stream.fullscreen, [true, false]);
-      await tester.tap(find.byType(EdgeTab));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(inStrip('Fullscreen'));
-      await tester.tap(inStrip('Fullscreen'));
-      await tester.pumpAndSettle();
+      await tapControl(tester, 'fullscreen');
       await tester.pumpWidget(const SizedBox());
       expect(stream.fullscreen, [true, false, true, false], reason: 'leaving gives the screen back');
     });
@@ -545,12 +539,7 @@ void main() {
     testWidgets('a phone sends from the platform list, in reach on the smallest screen', (tester) async {
       final keys = FakeSessionKeys();
       final app = await pumpApp(tester, contractState('session'), size: const Size(360, 480), windows: false, keys: keys);
-      await tester.tap(find.byType(EdgeTab));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(inStrip('Shortcuts'));
-      await tester.pumpAndSettle();
-      await tester.tap(inStrip('Shortcuts'));
-      await tester.pumpAndSettle();
+      await tapControl(tester, 'shortcuts');
       await tester.ensureVisible(find.text('Enter').first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Enter').first);

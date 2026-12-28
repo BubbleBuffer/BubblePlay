@@ -12,11 +12,23 @@ import 'session_pointer.dart';
 /// [child] with the key bar under it, both above the phone's keyboard; only [child] where there
 /// are no [keys] to press.
 class OverKeyBar extends StatelessWidget {
-  const OverKeyBar({super.key, required this.keys, this.pointer, required this.live, required this.child});
+  const OverKeyBar({
+    super.key,
+    required this.keys,
+    this.pointer,
+    required this.live,
+    this.files = false,
+    this.attention = false,
+    required this.more,
+    required this.child,
+  });
 
   final SessionKeys? keys;
   final SessionPointer? pointer;
   final bool live;
+  final bool files;
+  final bool attention;
+  final List<Widget> Function() more;
   final Widget child;
 
   @override
@@ -29,32 +41,51 @@ class OverKeyBar extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(child: child),
-          KeyBar(keys: keys, pointer: pointer, live: live),
+          KeyBar(keys: keys, pointer: pointer, live: live, files: files, attention: attention, more: more),
         ],
       ),
     );
   }
 }
 
-/// The bar at the bottom of a session on a phone: the phone's keyboard, the keys it does not
-/// have, the arrows, the phone's clipboard, and the touch mode. While the keyboard is open the modifiers have a
-/// row of their own right above it. Nothing here takes the focus, so the keyboard stays open.
+/// The bar at the bottom of a session on a phone, with every control of the session in reach of a
+/// thumb: the phone's keyboard, the PC's monitors, the touch mode, the shortcuts, the keys the
+/// keyboard does not have, the arrows, the phone's clipboard and files, and a menu with the rest.
+/// While the keyboard is open the modifiers have a row of their own right above it. The bar and its
+/// pads do not take the focus, so the keyboard stays open.
 class KeyBar extends StatefulWidget {
-  const KeyBar({super.key, required this.keys, this.pointer, required this.live});
+  const KeyBar({
+    super.key,
+    required this.keys,
+    this.pointer,
+    required this.live,
+    this.files = false,
+    this.attention = false,
+    required this.more,
+  });
 
   final SessionKeys keys;
 
   /// How a finger points; without it the bar has no switch for it.
   final SessionPointer? pointer;
 
-  /// The PC takes input. Without it the bar is inert, and an open pad closes.
+  /// The PC takes input. Without it nothing here presses a key, and an open pad closes.
   final bool live;
+
+  /// The PC takes files.
+  final bool files;
+
+  /// Something in the menu waits for the person.
+  final bool attention;
+
+  /// The rows of the menu at the end of the bar.
+  final List<Widget> Function() more;
 
   @override
   State<KeyBar> createState() => _KeyBarState();
 }
 
-enum _Pad { keys, arrows }
+enum _Pad { keys, arrows, more }
 
 class _KeyBarState extends State<KeyBar> {
   _Pad? _open;
@@ -75,7 +106,8 @@ class _KeyBarState extends State<KeyBar> {
   @override
   void didUpdateWidget(KeyBar old) {
     super.didUpdateWidget(old);
-    if (!widget.live) WidgetsBinding.instance.addPostFrameCallback((_) => _close());
+    // The menu stays: leaving and the settings need no PC.
+    if (!widget.live && _open != _Pad.more) WidgetsBinding.instance.addPostFrameCallback((_) => _close());
   }
 
   @override
@@ -89,7 +121,7 @@ class _KeyBarState extends State<KeyBar> {
     if (pad != null && pad.mounted && (ModalRoute.isCurrentOf(pad) ?? false)) Navigator.of(pad).pop();
   }
 
-  void _show(BuildContext anchor, _Pad pad, Widget Function() content) {
+  void _show(BuildContext anchor, _Pad pad, Widget Function() content, {double? width}) {
     setState(() => _open = pad);
     unawaited(
       showPopover<void>(
@@ -100,6 +132,7 @@ class _KeyBarState extends State<KeyBar> {
         (context) {
           _pad = context;
           return MenuSurface(
+            width: width,
             padding: const EdgeInsets.all(Space.sm),
             child: SingleChildScrollView(child: content()),
           );
@@ -221,6 +254,12 @@ class _KeyBarState extends State<KeyBar> {
         ),
       );
 
+  Widget _menu() => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: widget.more(),
+      );
+
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
         valueListenable: widget.keys.state,
@@ -245,6 +284,8 @@ class _KeyBarState extends State<KeyBar> {
             ),
           },
           child: EdgeStrip.docked(
+            // The menu, or what is held, stays in view when the bar scrolls.
+            pinLast: true,
             items: [
               EdgeStripButton(
                 key: const ValueKey('session-keyboard'),
@@ -252,6 +293,19 @@ class _KeyBarState extends State<KeyBar> {
                 semanticLabel: state.keyboard ? 'Hide keyboard' : 'Show keyboard',
                 selected: state.keyboard,
                 intent: ShowKeyboardIntent(!state.keyboard),
+              ),
+              const EdgeStripButton(
+                key: ValueKey('session-monitors'),
+                icon: Ico.monitor,
+                semanticLabel: 'Monitors',
+                intent: PickDisplayIntent(),
+              ),
+              if (widget.pointer case final pointer?) TouchModeButton(pointer: pointer),
+              const EdgeStripButton(
+                key: ValueKey('session-shortcuts'),
+                icon: Ico.bullets,
+                semanticLabel: 'Shortcuts',
+                intent: OpenShortcutsIntent(),
               ),
               _padButton(_Pad.keys, Ico.layoutGrid, 'Keys', _keysPad),
               _padButton(_Pad.arrows, Ico.arrowLeftRight, 'Arrow keys', _arrowsPad),
@@ -261,7 +315,24 @@ class _KeyBarState extends State<KeyBar> {
                 semanticLabel: 'Paste phone clipboard',
                 intent: PastePhoneClipboardIntent(),
               ),
-              if (widget.pointer case final pointer?) TouchModeButton(pointer: pointer),
+              if (widget.files)
+                const EdgeStripButton(
+                  key: ValueKey('session-attach'),
+                  icon: Ico.attach,
+                  semanticLabel: 'Send files to the PC',
+                  intent: ChooseFilesIntent(),
+                ),
+              Builder(
+                builder: (anchor) => EdgeStripButton(
+                  key: const ValueKey('session-more'),
+                  icon: Ico.more,
+                  semanticLabel: 'More',
+                  menu: true,
+                  selected: _open == _Pad.more,
+                  signal: widget.attention,
+                  intent: Run(() => _show(anchor, _Pad.more, _menu, width: Widths.menu), id: _Pad.more),
+                ),
+              ),
               if (state.held.isNotEmpty)
                 EdgeStripButton(
                   key: const ValueKey('session-release-modifiers'),

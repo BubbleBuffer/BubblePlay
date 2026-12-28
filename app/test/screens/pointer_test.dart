@@ -37,12 +37,7 @@ void main() {
     expect(pointer.settings.value.mode, TouchMode.direct);
     expect(find.bySemanticsLabel('Touch mode, Direct touch'), findsOneWidget);
 
-    await tester.tap(find.byType(EdgeTab));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const ValueKey('session-settings')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('session-settings')));
-    await tester.pumpAndSettle();
+    await tapControl(tester, 'settings');
     await tester.tap(find.text('Trackpad'));
     await tester.tap(find.byKey(const ValueKey('session-tap-to-click')));
     final speed = tester.getRect(find.byType(BbSlider));

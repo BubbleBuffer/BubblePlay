@@ -114,7 +114,7 @@ class StreamInputTest {
             clicks++
         }
     }
-    private val input = StreamInput({ live }, timers, prefs, listener).also {
+    private val input = StreamInput({ live }, timers, prefs, listener, withModifiers = keys::buttons).also {
         prefs.setDirectTouchFor("pc", true)
         it.open("pc")
         it.videoSize(1920, 1080)
@@ -141,6 +141,37 @@ class StreamInputTest {
         assertTrue(sink.calls.toString(), sink.calls.contains("abs 0.500 0.500"))
         val buttons = sink.calls.filter { it.startsWith("buttons") }
         assertEquals(listOf("buttons 32768 32768 1", "buttons 32768 32768 0"), buttons)
+    }
+
+    @Test
+    fun aLatchedModifierGoesWithTheNextClickOrDragOnlyAndALockStays() {
+        fun sent() = sink.calls.filter { it.startsWith("key") || it.startsWith("button") }.also { sink.calls.clear() }
+        fun tap() {
+            pointer("down", 480.0, 270.0)
+            pointer("up", 480.0, 270.0)
+        }
+        val click = listOf("buttons 32768 32768 1", "buttons 32768 32768 0")
+        keys.setModifier("ControlLeft", "once")
+        tap()
+        assertEquals(listOf("key ControlLeft down") + click + "key ControlLeft up", sent())
+        assertEquals(emptySet<String>(), keys.latched)
+        tap()
+        assertEquals(click, sent())
+
+        keys.setModifier("ShiftLeft", "locked")
+        tap()
+        tap()
+        assertEquals(listOf("key ShiftLeft down") + click + click, sent())
+        keys.setModifier("ShiftLeft", "off")
+        sent()
+
+        // A mouse drag: Alt is held until the button comes up, or until everything is let go.
+        keys.setModifier("AltLeft", "once")
+        keys.buttons(1) { sink.buttons(1) }
+        assertEquals(listOf("key AltLeft down", "buttonmask 1"), sent())
+        keys.releaseModifiers()
+        keys.buttons(0) { sink.buttons(0) }
+        assertEquals(listOf("key AltLeft up", "buttonmask 0"), sent())
     }
 
     @Test

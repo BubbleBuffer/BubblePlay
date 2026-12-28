@@ -83,6 +83,7 @@ internal class StreamController(
         { port?.input }, timers, prefs, grab, { task -> main.post(task) },
         escape = { down -> keys.hardware(ESCAPE_USAGE, down) }, switchTo = switchTo,
         clicked = soft::resetContext, flush = ::flushInput, changed = ::mouseChanged,
+        withModifiers = keys::buttons,
     )
 
     /** The PC's secure screen in the snapshot. */
@@ -98,7 +99,7 @@ internal class StreamController(
         object : PointerListener by pointer {
             override fun onButtons() = soft.resetContext()
         },
-        density, mouse,
+        density, mouse, keys::buttons,
     )
 
     /** The open session's side of a file transfer; any thread. */

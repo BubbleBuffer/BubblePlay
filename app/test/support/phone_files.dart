@@ -1,4 +1,3 @@
-import 'package:bb_ui/bb_ui.dart' show EdgeStrip, EdgeTab;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'harness.dart';
@@ -40,18 +39,8 @@ Map<String, Object?> _row(int id, String direction, String name, String state,
       'error': error,
     };
 
-Future<void> _fromStrip(WidgetTester tester, String label) async {
-  await tester.tap(find.byType(EdgeTab));
-  await tester.pumpAndSettle();
-  final button = find.descendant(of: find.byType(EdgeStrip), matching: find.text(label));
-  await tester.ensureVisible(button);
-  await tester.pumpAndSettle();
-  await tester.tap(button);
-  await tester.pumpAndSettle();
-}
+/// Opens the Files panel from the menu of the key bar.
+Future<void> openFilesPanel(WidgetTester tester) => tapControl(tester, 'files');
 
-/// Opens the Files panel from the strip.
-Future<void> openFilesPanel(WidgetTester tester) => _fromStrip(tester, 'Files');
-
-/// Opens the session's Settings from the strip.
-Future<void> openPhoneSettings(WidgetTester tester) => _fromStrip(tester, 'Settings');
+/// Opens the session's Settings from the menu of the key bar.
+Future<void> openPhoneSettings(WidgetTester tester) => tapControl(tester, 'settings');

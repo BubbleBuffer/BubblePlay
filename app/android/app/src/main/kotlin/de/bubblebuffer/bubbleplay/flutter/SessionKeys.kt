@@ -109,6 +109,18 @@ internal class SessionKeys(
         if (sink() != null) modifiers.chord(chord.mods, chord.key)
     }
 
+    // ---- mouse buttons ---------------------------------------------------------------------
+
+    /**
+     * Runs [act], which sends the mouse buttons [mask]. A click takes the latched modifiers along
+     * like a key does: down before the first button, up after the last one.
+     */
+    fun buttons(mask: Int, act: () -> Boolean): Boolean = when {
+        mask == 0 -> sender.release(BUTTONS, act)
+        sink()?.buttonMask == 0 -> sender.press(BUTTONS, act)
+        else -> act()
+    }
+
     // ---- hardware keys ---------------------------------------------------------------------
 
     /** A physical key. [usage] is the USB HID usage; modifiers arrive as keys of their own. */
@@ -197,5 +209,10 @@ internal class SessionKeys(
     private fun tap(code: String, resetContext: Boolean, count: Int = 1): Boolean {
         if (resetContext) soft.resetContext()
         return RemoteKeyRepeats.tap(count) { up -> if (up) up(code) else down(code, resetContext = false) }
+    }
+
+    private companion object {
+        /** Stands for the mouse buttons among the pressed keys; no key has this code. */
+        const val BUTTONS = "MouseButtons"
     }
 }

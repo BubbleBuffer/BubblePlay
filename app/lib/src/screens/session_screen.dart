@@ -22,6 +22,7 @@ import '../session/notice_intents.dart';
 import '../session/phone_settings.dart';
 import '../session/secure_notice.dart';
 import '../session/session_intents.dart';
+import '../session/session_menu.dart';
 import '../session/session_settings.dart';
 import '../session/shortcuts_menu.dart';
 import '../session/stream_channel.dart';
@@ -33,7 +34,8 @@ import 'stream_video.dart';
 ///
 /// The picture is the video's colour, not a theme colour, so it stays black in both themes. The
 /// chrome hangs from the top edge: the tab at rest, the strip once it is opened, then whatever the
-/// session wants the person to know, then the stats panel.
+/// session wants the person to know, then the stats panel. On a phone the controls are in the
+/// [KeyBar] along the bottom instead, and there is no tab.
 class SessionScreen extends StatefulWidget {
   const SessionScreen({super.key, required this.state, required this.session});
 
@@ -115,9 +117,8 @@ class _SessionScreenState extends State<SessionScreen> {
     });
   }
 
-  /// Back closes the strip; with nothing left to close it asks, so a stray swipe does not end the session.
+  /// Back asks, so a stray swipe does not end the session.
   Future<void> _back() async {
-    if (_open) return _toggleStrip();
     final leave = await showConfirm(context, title: 'Leave ${_session.pcName}?', confirmLabel: 'Leave');
     if (leave && mounted) _act(const Disconnect());
   }
@@ -173,6 +174,7 @@ class _SessionScreenState extends State<SessionScreen> {
     // A narrow window: the stats panel takes the full width, the strip scrolls.
     final compact = context.sizeClass.isCompact;
     final status = connectionStatus(_session);
+    final keys = AppScope.of(context).keys;
 
     return Actions(
       actions: {
@@ -241,7 +243,14 @@ class _SessionScreenState extends State<SessionScreen> {
         focusNode: _keys,
         autofocus: true,
         onKeyEvent: _onKey,
-        child: OverKeyBar(keys: AppScope.of(context).keys, pointer: AppScope.of(context).pointer, live: status.live, child: ColoredBox(
+        child: OverKeyBar(
+          keys: keys,
+          pointer: AppScope.of(context).pointer,
+          live: status.live,
+          files: _session.files.capable,
+          attention: _session.files.attention || _session.clipboardPending,
+          more: () => sessionMenu(_session, status, fullscreen: _fullscreen),
+          child: ColoredBox(
           color: videoBackdrop,
           child: Stack(
             children: [
@@ -279,7 +288,8 @@ class _SessionScreenState extends State<SessionScreen> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Center(
+                      if (keys != null && !status.live) ConnectingNotice(status),
+                      if (keys == null) Center(
                         child: ChromeRegion(
                           child: EdgeTab(
                             label: _session.pcName,
@@ -398,6 +408,7 @@ class _SessionScreenState extends State<SessionScreen> {
           ),
         if (_session.files.capable)
           EdgeStripButton(
+            key: const ValueKey('session-files'),
             icon: Ico.folder,
             label: 'Files',
             menu: true,

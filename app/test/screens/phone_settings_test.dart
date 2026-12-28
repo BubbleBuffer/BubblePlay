@@ -44,9 +44,7 @@ void main() {
       windows: false,
       phoneSettings: settings,
     );
-    await tester.tap(find.byType(EdgeTab));
-    await tester.pumpAndSettle();
-    await _tapKey(tester, 'session-settings');
+    await tapControl(tester, 'settings');
     await _tapKey(tester, 'phone-stay-connected');
     await _tapKey(tester, 'phone-keep-screen-on');
     await _tapKey(tester, 'phone-start-fullscreen');
