@@ -1,0 +1,111 @@
+name: Android update run (emulator)
+
+# The Flutter app installed over the last build of the native app that had the same id, in an emulator on a GitHub-hosted
+# runner: the key, the paired PCs and the settings must be the same afterwards. Both are signed with the runner's own
+# debug key; no real key, PC or relay is involved. Slow, so it runs on demand and on pull requests that touch the stored
+# data or this run.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/android-update-emulator.yml"
+      - "tools/android-update/**"
+      - "app/android/app/build.gradle.kts"
+      - "app/android/app/src/main/AndroidManifest.xml"
+      - "app/android/app/src/main/kotlin/de/bubblebuffer/bubbleplay/flutter/AppBackend.kt"
+      - "app/android/app/src/main/kotlin/de/bubblebuffer/bubbleplay/flutter/MainActivity.kt"
+      - "app/android/app/src/androidTest/**"
+      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/keys/**"
+      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/pcs/**"
+      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/Prefs.kt"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-update-emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: "3.47.5"
+
+jobs:
+  run:
+    name: Update from the native app
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: The source of the last native build (versionCode 29973813)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: 6437c97f1449d6a963bc855760fa1e11657a4f43
+          path: old
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - name: Flutter SDK
+        # As in app.yml.
+        run: |
+          dir="$HOME/flutter-$FLUTTER_VERSION"
+          tmp="$(mktemp -d)"
+          curl --proto '=https' --tlsv1.2 -sSfL -o "$tmp/flutter.tar.xz" \
+            "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz"
+          tar -xJf "$tmp/flutter.tar.xz" -C "$tmp"
+          mv "$tmp/flutter" "$dir"
+          rm -rf "$tmp"
+          echo "$dir/bin" >> "$GITHUB_PATH"
+          echo "PUB_CACHE=$HOME/.pub-cache" >> "$GITHUB_ENV"
+          "$dir/bin/flutter" config --no-analytics --no-cli-animations
+      - name: Build the native app and the test that writes its data
+        working-directory: old/android
+        run: |
+          cp ../../tools/android-update/OldAppWritesTest.kt app/src/androidTest/java/de/bubblebuffer/bubbleplay/
+          for attempt in 1 2 3; do
+            bash ./gradlew --no-daemon -PversionCode=29973813 assembleDebug assembleDebugAndroidTest && break
+            [ "$attempt" -lt 3 ] || exit 1
+            echo "Gradle attempt $attempt failed"; sleep $((attempt * 30))
+          done
+      - name: Build this app and its test
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build apk --debug --target-platform android-x64 --build-number="$(( $(date +%s) / 60 ))"
+          cd android && bash ./gradlew --no-daemon -Ptarget-platform=android-x64 :app:assembleDebugAndroidTest
+      - name: Collect the APKs
+        run: |
+          mkdir -p apks
+          cp old/android/app/build/outputs/apk/debug/app-debug.apk apks/old.apk
+          cp old/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk apks/old-test.apk
+          cp app/build/app/outputs/flutter-apk/app-debug.apk apks/new.apk
+          cp app/build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk apks/new-test.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Emulator run
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          APKS: ${{ github.workspace }}/apks
+          OUT: ${{ github.workspace }}/emulator-out
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none -camera-front none
+          script: bash tools/android-update/run.sh
+      - name: Upload the pictures and logs
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        continue-on-error: true
+        with:
+          name: android-update-emulator
+          path: emulator-out/
+          if-no-files-found: ignore

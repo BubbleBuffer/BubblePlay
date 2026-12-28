@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
+import de.bubblebuffer.bubbleplay.ui.MainActivity as LauncherActivity
 import de.bubblebuffer.bubbleplay.ui.PendingShares
 
 /**
@@ -22,7 +23,7 @@ class ShareActivity : Activity() {
                 val text = resources.getQuantityString(R.plurals.file_too_many, result.dropped, result.dropped)
                 Toast.makeText(this, text, Toast.LENGTH_LONG).show()
             }
-            val forward = Intent(this, MainActivity::class.java)
+            val forward = Intent(this, LauncherActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             startActivity(PendingShares.attach(forward, result.items))
         }

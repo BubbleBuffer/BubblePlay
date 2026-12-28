@@ -11,8 +11,9 @@
         android:label="BubblePlay"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
+        <!-- Named as in the native app that came before: a home screen icon points at this name and stays through the update. -->
         <activity
-            android:name=".MainActivity"
+            android:name="de.bubblebuffer.bubbleplay.ui.MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
             android:taskAffinity=""
