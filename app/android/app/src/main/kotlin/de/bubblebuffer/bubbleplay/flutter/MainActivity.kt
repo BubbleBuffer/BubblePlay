@@ -143,7 +143,7 @@ class MainActivity : FlutterActivity() {
         keysRouter = KeysRouter(controller.keys, soft, soft::clipboardText, phone::paste, ::getString)
         val linksChannel = MethodChannel(messenger, "bubbleplay/links")
         links = LinkInbox { linksChannel.invokeMethod("arrived", null) }.also { inbox ->
-            linksChannel.answer("links") { method, _ -> inbox.handle(method) }
+            linksChannel.answer("links", { method, _ -> inbox.handle(method) })
         }
         share = phone
         keyboard = soft
