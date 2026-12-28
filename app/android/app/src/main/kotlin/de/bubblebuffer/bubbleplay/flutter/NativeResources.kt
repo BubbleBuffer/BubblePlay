@@ -2,7 +2,7 @@ package de.bubblebuffer.bubbleplay
 
 import de.bubblebuffer.bubbleplay.flutter.R as AppR
 
-/** The resources the staged native classes name as `de.bubblebuffer.bubbleplay.R`, from this app's own. */
+/** The resources the Kotlin core classes name as `de.bubblebuffer.bubbleplay.R`, from this app's own. */
 internal object R {
     object string {
         val file_open = AppR.string.file_open

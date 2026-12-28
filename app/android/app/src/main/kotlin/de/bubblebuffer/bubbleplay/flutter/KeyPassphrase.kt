@@ -4,9 +4,9 @@ import de.bubblebuffer.bubbleplay.keys.DeviceKeyException
 import de.bubblebuffer.bubbleplay.keys.KeyFileCodec
 
 /**
- * Sets, changes or removes the passphrase of the stored key, by the rules of the native app's
- * `DeviceKeyActivity`: a protected key takes its passphrase first, and the key itself never changes. A
- * passphrase is neither kept nor logged, and no error text quotes one. Argon2id: not on the main thread.
+ * Sets, changes or removes the passphrase of the stored key: a protected key takes its passphrase
+ * first, and the key itself never changes. A passphrase is neither kept nor logged, and no error
+ * text quotes one. Argon2id: not on the main thread.
  */
 internal class KeyPassphrase(private val keys: KeyStorage, private val remove: () -> Unit = keys::remove) {
     /** The `bubbleplay/key` calls. */

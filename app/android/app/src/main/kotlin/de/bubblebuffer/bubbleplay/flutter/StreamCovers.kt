@@ -17,8 +17,8 @@ internal interface CoverListener {
 }
 
 /**
- * What stands over the video while there is no live picture, as in the native app's `StreamActivity`: the
- * last frame after a trip to the background (its [FrozenFrame] decides), and the preview of a monitor.
+ * What stands over the video while there is no live picture: the last frame after a trip to the
+ * background (its [FrozenFrame] decides), and the preview of a monitor.
  * The pictures stay in memory and go with the session. Main thread only.
  */
 internal class StreamCovers(private val listener: CoverListener) {

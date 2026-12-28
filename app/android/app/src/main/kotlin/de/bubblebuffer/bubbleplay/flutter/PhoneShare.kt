@@ -19,7 +19,7 @@ import de.bubblebuffer.bubbleplay.ui.PendingShares
 
 /**
  * The Android side of [SessionShare]: the clipboard, the file picker, the share sheet, Open and
- * Share, each as the native app's `StreamActivity` does it. One per activity, main thread only.
+ * Share. One per activity, main thread only.
  */
 internal class PhoneShare(
     private val activity: Activity,

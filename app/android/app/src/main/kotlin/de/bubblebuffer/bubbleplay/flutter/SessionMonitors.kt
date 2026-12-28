@@ -5,9 +5,9 @@ import de.bubblebuffer.bubbleplay.ui.Prefs
 import org.json.JSONObject
 
 /**
- * The default monitor and "Follow active window", by the rules of the native app's `StreamActivity`: the
- * default monitor is asked for once per session, when the PC has it, and at once when it is picked in
- * between; following shows what the PC last said, else the saved choice. Main thread only, except [fill].
+ * The default monitor and "Follow active window": the default monitor is asked for once per
+ * session, when the PC has it, and at once when it is picked in between; following shows what the
+ * PC last said, else the saved choice. Main thread only, except [fill].
  */
 internal class SessionMonitors(
     private val prefs: Prefs,

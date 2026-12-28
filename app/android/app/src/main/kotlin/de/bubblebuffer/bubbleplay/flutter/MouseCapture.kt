@@ -14,9 +14,9 @@ internal interface MouseGrab {
 }
 
 /**
- * A physical mouse in Game mode, by the rules of the native app's `StreamActivity`: a click on the
- * picture captures it and is not sent, from then on its movement goes to the PC as it is. Esc gives it
- * back: at once with the keyboard lock off, held for a second with it on (Esc goes to the PC then).
+ * A physical mouse in Game mode: a click on the picture captures it and is not sent, from then on
+ * its movement goes to the PC as it is. Esc gives it back: at once with the keyboard lock off,
+ * held for a second with it on (Esc goes to the PC then).
  * A touch and losing the window's focus give it back too. Main thread only, except [fill].
  */
 internal class MouseCapture(

@@ -17,14 +17,15 @@ import de.bubblebuffer.bubbleplay.R
  * Background survival: a foreground service (type dataSync) that keeps the
  * process at foreground priority while a stream session is open, so its
  * sockets and file transfers survive when the app is in the background. The
- * session itself stays in [StreamActivity]; this service only holds the
+ * session itself stays in the Flutter app; this service only holds the
  * notification (tap: back to the stream; Disconnect: end the session).
  *
  * It is started with the session, while the activity is in the foreground
  * (Android refuses foreground services started from the background), and
  * stopped with it. When Android refuses to start it, or ends it (the dataSync
- * time limit on Android 15+), the activity falls back to the 30 s background
- * stop ([KeepAlive.Owner.onKeepAliveEnded]).
+ * time limit on Android 15+), the app falls back to the background grace:
+ * media stops at once, signaling stays for 5 minutes and then the session ends
+ * ([KeepAlive.Owner.onKeepAliveEnded]).
  */
 class SessionService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null

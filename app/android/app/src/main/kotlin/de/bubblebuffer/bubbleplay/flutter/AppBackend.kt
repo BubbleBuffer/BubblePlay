@@ -31,9 +31,9 @@ import java.util.Locale
  * Not thread-safe by itself: [act] and the pairing callbacks must run on one thread (the main
  * thread in the app, whatever the test chooses). [snapshot] may be read from any thread.
  *
- * Connect starts a real session through [stream] (the Kotlin `Session` of the native app); the
+ * Connect starts a real session through [stream] (the Kotlin `Session`); the
  * `session` of the snapshot carries what that session reports. With [StreamHost.None] it stays
- * a placeholder, as in M1.
+ * a placeholder.
  */
 internal class AppBackend(
     private val keys: KeyStorage,

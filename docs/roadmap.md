@@ -10,9 +10,8 @@ Not yet run live: the 10-minute soak and stabilization list in [development.md](
 
 ## Android
 
-### Compose UI and Game controls
-Status: planned; neither part is started.
-Decided 2026-10-14: the UI of the native Android app (plain Views built in code, no layouts) moves to Jetpack Compose step by step, through ComposeView interop, with the SurfaceView video path and the networking unchanged. Since then the [Flutter app](app/README.md) has been built for Android as well and streams beside the native app, with the gaps listed in [Android streaming](app/android-streaming.md). Whether the Compose move still happens is open.
+### Game controls
+Status: planned; not started.
 Game controls: an on-screen gamepad and virtual keys with editable layouts, a key bar (Esc, Tab, Win, F-keys, modifiers), input from physical gamepads, and touch controls hidden while a physical controller is in use.
 
 ### Typing over laggy connections

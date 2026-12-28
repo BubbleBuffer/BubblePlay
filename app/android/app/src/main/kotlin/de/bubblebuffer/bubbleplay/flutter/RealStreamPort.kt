@@ -19,7 +19,7 @@ import de.bubblebuffer.bubbleplay.net.ViewerGrant
 import de.bubblebuffer.bubbleplay.ui.Prefs
 import org.json.JSONObject
 
-/** The real [Session] of the native app, built the way `StreamActivity.startSession` builds it. */
+/** The real [Session], built with the app's codec and saved settings. */
 internal class RealStreamOpener(private val prefs: Prefs) : StreamOpener {
     override fun open(
         pc: PcEntry,
@@ -31,7 +31,7 @@ internal class RealStreamOpener(private val prefs: Prefs) : StreamOpener {
         val relay = ServerConfig.parseServer(pc.relay) ?: throw IllegalArgumentException("bad relay address")
         val config = ServerConfig(relay, pc.id)
         val adapter = Adapter(events)
-        // Same construction as StreamActivity: codec and follow come from the settings, the label is the device name.
+        // Codec and follow come from the settings; the label is the device name.
         val session = Session(
             config, pc, key, label.filterNot { Character.isISOControl(it) }.take(64), ViewerApp.FLUTTER,
             Session.chooseCodec(prefs.codec), adapter,

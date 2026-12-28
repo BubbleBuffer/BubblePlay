@@ -7,7 +7,7 @@ Each implementation has one test that reads its section and fails when the code 
 | Implementation | Test |
 | --- | --- |
 | Browser | `worker/test/timing-contract.test.mjs` |
-| Kotlin | `android/app/src/test/java/de/bubblebuffer/bubbleplay/net/TimingContractTest.kt` |
+| Kotlin | `app/android/app/src/test/kotlin/de/bubblebuffer/bubbleplay/net/TimingContractTest.kt` |
 | Host | `host/tests/timing_contract.rs` |
 | client-win | `client-win/src/net/timing_contract_tests.rs` |
 | Relay | `relay-rs/core/tests/contract_timing.rs` |

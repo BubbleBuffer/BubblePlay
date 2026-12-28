@@ -7,6 +7,6 @@ The icon is the screen cat with a mouse cursor on the end of its tail, on a blue
 - `out/bubbleplay-tight.svg`: the cat alone.
 - `out/bubbleplay.ico`: 16 to 256 px. Icon resource 1 (the exe and Start-menu icon) in both binaries, and the Flutter app's Windows icon.
 - `out/bubbleplay-tray.ico` and `out/bubbleplay-tray-dark.ico`: 16 to 48 px, the cat alone. The dark one has a light rim so it stands out on a dark taskbar. Icon resources 2 and 3 in the tray binary.
-- `android/app/src/main/res/` and `app/android/app/src/main/res/`: launcher icons, adaptive layers and the monochrome layer for themed icons.
+- `app/android/app/src/main/res/`: launcher icons, adaptive layers and the monochrome layer for themed icons.
 
 `host/build.rs` compiles the ICO files with the Windows SDK's `rc.exe` (MSVC; override its path with `RC`).

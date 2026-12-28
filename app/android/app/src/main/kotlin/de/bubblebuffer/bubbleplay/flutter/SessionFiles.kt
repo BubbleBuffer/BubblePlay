@@ -33,9 +33,9 @@ internal data class FileNotice(
 }
 
 /**
- * File transfer of the running session. The transfers, their limits and their checks are the native
- * app's [FileTransfers]; what waits for the PC, what an offer does and what the end of the session
- * drops follow its `StreamActivity`. Main thread only, except [epoch] and [grant].
+ * File transfer of the running session. The transfers, their limits and their checks are
+ * [FileTransfers]; what waits for the PC, what an offer does and what the end of the session drops
+ * live here. Main thread only, except [epoch] and [grant].
  */
 internal class SessionFiles<U>(
     transfers: (SessionFiles<U>) -> Transfers<U>,

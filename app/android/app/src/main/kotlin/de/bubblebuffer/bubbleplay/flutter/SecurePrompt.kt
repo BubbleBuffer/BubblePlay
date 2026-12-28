@@ -4,8 +4,8 @@ import de.bubblebuffer.bubbleplay.net.SecureDesktop
 import org.json.JSONObject
 
 /**
- * The PC's secure screen (UAC prompt, lock screen) in the snapshot, with the Deny button, by the
- * rules of the native app's `SecureBanner`. Changes on the main thread only.
+ * The PC's secure screen (UAC prompt, lock screen) in the snapshot, with the Deny button. Changes
+ * on the main thread only.
  */
 internal class SecurePrompt(
     /** Runs a task on the main thread; actions come from others. */

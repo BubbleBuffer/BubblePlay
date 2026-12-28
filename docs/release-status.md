@@ -2,11 +2,11 @@
 
 BubblePlay is alpha software under [AGPL-3.0-or-later](../LICENSE). Nothing has been published: there is no GitHub release and no version tag. The Windows installer and ZIP exist only as short-lived artifacts of the [package workflow](../.github/workflows/package.yml); the version they carry is in [`VERSION`](../VERSION).
 
-One operator runs one relay (`relay-rs/`, in Docker or on Cloudflare Workers) for their own PCs and viewers; each session pairs one PC with one viewer. Viewers are the browser (desktop Chromium), the Windows app and the native Android app; the [Flutter app on Android](app/android-streaming.md) has gaps. Multi-user accounts and public command execution are outside this product.
+One operator runs one relay (`relay-rs/`, in Docker or on Cloudflare Workers) for their own PCs and viewers; each session pairs one PC with one viewer. Viewers are the browser (desktop Chromium), the Windows app and the Android app; the Android app has the gaps listed in [Android streaming](app/android-streaming.md). The native Android app was replaced on 2026-12-28 by the Flutter app under the same id. Multi-user accounts and public command execution are outside this product.
 
 ## Available evidence
 
-- **Checks and App workflows** (GitHub-hosted runners): tests and lints for the relay, host, Windows client core, browser viewer, native Android app and Flutter app, plus the relay container build and the Cloudflare build against a local workerd ([development](development.md#relay-and-release-checks)).
+- **Checks and App workflows** (GitHub-hosted runners): tests and lints for the relay, host, Windows client core, browser viewer, Android Kotlin code and Flutter app, plus the relay container build and the Cloudflare build against a local workerd ([development](development.md#relay-and-release-checks)).
 - **End-to-end workflow**: the real host, relay and Windows app on one hosted Windows machine, and the browser viewer in headless Chrome: pairing, input, decoder recovery, sealed picture, sound and files, and streaming with an alpha.4 host or viewer ([what the suites prove](../e2e/README.md#what-the-suites-prove)).
 - **Package workflow**: builds the ZIP and the one-file installer with the host, tray, helpers and Windows app, then installs, upgrades, updates and removes them on a disposable machine ([installer and updates](installer-and-updates.md#tested-end-to-end)).
 - **Real hardware**: NVENC and the NVIDIA Media Foundation encoder on one NVIDIA PC; software encoding on a virtual machine without a GPU ([encoders](architecture/encoders.md)).

@@ -50,22 +50,21 @@ When the first frame is shown again each client logs one info line with the tota
 
 ## Android: stuck upgrade (2026-11-06)
 
-- The signaling socket (`openSignaling` in `net/Session.kt`) uses `forSignaling()` from [`net/SignalingHttp.kt`](../../android/app/src/main/java/de/bubblebuffer/bubbleplay/net/SignalingHttp.kt): an OkHttp `callTimeout` of 10 s (`SIGNALING_HANDSHAKE_MS`) over the whole open, so DNS, connect, TLS and the upgrade share one limit, like the Windows client. Before, only a 10 s connect timeout applied and a socket that connected but never answered the upgrade waited forever.
+- The signaling socket (`openSignaling` in `net/Session.kt`) uses `forSignaling()` from [`net/SignalingHttp.kt`](../../app/android/app/src/main/kotlin/de/bubblebuffer/bubbleplay/net/SignalingHttp.kt): an OkHttp `callTimeout` of 10 s (`SIGNALING_HANDSHAKE_MS`) over the whole open, so DNS, connect, TLS and the upgrade share one limit, like the Windows client.
 - A timeout is an ordinary failure with no HTTP response (`onFailure`), so the existing signaling retry and the recycled-session budget above handle it. It is not a terminal refusal.
 - OkHttp stops the call timeout once the upgrade succeeds (`timeoutEarlyExit`) and clears the socket's read timeout, so an established quiet socket is never cut. `SignalingHttpTest` checks both against real sockets: a server that accepts and never answers fails inside the limit, and an upgraded socket stays open past it. The media socket and `PairingClient` are unchanged.
-- The Flutter app (`app/`) compiles this `net/` package from the native app's tree (`stageNativeCore` in `app/android/app/build.gradle.kts`), so both Android apps share the fix.
+- The Flutter app's Android build compiles this `net/` package from `app/android/app/src/main/kotlin/de/bubblebuffer/bubbleplay/net/`.
 
-## Android phone app: background (2026-11-09)
+## Android: background
 
-The Flutter app has no wake lock or Wi-Fi lock. While "Stay connected in the background" is on, the foreground service `SessionService` (shared with the native app) keeps the session as it is and what follows does not apply; it applies with the setting off, or once Android ends the service. Before this change, going to the background only paused reconnect attempts and muted the sound: the media socket, the decoder, the audio track (volume 0, still decoding), the host's encoder and a 250 ms session tick all kept running.
+The Flutter app has no wake lock or Wi-Fi lock. While "Stay connected in the background" is on, the foreground service `ui/SessionService` keeps the session as it is and what follows does not apply; it applies with the setting off, or once Android ends the service.
 
-`BackgroundGrace` ([`net/BackgroundGrace.kt`](../../android/app/src/main/java/de/bubblebuffer/bubbleplay/net/BackgroundGrace.kt)) is the state machine; `Session` owns it only when constructed with `backgroundGraceMs` (the phone app passes 5 minutes; the native app does not, so it is unchanged). `MainActivity.onStop` and `onStart` drive it through `Session.setForeground`.
+`BackgroundGrace` ([`net/BackgroundGrace.kt`](../../app/android/app/src/main/kotlin/de/bubblebuffer/bubbleplay/net/BackgroundGrace.kt)) is the state machine; `Session` owns it when constructed with `backgroundGraceMs` (the Android app passes 5 minutes). `MainActivity.onStop` and `onStart` drive it through `BackgroundSession`, `StreamController.setForeground` and `Session.setForeground`.
 
 - **Backgrounded** (the activity stops; screen off counts): media is closed at once, as for an ordinary media loss (`closeMedia`: media socket, first-frame and retry timers, audio), and the decoder releases its codec (`VideoDecoder.idle`; the surface stays). Media stays closed until the app returns (`mediaPaused`), also when a surface is attached meanwhile, and the surface watchdog does not count misses. The host sees its media peer leave and stops capture and encoding; the signaling socket, its 15 s ping and the reconnect hold stay as they were. The session tick slows to 1 s; the app's stats timer stops.
 - **Back within 5 minutes:** media reopens through the media-only path above (same signaling epoch and grant, `media-control start`, first-frame request), with no new authentication or pairing prompt. If signaling dropped meanwhile, the held reconnect runs first.
 - **After 5 minutes:** the session reports `onBackgroundExpired` and `AppBackend` ends it exactly as Disconnect does (`stream.close`, no session, PC list). Nothing reconnects by itself: the phone app has no auto-connect, so the next open is the normal one (the user taps the PC). The clock is `elapsedRealtime`: the timer runs on uptime, which stops in deep sleep, so a return after the grace disconnects even if the timer never fired.
 - A Disconnect or a terminal error during the grace cancels the timer.
-- The native app (`StreamActivity`, no grace) keeps its media socket open without a surface: while none is attached a failed first-frame handshake does not reopen media and the retry backoff grows until a first frame is presented, and the next surface attach starts a new handshake.
 - Logs ([logging](../logging.md)): one info line each for backgrounded, resumed within grace (with `firstFrameMs`) and grace expired.
 - Host side (checked in code, not on a device): a media-socket close with signaling up stops video capture and sends nothing as an error. Host audio capture and Opus encoding keep running until the viewer's signaling ends, and each resume costs one IDR; there is no restart limit.
 

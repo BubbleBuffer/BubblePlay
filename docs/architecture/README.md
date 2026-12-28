@@ -1,6 +1,6 @@
 # Architecture
 
-BubblePlay has a native Windows host, a relay that serves the browser receiver, a Windows app and an Android receiver. The relay routes each viewer to a PC by its device ID; one session pairs one host with one viewer. Docker runs the relay and site; it does not capture or encode a Windows desktop.
+BubblePlay has a Windows host, a relay that serves the browser receiver, and a Flutter app for Windows and Android. The relay routes each viewer to a PC by its device ID; one session pairs one host with one viewer. Docker runs the relay and site; it does not capture or encode a Windows desktop.
 
 ## Runtime paths
 
@@ -13,8 +13,7 @@ BubblePlay has a native Windows host, a relay that serves the browser receiver, 
 | Browser viewer | [`worker/public/dk-app.js`](../../worker/public/dk-app.js), [`dk-session.js`](../../worker/public/dk-session.js), [`devicekey-store.js`](../../worker/public/devicekey-store.js) | Device-key unlock, pairing, paired-PC list and session handshake ([browser viewer](../browser-viewer.md)) |
 | Browser receiver | [`worker/public/receiver.js`](../../worker/public/receiver.js), [`transport.js`](../../worker/public/transport.js), [`media-v4.js`](../../worker/public/media-v4.js) | Session lifecycle, decode/presentation, input and media feedback; assets served by the relay |
 | Windows app | [`app/lib/`](../../app/lib), [`app/rust/`](../../app/rust), [`client-win/src/net/`](../../client-win/src/net) | Flutter screens over a Rust core: WSS receiver, Media Foundation decoding, input capture, clipboard and files ([app](../app/README.md)) |
-| Flutter app on Android | [`app/android/`](../../app/android) | The same screens over the Kotlin pipeline of the Android receiver ([gaps](../app/android-streaming.md)) |
-| Android receiver | [`android/app/src/main/java/de/bubblebuffer/bubbleplay/`](../../android/app/src/main/java/de/bubblebuffer/bubbleplay) | Native Kotlin WSS receiver, MediaCodec and touch input |
+| Flutter app on Android | [`app/android/app/src/main/kotlin/de/bubblebuffer/bubbleplay/`](../../app/android/app/src/main/kotlin/de/bubblebuffer/bubbleplay) | The app's Android side: JSON backend over the Kotlin WSS receiver, MediaCodec, input and touch, files and settings ([Android streaming](../app/android-streaming.md)) |
 
 Development-only tools in the Rust tree are excluded from the public Windows ZIP. The admin-input helper above is the optional packaged component. Private command-execution companion packages are outside the public product.
 
