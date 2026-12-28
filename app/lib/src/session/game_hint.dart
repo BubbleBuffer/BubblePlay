@@ -9,9 +9,9 @@ const gameHintTime = Duration(seconds: 8);
 
 /// What Game mode tells the person when it starts: where the pointer went and the chord that
 /// gives it back (the web viewer's hint says "Esc releases it"; the app's chords are
-/// Ctrl+Alt+Shift+Z and M, which the PC never sees).
+/// Ctrl+Alt+Shift+Z and M, which the PC never sees). A phone releases with Esc, as the native app.
 class GameHint extends StatefulWidget {
-  const GameHint({required this.captured, this.released = false, super.key});
+  const GameHint({required this.captured, this.released = false, this.escapeHeld, super.key});
 
   /// The pointer is captured by the PC.
   final bool captured;
@@ -20,6 +20,9 @@ class GameHint extends StatefulWidget {
   /// lost focus (or the stream is not ready): the hint says nothing then, because the chord
   /// would not bring the capture back.
   final bool released;
+
+  /// On a phone: whether Esc has to be held, because it goes to the PC. Null on Windows.
+  final bool? escapeHeld;
 
   @override
   State<GameHint> createState() => _GameHintState();
@@ -63,7 +66,9 @@ class _GameHintState extends State<GameHint> {
     return NoticeBanner(
       key: const ValueKey('session-game-hint'),
       kind: NoticeKind.info,
-      message: widget.captured
+      message: widget.escapeHeld != null
+          ? 'Mouse captured · ${widget.escapeHeld! ? 'hold Esc to release it' : 'Esc releases it'}'
+          : widget.captured
           ? 'Pointer captured by the PC. Ctrl+Alt+Shift+Z releases it, '
               'Ctrl+Alt+Shift+M switches to Work.'
           : 'Pointer released. Ctrl+Alt+Shift+Z captures it again.',

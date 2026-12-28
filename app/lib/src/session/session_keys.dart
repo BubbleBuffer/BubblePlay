@@ -39,6 +39,15 @@ class SessionKeysState {
       ].join('+');
 }
 
+/// A row of the Shortcuts menu: what it does and its keys, "Ctrl", "Shift", "T".
+@immutable
+class KeyShortcut {
+  const KeyShortcut(this.label, this.keys);
+
+  final String label;
+  final List<String> keys;
+}
+
 /// What became of "Paste phone clipboard".
 enum PasteResult { sent, empty, failed }
 
@@ -61,6 +70,12 @@ abstract interface class SessionKeys {
 
   /// Pastes the text on the phone's clipboard on the PC.
   Future<PasteResult> pasteClipboard();
+
+  /// The chords of the Shortcuts menu.
+  Future<List<KeyShortcut>> shortcuts();
+
+  /// Sends one of [shortcuts], by its place.
+  Future<void> shortcut(int index);
 }
 
 /// The Android side of [SessionKeys]: `bubbleplay/keys` (`KeysRouter.kt`).
@@ -112,4 +127,13 @@ class MethodSessionKeys implements SessionKeys {
     final result = await _channel.invokeMethod<String>('paste');
     return PasteResult.values.asNameMap()[result] ?? PasteResult.failed;
   }
+
+  @override
+  Future<List<KeyShortcut>> shortcuts() async => [
+        for (final row in await _channel.invokeListMethod<Map<Object?, Object?>>('shortcuts') ?? const [])
+          KeyShortcut(row['label']! as String, (row['keys']! as List).cast<String>()),
+      ];
+
+  @override
+  Future<void> shortcut(int index) => _channel.invokeMethod<void>('shortcut', {'index': index});
 }

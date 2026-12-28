@@ -481,16 +481,29 @@ void main() {
       await tester.tap(inStrip('Shortcuts'));
       await tester.pumpAndSettle();
       expect(find.text('Reopen closed tab'), findsOneWidget);
-      expect(find.text('Ctrl+Shift+Esc'), findsOneWidget);
+      expect(find.widgetWithText(KeyChord, 'Esc'), findsOneWidget);
       await tester.tap(find.text('Task Manager'));
       await tester.pumpAndSettle();
       expect(app.actions.single, {'SendShortcut': 'TaskManager'});
       expect(find.text('Task Manager'), findsNothing);
     });
 
-    testWidgets('a phone has no Shortcuts button', (tester) async {
-      await openStrip(tester, contractState('session'), screen: Screen.phone, windows: false);
-      expect(inStrip('Shortcuts'), findsNothing);
+    testWidgets('a phone sends from the platform list, in reach on the smallest screen', (tester) async {
+      final keys = FakeSessionKeys();
+      final app = await pumpApp(tester, contractState('session'), size: const Size(360, 480), windows: false, keys: keys);
+      await tester.tap(find.byType(EdgeTab));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(inStrip('Shortcuts'));
+      await tester.pumpAndSettle();
+      await tester.tap(inStrip('Shortcuts'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Enter').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Enter').first);
+      await tester.pumpAndSettle();
+      expect(keys.calls, ['shortcut 18']);
+      expect(app.actions, isEmpty);
+      expect(find.text('Task Manager'), findsNothing);
     });
   });
 

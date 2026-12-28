@@ -16,14 +16,14 @@ AppBackend  --StreamHost-->  StreamController  --StreamPort-->  Session (net/Ses
 
 - **Staging** (`app/android/app/build.gradle.kts`, task `stageNativeCore`): besides keys, auth and
   pcs, the app now compiles `net/`, `media/`, `input/` and `protocol/` from `android/` as they
-  are, and of `ui/` the classes that turn typing into PC input and the stored preferences. `input/Shortcuts.kt` is left out (it needs the native app's `R`); nothing else needed
-  changing in `android/`.
+  are, and of `ui/` the classes that turn typing into PC input, the session's notification and the stored preferences. The
+  resources they name are in `flutter/NativeResources.kt`. Nothing needed changing in `android/`.
 - **AppBackend** (`flutter/AppBackend.kt`): `Connect` opens a session through `StreamHost` with the
   unlocked key and the device label (as `StreamActivity.startSession` does). `Disconnect`,
   `SetMode` (`setStreamMode`), `SetMonitor` (`requestMonitor`) and `SetAudio` (`setSoundMuted`) go to
   it. The `session` object of the snapshot follows the session: monitors and the selected one
   (`monitor_pending` until the host confirms, `monitor_error` on refusal), `link`
-  (`Live` or `Reconnecting`), the `SecureDesktop` notice, `audio_controls_available`, and
+  (`Live` or `Reconnecting`), `audio_controls_available`, and
   `stats`. A terminal session error ends the session; the reason is stored on the PC
   (`PcStore.touch`) and shown on its card. Events of an older session are ignored.
   "Desktop unavailable" ends by itself (`Session.Status.recovers`): the session stays open and `link` is
@@ -81,15 +81,29 @@ AppBackend  --StreamHost-->  StreamController  --StreamPort-->  Session (net/Ses
   the person picks a PC. The running upload and download are one row each in `session.files`, with `queued` for the
   files behind them. What happened to a file is a toast (`session/session_files.dart`); a finished download has Open
   and Share there and in the Files panel. The notification permission is asked for on the first download.
+- **Shortcuts**: the strip's menu shows the native list (`input/Shortcuts.kt`), sent to Dart over `bubbleplay/keys`;
+  Dart sends back the place of the picked one. Esc of a hardware keyboard goes to the PC.
+- **Mouse in Game mode** (`flutter/MouseCapture.kt`, `PointerGrab.kt`): a click on the picture captures the mouse and
+  is not sent; movement, wheel and buttons then go to the PC from Android's captured events, not through Dart. With
+  "Capture keyboard shortcuts" on, Esc goes to the PC and holding it for a second releases the mouse; with it off Esc
+  releases it at once and stays local. A touch, another window and the end of the session release it too.
+  Ctrl+Alt+Shift+M switches Work and Game and is never sent. The mode is kept per PC.
+- **Secure screen** (`flutter/SecurePrompt.kt`): `session.secure` as on Windows. Deny is sent once per answer and only
+  while the PC offers it; the app can never approve a prompt.
+- **In the background** (`flutter/BackgroundSession.kt`): the native `SessionService` keeps the session, with a
+  notification that has Disconnect. It follows the preference `stayConnected` (on; no control yet). Without it, or once
+  Android ends it, the session stops media at once and disconnects after 5 minutes; see "Background" in
+  [reconnect](../architecture/reconnect.md).
+- **Pairing links** (`flutter/PairLinkActivity.kt`, `LinkInbox.kt`, `pairing/incoming_link.dart`): `bubbleplay://pair`
+  links from other apps are read by the native `PairLink` and only fill in Add a PC; the person presses Pair. The link
+  stays in memory and is not logged. It waits for the key to be unlocked, and is refused with a message while a session
+  is open or a pairing is waiting.
 - **Audio**: `Session` creates the `AudioPlayer` itself when the host streams sound.
 
 ## Not in this milestone
 
-- No foreground service, wake lock or Wi-Fi lock. In the background the session stops media at
-  once and disconnects after 5 minutes; see "Background" in
-  [reconnect](../architecture/reconnect.md).
-- No follow-window or shortcut list, and no
-  capture of a physical mouse for games.
+- No wake lock or Wi-Fi lock.
+- No follow-window.
 - Quality has no control on Android (`quality_controls_available` is false).
 
 ## Tests
@@ -98,6 +112,7 @@ JVM unit tests under `app/android/app/src/test`: `SurfaceHandoffTest` (surface l
 resize), `AppBackendStreamTest` (session actions against a fake `StreamHost`), `StreamInputTest`
 (both touch modes, the cursor, zoom, letting go, key mapping, the channel routers, the HID table against `KeyMap`), `SessionKeysTest`
 (modifiers, repeats, typed text, the key bar's channel), `SessionShareTest` (when the clipboard is
-written, when files are sent and fetched, what the end of a session drops). Run them on
+written, when files are sent and fetched, what the end of a session drops), `MouseCaptureTest` (Game
+mode and its keys), `SessionExtrasTest` (Deny, the notification, pairing links). Run them on
 linux01 with `flutter build apk --debug` in `app`, then `./gradlew :app:testDebugUnitTest` in
 `app/android`.

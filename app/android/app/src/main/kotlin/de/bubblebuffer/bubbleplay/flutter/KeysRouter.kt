@@ -1,5 +1,7 @@
 package de.bubblebuffer.bubbleplay.flutter
 
+import de.bubblebuffer.bubbleplay.input.Shortcuts
+
 /** The `bubbleplay/keys` method calls of the key bar, away from the Flutter classes. */
 internal class KeysRouter(
     private val keys: SessionKeys,
@@ -8,6 +10,8 @@ internal class KeysRouter(
     private val clipboard: () -> String?,
     /** Sends a picture or file on the clipboard to be pasted; false when it holds text. */
     private val pasteFile: () -> Boolean = { false },
+    /** The words of a string resource. */
+    private val text: (Int) -> String = { "" },
 ) {
     /** What the bar draws; sent as `state` whenever it changes. */
     fun state(): Map<String, Any> = mapOf(
@@ -21,6 +25,10 @@ internal class KeysRouter(
             "keyboard" -> soft.show(args?.get("show") == true)
             "key" -> keys.barKey(args?.get("code") as? String ?: "", args?.get("phase") as? String ?: "")
             "modifier" -> keys.setModifier(args?.get("code") as? String ?: "", args?.get("state") as? String ?: "")
+            "shortcuts" -> return Shortcuts.ALL.map { chord ->
+                mapOf("label" to text(chord.label), "keys" to (chord.mods + chord.key).map(Shortcuts::keyName))
+            }
+            "shortcut" -> keys.shortcut((args?.get("index") as? Number)?.toInt() ?: -1)
             "clear" -> keys.releaseModifiers()
             "paste" -> {
                 if (pasteFile()) {

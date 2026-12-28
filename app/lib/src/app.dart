@@ -11,6 +11,7 @@ import 'devices/devices_controller.dart';
 import 'update/update_channel.dart';
 import 'feedback/feedback_controller.dart';
 import 'feedback/shake_detector.dart';
+import 'pairing/incoming_link.dart';
 import 'session/monitor_previews.dart';
 import 'session/session_files.dart';
 import 'session/session_keys.dart';
@@ -30,6 +31,7 @@ class AppEnv {
     this.keys,
     this.pointer,
     this.phoneFiles,
+    this.links,
     this.previews = const NoMonitorPreviews(),
     this.devices,
     this.updates,
@@ -53,6 +55,9 @@ class AppEnv {
 
   /// Files from and to the phone (Android); null where the app picks the paths with [files].
   final SessionFiles? phoneFiles;
+
+  /// Pairing links other apps open (Android); null where the system hands the app none.
+  final IncomingLinks? links;
 
   /// Snapshots of the monitors the host is not streaming (Windows); none elsewhere.
   final MonitorPreviewSource previews;
@@ -110,11 +115,15 @@ class _BubblePlayAppState extends State<BubblePlayApp> {
   StreamSubscription<void>? _feedbackRequests;
   ShakeService? _shake;
   FileNotices? _fileNotices;
+  LinkOpener? _linkOpener;
 
   @override
   void initState() {
     super.initState();
     if (widget.env.phoneFiles case final files?) _fileNotices = FileNotices(files, _navigatorKey);
+    if (widget.env.links case final links?) {
+      _linkOpener = LinkOpener(links, widget.env.controller, _navigatorKey);
+    }
     if (widget.env.shakeSamples != null) {
       _shake = ShakeService(
         samples: widget.env.shakeSamples,
@@ -136,6 +145,7 @@ class _BubblePlayAppState extends State<BubblePlayApp> {
   void dispose() {
     _shake?.dispose();
     _fileNotices?.dispose();
+    _linkOpener?.dispose();
     _feedbackRequests?.cancel();
     super.dispose();
   }

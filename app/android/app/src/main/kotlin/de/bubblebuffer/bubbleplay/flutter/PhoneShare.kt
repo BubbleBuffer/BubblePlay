@@ -143,8 +143,8 @@ internal class PhoneShare(
         return true
     }
 
-    /** Android 13+: the notice of a download needs the permission; asked once per activity. */
-    private fun askNotifications() {
+    /** Android 13+: the notice of a download or an open session needs the permission; asked once per activity. */
+    fun askNotifications() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || askedNotifications) return
         if (DownloadNotifier.canNotify(activity)) return
         askedNotifications = true

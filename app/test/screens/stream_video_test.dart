@@ -121,7 +121,7 @@ void main() {
     expect(down.areaHeight, closeTo(tester.getRect(find.byType(KeyBar)).top, 0.5));
   });
 
-  testWidgets('Android forwards physical keys, Escape still opens the strip', (tester) async {
+  testWidgets('Android forwards physical keys, Escape too', (tester) async {
     final stream = RecordingStream()..texture = 3;
     await pumpApp(tester, sessionWith('1600x900'), stream: stream, windows: false);
     await tester.sendKeyDownEvent(LogicalKeyboardKey.keyA);
@@ -131,8 +131,7 @@ void main() {
       [PhysicalKeyboardKey.keyA.usbHidUsage, false],
     ]);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pump();
-    expect(stream.keys.length, 2);
+    expect(stream.keys.length, 4);
   });
 
   testWidgets('Ctrl and the wheel zoom the picture the pointer is over without the keyboard focus, the wheel alone does not',

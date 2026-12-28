@@ -59,6 +59,14 @@ class _PairEnterFormState extends State<PairEnterForm> {
   // After a failed attempt the form comes back with what was typed; the wrong part gets the focus.
   bool _draftChecked = false;
   bool _focusCode = false;
+
+  // The two fields stand side by side or below each other; turning the phone moves them, focus included.
+  final _idSlot = GlobalKey();
+  final _codeSlot = GlobalKey();
+
+  /// Another app's pairing link filled the form: the person checks it and presses Pair.
+  bool _filled = false;
+  late final ValueNotifier<PairDraft?> _incoming;
   bool _focusRelay = false;
 
   @override
@@ -67,6 +75,12 @@ class _PairEnterFormState extends State<PairEnterForm> {
     if (_draftChecked) return;
     _draftChecked = true;
     final controller = AppScope.of(context).controller;
+    _incoming = controller.incomingLink..addListener(_fill);
+    if (_incoming.value != null) {
+      controller.pairDraft = null;
+      _fill();
+      return;
+    }
     final draft = controller.pairDraft;
     final error = widget.error;
     if (draft == null || error == null) {
@@ -94,8 +108,24 @@ class _PairEnterFormState extends State<PairEnterForm> {
     }
   }
 
+  /// Puts the parts of another app's pairing link in the fields, over what was there. It never pairs.
+  void _fill() {
+    final parts = _incoming.value;
+    if (parts == null) return;
+    _incoming.value = null;
+    setState(() {
+      _filled = _linkRead = true;
+      _linkError = _relayError = null;
+      _link.clear();
+      _pcId.text = parts.pcId;
+      _code.text = parts.code;
+      _relay.text = parts.relay;
+    });
+  }
+
   @override
   void dispose() {
+    _incoming.removeListener(_fill);
     _link.dispose();
     _pcId.dispose();
     _code.dispose();
@@ -181,6 +211,7 @@ class _PairEnterFormState extends State<PairEnterForm> {
         context.sizeClass.isCompact ||
         MediaQuery.textScalerOf(context).scale(1) > 1.3;
     final idField = _labelled(
+      key: _idSlot,
       'PC ID',
       Semantics(
         identifier: 'pair.pc-id',
@@ -194,6 +225,7 @@ class _PairEnterFormState extends State<PairEnterForm> {
       ),
     );
     final codeField = _labelled(
+      key: _codeSlot,
       'One-time code',
       Semantics(
         identifier: 'pair.code',
@@ -235,7 +267,7 @@ class _PairEnterFormState extends State<PairEnterForm> {
                   key: const ValueKey('pair.link'),
                   controller: _link,
                   mono: true,
-                  autofocus: !_focusCode && !_focusRelay,
+                  autofocus: !_focusCode && !_focusRelay && !_filled,
                   placeholder: 'Paste the pairing link',
                   onChanged: _linkChanged,
                 ),
@@ -309,7 +341,8 @@ class _PairEnterFormState extends State<PairEnterForm> {
     );
   }
 
-  Widget _labelled(String label, Widget field) => Column(
+  Widget _labelled(String label, Widget field, {Key? key}) => Column(
+    key: key,
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [SectionLabel(label), const Gap(Space.xs), field],
   );

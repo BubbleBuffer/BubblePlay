@@ -192,7 +192,7 @@ internal class AppBackend(
                     stream.requestMonitor(monitorSelectors[index])
                 }
             }
-            // The clipboard and files. The rest is not backed: retries need a real connect, vouching
+            // The clipboard, files, the mouse and the PC's prompts. The rest is not backed: retries need a real connect, vouching
             // and key replacement are not in the live clients, This PC is for a Windows host.
             else -> extras.act(name, args)
         }
@@ -368,7 +368,7 @@ internal class AppBackend(
     private fun connect(pcId: String) {
         val pc = pcs.get(pcId) ?: return
         endSession()
-        session = StateJson.session(pc.id, displayName(pc), "Work", "Auto", true)
+        session = StateJson.session(pc.id, displayName(pc), if (stream.gameMode(pc.id)) "Game" else "Work", "Auto", true)
         flow = null
         monitorSelectors = emptyList()
         reconnectAttempt = 0
@@ -504,10 +504,6 @@ internal class AppBackend(
 
         override fun onVideoSize(width: Int, height: Int) = current { updateStats(it) }
         override fun onLiveFrame() = current { updateStats(it) }
-
-        override fun onSecureDesktop(open: Boolean) = current { s ->
-            s.put("notice", if (open) "SecureDesktop" else JSONObject.NULL)
-        }
 
         override fun onSoundCapability(enabled: Boolean) = current { it.put("audio_controls_available", enabled) }
 

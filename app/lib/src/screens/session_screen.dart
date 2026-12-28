@@ -104,20 +104,18 @@ class _SessionScreenState extends State<SessionScreen> {
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
-    if (event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.escape) {
-      _toggleStrip();
-      return KeyEventResult.handled;
-    }
-    // Windows captures the keyboard natively; Android sends the physical key on.
-    if (!AppScope.of(context).isWindows &&
-        event.logicalKey != LogicalKeyboardKey.escape) {
+    // Windows captures the keyboard natively; Android sends the physical key on, Esc too.
+    if (!AppScope.of(context).isWindows) {
       final usage = event.physicalKey.usbHidUsage;
       unawaited(
         AppScope.of(context).stream
             .key(usage: usage, down: event is! KeyUpEvent, modifiers: 0)
             .catchError((_) {}),
       );
+      return KeyEventResult.handled;
+    }
+    if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
+      _toggleStrip();
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -390,14 +388,13 @@ class _SessionScreenState extends State<SessionScreen> {
               selected: _session.mode == StreamMode.game,
               intent: ActIntent(SetMode(next)),
             ),
-            if (AppScope.of(context).isWindows)
-              const EdgeStripButton(
-                key: ValueKey('session-shortcuts'),
-                icon: Ico.keyboard,
-                label: 'Shortcuts',
-                menu: true,
-                intent: OpenShortcutsIntent(),
-              ),
+            const EdgeStripButton(
+              key: ValueKey('session-shortcuts'),
+              icon: Ico.keyboard,
+              label: 'Shortcuts',
+              menu: true,
+              intent: OpenShortcutsIntent(),
+            ),
           ],
         ),
         if (_zoom.zoomed)
@@ -464,7 +461,7 @@ class _SessionScreenState extends State<SessionScreen> {
   }
 
   List<Widget> _notices(BuildContext context) {
-    // A host that names the secure screen gets the web viewer's card; Android does not read it.
+    // A host that names the secure screen gets the web viewer's card.
     final secure = _session.secure;
     if (secure != null) return [secureNotice(secure)];
     final text = switch (_session.notice) {
@@ -478,7 +475,11 @@ class _SessionScreenState extends State<SessionScreen> {
       if (text != null)
         NoticeBanner(kind: NoticeKind.attention, message: text),
       if (_session.mode == StreamMode.game)
-        GameHint(captured: _session.captured, released: _session.released),
+        GameHint(
+          captured: _session.captured,
+          released: _session.released,
+          escapeHeld: AppScope.of(context).isWindows ? null : widget.state.settings.keyboardLock,
+        ),
       if (AppScope.of(context).phoneFiles != null)
         if (_session.files.offer case final offer?) offerNotice(offer),
       // The card of a large drop shows while the veil does not.

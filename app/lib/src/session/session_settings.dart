@@ -66,6 +66,8 @@ class _SessionSettings extends StatelessWidget {
               if (env.isWindows) ..._stream(settings, session),
               if (env.isWindows) ..._input(settings),
               if (!env.isWindows) ...[
+                const SettingsHeading('Keyboard', top: Space.lg),
+                _keyboardLock(settings, 'Capture keyboard shortcuts'),
                 const SettingsHeading('Clipboard', top: Space.lg),
                 _autoCopy(settings),
               ],
@@ -115,17 +117,19 @@ class _SessionSettings extends StatelessWidget {
         ),
       );
 
+  Widget _keyboardLock(ViewerSettings settings, String label) => SettingsRow(
+        label: label,
+        trailing: Toggle(
+          key: const ValueKey('session-keyboard-lock'),
+          value: settings.keyboardLock,
+          semanticLabel: label,
+          intent: (on) => ActIntent(SetKeyboardLock(on)),
+        ),
+      );
+
   List<Widget> _input(ViewerSettings settings) => [
         const SettingsHeading('Input', top: Space.lg),
-        SettingsRow(
-          label: 'Capture keyboard shortcuts in fullscreen',
-          trailing: Toggle(
-            key: const ValueKey('session-keyboard-lock'),
-            value: settings.keyboardLock,
-            semanticLabel: 'Capture keyboard shortcuts in fullscreen',
-            intent: (on) => ActIntent(SetKeyboardLock(on)),
-          ),
-        ),
+        _keyboardLock(settings, 'Capture keyboard shortcuts in fullscreen'),
         _autoCopy(settings),
         SettingsRow(
           label: 'Scroll speed',

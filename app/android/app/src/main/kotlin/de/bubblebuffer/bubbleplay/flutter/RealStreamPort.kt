@@ -60,7 +60,7 @@ internal object RealStreamOpener : StreamOpener {
         }
 
         override fun onLiveFrame() = events.onLiveFrame()
-        override fun onSecureDesktop(state: SecureDesktop?) = events.onSecureDesktop(state != null)
+        override fun onSecureDesktop(state: SecureDesktop?) = events.onSecureDesktop(state)
         override fun onSoundCapability(enabled: Boolean) = events.onSoundCapability(enabled)
 
         override fun onInputReady() {
@@ -84,14 +84,14 @@ internal object RealStreamOpener : StreamOpener {
         override fun onCursorType(kind: CursorKind) = events.onCursorType(kind)
 
         override fun onRemoteClipboard(text: String) = events.share.onRemoteClipboard(text)
-        // No follow or secure-prompt answer in this milestone.
-        override fun onSecureActionResult(ok: Boolean, reason: String) = Unit
+        override fun onSecureActionResult(ok: Boolean, reason: String) = events.onSecureActionResult(ok, reason)
         override fun onFileCapability(enabled: Boolean?) = events.share.onFileCapability(enabled)
         override fun onFileEpoch(epoch: String?) = events.share.onFileEpoch(epoch)
         override fun onFileOffer(offer: FileWire.Offer) = events.share.onFileOffer(offer)
         override fun onFileBatchAck(ack: FileWire.BatchAck) = events.share.onFileBatchAck(ack)
         override fun onFileResult(result: FileWire.FileResult) = events.share.onFileResult(result)
         override fun onViewerGrant(grant: ViewerGrant) = events.share.onViewerGrant(grant)
+        // No follow in this milestone.
         override fun onFollowCapability(enabled: Boolean) = Unit
         override fun onFollowState(follow: Boolean) = Unit
     }
@@ -139,6 +139,10 @@ internal class RealStreamPort(
     }
 
     override fun setSoundMuted(muted: Boolean) = session.setSoundMuted(muted)
+
+    override fun denySecurePrompt() {
+        session.denySecurePrompt()
+    }
 
     override fun setForeground(value: Boolean) {
         session.setForeground(value)

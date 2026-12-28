@@ -135,6 +135,21 @@ void main() {
       expect(find.text('70Q1K-9MXR1'), findsOneWidget);
     });
 
+    testWidgets('turning the phone keeps what was typed and the focus', (tester) async {
+      await pumpApp(tester, contractState('pair_enter'), size: const Size(390, 780), windows: false);
+      await tester.enterText(find.byType(CodeField).first, '77vh7m568gjky12j');
+      await tester.enterText(find.byType(CodeField).at(1), '70q1k');
+      await tester.pump();
+      expect(hasFocus(tester, 'pair.code'), isTrue);
+      for (final size in const [Size(780, 390), Size(360, 480)]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        expect(find.text('77VH-7M56-8GJK-Y12J'), findsWidgets, reason: '$size');
+        expect(find.text('70Q1K'), findsWidgets, reason: '$size');
+        expect(hasFocus(tester, 'pair.code'), isTrue, reason: '$size');
+      }
+    });
+
     testWidgets('Pair sends the PC ID, the code and the relay in the core form', (tester) async {
       final app = await pumpApp(tester, contractState('pair_enter'));
       await tester.enterText(find.byType(CodeField).first, '77vh7m568gjky12j');

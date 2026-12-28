@@ -30,6 +30,7 @@ on:
       - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/Prefs.kt"
       - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/RemoteClipboard.kt"
       - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/RemoteKeyRepeats.kt"
+      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/SessionService.kt"
       - ".github/workflows/app.yml"
   pull_request:
     branches: [master, "lane/**"]
@@ -54,6 +55,7 @@ on:
       - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/Prefs.kt"
       - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/RemoteClipboard.kt"
       - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/RemoteKeyRepeats.kt"
+      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/SessionService.kt"
       - ".github/workflows/app.yml"
   workflow_dispatch:
     inputs:
