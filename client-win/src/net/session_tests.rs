@@ -440,6 +440,7 @@ fn handshake_start_and_first_frame_then_stream() {
         (640, 360, 1_000)
     );
     wait_for(|| h.stats.state() == NetState::Streaming);
+    wait_for(|| h.stats.snapshot().frames_accepted == 1);
 
     let seen = drain_log(&h.relay.log, QUIET);
 
@@ -546,6 +547,7 @@ fn every_valid_frame_is_acked_even_when_the_gate_drops_it() {
         "the gap resets once, before the next keyframe"
     );
     assert_eq!((key9.seq, key9.key), (9, true));
+    wait_for(|| h.stats.snapshot().frames_accepted == 3);
 
     let seen = drain_log(&h.relay.log, QUIET);
     assert_eq!(
@@ -634,6 +636,7 @@ fn strict_controls_on_the_media_socket_are_counted_and_dropped() {
     let h = start(vec![scenario(EPOCH_A, steps)], timing(), 8);
     let (_, frame) = until_frame(&h.events);
     assert_eq!(frame.seq, 1, "a bad control does not stop the stream");
+    wait_for(|| h.stats.snapshot().frames_accepted == 1);
     let snapshot = h.stats.snapshot();
     assert_eq!(
         snapshot.rejected_controls, 4,
