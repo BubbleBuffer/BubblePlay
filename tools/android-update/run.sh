@@ -47,6 +47,9 @@ install_old() {
   adb uninstall "$ID.test" >/dev/null 2>&1 || true
   adb install -t "$APKS/old.apk"
   adb install -t "$APKS/old-test.apk"
+  # After removing the newer app, ActivityManager may still be finishing the old task cleanup; it can otherwise
+  # kill the instrumentation process that starts in the same UID before the test attaches.
+  sleep 3
 }
 update() {
   local before; before="$(version)"
