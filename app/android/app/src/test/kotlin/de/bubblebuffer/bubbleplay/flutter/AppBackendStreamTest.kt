@@ -20,6 +20,7 @@ class AppBackendStreamTest {
         val log = ArrayList<String>()
         var events: StreamEvents? = null
         var stats: StreamStats? = null
+        var gamePc = ""
         override fun open(pc: PcEntry, key: DeviceKey, label: String, events: StreamEvents) {
             log += "open ${pc.id} $label"
             this.events = events
@@ -32,6 +33,8 @@ class AppBackendStreamTest {
         override fun requestMonitor(selector: String) {
             log += "monitor $selector"
         }
+
+        override fun gameMode(pcId: String) = gamePc == pcId
 
         override fun setGameMode(game: Boolean) {
             log += "game $game"
@@ -100,6 +103,15 @@ class AppBackendStreamTest {
         backend.act("\"Disconnect\"")
         assertEquals("close", host.log.last())
         assertTrue(noSession())
+    }
+
+    @Test
+    fun aSessionStartsInTheModeThePcHadLast() {
+        connect()
+        assertEquals("Work", session().getString("mode"))
+        host.gamePc = pcId
+        connect()
+        assertEquals("Game", session().getString("mode"))
     }
 
     @Test
@@ -249,14 +261,10 @@ class AppBackendStreamTest {
     }
 
     @Test
-    fun secureDesktopAndSoundCapabilityShowAsNoticeAndControl() {
+    fun soundControlsShowOnceThePcOffersThem() {
         val events = connect()
         events.onSoundCapability(true)
         assertTrue(session().getBoolean("audio_controls_available"))
-        events.onSecureDesktop(true)
-        assertEquals("SecureDesktop", session().getString("notice"))
-        events.onSecureDesktop(false)
-        assertTrue(session().isNull("notice"))
     }
 
     @Test

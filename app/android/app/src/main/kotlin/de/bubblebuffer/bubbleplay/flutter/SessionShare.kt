@@ -45,6 +45,12 @@ internal interface SessionExtras {
     object None : SessionExtras
 }
 
+/** Several [SessionExtras] as one. */
+internal class AllExtras(private vararg val parts: SessionExtras) : SessionExtras {
+    override fun fill(state: JSONObject) = parts.forEach { it.fill(state) }
+    override fun act(name: String, args: JSONObject) = parts.forEach { it.act(name, args) }
+}
+
 /** The clipboard and the files of the session, between the native classes, the snapshot and the actions. */
 internal class SessionShare<U>(
     /** Runs a task on the main thread; actions and the snapshot come from others. */

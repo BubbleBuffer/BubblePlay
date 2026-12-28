@@ -15,11 +15,23 @@ import 'pairing/pair_enter_form.dart';
 
 /// The pairing flow (enter code, compare number) over the PC list, and the fallback for flows
 /// that need a streaming session.
-class FlowLayer extends StatelessWidget {
+class FlowLayer extends StatefulWidget {
   const FlowLayer({super.key, required this.state, required this.flow});
 
   final AppState state;
   final Flow flow;
+
+  @override
+  State<FlowLayer> createState() => _FlowLayerState();
+}
+
+class _FlowLayerState extends State<FlowLayer> {
+  /// Turning the phone swaps the pane around the step; the step moves over with what was typed, its
+  /// focus and its scroll position.
+  final _body = GlobalKey();
+
+  AppState get state => widget.state;
+  Flow get flow => widget.flow;
 
   /// The panel's title: what this step is, or why it cannot run. The number is only compared once
   /// it has arrived; until then the step is still connecting.
@@ -105,11 +117,11 @@ class FlowLayer extends StatelessWidget {
           ),
           if (context.sizeClass.isCompact)
             Positioned.fill(
-              child: _PhonePane(title: _title, child: step),
+              child: _PhonePane(title: _title, body: _body, child: step),
             )
           else
             Positioned.fill(
-              child: _DesktopPane(title: _title, child: step),
+              child: _DesktopPane(title: _title, body: _body, child: step),
             ),
         ],
       ),
@@ -120,9 +132,10 @@ class FlowLayer extends StatelessWidget {
 /// Wider window: a centred 480 px panel on the scrim, scrolling when the content is taller than
 /// the window.
 class _DesktopPane extends StatelessWidget {
-  const _DesktopPane({required this.title, required this.child});
+  const _DesktopPane({required this.title, required this.body, required this.child});
 
   final String title;
+  final Key body;
   final Widget child;
 
   @override
@@ -143,6 +156,7 @@ class _DesktopPane extends StatelessWidget {
             boxShadow: c.shadowHover,
           ),
           child: SingleChildScrollView(
+            key: body,
             padding: const EdgeInsets.all(Space.xl),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -159,9 +173,10 @@ class _DesktopPane extends StatelessWidget {
 /// Narrow window: the flow takes the whole screen, with a 44 px bar carrying the back arrow and
 /// title.
 class _PhonePane extends StatelessWidget {
-  const _PhonePane({required this.title, required this.child});
+  const _PhonePane({required this.title, required this.body, required this.child});
 
   final String title;
+  final Key body;
   final Widget child;
 
   @override
@@ -198,18 +213,23 @@ class _PhonePane extends StatelessWidget {
               ),
             ),
             Expanded(
-              child: ListView(
+              child: SingleChildScrollView(
+                key: body,
                 padding: const EdgeInsets.fromLTRB(
                   Layout.gutter,
                   Space.sm,
                   Layout.gutter,
                   Space.xl,
                 ),
-                children: [
-                  SectionHeader(title, large: false),
-                  const Gap(Space.md),
-                  child,
-                ],
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SectionHeader(title, large: false),
+                    const Gap(Space.md),
+                    child,
+                  ],
+                ),
               ),
             ),
           ],

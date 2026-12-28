@@ -8,6 +8,7 @@ import android.view.Choreographer
 import android.view.Surface
 import de.bubblebuffer.bubbleplay.keys.DeviceKey
 import de.bubblebuffer.bubbleplay.log.CtlPassThrough
+import de.bubblebuffer.bubbleplay.net.SecureDesktop
 import de.bubblebuffer.bubbleplay.net.Session
 import de.bubblebuffer.bubbleplay.pcs.PcEntry
 import de.bubblebuffer.bubbleplay.protocol.CursorKind
@@ -28,12 +29,19 @@ internal class StreamController(
     private val soft: SoftInput = SoftInput.None,
     /** The key bar has something new to draw. */
     onKeysChanged: () -> Unit = {},
-    prefs: Prefs,
+    private val prefs: Prefs,
     /** Told what the screen draws of the pointer; clicks are handled here. */
     pointer: PointerListener = PointerListener.None,
     density: Float = 1f,
     /** Told when a session opens and closes, and what it says about the clipboard and files. */
     private val share: ShareSession = ShareSession.None,
+    grab: MouseGrab,
+    /** Work or Game was switched from the keyboard. */
+    switchTo: (game: Boolean) -> Unit,
+    /** The snapshot has something new to show. */
+    private val changed: () -> Unit,
+    /** The PC of a session that opened; null when it closed. */
+    private val onSession: (PcEntry?) -> Unit = {},
 ) : StreamHost {
     private val main = Handler(Looper.getMainLooper())
 
@@ -59,13 +67,21 @@ internal class StreamController(
     @Volatile private var textureValue: Int = 0
 
     /** The soft keyboard, the key bar and hardware keys. */
-    val keys = SessionKeys({ port?.input }, soft, onKeysChanged)
-    private val input = StreamInput(
+    val keys: SessionKeys = SessionKeys({ port?.input }, soft, onKeysChanged)
+    val mouse: MouseCapture = MouseCapture(
+        { port?.input }, timers, prefs, grab, { task -> main.post(task) },
+        escape = { down -> keys.hardware(ESCAPE_USAGE, down) }, switchTo = switchTo,
+        clicked = soft::resetContext, flush = ::flushInput, changed = ::mouseChanged,
+    )
+
+    /** The PC's secure screen in the snapshot. */
+    val secure: SecurePrompt = SecurePrompt({ task -> main.post(task) }, { port?.denySecurePrompt() }, changed)
+    private val input: StreamInput = StreamInput(
         { port?.input }, timers, prefs,
         object : PointerListener by pointer {
             override fun onButtons() = soft.resetContext()
         },
-        density,
+        density, mouse,
     )
 
     /** The open session's side of a file transfer; any thread. */
@@ -93,8 +109,13 @@ internal class StreamController(
         }
     }
 
+    override fun gameMode(pcId: String) = prefs.gameModeFor(pcId)
+
     override fun setGameMode(game: Boolean) {
-        main.post { port?.setGameMode(game) }
+        main.post {
+            mouse.setGame(game)
+            port?.setGameMode(game)
+        }
     }
 
     override fun setSoundMuted(muted: Boolean) {
@@ -113,6 +134,13 @@ internal class StreamController(
         keys.releaseModifiers()
         input.letGo()
         soft.resetContext()
+    }
+
+    private fun flushInput() = input.scheduleFlush()
+
+    private fun mouseChanged() {
+        input.captureChanged()
+        changed()
     }
 
     private fun openNow(pc: PcEntry, key: DeviceKey, label: String, events: StreamEvents) {
@@ -168,8 +196,12 @@ internal class StreamController(
             override fun onCursor(state: CursorState) = input.cursor(state)
             override fun onCursorType(kind: CursorKind) = input.cursorKind(kind)
 
+            override fun onSecureDesktop(state: SecureDesktop?) = secure.show(state)
+            override fun onSecureActionResult(ok: Boolean, reason: String) = secure.result(ok, reason)
+
             override fun onInputLost() {
                 input.inputLost()
+                mouse.inputLost()
                 soft.resetContext()
                 // The PC let go of everything with the socket.
                 keys.releaseModifiers(send = false)
@@ -177,6 +209,7 @@ internal class StreamController(
             }
         }
         input.open(pc.id)
+        mouse.open(pc.id)
         val opened = try {
             opener.open(pc, key, label, wrapped, input::scheduleFlush)
         } catch (e: Exception) {
@@ -188,8 +221,10 @@ internal class StreamController(
         onCtl(opened.ctl)
         surfaces.bind()
         surfaces.available(texture.surface)
+        opened.setGameMode(mouse.game)
         opened.start()
         share.opened()
+        onSession(pc)
     }
 
     private fun closeNow() {
@@ -201,7 +236,10 @@ internal class StreamController(
         soft.show(false)
         keys.releaseModifiers()
         input.letGo()
+        mouse.close()
+        secure.show(null)
         share.closed()
+        onSession(null)
         handoff = null
         producer = null
         port = null
@@ -214,5 +252,8 @@ internal class StreamController(
 
     private companion object {
         const val TAG = "BubblePlay"
+
+        /** Esc as a USB HID usage. */
+        const val ESCAPE_USAGE = 0x70029
     }
 }

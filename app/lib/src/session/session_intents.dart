@@ -85,6 +85,16 @@ class SendShortcutIntent extends ValueIntent {
   List<Object?> get props => [shortcut.wire];
 }
 
+/// Sends the chord at this place of the phone's Shortcuts menu and closes the menu.
+class SendChordIntent extends ValueIntent {
+  const SendChordIntent(this.index);
+
+  final int index;
+
+  @override
+  List<Object?> get props => [index];
+}
+
 /// Opens the phone's keyboard over the session, or puts it away.
 class ShowKeyboardIntent extends ValueIntent {
   const ShowKeyboardIntent(this.show);

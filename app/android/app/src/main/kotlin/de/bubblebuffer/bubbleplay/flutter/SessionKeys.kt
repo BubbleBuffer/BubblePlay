@@ -1,5 +1,6 @@
 package de.bubblebuffer.bubbleplay.flutter
 
+import de.bubblebuffer.bubbleplay.input.Shortcuts
 import de.bubblebuffer.bubbleplay.protocol.KeyMap
 import de.bubblebuffer.bubbleplay.ui.ImeDispatchCoordinator.Action
 import de.bubblebuffer.bubbleplay.ui.ImeTextSender
@@ -91,6 +92,13 @@ internal class SessionKeys(
     fun paste(text: String): Boolean {
         soft.resetContext()
         return sink()?.paste(text) == true
+    }
+
+    /** Sends a chord of the Shortcuts list, by its place in it. */
+    fun shortcut(index: Int) {
+        val chord = Shortcuts.ALL.getOrNull(index) ?: return
+        soft.resetContext()
+        if (sink() != null) modifiers.chord(chord.mods, chord.key)
     }
 
     // ---- hardware keys ---------------------------------------------------------------------

@@ -19,6 +19,7 @@ import 'src/logging/app_log.dart';
 import 'src/logging/error_hooks.dart';
 import 'src/logging/upload/ctl_bridge_factory.dart';
 import 'src/logging/upload/upload_coordinator.dart';
+import 'src/pairing/incoming_link.dart';
 import 'src/session/monitor_previews.dart';
 import 'src/session/monitor_previews_windows.dart';
 import 'src/session/session_files.dart';
@@ -82,6 +83,7 @@ Future<void> _start(List<String> args) async {
         keys: Platform.isAndroid ? MethodSessionKeys() : null,
         pointer: Platform.isAndroid ? MethodSessionPointer() : null,
         phoneFiles: Platform.isAndroid ? MethodSessionFiles() : null,
+        links: Platform.isAndroid ? MethodIncomingLinks() : null,
         previews: isWindows ? const RustMonitorPreviews() : const NoMonitorPreviews(),
         theme: ValueNotifier<Brightness?>(null),
         devices: devicesChannel == null ? null : DevicesController(devicesChannel),

@@ -4,6 +4,7 @@ import android.view.Surface
 import de.bubblebuffer.bubbleplay.keys.DeviceKey
 import de.bubblebuffer.bubbleplay.log.CtlPassThrough
 import de.bubblebuffer.bubbleplay.net.ApprovalState
+import de.bubblebuffer.bubbleplay.net.SecureDesktop
 import de.bubblebuffer.bubbleplay.net.Session
 import de.bubblebuffer.bubbleplay.pcs.PcEntry
 import de.bubblebuffer.bubbleplay.protocol.CursorKind
@@ -21,8 +22,11 @@ internal interface StreamEvents {
     /** A live frame reached the surface (the first picture of this session). */
     fun onLiveFrame()
 
-    /** The PC shows its secure desktop (UAC prompt, lock screen); false once it closes. */
-    fun onSecureDesktop(open: Boolean)
+    /** The PC shows its secure desktop (UAC prompt, lock screen); null once it closes. */
+    fun onSecureDesktop(state: SecureDesktop?) = Unit
+
+    /** What became of asking the PC to close its prompt. */
+    fun onSecureActionResult(ok: Boolean, reason: String) = Unit
 
     /** Whether the host streams sound (the audio toggle only does something then). */
     fun onSoundCapability(enabled: Boolean)
@@ -78,6 +82,9 @@ internal interface StreamPort {
     fun requestMonitor(selector: String)
     fun setGameMode(game: Boolean)
     fun setSoundMuted(muted: Boolean)
+
+    /** Asks the PC to cancel its open prompt; it never approves one. */
+    fun denySecurePrompt()
     fun setForeground(value: Boolean)
     fun stats(): StreamStats
     fun attachSurface(surface: Surface)
@@ -94,6 +101,9 @@ internal interface StreamHost {
     fun open(pc: PcEntry, key: DeviceKey, label: String, events: StreamEvents)
     fun close()
     fun requestMonitor(selector: String)
+
+    /** Whether a session with [pcId] starts in Game mode: the mode it had last. */
+    fun gameMode(pcId: String): Boolean = false
     fun setGameMode(game: Boolean)
     fun setSoundMuted(muted: Boolean)
     fun stats(): StreamStats?

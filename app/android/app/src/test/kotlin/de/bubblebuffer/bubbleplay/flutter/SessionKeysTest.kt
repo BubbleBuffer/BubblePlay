@@ -99,10 +99,25 @@ class SessionKeysTest {
     }
 
     @Test
+    fun theShortcutsListSendsWhatItShows() {
+        val router = KeysRouter(keys, soft, { null })
+        val rows = (router.handle("shortcuts", null) as List<*>).map { (it as Map<*, *>)["keys"] }
+        assertEquals(19, rows.size)
+        router.handle("shortcut", mapOf("index" to rows.indexOf(listOf("Ctrl", "Shift", "T"))))
+        assertEquals(
+            listOf("key ControlLeft down", "key ShiftLeft down", "key KeyT down", "key KeyT up", "key ShiftLeft up", "key ControlLeft up"),
+            sent(),
+        )
+        assertEquals("a chord is no text of the word being typed", listOf("reset"), soft.calls)
+        router.handle("shortcut", mapOf("index" to 19))
+        assertEquals(emptyList<String>(), sent())
+    }
+
+    @Test
     fun thePasteAnswersWhatBecameOfIt() {
         var clip: String? = null
         var picture = false
-        val router = KeysRouter(keys, soft, { clip }) { picture }
+        val router = KeysRouter(keys, soft, { clip }, pasteFile = { picture })
         assertEquals("empty", router.handle("paste", null))
         clip = "copied"
         assertEquals("sent", router.handle("paste", null))

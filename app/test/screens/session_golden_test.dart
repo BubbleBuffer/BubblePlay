@@ -28,9 +28,21 @@ Future<void> openSettings(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// Opens the Shortcuts menu from the strip.
+Future<void> openShortcutsMenu(WidgetTester tester) async {
+  await openStrip(tester);
+  final shortcuts = find.descendant(of: find.byType(EdgeStrip), matching: find.text('Shortcuts'));
+  await tester.ensureVisible(shortcuts);
+  await tester.pumpAndSettle();
+  await tester.tap(shortcuts);
+  await tester.pumpAndSettle();
+}
+
 /// Shows the stream metrics through Settings, Diagnostics.
 Future<void> openStats(WidgetTester tester) async {
   await openSettings(tester);
+  await tester.ensureVisible(find.text('Show'));
+  await tester.pumpAndSettle();
   await tester.tap(find.text('Show'));
   await tester.pumpAndSettle();
   Navigator.of(tester.element(find.text('Stream metrics'))).pop();
@@ -81,6 +93,25 @@ Scene _pointing(PointerView view) => Scene(
       sizes: const [Screen.phone],
     );
 
+/// A connected session on a phone, with the picture behind it.
+Scene _phone({void Function(Map<Object?, Object?> session)? edit, Future<void> Function(WidgetTester tester)? then}) => Scene(
+      contractState('session', (state) {
+        _connected(state);
+        final session = state['session'] as Map;
+        session
+          ..['captured'] = false
+          ..['crop'] = null;
+        (session['files'] as Map)['drop_progress'] = null;
+        edit?.call(session);
+      }),
+      setUp: (tester) async {
+        await _picture(tester);
+        await then?.call(tester);
+      },
+      stream: RecordingStream()..texture = 1,
+      sizes: const [Screen.phone],
+    );
+
 /// Files on a phone, with the picture behind them.
 Scene _files({bool offer = false, Future<void> Function(WidgetTester tester)? then, FakeSessionFiles? files}) => Scene(
       phoneFilesState(offer: offer),
@@ -119,6 +150,17 @@ void main() {
     'offer': _files(offer: true),
     'files': _files(then: openFilesPanel),
     'saved': _saved(),
+    'shortcuts': _phone(then: openShortcutsMenu),
+    'captured': _phone(
+      edit: (session) => session
+        ..['mode'] = 'Game'
+        ..['captured'] = true,
+    ),
+    'deny': _phone(
+      edit: (session) => session['secure'] = {
+        'kind': 'Uac', 'view': true, 'deny': true, 'input': false, 'deny_pending': false, 'deny_error': null,
+      },
+    ),
     'phonesettings': _files(then: openPhoneSettings),
     'placeholder': Scene(contractState('session_placeholder'), setUp: openStrip),
   });

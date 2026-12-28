@@ -7,11 +7,15 @@ import android.os.Looper
 import android.os.Bundle
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
+import android.view.MotionEvent
 import de.bubblebuffer.bubbleplay.keys.DeviceKeyStore
 import de.bubblebuffer.bubbleplay.keys.UnlockedKey
 import de.bubblebuffer.bubbleplay.log.BpLog
+import de.bubblebuffer.bubbleplay.net.ServerConfig
 import de.bubblebuffer.bubbleplay.pcs.PcStore
+import de.bubblebuffer.bubbleplay.ui.KeepAlive
 import de.bubblebuffer.bubbleplay.ui.Prefs
+import de.bubblebuffer.bubbleplay.ui.SessionService
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -29,6 +33,9 @@ class MainActivity : FlutterActivity() {
     private var keyboard: SoftKeyboard? = null
     private var share: PhoneShare? = null
     private var runner: ActRunner? = null
+    private var background: BackgroundSession? = null
+    private var links: LinkInbox? = null
+    private val mouse = PointerGrab(this, { keyboard }) { stream?.mouse }
 
     // While a session is open the snapshot's live numbers (fps, RTT, ...) are refreshed once a second.
     private val statsTick = object : Runnable {
@@ -43,8 +50,16 @@ class MainActivity : FlutterActivity() {
         // First thing: the log and the crash handler must exist before anything else can fail.
         BpLog.init(applicationContext)
         super.onCreate(savedInstanceState)
-        // A recreated activity gets the old intent again: its files were taken then.
-        if (savedInstanceState == null) share?.take(intent)
+        // A restored activity, or one reopened from Recents, gets the old intent again: its files and link were taken then.
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            share?.take(intent)
+            takeLink(intent)
+        }
+    }
+
+    private fun takeLink(intent: Intent) {
+        intent.getStringExtra(PairLinkActivity.EXTRA_LINK)?.let { links?.offer(it) }
+        intent.removeExtra(PairLinkActivity.EXTRA_LINK)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -87,8 +102,28 @@ class MainActivity : FlutterActivity() {
         controller = StreamController(
             flutterEngine.renderer, onCtl = ctlShell::attach, soft = soft, onKeysChanged = keysChanged,
             prefs = prefs, pointer = pointer, density = resources.displayMetrics.density, share = phone.session,
+            grab = mouse, switchTo = { game -> ask("{\"SetMode\":\"${if (game) "Game" else "Work"}\"}") },
+            changed = { changed(flutterApi) },
+            onSession = { pc ->
+                if (pc == null) background?.closed()
+                else background?.opened(ServerConfig.parseServer(pc.relay)?.host.orEmpty())
+            },
         )
-        keysRouter = KeysRouter(controller.keys, soft, soft::clipboardText, phone::paste)
+        val session = object : SessionNotice {
+            override fun start(host: String) {
+                phone.askNotifications()
+                SessionService.start(this@MainActivity, host)
+            }
+
+            override fun stop() = SessionService.stop(this@MainActivity)
+        }
+        background = BackgroundSession({ prefs.stayConnected }, session, controller::setForeground) { ask(DISCONNECT) }
+            .also { KeepAlive.owner = it }
+        keysRouter = KeysRouter(controller.keys, soft, soft::clipboardText, phone::paste, ::getString)
+        val linksChannel = MethodChannel(messenger, "bubbleplay/links")
+        links = LinkInbox { linksChannel.invokeMethod("arrived", null) }.also { inbox ->
+            linksChannel.answer("links") { method, _ -> inbox.handle(method) }
+        }
         share = phone
         keyboard = soft
         stream = controller
@@ -100,7 +135,7 @@ class MainActivity : FlutterActivity() {
                 deviceLabel = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android viewer",
                 keyPathText = "App storage, protected by the Android Keystore",
                 stream = controller,
-                extras = phone.session,
+                extras = AllExtras(phone.session, controller.secure, controller.mouse),
             )
         } catch (e: Throwable) {
             // Not swallowed: the engine setup fails as before, but the cause is now in the log.
@@ -152,12 +187,16 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    /** Files from the share sheet. As in the native app the person picks their PC, so an open session ends. */
+    /** Files from the share sheet, or a pairing link. As in the native app a share ends an open session: the person picks their PC. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        takeLink(intent)
+        if (share?.take(intent) == true && backend?.hasSession == true) ask(DISCONNECT)
+    }
+
+    private fun ask(action: String) {
         val asked = runner ?: return
-        if (share?.take(intent) != true || backend?.hasSession != true) return
-        CoroutineScope(Dispatchers.Main).launch { asked.act("\"Disconnect\"") }
+        CoroutineScope(Dispatchers.Main).launch { asked.act(action) }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -185,7 +224,18 @@ class MainActivity : FlutterActivity() {
             }
         }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean = keyboard?.forward(event) == true || super.dispatchKeyEvent(event)
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        mouse.key(event) || keyboard?.forward(event) == true || super.dispatchKeyEvent(event)
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        mouse.touch(event)
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun onPointerCaptureChanged(hasCapture: Boolean) {
+        super.onPointerCaptureChanged(hasCapture)
+        stream?.mouse?.captureChanged(hasCapture)
+    }
 
     override fun onPause() {
         share?.resumed(false)
@@ -193,11 +243,12 @@ class MainActivity : FlutterActivity() {
         stream?.letGo()
     }
 
-    // No foreground service. In the background the session closes media at once, keeps signaling for
-    // 5 minutes (BackgroundGrace) and then disconnects; the stats timer stops with it.
+    // In the background the session runs on as long as its notification is there (BackgroundSession). Without
+    // it the session closes media at once, keeps signaling for 5 minutes (BackgroundGrace) and then
+    // disconnects. The stats timer stops in both cases.
     override fun onStart() {
         super.onStart()
-        stream?.setForeground(true)
+        background?.shown()
         if (backend?.hasSession == true) {
             main.removeCallbacks(statsTick)
             main.postDelayed(statsTick, STATS_MS)
@@ -206,21 +257,20 @@ class MainActivity : FlutterActivity() {
 
     override fun onStop() {
         main.removeCallbacks(statsTick)
-        stream?.setForeground(false)
+        background?.hidden()
         super.onStop()
     }
 
     override fun onDestroy() {
         main.removeCallbacks(statsTick)
-        if (isFinishing) { // the app is closed, not recreated
-            stream?.close()
-            UnlockedKey.clear()
-        }
+        stream?.close() // a session does not outlive its screen, nor its notification the session
+        if (isFinishing) UnlockedKey.clear() // the app is closed, not recreated
         share?.destroy()
         super.onDestroy()
     }
 
     private companion object {
         const val STATS_MS = 1000L
+        const val DISCONNECT = "\"Disconnect\""
     }
 }

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The words the native app's file classes and the share sheet need; the same as in android/. -->
+<!-- The words the staged native classes and the share sheet need; the same as in android/. -->
 <resources>
     <string name="share_label">BubblePlay</string>
     <string name="file_open">Open</string>
@@ -12,4 +12,28 @@
         <item quantity="one">Only the first 64 files are sent; %1$d file left out</item>
         <item quantity="other">Only the first 64 files are sent; %1$d files left out</item>
     </plurals>
+    <string name="sc_copy">Copy</string>
+    <string name="sc_paste">Paste</string>
+    <string name="sc_cut">Cut</string>
+    <string name="sc_undo">Undo</string>
+    <string name="sc_redo">Redo</string>
+    <string name="sc_select_all">Select all</string>
+    <string name="sc_save">Save</string>
+    <string name="sc_find">Find</string>
+    <string name="sc_close_tab">Close tab</string>
+    <string name="sc_new_tab">New tab</string>
+    <string name="sc_reopen_tab">Reopen closed tab</string>
+    <string name="sc_switch_window">Switch window</string>
+    <string name="sc_close_window">Close window</string>
+    <string name="sc_start">Start menu</string>
+    <string name="sc_show_desktop">Show desktop</string>
+    <string name="sc_task_manager">Task Manager</string>
+    <string name="sc_escape">Escape</string>
+    <string name="sc_tab">Tab</string>
+    <string name="sc_enter">Enter</string>
+    <string name="session_channel">Open session</string>
+    <string name="session_notify_title">Connected to %1$s</string>
+    <string name="session_notify_title_plain">Connected to your PC</string>
+    <string name="session_notify_text">The session stays open while BubblePlay is in the background.</string>
+    <string name="session_notify_disconnect">Disconnect</string>
 </resources>

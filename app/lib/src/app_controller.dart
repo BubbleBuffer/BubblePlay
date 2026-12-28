@@ -52,6 +52,9 @@ class AppController extends ChangeNotifier {
   /// the attempt failed. In memory only; see [_dropPairDraft].
   PairDraft? pairDraft;
 
+  /// The parts of a pairing link another app opened, until the Add a PC form takes them. In memory only.
+  final ValueNotifier<PairDraft?> incomingLink = ValueNotifier(null);
+
   /// The latest snapshot; null only until the first one arrives.
   model.AppState? get state => _state;
 
@@ -247,6 +250,7 @@ class AppController extends ChangeNotifier {
     _presenceTimer?.cancel();
     _waitTimer?.cancel();
     _subscription.cancel();
+    incomingLink.dispose();
     super.dispose();
   }
 }

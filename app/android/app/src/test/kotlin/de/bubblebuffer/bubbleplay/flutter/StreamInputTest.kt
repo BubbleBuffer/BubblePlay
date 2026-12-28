@@ -26,6 +26,12 @@ internal class FakeSink : InputSink {
     }
 
     override var buttonMask = 0
+    override fun buttons(mask: Int): Boolean {
+        calls += "buttonmask $mask"
+        buttonMask = mask
+        return true
+    }
+
     override fun key(code: String, up: Boolean): Boolean {
         calls += "key $code ${if (up) "up" else "down"}"
         return true
@@ -60,38 +66,38 @@ internal class FakeSink : InputSink {
     }
 }
 
+internal class FakeTimers : InputTimers {
+    var time = 1_000L
+    val frames = ArrayList<Runnable>()
+    var scheduled: Pair<Long, Runnable>? = null
+    override fun now() = time
+    override fun postFrame(task: Runnable) {
+        frames += task
+    }
+
+    override fun postAt(uptimeMillis: Long, task: Runnable) {
+        scheduled = uptimeMillis to task
+    }
+
+    override fun cancel(task: Runnable) {
+        if (scheduled?.second === task) scheduled = null
+    }
+}
+
+internal class MapStore : PrefStore, PrefStore.Editor {
+    val values = HashMap<String, Any>()
+    override fun getString(key: String) = values[key] as? String
+    override fun getBoolean(key: String) = values[key] as? Boolean
+    override fun getInt(key: String) = values[key] as? Int
+    override fun edit(block: PrefStore.Editor.() -> Unit) = block()
+    override fun putString(key: String, value: String) { values[key] = value }
+    override fun putBoolean(key: String, value: Boolean) { values[key] = value }
+    override fun putInt(key: String, value: Int) { values[key] = value }
+    override fun remove(key: String) { values.remove(key) }
+}
+
 /** Pointer and key mapping from Dart events to the Kotlin input path, against fakes. */
 class StreamInputTest {
-    private class FakeTimers : InputTimers {
-        var time = 1_000L
-        val frames = ArrayList<Runnable>()
-        var scheduled: Pair<Long, Runnable>? = null
-        override fun now() = time
-        override fun postFrame(task: Runnable) {
-            frames += task
-        }
-
-        override fun postAt(uptimeMillis: Long, task: Runnable) {
-            scheduled = uptimeMillis to task
-        }
-
-        override fun cancel(task: Runnable) {
-            if (scheduled?.second === task) scheduled = null
-        }
-    }
-
-    private class MapStore : PrefStore, PrefStore.Editor {
-        val values = HashMap<String, Any>()
-        override fun getString(key: String) = values[key] as? String
-        override fun getBoolean(key: String) = values[key] as? Boolean
-        override fun getInt(key: String) = values[key] as? Int
-        override fun edit(block: PrefStore.Editor.() -> Unit) = block()
-        override fun putString(key: String, value: String) { values[key] = value }
-        override fun putBoolean(key: String, value: Boolean) { values[key] = value }
-        override fun putInt(key: String, value: Int) { values[key] = value }
-        override fun remove(key: String) { values.remove(key) }
-    }
-
     private val sink = FakeSink()
     private val timers = FakeTimers()
     private var live: FakeSink? = sink

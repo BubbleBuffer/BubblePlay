@@ -28,6 +28,9 @@ internal interface InputSink {
     fun absoluteNormalized(nx: Float, ny: Float)
     fun buttonsAt(x: Int, y: Int, mask: Int): Boolean
     val buttonMask: Int
+
+    /** Buttons where the PC's cursor is. */
+    fun buttons(mask: Int): Boolean
     fun motion(dx: Int, dy: Int, wheelX: Int, wheelY: Int)
     fun flushMotion(): Boolean
     fun hasPendingInput(): Boolean
@@ -53,6 +56,7 @@ internal class RemoteInputSink(private val remote: RemoteInput, private val sess
     override fun absoluteNormalized(nx: Float, ny: Float) = remote.absoluteNormalized(nx, ny)
     override fun buttonsAt(x: Int, y: Int, mask: Int) = remote.buttonsAt(x, y, mask)
     override val buttonMask: Int get() = remote.buttonMask
+    override fun buttons(mask: Int) = remote.buttons(mask)
     override fun motion(dx: Int, dy: Int, wheelX: Int, wheelY: Int) = remote.motion(dx, dy, wheelX, wheelY)
     override fun flushMotion() = remote.flushMotion()
     override fun hasPendingInput() = remote.hasPendingInput()
@@ -119,6 +123,8 @@ internal class StreamInput(
     private val listener: PointerListener = PointerListener.None,
     /** Physical pixels per logical one: the native thresholds are physical, Dart's events logical. */
     density: Float = 1f,
+    /** A mouse in Game mode; null where there is none. */
+    private val mouse: MouseCapture? = null,
 ) {
     private val gestures = TouchGestures(slopPx = SLOP_PX / density, pinchThresholdPx = PINCH_PX / density)
     private val viewport = Viewport()
@@ -242,11 +248,14 @@ internal class StreamInput(
         draw()
     }
 
+    /** The mouse was captured or given back. */
+    fun captureChanged() = draw()
+
     private fun draw() {
         val view = PointerView(
             viewport.zoom, viewport.x, viewport.y, cursorX, cursorY,
-            // Direct touch: the finger is the pointer.
-            shown = gestures.mode == TouchMode.TRACKPAD && !cursorAway && cursorKind != CursorKind.Hidden,
+            // Direct touch: the finger is the pointer. A captured mouse has none of its own.
+            shown = (gestures.mode == TouchMode.TRACKPAD || mouse?.captured == true) && !cursorAway && cursorKind != CursorKind.Hidden,
             kind = cursorKind,
         )
         if (view == shownView) return
@@ -315,7 +324,7 @@ internal class StreamInput(
         when {
             // Flutter: positive dy scrolls down; the wheel counts positive as up.
             kind == "scroll" -> scroll(remote, num(args["dx"]).toFloat(), -num(args["dy"]).toFloat())
-            args["mouse"] == true -> mouse(remote, x, y, num(args["buttons"]).toInt())
+            args["mouse"] == true -> mouse(remote, kind, x, y, num(args["buttons"]).toInt())
             kind == "down" -> run(gestures.down(id, x, y, now), remote)
             kind == "move" -> run(gestures.move(id, x, y), remote)
             kind == "up" -> run(gestures.up(id, now), remote)
@@ -357,8 +366,9 @@ internal class StreamInput(
         }
     }
 
-    /** A physical mouse points where it is over the picture, in both touch modes. */
-    private fun mouse(remote: InputSink, x: Float, y: Float, mask: Int) {
+    /** A physical mouse points where it is over the picture, in both touch modes; in Game mode a click captures it. */
+    private fun mouse(remote: InputSink, kind: String, x: Float, y: Float, mask: Int) {
+        if (mouse?.pointed(press = kind == "down", mask) == true) return
         pointAt(remote, x, y)
         if (mask == mouseButtons) return
         mouseButtons = mask

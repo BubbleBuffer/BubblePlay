@@ -10,6 +10,7 @@ import 'package:bubbleplay_app/src/last_used_store.dart';
 import 'package:bubbleplay_app/src/backend/fake_channel.dart';
 import 'package:bubbleplay_app/src/devices/devices_controller.dart';
 import 'package:bubbleplay_app/src/feedback/feedback_controller.dart';
+import 'package:bubbleplay_app/src/pairing/incoming_link.dart';
 import 'package:bubbleplay_app/src/session/monitor_previews.dart';
 import 'package:bubbleplay_app/src/session/session_files.dart';
 import 'package:bubbleplay_app/src/session/session_keys.dart';
@@ -69,6 +70,7 @@ Future<TestApp> pumpApp(
   SessionKeys? keys,
   SessionPointer? pointer,
   SessionFiles? phoneFiles,
+  IncomingLinks? links,
   MonitorPreviewSource? previews,
   DevicesController? devices,
   UpdateChannel? updates,
@@ -97,6 +99,7 @@ Future<TestApp> pumpApp(
         keys: keys ?? (windows ? null : FakeSessionKeys()),
         pointer: pointer ?? (windows ? null : FakeSessionPointer()),
         phoneFiles: phoneFiles ?? (windows ? null : FakeSessionFiles()),
+        links: links,
         previews: previews ?? const NoMonitorPreviews(),
         devices: devices,
         updates: updates,
@@ -136,6 +139,22 @@ class FakeSessionKeys implements SessionKeys {
 
   @override
   Future<PasteResult> pasteClipboard() async => paste;
+
+  /// The native list (`Shortcuts.kt`), as the platform sends it.
+  @override
+  Future<List<KeyShortcut>> shortcuts() async => [
+        for (final MapEntry(:key, :value) in const {
+          'Copy': 'Ctrl C', 'Paste': 'Ctrl V', 'Cut': 'Ctrl X', 'Undo': 'Ctrl Z', 'Redo': 'Ctrl Y',
+          'Select all': 'Ctrl A', 'Save': 'Ctrl S', 'Find': 'Ctrl F', 'Close tab': 'Ctrl W', 'New tab': 'Ctrl T',
+          'Reopen closed tab': 'Ctrl Shift T', 'Switch window': 'Alt Tab', 'Close window': 'Alt F4',
+          'Start menu': 'Win', 'Show desktop': 'Win D', 'Task Manager': 'Ctrl Shift Esc', 'Escape': 'Esc',
+          'Tab': 'Tab', 'Enter': 'Enter',
+        }.entries)
+          KeyShortcut(key, value.split(' ')),
+      ];
+
+  @override
+  Future<void> shortcut(int index) async => calls.add('shortcut $index');
 }
 
 /// The phone's side of pointing: keeps the settings and records the areas and zoom calls.
@@ -168,6 +187,29 @@ class FakeSessionPointer implements SessionPointer {
   Future<void> resetZoom() async => calls.add('reset');
 }
 
+/// Links other apps open: a test [open]s one.
+class FakeIncomingLinks implements IncomingLinks {
+  FakeIncomingLinks([this.waiting]);
+
+  final _arrived = StreamController<void>.broadcast(sync: true);
+  IncomingLink? waiting;
+
+  void open(IncomingLink link) {
+    waiting = link;
+    _arrived.add(null);
+  }
+
+  @override
+  Stream<void> get arrived => _arrived.stream;
+
+  @override
+  Future<IncomingLink?> take() async {
+    final link = waiting;
+    waiting = null;
+    return link;
+  }
+}
+
 /// The phone's side of files: records what is asked and says what a test [say]s.
 class FakeSessionFiles implements SessionFiles {
   final _notices = StreamController<FileNotice>.broadcast(sync: true);
@@ -198,7 +240,7 @@ final findAccentButtons = find.byWidgetPredicate(
 /// (open a panel, tap a tab). [windows] forces the platform; by default desktop is Windows and
 /// the phone is Android.
 class Scene {
-  const Scene(this.state, {this.setUp, this.windows, this.stream, this.pointer, this.phoneFiles, this.sizes = Screen.values});
+  const Scene(this.state, {this.setUp, this.windows, this.stream, this.pointer, this.phoneFiles, this.links, this.sizes = Screen.values});
 
   final Object? state;
   final Future<void> Function(WidgetTester tester)? setUp;
@@ -206,6 +248,8 @@ class Scene {
   final StreamChannel? stream;
   final SessionPointer? pointer;
   final SessionFiles? phoneFiles;
+  /// A new one per picture: a link is taken once.
+  final IncomingLinks Function()? links;
 
   /// The sizes to draw it at.
   final List<Screen> sizes;
@@ -231,6 +275,7 @@ void goldenScenes(String screen, Map<String, Object?> scenes) {
             stream: scene.stream,
             pointer: scene.pointer,
             phoneFiles: scene.phoneFiles,
+            links: scene.links?.call(),
           );
           await scene.setUp?.call(tester);
           await expectLater(
