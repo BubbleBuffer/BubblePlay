@@ -11,7 +11,7 @@ Tests that read the fixture:
 | Implementation | Test |
 | --- | --- |
 | Browser | `worker/test/close-codes-contract.test.mjs` |
-| Kotlin | `android/app/src/test/java/de/bubblebuffer/bubbleplay/net/CloseCodesContractTest.kt` |
+| Kotlin | `app/android/app/src/test/kotlin/de/bubblebuffer/bubbleplay/net/CloseCodesContractTest.kt` |
 | Relay | `relay-rs/core/tests/contract_close_codes.rs` |
 
 client-win and the host have no reader yet (see `unpinned` in the fixture).

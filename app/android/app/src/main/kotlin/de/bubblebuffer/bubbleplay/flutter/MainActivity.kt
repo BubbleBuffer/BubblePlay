@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
-/** The app's one screen. The manifest names its subclass `ui.MainActivity`, the name home screens know from the native app. */
+/** The app's one screen. The manifest names its subclass `ui.MainActivity`, the name home screens know; launchers drop an icon whose component is gone. */
 open class MainActivity : FlutterActivity() {
     // Key work (Argon2id, Keystore) must not run on the main thread: actions go to one worker.
     private val worker = Executors.newSingleThreadExecutor { task -> Thread(task, "bp-app-backend") }
@@ -220,7 +220,7 @@ open class MainActivity : FlutterActivity() {
         }
     }
 
-    /** Files from the share sheet, or a pairing link. As in the native app a share ends an open session: the person picks their PC. */
+    /** Files from the share sheet, or a pairing link. A share ends an open session: the person picks their PC. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         takeLink(intent)

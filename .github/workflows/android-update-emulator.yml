@@ -15,9 +15,9 @@ on:
       - "app/android/app/src/main/kotlin/de/bubblebuffer/bubbleplay/flutter/AppBackend.kt"
       - "app/android/app/src/main/kotlin/de/bubblebuffer/bubbleplay/flutter/MainActivity.kt"
       - "app/android/app/src/androidTest/**"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/keys/**"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/pcs/**"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/Prefs.kt"
+      - "app/android/app/src/main/kotlin/de/bubblebuffer/bubbleplay/keys/**"
+      - "app/android/app/src/main/kotlin/de/bubblebuffer/bubbleplay/pcs/**"
+      - "app/android/app/src/main/kotlin/de/bubblebuffer/bubbleplay/ui/Prefs.kt"
 
 permissions:
   contents: read

@@ -1,7 +1,8 @@
 name: App
 
-# The Flutter app (app/): Dart analysis, widget and golden tests, the Android debug APK and the
-# Kotlin host-API tests. Goldens are rendered here on a GitHub-hosted Linux runner, never on a developer PC.
+# The Flutter app (app/): Dart analysis, widget and golden tests and the Android debug APK.
+# The Kotlin host-API tests run in checks.yml (job android: Android unit tests and lint).
+# Goldens are rendered here on a GitHub-hosted Linux runner, never on a developer PC.
 # The Windows side runs on hosted Windows runners in other workflows: flutter build windows in package.yml and e2e.yml,
 # the Rust core's FFI tests in checks.yml.
 
@@ -11,53 +12,11 @@ on:
     branches: [master]
     paths:
       - "app/**"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/keys/**"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/auth/**"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/log/**"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/pcs/**"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/net/PairingClient.kt"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/net/ServerConfig.kt"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/net/**"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/media/**"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/input/**"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/protocol/**"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/files/**"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/FrozenFrame.kt"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/Ime*.kt"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/KeyboardInputView.kt"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/LatchedKeySender.kt"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/ModifierKeys.kt"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/PendingShares.kt"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/Prefs.kt"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/RemoteClipboard.kt"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/RemoteKeyRepeats.kt"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/SessionService.kt"
       - ".github/workflows/app.yml"
   pull_request:
     branches: [master, "lane/**"]
     paths:
       - "app/**"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/keys/**"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/auth/**"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/log/**"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/pcs/**"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/net/PairingClient.kt"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/net/ServerConfig.kt"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/net/**"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/media/**"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/input/**"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/protocol/**"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/files/**"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/FrozenFrame.kt"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/Ime*.kt"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/KeyboardInputView.kt"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/LatchedKeySender.kt"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/ModifierKeys.kt"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/PendingShares.kt"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/Prefs.kt"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/RemoteClipboard.kt"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/RemoteKeyRepeats.kt"
-      - "android/app/src/main/java/de/bubblebuffer/bubbleplay/ui/SessionService.kt"
       - ".github/workflows/app.yml"
   workflow_dispatch:
     inputs:
@@ -144,10 +103,6 @@ jobs:
       - name: Android debug APK
         working-directory: app
         run: flutter build apk --debug
-      - name: Kotlin host-API tests
-        working-directory: app/android
-        # The wrapper is committed without the executable bit on some checkouts, so run it via bash.
-        run: bash ./gradlew --no-daemon :app:testDebugUnitTest
       - name: Upload debug APK
         continue-on-error: true
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0

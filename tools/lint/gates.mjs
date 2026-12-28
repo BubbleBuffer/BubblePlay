@@ -22,7 +22,7 @@ const LINT_DIR = join(ROOT, "tools/lint");
 export const MAX_FILE_LINES = 500;
 const MAX_CAPTURE_BYTES = 512 * 1024 * 1024;
 
-// Directories under the gates. `app` is only lib/ and android/ (the Rust bridge has its own checks).
+// Directories under the gates. `app` is only lib/ and app/android (the Rust bridge has its own checks).
 const COMPONENT_DIRS = {
   host: ["host"],
   "relay-rs": ["relay-rs"],
@@ -279,7 +279,7 @@ function runDetekt() {
   const jar = process.env.DETEKT_CLI_JAR;
   if (!jar) throw new Error("set DETEKT_CLI_JAR to the detekt-cli jar");
   const report = join(ROOT, "tools/lint/.detekt-report.xml");
-  capture("java", ["-jar", jar, "--input", "android/app/src,app/android/app/src", "--config", "tools/lint/detekt.yml",
+  capture("java", ["-jar", jar, "--input", "app/android/app/src", "--config", "tools/lint/detekt.yml",
     "--build-upon-default-config", "--report", `xml:${report}`], ROOT);
   return parseDetekt(readFileSync(report, "utf8"));
 }

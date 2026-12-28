@@ -4,4 +4,7 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Debug builds only: the sealed emulator run reaches its stand-in relay over plain HTTP on 127.0.0.1.
+         Main and release keep the platform default and refuse cleartext. -->
+    <application android:usesCleartextTraffic="true" />
 </manifest>

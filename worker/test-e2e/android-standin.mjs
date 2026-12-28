@@ -1,6 +1,6 @@
 // The PC side of the Android emulator run (.github/workflows/android-sealed-emulator.yml): the real bp-relay, a fake PC
 // that seals with node:crypto (the same one the browser proof uses: harness.mjs and e2ee-pc.mjs), and the app's
-// instrumentation test (android/app/src/androidTest/.../SealedRunTest.kt) started through adb. The app reaches the relay
+// instrumentation test (app/android/app/src/androidTest/.../SealedRunTest.kt) started through adb. The app reaches the relay
 // on its own 127.0.0.1 through `adb reverse`. The PC sends sealed picture (H.264 from android-clip.json) and sound (Opus),
 // takes a file from the app and offers one back, both with the sealed file-result before the clear RESULT, and once both
 // files are done it tampers one media record. The app's side is asserted by the instrumentation test; this script asserts

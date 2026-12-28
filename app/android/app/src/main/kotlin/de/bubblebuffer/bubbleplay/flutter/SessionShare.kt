@@ -51,7 +51,7 @@ internal class AllExtras(private vararg val parts: SessionExtras) : SessionExtra
     override fun act(name: String, args: JSONObject) = parts.forEach { it.act(name, args) }
 }
 
-/** The clipboard and the files of the session, between the native classes, the snapshot and the actions. */
+/** The clipboard and the files of the session, between the Kotlin classes, the snapshot and the actions. */
 internal class SessionShare<U>(
     /** Runs a task on the main thread; actions and the snapshot come from others. */
     private val main: (() -> Unit) -> Unit,

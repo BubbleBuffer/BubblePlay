@@ -11917,7 +11917,7 @@ These components sit outside the Cargo graph and are listed by hand. Each licenc
 | Component | Version | Licence | Source | Repository licence file | Retained text |
 | --- | --- | --- | --- | --- | --- |
 | hash-wasm | 4.12.0 | MIT | https://registry.npmjs.org/hash-wasm/-/hash-wasm-4.12.0.tgz | worker/public/vendor/hash-wasm/LICENSE | [license text 156](#license-text-156) |
-| bcprov-jdk18on | 1.86 | MIT | https://raw.githubusercontent.com/bcgit/bc-java/r1rv86/LICENSE.html | android/licenses/bouncycastle-LICENSE.txt | [license text 157](#license-text-157) |
+| bcprov-jdk18on | 1.86 | MIT | https://raw.githubusercontent.com/bcgit/bc-java/r1rv86/LICENSE.html | app/android/licenses/bouncycastle-LICENSE.txt | [license text 157](#license-text-157) |
 
 <a id="license-text-156"></a>
 
@@ -11980,7 +11980,7 @@ Original file SHA-256: `afaf5bd0b0d869dc86b71711e1b775b204948634c9710a35a9a70d16
 Sources:
 
 - bcprov-jdk18on@1.86 source: https://raw.githubusercontent.com/bcgit/bc-java/r1rv86/LICENSE.html
-- bcprov-jdk18on@1.86 repository licence file: android/licenses/bouncycastle-LICENSE.txt
+- bcprov-jdk18on@1.86 repository licence file: app/android/licenses/bouncycastle-LICENSE.txt
 
 ```text
 <html>

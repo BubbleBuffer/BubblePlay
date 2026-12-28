@@ -1,6 +1,6 @@
 # Follow active window
 
-The browser's Monitors popover, the Windows app's monitor list and the native Android app's switch-screen popover offer a default-off toggle when the host advertises `followWindow: 1`. The viewer saves that choice and sends it on connection. The Flutter app on Android has no toggle. Only the interactive user-level host advertises the capability; the older privileged-capture path does not.
+The browser's Monitors popover, the Windows app's monitor list and the Android app's monitor picker offer a default-off toggle when the host advertises `followWindow: 1`. The viewer saves that choice and sends it on connection. Only the interactive user-level host advertises the capability; the local tray host sets it.
 
 ## Host policy
 

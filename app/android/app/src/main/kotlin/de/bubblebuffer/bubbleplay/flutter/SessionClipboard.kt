@@ -10,8 +10,8 @@ internal interface PhoneClipboard {
 }
 
 /**
- * Text the PC copied, on its way to the phone's clipboard. When it may be written is decided by the
- * native app's [RemoteClipboard]; the calls follow `StreamActivity`. Main thread only.
+ * Text the PC copied, on its way to the phone's clipboard. When it may be written is decided by
+ * [RemoteClipboard]. Main thread only.
  */
 internal class SessionClipboard(
     private val prefs: Prefs,

@@ -16,9 +16,9 @@ import de.bubblebuffer.bubbleplay.ui.KeyboardInputView
 import io.flutter.embedding.android.FlutterActivity
 
 /**
- * The phone's keyboard over the session. It types into the native app's invisible editor
- * ([KeyboardInputView]) beside the Flutter view, so suggestions, corrections, swipe typing and
- * deletion behave as they do there. The Flutter view gets the focus back when it closes.
+ * The phone's keyboard over the session. It types into the invisible [KeyboardInputView] editor
+ * beside the Flutter view, so suggestions, corrections, swipe typing and deletion work against the
+ * PC's focused field. The Flutter view gets the focus back when it closes.
  */
 internal class SoftKeyboard(private val activity: Activity, private val keys: () -> SessionKeys, private val changed: () -> Unit) :
     SoftInput, KeyboardInputView.Sink {

@@ -31,8 +31,8 @@ internal interface SoftInput {
 
 /**
  * Everything that types: the soft keyboard, the key bar and hardware keys share the sticky
- * modifiers. The rules are those of the native app's `StreamActivity`, on its own classes
- * (`ModifierKeys`, `LatchedKeySender`, `ImeTextSender`). Main thread only.
+ * modifiers. The rules live on `ModifierKeys`, `LatchedKeySender` and `ImeTextSender`. Main
+ * thread only.
  */
 internal class SessionKeys(
     private val sink: () -> InputSink?,

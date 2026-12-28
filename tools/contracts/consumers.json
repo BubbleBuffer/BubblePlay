@@ -5,7 +5,7 @@
       "worker/test"
     ],
     "android": [
-      "android/app/src/test"
+      "app/android/app/src/test"
     ],
     "client-win": [
       "client-win/src",
