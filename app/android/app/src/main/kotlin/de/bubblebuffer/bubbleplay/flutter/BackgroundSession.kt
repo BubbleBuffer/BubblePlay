@@ -24,12 +24,23 @@ internal class BackgroundSession(
     private val disconnect: () -> Unit,
 ) : KeepAlive.Owner {
     private var open = false
+    private var host = ""
     private var behind = false
 
     /** A session began. The app is in front, or Android refuses the notification. */
     fun opened(host: String) {
         open = true
-        if (wanted() && !KeepAlive.active) notice.start(host)
+        this.host = host
+        start()
+    }
+
+    private fun start() {
+        if (open && wanted() && !KeepAlive.active) notice.start(host)
+    }
+
+    /** The setting was switched: a running session gets the notification at once, or loses it. */
+    fun settingChanged() {
+        if (wanted()) start() else if (KeepAlive.active) notice.stop()
     }
 
     fun closed() {

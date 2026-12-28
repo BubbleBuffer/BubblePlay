@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bb_ui/bb_ui.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart'
     show KeyDownEvent, KeyUpEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart' hide Action, Flow;
@@ -16,7 +17,9 @@ import '../session/drop_notices.dart';
 import '../session/files_panel.dart';
 import '../session/game_hint.dart';
 import '../session/key_bar.dart';
+import '../session/monitor_picker.dart';
 import '../session/notice_intents.dart';
+import '../session/phone_settings.dart';
 import '../session/secure_notice.dart';
 import '../session/session_intents.dart';
 import '../session/session_settings.dart';
@@ -47,9 +50,13 @@ class _SessionScreenState extends State<SessionScreen> {
   /// The strip is open (the tab is its handle, so the tab stays above it).
   bool _open = false;
 
-  /// The window fills the screen (Windows); [_stream] is the channel that gave it back to leave.
+  /// The session fills the screen; [_stream] is the channel that gives it back to leave.
   bool _fullscreen = false;
   StreamChannel? _stream;
+
+  /// The phone's settings, and what "Start in full screen" said last: a change of it applies at once.
+  ValueListenable<PhoneSettingsState>? _phone;
+  bool _startFullscreen = false;
 
   /// The stream metrics are shown (Settings, Diagnostics).
   final ValueNotifier<bool> _diagnostics = ValueNotifier(false);
@@ -76,6 +83,23 @@ class _SessionScreenState extends State<SessionScreen> {
     _zoom.addListener(_zoomed);
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final phone = AppScope.of(context).phoneSettings?.state;
+    if (phone == _phone) return;
+    _phone?.removeListener(_startChanged);
+    _phone = phone?..addListener(_startChanged);
+    _startChanged();
+  }
+
+  void _startChanged() {
+    final start = _phone?.value.startFullscreen ?? false;
+    if (start == _startFullscreen) return;
+    _startFullscreen = start;
+    if (start != _fullscreen) _toggleFullscreen();
+  }
+
   /// Only a new zoom level changes the screen (chip, diagnostics); following the cursor moves
   /// the picture alone.
   void _zoomed() {
@@ -85,7 +109,8 @@ class _SessionScreenState extends State<SessionScreen> {
   @override
   void dispose() {
     _zoom.dispose();
-    // Leaving the session gives the window back.
+    _phone?.removeListener(_startChanged);
+    // Leaving the session gives the screen back.
     if (_fullscreen) unawaited(_stream?.setFullscreen(false).catchError((_) {}));
     _keys.dispose();
     _diagnostics.dispose();
@@ -121,68 +146,6 @@ class _SessionScreenState extends State<SessionScreen> {
     return KeyEventResult.ignored;
   }
 
-  Future<void> _pickDisplay() async {
-    final monitors = _session.monitors;
-    if (monitors.isEmpty) return;
-    final selected = _session.monitor >= 0 && _session.monitor < monitors.length
-        ? monitors[_session.monitor].selector
-        : monitors.first.selector;
-    await showPickerSheet<void>(
-      context,
-      (sheet) => Actions(
-        actions: {
-          SelectDisplayIntent: IntentAction<SelectDisplayIntent>((
-            intent,
-            context,
-          ) {
-            Navigator.of(context).pop();
-            final index = monitors.indexWhere(
-              (m) => m.selector == intent.selector,
-            );
-            if (index >= 0) _act(SetMonitor(index));
-          }),
-        },
-        child: DisplayPicker(
-          displays: [
-            for (final monitor in monitors)
-              DisplayInfo(
-                id: monitor.selector,
-                label: monitor.name,
-                width: monitor.width,
-                height: monitor.height,
-                x: monitor.x,
-                y: monitor.y,
-                detail: monitor.refreshHz > 0 ? '${monitor.refreshHz} Hz' : null,
-              ),
-          ],
-          selectedId: selected,
-          subtitle: '${monitors.length} on ${_session.pcName}',
-          footer: _session.followWindowAvailable ? _followRow() : null,
-          autofocus: true,
-          intent: (display) => SelectDisplayIntent(display.id),
-        ),
-      ),
-      desktopHeight: AppSizes.displayPicker,
-    );
-  }
-
-  /// The web viewer's switch under the monitors; it reads the host's answer as it comes.
-  Widget _followRow() {
-    final controller = AppScope.of(context).controller;
-    return ListenableBuilder(
-      listenable: controller,
-      builder: (context, _) => SettingsRow(
-        label: 'Follow active window',
-        trailing: Toggle(
-          key: const ValueKey('session-follow-window'),
-          value: controller.state?.session?.followWindow ?? false,
-          semanticLabel: 'Follow active window',
-          intent: (on) => ActIntent(SetFollowWindow(on)),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     // A narrow window: the stats panel takes the full width, the strip scrolls.
@@ -196,7 +159,7 @@ class _SessionScreenState extends State<SessionScreen> {
         ),
         // One monitor leaves nothing to pick, as in the web viewer.
         PickDisplayIntent: IntentAction<PickDisplayIntent>(
-          (intent, context) => _pickDisplay(),
+          (intent, context) => unawaited(pickDisplay(context, _session)),
           enabled: (intent) => _session.monitors.length > 1,
         ),
         OpenShortcutsIntent: IntentAction<OpenShortcutsIntent>(
@@ -260,6 +223,7 @@ class _SessionScreenState extends State<SessionScreen> {
                   stream: AppScope.of(context).stream,
                   resolution: _session.stats.resolution,
                   pointer: AppScope.of(context).pointer,
+                  covers: AppScope.of(context).covers,
                   waiting: 'Waiting for video.',
                   zoom: AppScope.of(context).isWindows ? _zoom : null,
                   captured: _session.captured,
@@ -434,14 +398,13 @@ class _SessionScreenState extends State<SessionScreen> {
             selected: !_session.audio,
             intent: const ToggleAudioIntent(),
           ),
-        if (AppScope.of(context).isWindows)
-          EdgeStripButton(
-            key: const ValueKey('session-fullscreen'),
-            icon: _fullscreen ? Ico.minimize2 : Ico.maximize,
-            label: _fullscreen ? 'Exit fullscreen' : 'Fullscreen',
-            selected: _fullscreen,
-            intent: const ToggleFullscreenIntent(),
-          ),
+        EdgeStripButton(
+          key: const ValueKey('session-fullscreen'),
+          icon: _fullscreen ? Ico.minimize2 : Ico.maximize,
+          label: _fullscreen ? 'Exit fullscreen' : 'Fullscreen',
+          selected: _fullscreen,
+          intent: const ToggleFullscreenIntent(),
+        ),
         const EdgeStripButton(
           key: ValueKey('session-settings'),
           icon: Ico.slidersHorizontal,

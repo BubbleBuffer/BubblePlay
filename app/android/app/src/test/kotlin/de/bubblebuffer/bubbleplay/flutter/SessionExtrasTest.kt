@@ -90,6 +90,23 @@ class SessionExtrasTest {
     }
 
     @Test
+    fun switchingStayConnectedActsOnTheRunningSession() {
+        wanted = false
+        background.settingChanged()
+        background.opened("r")
+        assertEquals("nothing runs yet, then it is off", emptyList<String>(), calls)
+        wanted = true
+        background.settingChanged()
+        wanted = false
+        background.settingChanged()
+        assertEquals(listOf("start r", "stop"), calls)
+        background.closed()
+        wanted = true
+        background.settingChanged()
+        assertEquals("no session to keep", 2, calls.size)
+    }
+
+    @Test
     fun aPairLinkIsHandedOverOnceAndABadOneOnlySaysSo() {
         var arrived = 0
         val inbox = LinkInbox { arrived++ }

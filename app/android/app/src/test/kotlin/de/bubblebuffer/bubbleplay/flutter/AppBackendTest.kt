@@ -12,6 +12,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneId
@@ -110,6 +111,41 @@ class AppBackendTest {
         assertTrue(refused.getString("reason").isNotEmpty())
         backend.act("\"CancelFlow\"")
         assertEquals("Choose", backend.state().getJSONObject("flow").getString("Enroll"))
+    }
+
+    /** The rules of the native app's DeviceKeyActivity. */
+    @Test
+    fun thePassphraseOfTheKeyChangesOnlyWithTheOldOneAndTheKeyStaysTheSame() {
+        val f = Fixture()
+        val backend = f.backend()
+        backend.act("\"CreateKey\"")
+        val id = KeyFileCodec.parse(f.keys.text!!).id
+        val passphrase = KeyPassphrase(f.keys)
+        fun change(current: String?, next: String?) =
+            passphrase.handle("change", mapOf("current" to current, "next" to next))
+
+        assertEquals(false, passphrase.handle("protected", null))
+        assertNull(change(null, "first"))
+        assertEquals(true, passphrase.handle("protected", null))
+        val sealed = f.keys.text!!
+        for (wrong in listOf(null, "", "other")) {
+            assertEquals(KeyPassphrase.WRONG, change(wrong, "second"))
+            assertEquals("removing asks for it too", KeyPassphrase.WRONG, change(wrong, null))
+        }
+        assertEquals(sealed, f.keys.text)
+
+        // It leaves under its own passphrase, never plain or under another that was not asked for.
+        assertEquals(sealed, backend.exportKey(null))
+        assertThrows(IllegalArgumentException::class.java) { backend.exportKey("another") }
+        // The screen made again in the same process does not ask for it; a new process does.
+        assertTrue(f.backend().state().isNull("flow"))
+        assertFalse(Fixture(f.keys, f.pcsText).backend().state().isNull("flow"))
+
+        assertNull(change("first", "second"))
+        KeyFileCodec.unlock(KeyFileCodec.parse(f.keys.text!!), "second").use { assertEquals(id, it.id) }
+        assertNull(change("second", ""))
+        assertFalse(KeyFileCodec.parse(f.keys.text!!).isProtected)
+        assertEquals(id, KeyFileCodec.parse(f.keys.text!!).id)
     }
 
     @Test

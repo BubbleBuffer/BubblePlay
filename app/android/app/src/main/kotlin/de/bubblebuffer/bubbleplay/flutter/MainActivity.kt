@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.WindowManager
 import de.bubblebuffer.bubbleplay.keys.DeviceKeyStore
 import de.bubblebuffer.bubbleplay.keys.UnlockedKey
 import de.bubblebuffer.bubbleplay.log.BpLog
@@ -22,6 +23,7 @@ import io.flutter.plugin.common.MethodChannel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
@@ -50,6 +52,10 @@ class MainActivity : FlutterActivity() {
         // First thing: the log and the crash handler must exist before anything else can fail.
         BpLog.init(applicationContext)
         super.onCreate(savedInstanceState)
+        // The picture may use the strip beside the camera, also before Android 15 draws edge to edge by itself.
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
         // A restored activity, or one reopened from Recents, gets the old intent again: its files and link were taken then.
         if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
             share?.take(intent)
@@ -99,12 +105,23 @@ class MainActivity : FlutterActivity() {
             this, prefs, link = { controller.files }, notify = { changed(flutterApi) },
             notice = { filesChannel.invokeMethod("notice", it.map()) },
         )
+        val coversChannel = MethodChannel(messenger, "bubbleplay/covers")
+        val covers = object : CoverListener {
+            override fun onFrozen(jpeg: ByteArray?, waiting: Boolean) =
+                coversChannel.invokeMethod("frozen", mapOf("jpeg" to jpeg, "waiting" to waiting))
+
+            override fun onPreview(jpeg: ByteArray?) = coversChannel.invokeMethod("preview", mapOf("jpeg" to jpeg))
+        }
+        lateinit var settings: PhoneSettings
         controller = StreamController(
             flutterEngine.renderer, onCtl = ctlShell::attach, soft = soft, onKeysChanged = keysChanged,
             prefs = prefs, pointer = pointer, density = resources.displayMetrics.density, share = phone.session,
             grab = mouse, switchTo = { game -> ask("{\"SetMode\":\"${if (game) "Game" else "Work"}\"}") },
+            pickMonitor = { index -> ask("{\"SetMonitor\":$index}") }, defaultMonitorChanged = { settings.changed() },
+            cover = covers, picture = VideoPicture(main, resources.displayMetrics.run { maxOf(widthPixels, heightPixels) }),
             changed = { changed(flutterApi) },
             onSession = { pc ->
+                settings.session(open = pc != null)
                 if (pc == null) background?.closed()
                 else background?.opened(ServerConfig.parseServer(pc.relay)?.host.orEmpty())
             },
@@ -119,23 +136,28 @@ class MainActivity : FlutterActivity() {
         }
         background = BackgroundSession({ prefs.stayConnected }, session, controller::setForeground) { ask(DISCONNECT) }
             .also { KeepAlive.owner = it }
+        val settingsChannel = MethodChannel(messenger, "bubbleplay/settings")
+        settings = PhoneSettings(
+            prefs, ::holdScreen, { background?.settingChanged() }, controller::codecChanged,
+        ) { settingsChannel.invokeMethod("changed", it) }
         keysRouter = KeysRouter(controller.keys, soft, soft::clipboardText, phone::paste, ::getString)
         val linksChannel = MethodChannel(messenger, "bubbleplay/links")
         links = LinkInbox { linksChannel.invokeMethod("arrived", null) }.also { inbox ->
-            linksChannel.answer("links") { method, _ -> inbox.handle(method) }
+            linksChannel.answer("links", { method, _ -> inbox.handle(method) })
         }
         share = phone
         keyboard = soft
         stream = controller
+        val keyStorage = StoreKeyStorage(DeviceKeyStore(context))
         val backend = try {
             AppBackend(
-                keys = StoreKeyStorage(DeviceKeyStore(context)),
+                keys = keyStorage,
                 pcs = PcStore.from(context),
                 pairing = ClientPairingRunner,
                 deviceLabel = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android viewer",
                 keyPathText = "App storage, protected by the Android Keystore",
                 stream = controller,
-                extras = AllExtras(phone.session, controller.secure, controller.mouse),
+                extras = AllExtras(phone.session, controller.secure, controller.mouse, controller.monitors),
             )
         } catch (e: Throwable) {
             // Not swallowed: the engine setup fails as before, but the cause is now in the log.
@@ -174,6 +196,16 @@ class MainActivity : FlutterActivity() {
         pointerChannel.answer("pointer", controller.pointer::handle)
         // The file picker, Open and Share, and what became of a file (app/lib/src/session/session_files.dart).
         filesChannel.answer("files", phone::handle)
+        // Full screen, screen on, background, codec (app/lib/src/session/phone_settings.dart).
+        settingsChannel.answer("settings", settings::handle)
+        // The passphrase of the key (app/lib/src/key_passphrase.dart).
+        MethodChannel(messenger, "bubbleplay/key").answer("key", KeyPassphrase(keyStorage)::handle, worker)
+    }
+
+    /** The screen stays on, or goes dark after the phone's own time. */
+    private fun holdScreen(on: Boolean) {
+        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     /** Dart reads the snapshot again. */
@@ -213,19 +245,28 @@ class MainActivity : FlutterActivity() {
         share?.resumed(true)
     }
 
-    private fun MethodChannel.answer(name: String, handle: (String, Map<String, Any?>?) -> Any?) =
+    /** Calls run on the main thread; with [on] they run there, and only the answer comes back to it. */
+    private fun MethodChannel.answer(name: String, handle: (String, Map<String, Any?>?) -> Any?, on: Executor? = null) =
         setMethodCallHandler { call, result ->
             val args = (call.arguments as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value }
-            try {
-                val value = handle(call.method, args)
-                if (value === StreamChannelRouter.NOT_IMPLEMENTED) result.notImplemented() else result.success(value)
-            } catch (e: Exception) {
-                result.error(name, e.javaClass.simpleName, null)
+            fun reply(answer: () -> Unit) {
+                if (on == null) answer() else main.post(answer)
             }
+            val work = Runnable {
+                try {
+                    val value = handle(call.method, args)
+                    reply { if (value === StreamChannelRouter.NOT_IMPLEMENTED) result.notImplemented() else result.success(value) }
+                } catch (e: Exception) {
+                    reply { result.error(name, e.javaClass.simpleName, null) }
+                }
+            }
+            if (on == null) work.run() else on.execute(work)
         }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-        mouse.key(event) || keyboard?.forward(event) == true || super.dispatchKeyEvent(event)
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        stream?.keys?.metaHeld = event.isMetaPressed
+        return mouse.key(event) || keyboard?.forward(event) == true || super.dispatchKeyEvent(event)
+    }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         mouse.touch(event)
@@ -264,6 +305,7 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         main.removeCallbacks(statsTick)
         stream?.close() // a session does not outlive its screen, nor its notification the session
+        if (KeepAlive.owner === background) KeepAlive.owner = null
         if (isFinishing) UnlockedKey.clear() // the app is closed, not recreated
         share?.destroy()
         super.onDestroy()

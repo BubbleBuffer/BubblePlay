@@ -6,16 +6,19 @@ import 'package:bb_files/testing.dart';
 import 'package:bb_ui/bb_ui.dart' show Button, ButtonTone, KeyLatch;
 import 'package:bubbleplay_app/src/app.dart';
 import 'package:bubbleplay_app/src/app_controller.dart';
+import 'package:bubbleplay_app/src/key_passphrase.dart';
 import 'package:bubbleplay_app/src/last_used_store.dart';
 import 'package:bubbleplay_app/src/backend/fake_channel.dart';
 import 'package:bubbleplay_app/src/devices/devices_controller.dart';
 import 'package:bubbleplay_app/src/feedback/feedback_controller.dart';
 import 'package:bubbleplay_app/src/pairing/incoming_link.dart';
 import 'package:bubbleplay_app/src/session/monitor_previews.dart';
+import 'package:bubbleplay_app/src/session/phone_settings.dart';
 import 'package:bubbleplay_app/src/session/session_files.dart';
 import 'package:bubbleplay_app/src/session/session_keys.dart';
 import 'package:bubbleplay_app/src/session/session_pointer.dart';
 import 'package:bubbleplay_app/src/session/stream_channel.dart';
+import 'package:bubbleplay_app/src/session/stream_covers.dart';
 import 'package:bubbleplay_app/src/update/update_channel.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -71,6 +74,9 @@ Future<TestApp> pumpApp(
   SessionPointer? pointer,
   SessionFiles? phoneFiles,
   IncomingLinks? links,
+  PhoneSettings? phoneSettings,
+  StreamCovers? covers,
+  KeyPassphrase? passphrase,
   MonitorPreviewSource? previews,
   DevicesController? devices,
   UpdateChannel? updates,
@@ -100,6 +106,9 @@ Future<TestApp> pumpApp(
         pointer: pointer ?? (windows ? null : FakeSessionPointer()),
         phoneFiles: phoneFiles ?? (windows ? null : FakeSessionFiles()),
         links: links,
+        phoneSettings: phoneSettings ?? (windows ? null : FakePhoneSettings()),
+        covers: covers,
+        passphrase: passphrase ?? (windows ? null : FakeKeyPassphrase()),
         previews: previews ?? const NoMonitorPreviews(),
         devices: devices,
         updates: updates,
@@ -210,6 +219,58 @@ class FakeIncomingLinks implements IncomingLinks {
   }
 }
 
+/// The phone's own settings: keeps them and records what reaches the platform.
+class FakePhoneSettings implements PhoneSettings {
+  FakePhoneSettings([PhoneSettingsState state = const PhoneSettingsState(startFullscreen: true)])
+      : state = ValueNotifier(state);
+
+  @override
+  final ValueNotifier<PhoneSettingsState> state;
+
+  /// What a codec change answers: a session reconnects.
+  bool reconnects = false;
+
+  @override
+  Future<void> setStartFullscreen(bool on) async => state.value = state.value.copyWith(startFullscreen: on);
+
+  @override
+  Future<void> setKeepScreenOn(bool on) async => state.value = state.value.copyWith(keepScreenOn: on);
+
+  @override
+  Future<void> setStayConnected(bool on) async => state.value = state.value.copyWith(stayConnected: on);
+
+  @override
+  Future<bool> setCodec(StreamCodec codec) async {
+    state.value = state.value.copyWith(codec: codec);
+    return reconnects;
+  }
+}
+
+/// Pictures over the video that a test puts there.
+class FakeStreamCovers implements StreamCovers {
+  @override
+  final ValueNotifier<FrozenPicture?> frozen = ValueNotifier(null);
+  @override
+  final ValueNotifier<ImageProvider?> preview = ValueNotifier(null);
+}
+
+/// A key whose passphrase is [now]; null when it has none.
+class FakeKeyPassphrase implements KeyPassphrase {
+  FakeKeyPassphrase([this.now]);
+
+  String? now;
+
+  @override
+  Future<bool> isSet() async => now != null;
+
+  @override
+  Future<String?> change({required String? current, required String? next}) async {
+    if (current != now) return 'That passphrase did not open the key.';
+    now = next;
+    return null;
+  }
+}
+
 /// The phone's side of files: records what is asked and says what a test [say]s.
 class FakeSessionFiles implements SessionFiles {
   final _notices = StreamController<FileNotice>.broadcast(sync: true);
@@ -240,7 +301,7 @@ final findAccentButtons = find.byWidgetPredicate(
 /// (open a panel, tap a tab). [windows] forces the platform; by default desktop is Windows and
 /// the phone is Android.
 class Scene {
-  const Scene(this.state, {this.setUp, this.windows, this.stream, this.pointer, this.phoneFiles, this.links, this.sizes = Screen.values});
+  const Scene(this.state, {this.setUp, this.windows, this.stream, this.pointer, this.phoneFiles, this.links, this.covers, this.passphrase, this.sizes = Screen.values});
 
   final Object? state;
   final Future<void> Function(WidgetTester tester)? setUp;
@@ -250,6 +311,9 @@ class Scene {
   final SessionFiles? phoneFiles;
   /// A new one per picture: a link is taken once.
   final IncomingLinks Function()? links;
+
+  final StreamCovers? covers;
+  final KeyPassphrase? passphrase;
 
   /// The sizes to draw it at.
   final List<Screen> sizes;
@@ -276,6 +340,8 @@ void goldenScenes(String screen, Map<String, Object?> scenes) {
             pointer: scene.pointer,
             phoneFiles: scene.phoneFiles,
             links: scene.links?.call(),
+            covers: scene.covers,
+            passphrase: scene.passphrase,
           );
           await scene.setUp?.call(tester);
           await expectLater(

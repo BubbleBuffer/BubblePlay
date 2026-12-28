@@ -6,6 +6,7 @@ import de.bubblebuffer.bubbleplay.keys.DeviceKey
 import de.bubblebuffer.bubbleplay.log.BpLog
 import de.bubblebuffer.bubbleplay.net.ApprovalState
 import de.bubblebuffer.bubbleplay.net.BackgroundGrace
+import de.bubblebuffer.bubbleplay.net.MonitorPreviews
 import de.bubblebuffer.bubbleplay.net.ServerConfig
 import de.bubblebuffer.bubbleplay.net.Session
 import de.bubblebuffer.bubbleplay.pcs.PcEntry
@@ -15,10 +16,11 @@ import de.bubblebuffer.bubbleplay.protocol.FileWire
 import de.bubblebuffer.bubbleplay.net.SecureDesktop
 import de.bubblebuffer.bubbleplay.net.ViewerApp
 import de.bubblebuffer.bubbleplay.net.ViewerGrant
+import de.bubblebuffer.bubbleplay.ui.Prefs
 import org.json.JSONObject
 
 /** The real [Session] of the native app, built the way `StreamActivity.startSession` builds it. */
-internal object RealStreamOpener : StreamOpener {
+internal class RealStreamOpener(private val prefs: Prefs) : StreamOpener {
     override fun open(
         pc: PcEntry,
         key: DeviceKey,
@@ -29,16 +31,16 @@ internal object RealStreamOpener : StreamOpener {
         val relay = ServerConfig.parseServer(pc.relay) ?: throw IllegalArgumentException("bad relay address")
         val config = ServerConfig(relay, pc.id)
         val adapter = Adapter(events)
-        // Same construction as StreamActivity: the codec follows the hardware (the native
-        // "automatic" preference), the label is the device name.
+        // Same construction as StreamActivity: codec and follow come from the settings, the label is the device name.
         val session = Session(
             config, pc, key, label.filterNot { Character.isISOControl(it) }.take(64), ViewerApp.FLUTTER,
-            Session.chooseCodec("auto"), adapter,
+            Session.chooseCodec(prefs.codec), adapter,
             backgroundGraceMs = BackgroundGrace.GRACE_MS, onPcState = events::onPcState,
         )
         val sink = RemoteInputSink(RemoteInput(session, events::onInputSequence, onDeferredInput), session)
         adapter.bind(session, sink)
-        return RealStreamPort(session, sink, config)
+        session.setFollow(prefs.followWindow)
+        return RealStreamPort(session, sink, config, prefs)
     }
 
     /** Session callbacks to [StreamEvents]; what a Flutter texture has no use for is dropped. */
@@ -91,9 +93,10 @@ internal object RealStreamOpener : StreamOpener {
         override fun onFileBatchAck(ack: FileWire.BatchAck) = events.share.onFileBatchAck(ack)
         override fun onFileResult(result: FileWire.FileResult) = events.share.onFileResult(result)
         override fun onViewerGrant(grant: ViewerGrant) = events.share.onViewerGrant(grant)
-        // No follow in this milestone.
-        override fun onFollowCapability(enabled: Boolean) = Unit
-        override fun onFollowState(follow: Boolean) = Unit
+        override fun onFollowCapability(enabled: Boolean) = events.onFollowCapability(enabled)
+        override fun onFollowState(follow: Boolean) = events.onFollowState(follow)
+        override fun onMonitorPreview(picture: MonitorPreviews.Picture) = events.onMonitorPreview(picture.jpeg)
+        override fun onMonitorPreviewEnd() = events.onMonitorPreview(null)
     }
 }
 
@@ -101,6 +104,7 @@ internal class RealStreamPort(
     private val session: Session,
     override val input: InputSink,
     private val config: ServerConfig,
+    private val prefs: Prefs,
 ) : StreamPort {
     override val ctl get() = session.ctl
     override val files = object : FileLink {
@@ -133,6 +137,12 @@ internal class RealStreamPort(
     override fun requestMonitor(selector: String) {
         session.requestMonitor(selector)
     }
+
+    override fun setFollow(enabled: Boolean) {
+        session.setFollow(enabled)
+    }
+
+    override val codecOutdated: Boolean get() = Session.chooseCodec(prefs.codec) != session.preferredCodec
 
     override fun setGameMode(game: Boolean) {
         session.setStreamMode(game)

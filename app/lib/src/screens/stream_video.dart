@@ -9,6 +9,7 @@ import '../model/view_parts.dart';
 import '../session/pointer_surface.dart';
 import '../session/session_pointer.dart';
 import '../session/stream_channel.dart';
+import '../session/stream_covers.dart';
 import '../session/system_keys.dart';
 import '../session/video_zoom.dart';
 
@@ -26,6 +27,7 @@ class StreamVideo extends StatefulWidget {
     required this.resolution,
     required this.waiting,
     this.pointer,
+    this.covers,
     this.zoom,
     this.captured = false,
     this.crop,
@@ -42,6 +44,9 @@ class StreamVideo extends StatefulWidget {
   /// Points, zooms and draws the PC's cursor from the touches here (Android); null where the
   /// platform reads the mouse itself (Windows).
   final SessionPointer? pointer;
+
+  /// What stands over the video while it is not live (Android); null has nothing.
+  final StreamCovers? covers;
 
   /// What to show until there is a picture.
   final String waiting;
@@ -293,6 +298,7 @@ class _StreamVideoState extends State<StreamVideo> {
         ),
       );
     }
+    if (widget.covers case final covers?) video = CoverPictures(covers: covers, picture: video);
     final aspect = _aspect;
     final picture = Center(
       child: aspect == null
@@ -300,7 +306,13 @@ class _StreamVideoState extends State<StreamVideo> {
           : AspectRatio(key: _box, aspectRatio: aspect, child: video),
     );
     if (widget.pointer case final pointer?) {
-      return PointerSurface(stream: widget.stream, pointer: pointer, aspect: aspect, picture: picture);
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          PointerSurface(stream: widget.stream, pointer: pointer, aspect: aspect, picture: picture),
+          if (widget.covers case final covers?) CoverLabel(covers: covers),
+        ],
+      );
     }
     final zoom = widget.zoom;
     if (zoom == null) return picture;

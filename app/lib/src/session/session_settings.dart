@@ -7,6 +7,8 @@ import '../app_intents.dart';
 import '../app_tokens.dart';
 import '../model/model.dart';
 import 'copy_report.dart';
+import 'default_monitor.dart';
+import 'phone_settings_section.dart';
 import 'pointer_controls.dart';
 import 'session_intents.dart';
 
@@ -34,6 +36,7 @@ class _SessionSettings extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final env = AppScope.of(context);
+    final phone = env.phoneSettings;
     return ListenableBuilder(
       listenable: Listenable.merge([diagnostics, env.controller]),
       builder: (context, _) {
@@ -62,16 +65,30 @@ class _SessionSettings extends StatelessWidget {
                   ),
                 ],
               ),
+              if (phone != null) PhoneSettingsSection.connection(settings: phone),
               if (env.pointer case final pointer?) PointerSettingsSection(pointer: pointer),
               if (env.isWindows) ..._stream(settings, session),
               if (env.isWindows) ..._input(settings),
               if (!env.isWindows) ...[
                 const SettingsHeading('Keyboard', top: Space.lg),
                 _keyboardLock(settings, 'Capture keyboard shortcuts'),
+              ],
+              if (phone != null) ...[
+                PhoneSettingsSection.display(
+                  settings: phone,
+                  monitors: session?.monitors ?? const [],
+                  defaultMonitor: settings.defaultMonitor,
+                ),
+                PhoneSettingsSection.video(settings: phone),
+              ],
+              if (!env.isWindows) ...[
                 const SettingsHeading('Clipboard', top: Space.lg),
                 _autoCopy(settings),
               ],
-              if (env.isWindows) ..._display(settings, session),
+              if (env.isWindows) ...[
+                const SettingsHeading('Display', top: Space.lg),
+                DefaultMonitorRow(saved: settings.defaultMonitor, monitors: session?.monitors ?? const []),
+              ],
               const SettingsHeading('Diagnostics', top: Space.lg),
               SettingsRow(
                 label: 'Stream metrics',
@@ -143,29 +160,4 @@ class _SessionSettings extends StatelessWidget {
           ),
         ),
       ];
-
-  List<Widget> _display(ViewerSettings settings, Session? session) {
-    final saved = settings.defaultMonitor;
-    final monitors = session?.monitors ?? const [];
-    // A saved monitor the host does not list now stays in the choices, named by its selector.
-    final names = <String?, String>{
-      null: "Host's choice",
-      for (final monitor in monitors) monitor.selector: monitor.name,
-      ?saved: saved,
-    };
-    return [
-      const SettingsHeading('Display', top: Space.lg),
-      SettingsRow(
-        label: 'Default monitor for new sessions',
-        trailing: SelectButton<String?>(
-          key: const ValueKey('session-default-monitor'),
-          title: 'Default monitor',
-          value: saved,
-          options: names.keys.toList(),
-          labelOf: (selector) => names[selector] ?? "Host's choice",
-          intent: (selector) => ActIntent(SetDefaultMonitor(selector)),
-        ),
-      ),
-    ];
-  }
 }

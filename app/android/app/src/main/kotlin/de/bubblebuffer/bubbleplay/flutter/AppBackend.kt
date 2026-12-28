@@ -30,7 +30,7 @@ internal interface KeyStorage {
     /** Null only when there is no key. */
     fun load(): String?
 
-    /** Writes the key; the caller has already checked that none exists. */
+    /** Writes the key. Only [KeyPassphrase] replaces a stored one, by the same key. */
     fun save(text: String)
 }
 
@@ -192,8 +192,7 @@ internal class AppBackend(
                     stream.requestMonitor(monitorSelectors[index])
                 }
             }
-            // The clipboard, files, the mouse and the PC's prompts. The rest is not backed: retries need a real connect, vouching
-            // and key replacement are not in the live clients, This PC is for a Windows host.
+            // The clipboard, files, the mouse and the PC's prompts. The rest is not backed.
             else -> extras.act(name, args)
         }
     }
@@ -229,6 +228,7 @@ internal class AppBackend(
         deviceId = file.id
         BpLog.setDeviceId(deviceId)
         if (file.isProtected) {
+            if (unlocked.get()?.id == file.id) return // only the screen was made again
             stored = file
             flow = StateJson.importUnlock(KEY_FILE_NAME, null)
             return

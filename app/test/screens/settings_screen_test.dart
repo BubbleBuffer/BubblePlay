@@ -155,7 +155,7 @@ void main() {
       expect(find.text(_deviceId), findsOneWidget);
       expect(find.text('Key file'), findsOneWidget);
       expect(find.text(_keyPath()), findsOneWidget);
-      expect(find.text('Version'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Version'), 200, scrollable: find.byType(Scrollable).last);
       expect(find.text('0.1.0'), findsOneWidget);
     });
 

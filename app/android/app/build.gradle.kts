@@ -97,6 +97,7 @@ val stageNativeCore by tasks.registering(Sync::class) {
             "de/bubblebuffer/bubbleplay/input/**",
             "de/bubblebuffer/bubbleplay/protocol/**",
             "de/bubblebuffer/bubbleplay/files/**",
+            "de/bubblebuffer/bubbleplay/ui/FrozenFrame.kt",
             "de/bubblebuffer/bubbleplay/ui/Ime*.kt",
             "de/bubblebuffer/bubbleplay/ui/KeyboardInputView.kt",
             "de/bubblebuffer/bubbleplay/ui/LatchedKeySender.kt",

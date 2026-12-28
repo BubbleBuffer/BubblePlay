@@ -33,14 +33,18 @@ class SessionService : Service() {
         if (intent?.action == ACTION_DISCONNECT) {
             KeepAlive.disconnectRequested()
             stopForegroundCompat()
-            stopSelf()
+            stopSelf(startId) // a start that is still on its way keeps the service until it was in front
             return START_NOT_STICKY
         }
         val host = intent?.getStringExtra(EXTRA_HOST).orEmpty()
+        val wanted = KeepAlive.started()
         try {
             val notification = notification(host)
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-            KeepAlive.started()
+            if (!wanted) { // the session closed meanwhile, see [stop]
+                stopForegroundCompat()
+                stopSelf(startId)
+            }
         } catch (e: RuntimeException) {
             // ForegroundServiceStartNotAllowedException (API 31+) and similar refusals.
             Log.w(TAG, "foreground service refused", e)
@@ -104,13 +108,18 @@ class SessionService : Service() {
             true
         } catch (e: RuntimeException) {
             Log.w(TAG, "foreground service start refused", e)
+            KeepAlive.started() // nothing is on its way
             KeepAlive.ended()
             false
         }
 
+        /**
+         * Android ends the app when a service it was asked to start in the foreground is stopped before it got
+         * there ("did not then call Service.startForeground()"). A start still on its way ends itself instead.
+         */
         fun stop(context: Context) {
             KeepAlive.stopped()
-            context.stopService(Intent(context, SessionService::class.java))
+            if (!KeepAlive.starting) context.stopService(Intent(context, SessionService::class.java))
         }
     }
 }
@@ -133,8 +142,21 @@ object KeepAlive {
     var active = false
         private set
 
-    internal fun requested() { active = true }
-    internal fun started() { active = true }
+    /** Starts asked for that the service has not received yet. */
+    private var pending = 0
+    internal val starting: Boolean get() = pending > 0
+
+    internal fun requested() {
+        active = true
+        pending++
+    }
+
+    /** A start arrived at the service. False when it was stopped meanwhile. */
+    internal fun started(): Boolean {
+        if (pending > 0) pending--
+        return active
+    }
+
     internal fun stopped() { active = false }
 
     internal fun ended() {

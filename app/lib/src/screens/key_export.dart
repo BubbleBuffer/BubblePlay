@@ -12,12 +12,14 @@ class ExportKeyIntent extends Intent {
 }
 
 /// Asks how the key file is protected, then saves it where the person picks. The file is sealed
-/// under a passphrase typed here; leaving it unprotected takes a second, explicit confirm.
+/// under a passphrase typed here; leaving it unprotected takes a second, explicit confirm. A key
+/// that has a passphrase already leaves under that one.
 /// Returns whether a file was written. Errors propagate to the caller.
 Future<bool> exportKeyFile(BuildContext context) async {
   final env = AppScope.of(context);
   String? passphrase;
-  if (env.controller.sealsKeyExport) {
+  if (env.controller.sealsKeyExport && !(await env.passphrase?.isSet() ?? false)) {
+    if (!context.mounted) return false;
     final choice = await showModalPanel<String>(
       context,
       (panel) => const _PassphraseBox(),

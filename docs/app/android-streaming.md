@@ -91,19 +91,32 @@ AppBackend  --StreamHost-->  StreamController  --StreamPort-->  Session (net/Ses
 - **Secure screen** (`flutter/SecurePrompt.kt`): `session.secure` as on Windows. Deny is sent once per answer and only
   while the PC offers it; the app can never approve a prompt.
 - **In the background** (`flutter/BackgroundSession.kt`): the native `SessionService` keeps the session, with a
-  notification that has Disconnect. It follows the preference `stayConnected` (on; no control yet). Without it, or once
+  notification that has Disconnect. It follows the setting "Stay connected in the background" (on), also when that is
+  switched during a session. Without it, or once
   Android ends it, the session stops media at once and disconnects after 5 minutes; see "Background" in
   [reconnect](../architecture/reconnect.md).
 - **Pairing links** (`flutter/PairLinkActivity.kt`, `LinkInbox.kt`, `pairing/incoming_link.dart`): `bubbleplay://pair`
   links from other apps are read by the native `PairLink` and only fill in Add a PC; the person presses Pair. The link
   stays in memory and is not logged. It waits for the key to be unlocked, and is refused with a message while a session
   is open or a pairing is waiting.
+- **Phone settings** (`flutter/PhoneSettings.kt`, `MethodChannel` `bubbleplay/settings`): "Start in full screen", "Keep
+  screen on", "Stay connected in the background" and "Codec" are the native `Prefs`, shown in the session's settings and in
+  the app's. A change acts on the running session; another codec opens it again. Full screen hides the system bars from
+  Dart (`AndroidStreamChannel`).
+- **Monitors** (`flutter/SessionMonitors.kt`): the default monitor is asked for once per session, after the PC's first
+  list, and at once when it is picked in between. "Follow active window" is in the monitor picker when the PC can do it;
+  it shows what the PC says, else the saved choice.
+- **Pictures over the video** (`flutter/StreamCovers.kt`, `VideoPicture.kt`, `MethodChannel` `bubbleplay/covers`): the
+  PC's preview of a monitor until its first live frame, and the last frame after a trip to the background, copied from
+  the decoder's surface when the app leaves the screen. They are kept in memory only and dropped with the session.
+- **Passphrase of the key** (`flutter/KeyPassphrase.kt`, `MethodChannel` `bubbleplay/key`): Settings sets, changes and
+  removes it; with one, the app asks for it when it is opened. Changing or removing takes the current one. A key that has
+  a passphrase is exported under it, as it is stored.
 - **Audio**: `Session` creates the `AudioPlayer` itself when the host streams sound.
 
 ## Not in this milestone
 
 - No wake lock or Wi-Fi lock.
-- No follow-window.
 - Quality has no control on Android (`quality_controls_available` is false).
 
 ## Tests
@@ -113,6 +126,7 @@ resize), `AppBackendStreamTest` (session actions against a fake `StreamHost`), `
 (both touch modes, the cursor, zoom, letting go, key mapping, the channel routers, the HID table against `KeyMap`), `SessionKeysTest`
 (modifiers, repeats, typed text, the key bar's channel), `SessionShareTest` (when the clipboard is
 written, when files are sent and fetched, what the end of a session drops), `MouseCaptureTest` (Game
-mode and its keys), `SessionExtrasTest` (Deny, the notification, pairing links). Run them on
+mode and its keys), `SessionExtrasTest` (Deny, the notification, pairing links), `SessionSettingsTest` (default monitor, following, screen
+on, codec, the last frame). Run them on
 linux01 with `flutter build apk --debug` in `app`, then `./gradlew :app:testDebugUnitTest` in
 `app/android`.
