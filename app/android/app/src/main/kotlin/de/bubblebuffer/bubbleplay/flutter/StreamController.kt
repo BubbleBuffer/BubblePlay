@@ -67,16 +67,16 @@ internal class StreamController(
     @Volatile private var textureValue: Int = 0
 
     /** The soft keyboard, the key bar and hardware keys. */
-    val keys = SessionKeys({ port?.input }, soft, onKeysChanged)
-    val mouse = MouseCapture(
+    val keys: SessionKeys = SessionKeys({ port?.input }, soft, onKeysChanged)
+    val mouse: MouseCapture = MouseCapture(
         { port?.input }, timers, prefs, grab, { task -> main.post(task) },
         escape = { down -> keys.hardware(ESCAPE_USAGE, down) }, switchTo = switchTo,
         clicked = soft::resetContext, flush = ::flushInput, changed = ::mouseChanged,
     )
 
     /** The PC's secure screen in the snapshot. */
-    val secure = SecurePrompt({ task -> main.post(task) }, { port?.denySecurePrompt() }, changed)
-    private val input = StreamInput(
+    val secure: SecurePrompt = SecurePrompt({ task -> main.post(task) }, { port?.denySecurePrompt() }, changed)
+    private val input: StreamInput = StreamInput(
         { port?.input }, timers, prefs,
         object : PointerListener by pointer {
             override fun onButtons() = soft.resetContext()
