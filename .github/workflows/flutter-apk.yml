@@ -1,6 +1,7 @@
 # Phone APK of the Flutter app (app/, de.bubblebuffer.bubbleplay): a GitHub-hosted
-# runner builds the release APK and uploads it as a workflow artifact named
-# bubbleplay-flutter-apk-<commit sha>-<build number>. The owner's apk-repo tooling downloads it and the publish host
+# runner builds the shrunk release APK and uploads it as a workflow artifact named
+# bubbleplay-flutter-apk-<commit sha>-<build number>, with its debug symbols in a second artifact named after it with
+# -symbols. The owner's apk-repo tooling downloads it and the publish host
 # re-signs it with the BubblePlay release key and publishes it to the private F-Droid repo. It has the applicationId and
 # the key of the native app that came before, so it installs over that one. No keystore or secret is involved.
 name: flutter-apk
@@ -70,11 +71,13 @@ jobs:
       - name: Build release APK
         working-directory: app
         # The Windows-only Rust core is not part of the Android build. The APK is left unsigned here (no keystore);
-        # the publish host signs it. versionCode = epoch minutes, the scheme of the native app.
+        # the publish host signs it. versionCode = epoch minutes, the scheme of the native app. Phones use arm64;
+        # no plugin ships native libraries, so target-platform alone leaves only arm64 libs in the APK.
         run: |
           build="$(( $(date +%s) / 60 ))"
           echo "BUILD_NUMBER=$build" >> "$GITHUB_ENV"
-          flutter build apk --release --build-number="$build"
+          flutter build apk --release --target-platform android-arm64 \
+            --split-debug-info="$PWD/build/symbols" --build-number="$build"
       - name: Pick the APK
         id: apk
         run: |
@@ -89,5 +92,12 @@ jobs:
         with:
           name: ${{ steps.apk.outputs.name }}
           path: ${{ steps.apk.outputs.path }}
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload symbols
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: ${{ steps.apk.outputs.name }}-symbols
+          path: app/build/symbols
           if-no-files-found: error
           retention-days: 14
