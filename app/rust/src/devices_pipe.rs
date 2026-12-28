@@ -586,13 +586,17 @@ mod imp {
                 Ok(pipe) => {
                     logged = None;
                     backoff = config.backoff_initial;
-                    if !announce(Status::Connected) {
-                        return;
-                    }
+                    // Open for commands first: the app may send one as soon as it hears "connected".
                     {
                         let mut out = shared.outbox();
                         out.queue.clear();
                         out.connected = true;
+                    }
+                    if !announce(Status::Connected) {
+                        let mut out = shared.outbox();
+                        out.connected = false;
+                        out.queue.clear();
+                        return;
                     }
                     let end = serve(&pipe, shared, sink);
                     {

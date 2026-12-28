@@ -7,7 +7,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::os::windows::io::{FromRawHandle, RawHandle};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use bubbleplay_app_core::devices_pipe::{
@@ -149,11 +149,26 @@ fn connects_and_passes_lines_verbatim() {
 fn sends_a_valid_command_exactly() {
     let name = test_pipe_name("send");
     let listener = listen(&name);
-    let (client, rx) = start(&name, fast());
-    let server = accept_on(listener);
-    wait_for(&rx, &connected_line());
     let command = r#"{"type":"revoke", "id":"d1"}"#;
-    client.send(command).unwrap();
+    watchdog();
+    // The first command goes out from inside the "connected" callback: the client takes it from then on.
+    let slot = Arc::new(OnceLock::<Weak<DevicesClient>>::new());
+    let (tx, rx) = channel();
+    let sink = {
+        let slot = slot.clone();
+        Arc::new(move |line: String| {
+            if line == connected_line() {
+                let client = slot.wait().upgrade().expect("the client is gone");
+                tx.send(client.send(command)).unwrap();
+            }
+            true
+        })
+    };
+    let client = Arc::new(DevicesClient::start(name, sink, fast()));
+    slot.set(Arc::downgrade(&client)).unwrap();
+    let server = accept_on(listener);
+    let sent = rx.recv_timeout(WAIT).expect("never connected");
+    sent.expect("refused inside the connected callback");
     client.send(r#"{"type":"open"}"#).unwrap();
     let mut reader = BufReader::new(server);
     let mut got = String::new();
