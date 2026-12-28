@@ -18,6 +18,22 @@ val keystoreProps = Properties().apply {
     if (file.isFile) file.inputStream().use { load(it) }
 }
 
+// Robolectric's SDK jar (android-all, SDK 35). Robolectric 4.17 asks for exactly this version; a Robolectric or SDK
+// bump must change it too (a stale one fails the offline test, naming the file). Gradle resolves it like any
+// dependency, so CI's Gradle cache holds it and the tests never download it.
+val robolectricSdk by configurations.creating {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
+dependencies {
+    robolectricSdk("org.robolectric:android-all-instrumented:15-robolectric-13954326-i7")
+}
+val robolectricSdkDir = layout.buildDirectory.dir("robolectric-sdk")
+val copyRobolectricSdk by tasks.registering(Copy::class) {
+    from(robolectricSdk)
+    into(robolectricSdkDir)
+}
+
 android {
     namespace = "de.bubblebuffer.bubbleplay.flutter"
     compileSdk = flutter.compileSdkVersion
@@ -66,6 +82,30 @@ android {
             isShrinkResources = false
         }
     }
+
+    lint {
+        abortOnError = true
+    }
+
+    testOptions {
+        // Robolectric tests need the app's resources.
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            // Robolectric reads its SDK jar from robolectricSdkDir (filled by copyRobolectricSdk) and never
+            // downloads at test time: robolectric.offline makes a missing jar fail the test.
+            it.dependsOn(copyRobolectricSdk)
+            it.systemProperty("robolectric.dependency.dir", robolectricSdkDir.get().asFile.absolutePath)
+            it.systemProperty("robolectric.offline", "true")
+            // The shared fixtures in <repo>/fixtures (app/android -> ../..).
+            it.systemProperty("bubbleplay.fixtures", rootProject.file("../../fixtures").absolutePath)
+            // The JVM tests read the shared contract fixtures in <repo>/app/test/fixtures/contract.
+            it.systemProperty("bubbleplay.contract", rootProject.file("../test/fixtures/contract").absolutePath)
+            // Relay e2e tests (src/test/.../e2e): BP_RELAY_SERVER_BIN names the bp-relay binary, and
+            // BP_E2E_REQUIRED=1 (CI) turns a missing binary into a failure instead of a skip.
+            it.inputs.property("bpRelayServerBin", System.getenv("BP_RELAY_SERVER_BIN") ?: "")
+            it.inputs.property("bpE2eRequired", System.getenv("BP_E2E_REQUIRED") ?: "")
+        }
+    }
 }
 
 kotlin {
@@ -78,59 +118,15 @@ flutter {
     source = "../.."
 }
 
-// The Kotlin core (keys, auth, pcs, pairing, and for the stream: net, media, input, protocol, files) is
-// compiled from the native app's source tree. A Sync task stages only the packages the app
-// contract needs (the Kotlin compile task ignores include filters on shared source dirs);
-// of ui only the classes that turn typing into
-// PC input, the clipboard, shared files, the session's notification and the stored preferences are taken;
-// everything else there (screens) is left out. The resources (R) they name are in NativeResources.kt.
-// The staged copy is build output and
-// is regenerated on every build.
-val nativeCore = rootProject.file("../../android/app/src/main/java")
-val stageNativeCore by tasks.registering(Sync::class) {
-    from(nativeCore) {
-        include(
-            "de/bubblebuffer/bubbleplay/keys/**",
-            "de/bubblebuffer/bubbleplay/auth/**",
-            "de/bubblebuffer/bubbleplay/log/**",
-            "de/bubblebuffer/bubbleplay/pcs/**",
-            "de/bubblebuffer/bubbleplay/net/**",
-            "de/bubblebuffer/bubbleplay/media/**",
-            "de/bubblebuffer/bubbleplay/input/**",
-            "de/bubblebuffer/bubbleplay/protocol/**",
-            "de/bubblebuffer/bubbleplay/files/**",
-            "de/bubblebuffer/bubbleplay/ui/FrozenFrame.kt",
-            "de/bubblebuffer/bubbleplay/ui/Ime*.kt",
-            "de/bubblebuffer/bubbleplay/ui/KeyboardInputView.kt",
-            "de/bubblebuffer/bubbleplay/ui/LatchedKeySender.kt",
-            "de/bubblebuffer/bubbleplay/ui/ModifierKeys.kt",
-            "de/bubblebuffer/bubbleplay/ui/PendingShares.kt",
-            "de/bubblebuffer/bubbleplay/ui/Prefs.kt",
-            "de/bubblebuffer/bubbleplay/ui/RemoteClipboard.kt",
-            "de/bubblebuffer/bubbleplay/ui/RemoteKeyRepeats.kt",
-            "de/bubblebuffer/bubbleplay/ui/SessionService.kt",
-        )
-    }
-    into(layout.buildDirectory.dir("nativeCore"))
-}
-android.sourceSets.getByName("main").java.srcDir(layout.buildDirectory.dir("nativeCore").get().asFile)
-tasks.configureEach {
-    if (name.startsWith("compile") && name.contains("Kotlin")) dependsOn(stageNativeCore)
-    if (name.startsWith("ksp") || name.startsWith("lint") || name.endsWith("JavaWithJavac")) dependsOn(stageNativeCore)
-}
-
 dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.bouncycastle:bcprov-jdk18on:1.86")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    // Released 2026-09-10; 4.17 is the newest 4.x and supports compileSdk 35.
+    testImplementation("org.robolectric:robolectric:4.17")
     // The update run in an emulator (.github/workflows/android-update-emulator.yml); never part of the unit tests.
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
-}
-
-android.testOptions.unitTests.all {
-    // The JVM tests read the shared contract fixtures in <repo>/app/test/fixtures.
-    it.systemProperty("bubbleplay.contract", rootProject.file("../test/fixtures/contract").absolutePath)
 }
