@@ -29,7 +29,7 @@
     }
   },
   "kotlin": {
-    "files": "android/app/src/main/java/de/bubblebuffer/bubbleplay/{protocol/V4.kt,net/InputLink.kt,net/ReconnectLoop.kt,net/SessionWire.kt,net/BackgroundGrace.kt,net/Session.kt,auth/Handshake.kt,ui/StreamActivity.kt}",
+    "files": "app/android/app/src/main/kotlin/de/bubblebuffer/bubbleplay/{protocol/V4.kt,net/InputLink.kt,net/ReconnectLoop.kt,net/SessionWire.kt,net/BackgroundGrace.kt,net/Session.kt,auth/Handshake.kt}",
     "values": {
       "heartbeatMs": 15000,
       "signalingAnswerLimitMs": 6000,
@@ -43,14 +43,12 @@
       "recoveryBudgetMs": 30000,
       "connectTimeoutMs": 10000,
       "firstFrameWatchdogMs": 5000,
-      "backgroundGraceMs": 300000,
-      "streamActivityBackgroundDisconnectMs": 30000
+      "backgroundGraceMs": 300000
     },
     "unpinned": {
       "mediaAnswerLimitMs": "literal 25_000 in Session.kt (SignalLiveness(V4.HEARTBEAT_MS, pongTimeoutMs = 25_000))",
       "connectTimeoutMs": "literal 10 seconds in the OkHttpClient builder in Session.kt",
-      "firstFrameWatchdogMs": "literal 5_000 in Session.kt armFirstFrameWatchdog",
-      "streamActivityBackgroundDisconnectMs": "private const in StreamActivity.kt (UI class)"
+      "firstFrameWatchdogMs": "literal 5_000 in Session.kt armFirstFrameWatchdog"
     }
   },
   "clientWin": {
@@ -119,6 +117,6 @@
     { "topic": "jitter", "keys": ["browser.mediaBackoff.jitterPct", "kotlin.signalingBackoff.jitterPct", "clientWin.backoff.jitterPct", "host.mediaBackoff.jitterPct", "host.serveBackoff.jitterPct"], "decision": "open" },
     { "topic": "socket open timeout on reconnect", "keys": ["browser.connectTimeout", "kotlin.connectTimeoutMs", "clientWin.handshakeStepMs", "host.signalingHandshakeMs", "relay.helloMs"], "decision": "open" },
     { "topic": "keyframe request spacing", "keys": ["browser.keyframeThrottleMs", "kotlin.keyframeThrottleMs", "clientWin.keyframeThrottleMs", "host.keyframeRequestCooldownMs"], "decision": "open" },
-    { "topic": "background grace", "keys": ["kotlin.backgroundGraceMs", "kotlin.streamActivityBackgroundDisconnectMs", "host.rtcDisconnectGraceMs"], "decision": "open" }
+    { "topic": "background grace", "keys": ["kotlin.backgroundGraceMs", "host.rtcDisconnectGraceMs"], "decision": "open" }
   ]
 }

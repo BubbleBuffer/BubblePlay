@@ -1,5 +1,5 @@
 {
-  "generatedBy": "android/tools/gen-v4-vectors.mjs from worker/public/media-v4.js",
+  "generatedBy": "app/android/tools/gen-v4-vectors.mjs from worker/public/media-v4.js",
   "ping": "{\"type\":\"ping\"}",
   "acks": [
     {

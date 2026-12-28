@@ -2,13 +2,13 @@
 // receiver's own implementation (worker/public/media-v4.js), so the Kotlin
 // client messages are checked byte for byte against the JS ones.
 //
-//   node android/tools/gen-v4-vectors.mjs
+//   node app/android/tools/gen-v4-vectors.mjs
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   ackMessageV4, keyframeMessageV4, nextBackoffMsV4, V4ReceiveGate,
-} from "../../worker/public/media-v4.js";
+} from "../../../worker/public/media-v4.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, "..", "app", "src", "test", "resources", "v4-client-vectors.json");
@@ -65,7 +65,7 @@ const gateSteps = script.map(step => {
 });
 
 const vectors = {
-  generatedBy: "android/tools/gen-v4-vectors.mjs from worker/public/media-v4.js",
+  generatedBy: "app/android/tools/gen-v4-vectors.mjs from worker/public/media-v4.js",
   ping: JSON.stringify({ type: "ping" }),
   acks,
   keyframes,

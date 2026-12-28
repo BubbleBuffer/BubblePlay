@@ -117,7 +117,7 @@ const ids = new Map(hashes.map((hash, i) => [hash, i + 1]));
 // repository files named here and get their own appended ids.
 const nonCargo = [
   { name: "hash-wasm", version: "4.12.0", license: "MIT", source: "https://registry.npmjs.org/hash-wasm/-/hash-wasm-4.12.0.tgz", file: "worker/public/vendor/hash-wasm/LICENSE" },
-  { name: "bcprov-jdk18on", version: "1.86", license: "MIT", source: "https://raw.githubusercontent.com/bcgit/bc-java/r1rv86/LICENSE.html", file: "android/licenses/bouncycastle-LICENSE.txt" },
+  { name: "bcprov-jdk18on", version: "1.86", license: "MIT", source: "https://raw.githubusercontent.com/bcgit/bc-java/r1rv86/LICENSE.html", file: "app/android/licenses/bouncycastle-LICENSE.txt" },
 ];
 const extraTexts = nonCargo.map((component, i) => {
   const { bytes, text } = readNoticeText(path.join(projectRoot, component.file), component.file);

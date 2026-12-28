@@ -9,7 +9,7 @@ test("each component change selects only its jobs", () => {
   assert.deepEqual(jobsFor(["worker/public/receiver.js"]), ["browser", "e2e"]);
   assert.deepEqual(jobsFor(["host/src/main.rs"]), ["host", "packaging", "winE2e"]);
   assert.deepEqual(jobsFor(["client-win/src/main.rs"]), ["client", "packaging", "winE2e"]);
-  assert.deepEqual(jobsFor(["android/app/build.gradle.kts"]), ["android"]);
+  assert.deepEqual(jobsFor(["app/android/app/build.gradle.kts"]), ["android", "packaging", "winE2e"]);
   assert.deepEqual(jobsFor(["app/lib/main.dart"]), ["android", "packaging", "winE2e"]);
   assert.deepEqual(jobsFor(["app/rust/src/lib.rs"]), ["android", "client", "packaging", "winE2e"]);
   assert.deepEqual(jobsFor(["fixtures/wss-contract.json"]), ["android", "browser", "client", "e2e", "host", "relay"]);

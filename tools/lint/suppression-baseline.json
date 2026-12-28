@@ -1,7 +1,8 @@
 {
   "app": {
     "// ignore:": 5,
-    "empty catch": 25
+    "@Suppress": 7,
+    "empty catch": 65
   },
   "client-win": {
     "#[allow(": 12

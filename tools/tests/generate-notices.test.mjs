@@ -111,10 +111,10 @@ test("non-Cargo list entries carry exact provenance and append repository texts 
     const top = Math.max(...cargoIds), wasmId = top + 1, bcId = top + 2;
     assert.ok(lines.includes("| Component | Version | Licence | Source | Repository licence file | Retained text |"));
     assert.ok(lines.includes(`| hash-wasm | 4.12.0 | MIT | https://registry.npmjs.org/hash-wasm/-/hash-wasm-4.12.0.tgz | worker/public/vendor/hash-wasm/LICENSE | [license text ${wasmId}](#license-text-${wasmId}) |`));
-    assert.ok(lines.includes(`| bcprov-jdk18on | 1.86 | MIT | https://raw.githubusercontent.com/bcgit/bc-java/r1rv86/LICENSE.html | android/licenses/bouncycastle-LICENSE.txt | [license text ${bcId}](#license-text-${bcId}) |`));
+    assert.ok(lines.includes(`| bcprov-jdk18on | 1.86 | MIT | https://raw.githubusercontent.com/bcgit/bc-java/r1rv86/LICENSE.html | app/android/licenses/bouncycastle-LICENSE.txt | [license text ${bcId}](#license-text-${bcId}) |`));
     for (const [id, name, version, source, file] of [
       [wasmId, "hash-wasm", "4.12.0", "https://registry.npmjs.org/hash-wasm/-/hash-wasm-4.12.0.tgz", "worker/public/vendor/hash-wasm/LICENSE"],
-      [bcId, "bcprov-jdk18on", "1.86", "https://raw.githubusercontent.com/bcgit/bc-java/r1rv86/LICENSE.html", "android/licenses/bouncycastle-LICENSE.txt"],
+      [bcId, "bcprov-jdk18on", "1.86", "https://raw.githubusercontent.com/bcgit/bc-java/r1rv86/LICENSE.html", "app/android/licenses/bouncycastle-LICENSE.txt"],
     ]) {
       const bytes = repoBytes(file);
       const block = `<a id="license-text-${id}"></a>\n\n### License text ${id}\n\nOriginal file SHA-256: \`${hash(bytes)}\`.\n\nSources:\n\n`
