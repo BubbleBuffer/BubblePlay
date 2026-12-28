@@ -18,6 +18,10 @@ val keystoreProps = Properties().apply {
     if (file.isFile) file.inputStream().use { load(it) }
 }
 
+// The emulator update workflow tests the shrunk release build with the runner's own debug key.
+// Only that workflow passes this property; normal release builds stay unsigned without the release keystore.
+val emulatorTestSigning = providers.gradleProperty("bpEmulatorTestSigning").orNull == "true"
+
 // Robolectric's SDK jar (android-all, SDK 35). Robolectric 4.17 asks for exactly this version; a Robolectric or SDK
 // bump must change it too (a stale one fails the offline test, naming the file). Gradle resolves it like any
 // dependency, so CI's Gradle cache holds it and the tests never download it.
@@ -74,12 +78,16 @@ android {
 
     buildTypes {
         release {
-            // Never the debug key: unsigned unless the release keystore is supplied. The
-            // published APK is signed on linux01 (apk-publish).
-            signingConfig = signingConfigs.findByName("release")
-            // Not R8-tested with the Kotlin core (BouncyCastle, OkHttp): ship it unshrunk.
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // Normal release builds never use the debug key: unsigned unless the release keystore is supplied, and
+            // the published APK is signed on linux01 (apk-publish). The emulator update workflow asks for the
+            // runner's own debug key so it can install and run the shrunk release build.
+            signingConfig = if (emulatorTestSigning) signingConfigs.getByName("debug") else signingConfigs.findByName("release")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 

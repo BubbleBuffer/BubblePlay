@@ -1,9 +1,9 @@
 name: Android update run (emulator)
 
 # The Flutter app installed over the last build of the native app that had the same id, in an emulator on a GitHub-hosted
-# runner: the key, the paired PCs and the settings must be the same afterwards. Both are signed with the runner's own
-# debug key; no real key, PC or relay is involved. Slow, so it runs on demand and on pull requests that touch the stored
-# data or this run.
+# runner: the key, the paired PCs and the settings must be the same afterwards. The new app is the shrunk release build
+# for x86_64, signed with the runner's own debug key like the old app; no real key, PC or relay is involved. Slow, so it
+# runs on demand and on pull requests that touch the stored data or this run.
 on:
   workflow_dispatch:
   pull_request:
@@ -11,6 +11,7 @@ on:
       - ".github/workflows/android-update-emulator.yml"
       - "tools/android-update/**"
       - "app/android/app/build.gradle.kts"
+      - "app/android/app/proguard-rules.pro"
       - "app/android/app/src/main/AndroidManifest.xml"
       - "app/android/app/src/main/kotlin/de/bubblebuffer/bubbleplay/flutter/AppBackend.kt"
       - "app/android/app/src/main/kotlin/de/bubblebuffer/bubbleplay/flutter/MainActivity.kt"
@@ -75,16 +76,20 @@ jobs:
           done
       - name: Build this app and its test
         working-directory: app
+        # The app under test is the shrunk release build (R8), signed with the runner's own debug key by this property;
+        # the instrumentation test is the usual debug test APK.
+        env:
+          ORG_GRADLE_PROJECT_bpEmulatorTestSigning: "true"
         run: |
           flutter pub get
-          flutter build apk --debug --target-platform android-x64 --build-number="$(( $(date +%s) / 60 ))"
+          flutter build apk --release --target-platform android-x64 --build-number="$(( $(date +%s) / 60 ))"
           cd android && bash ./gradlew --no-daemon -Ptarget-platform=android-x64 :app:assembleDebugAndroidTest
       - name: Collect the APKs
         run: |
           mkdir -p apks
           cp old/android/app/build/outputs/apk/debug/app-debug.apk apks/old.apk
           cp old/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk apks/old-test.apk
-          cp app/build/app/outputs/flutter-apk/app-debug.apk apks/new.apk
+          cp app/build/app/outputs/flutter-apk/app-release.apk apks/new.apk
           cp app/build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk apks/new-test.apk
       - name: Enable KVM
         run: |
