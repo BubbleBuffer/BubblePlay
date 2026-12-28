@@ -68,7 +68,19 @@ AppBackend  --StreamHost-->  StreamController  --StreamPort-->  Session (net/Ses
   hardware keys share. A key of the bar has three phases, `down`, `repeat` and `up`; Dart times
   the repeats. Leaving the app, a lost connection and the end of the session let go of everything, mouse buttons included; a click starts the
   typed text afresh.
-  Paste sends the clipboard's text only.
+  Paste sends a picture or file on the phone's clipboard as a file and pastes it on the PC, when the host takes
+  files; anything else goes as text.
+- **Clipboard** (`flutter/SessionClipboard.kt`): the native `RemoteClipboard` decides when the PC's text may be
+  written, which is only while the app is resumed with the window's focus. A newer copy on the phone or the end of
+  the session drops it. "Copy from the PC automatically" is the native `Prefs` value; without it the strip shows
+  "Copy remote clipboard". Of the phone's clipboard only the time of the last change is read, except to paste.
+- **Files** (`flutter/SessionFiles.kt`, `SessionShare.kt`, `PhoneShare.kt`, `MethodChannel` `bubbleplay/files`): the
+  transfers, their limits, names, checks and storage are the native `files` package, staged unchanged. An offer is
+  fetched only when the person taps Download. Files picked before the host said it takes files wait for that, and
+  are dropped with the session. The share sheet (`ShareActivity.kt`) ends an open session and keeps the files until
+  the person picks a PC. The running upload and download are one row each in `session.files`, with `queued` for the
+  files behind them. What happened to a file is a toast (`session/session_files.dart`); a finished download has Open
+  and Share there and in the Files panel. The notification permission is asked for on the first download.
 - **Audio**: `Session` creates the `AudioPlayer` itself when the host streams sound.
 
 ## Not in this milestone
@@ -76,7 +88,7 @@ AppBackend  --StreamHost-->  StreamController  --StreamPort-->  Session (net/Ses
 - No foreground service, wake lock or Wi-Fi lock. In the background the session stops media at
   once and disconnects after 5 minutes; see "Background" in
   [reconnect](../architecture/reconnect.md).
-- No clipboard sync, pasting pictures or files, file transfer, follow-window or shortcut list, and no
+- No follow-window or shortcut list, and no
   capture of a physical mouse for games.
 - Quality has no control on Android (`quality_controls_available` is false).
 
@@ -85,6 +97,7 @@ AppBackend  --StreamHost-->  StreamController  --StreamPort-->  Session (net/Ses
 JVM unit tests under `app/android/app/src/test`: `SurfaceHandoffTest` (surface lost, available,
 resize), `AppBackendStreamTest` (session actions against a fake `StreamHost`), `StreamInputTest`
 (both touch modes, the cursor, zoom, letting go, key mapping, the channel routers, the HID table against `KeyMap`), `SessionKeysTest`
-(modifiers, repeats, typed text, the key bar's channel). Run them on
+(modifiers, repeats, typed text, the key bar's channel), `SessionShareTest` (when the clipboard is
+written, when files are sent and fetched, what the end of a session drops). Run them on
 linux01 with `flutter build apk --debug` in `app`, then `./gradlew :app:testDebugUnitTest` in
 `app/android`.

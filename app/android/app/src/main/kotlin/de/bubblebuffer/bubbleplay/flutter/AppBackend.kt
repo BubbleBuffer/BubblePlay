@@ -74,6 +74,7 @@ internal class AppBackend(
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val unlocked: UnlockedHolder = UnlockedHolder.Global,
     private val stream: StreamHost = StreamHost.None,
+    private val extras: SessionExtras = SessionExtras.None,
 ) {
     /** Where the unlocked key is kept. Production is [UnlockedKey]. */
     interface UnlockedHolder {
@@ -124,7 +125,7 @@ internal class AppBackend(
             // The wait is counted at read time, as on Windows.
             if (started > 0) StateJson.counted(current, ((clock() - started) / 1000).toInt().coerceAtLeast(0)) else current
         }
-        return StateJson.state(deviceId, keyPathText, entries, shown, session).toString()
+        return StateJson.state(deviceId, keyPathText, entries, shown, session).also(extras::fill).toString()
     }
 
     /** The portable key text for the user to save. Never part of a snapshot. */
@@ -191,10 +192,9 @@ internal class AppBackend(
                     stream.requestMonitor(monitorSelectors[index])
                 }
             }
-            // Not backed in M1, as on Windows: retries need a real connect, vouching and key
-            // replacement are not in the live clients, the This PC actions are Windows host
-            // only, and the host app picks key files and calls ImportKeyText / exportKey.
-            else -> Unit
+            // The clipboard and files. The rest is not backed: retries need a real connect, vouching
+            // and key replacement are not in the live clients, This PC is for a Windows host.
+            else -> extras.act(name, args)
         }
     }
 
@@ -349,7 +349,6 @@ internal class AppBackend(
             }
             current.has("Approval") -> { // the user cancels the wait (the PC hears "bye") or closes the answer
                 endSession()
-                flow = null
             }
             current.has("PairConfirm") -> {
                 pairGeneration++
@@ -386,6 +385,7 @@ internal class AppBackend(
         streamGeneration++
         stream.close()
         session = null
+        if (flow?.has("Approval") == true) flow = null
     }
 
     /** Refreshes the live numbers of the session (call about once a second while one is open). */
@@ -401,7 +401,7 @@ internal class AppBackend(
 
     /** True while a session is open (the app ticks [refreshStats] then). */
     @get:Synchronized
-    val hasSession: Boolean get() = session != null
+    val hasSession: Boolean get() = session != null || held != null
 
     private fun updateStats(current: JSONObject) {
         val live = stream.stats() ?: return

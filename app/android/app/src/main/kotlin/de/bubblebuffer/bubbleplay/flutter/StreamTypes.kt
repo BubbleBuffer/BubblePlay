@@ -11,6 +11,9 @@ import de.bubblebuffer.bubbleplay.protocol.CursorState
 
 /** What a running session reports to the backend. All calls arrive on the main thread. */
 internal interface StreamEvents {
+    /** The clipboard and files of the session. */
+    val share: ShareEvents get() = ShareEvents.None
+
     fun onStatus(status: Session.Status)
     fun onMonitors(monitors: List<Session.Monitor>, error: String?)
     fun onVideoSize(width: Int, height: Int)
@@ -67,6 +70,9 @@ internal interface StreamPort {
 
     /** The session's ctl pass-through for the log upload; null for a port without a session. */
     val ctl: CtlPassThrough? get() = null
+
+    /** What a file transfer needs of the session; null for a port without one. */
+    val files: FileLink? get() = null
     fun start()
     fun stop()
     fun requestMonitor(selector: String)

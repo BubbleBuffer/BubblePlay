@@ -55,6 +55,21 @@ class OpenFilesIntent extends Intent {
   const OpenFilesIntent();
 }
 
+/// Opens a downloaded file in another app (Android).
+class OpenSavedIntent extends Intent {
+  const OpenSavedIntent();
+}
+
+/// Shares a downloaded file (Android).
+class ShareSavedIntent extends Intent {
+  const ShareSavedIntent();
+}
+
+/// Downloads what the PC offers and shows the Files panel, where its progress is.
+class TakeOfferIntent extends Intent {
+  const TakeOfferIntent();
+}
+
 /// Asks for files in the system file dialog and sends them to the PC.
 class ChooseFilesIntent extends Intent {
   const ChooseFilesIntent();

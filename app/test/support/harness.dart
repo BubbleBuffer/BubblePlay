@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,6 +11,7 @@ import 'package:bubbleplay_app/src/backend/fake_channel.dart';
 import 'package:bubbleplay_app/src/devices/devices_controller.dart';
 import 'package:bubbleplay_app/src/feedback/feedback_controller.dart';
 import 'package:bubbleplay_app/src/session/monitor_previews.dart';
+import 'package:bubbleplay_app/src/session/session_files.dart';
 import 'package:bubbleplay_app/src/session/session_keys.dart';
 import 'package:bubbleplay_app/src/session/session_pointer.dart';
 import 'package:bubbleplay_app/src/session/stream_channel.dart';
@@ -66,6 +68,7 @@ Future<TestApp> pumpApp(
   StreamChannel? stream,
   SessionKeys? keys,
   SessionPointer? pointer,
+  SessionFiles? phoneFiles,
   MonitorPreviewSource? previews,
   DevicesController? devices,
   UpdateChannel? updates,
@@ -93,6 +96,7 @@ Future<TestApp> pumpApp(
         // Every phone has a keyboard and the key bar; Windows has neither.
         keys: keys ?? (windows ? null : FakeSessionKeys()),
         pointer: pointer ?? (windows ? null : FakeSessionPointer()),
+        phoneFiles: phoneFiles ?? (windows ? null : FakeSessionFiles()),
         previews: previews ?? const NoMonitorPreviews(),
         devices: devices,
         updates: updates,
@@ -164,6 +168,26 @@ class FakeSessionPointer implements SessionPointer {
   Future<void> resetZoom() async => calls.add('reset');
 }
 
+/// The phone's side of files: records what is asked and says what a test [say]s.
+class FakeSessionFiles implements SessionFiles {
+  final _notices = StreamController<FileNotice>.broadcast(sync: true);
+  final List<String> calls = [];
+
+  void say(FileNotice notice) => _notices.add(notice);
+
+  @override
+  Stream<FileNotice> get notices => _notices.stream;
+
+  @override
+  Future<void> pick() async => calls.add('pick');
+
+  @override
+  Future<void> open(int id) async => calls.add('open $id');
+
+  @override
+  Future<void> share(int id) async => calls.add('share $id');
+}
+
 /// The filled accent buttons: a view has at most one.
 final findAccentButtons = find.byWidgetPredicate(
   (widget) => widget is Button && widget.fill && widget.tone == ButtonTone.accent,
@@ -174,13 +198,14 @@ final findAccentButtons = find.byWidgetPredicate(
 /// (open a panel, tap a tab). [windows] forces the platform; by default desktop is Windows and
 /// the phone is Android.
 class Scene {
-  const Scene(this.state, {this.setUp, this.windows, this.stream, this.pointer, this.sizes = Screen.values});
+  const Scene(this.state, {this.setUp, this.windows, this.stream, this.pointer, this.phoneFiles, this.sizes = Screen.values});
 
   final Object? state;
   final Future<void> Function(WidgetTester tester)? setUp;
   final bool? windows;
   final StreamChannel? stream;
   final SessionPointer? pointer;
+  final SessionFiles? phoneFiles;
 
   /// The sizes to draw it at.
   final List<Screen> sizes;
@@ -205,6 +230,7 @@ void goldenScenes(String screen, Map<String, Object?> scenes) {
             windows: scene.windows ?? size == Screen.desktop,
             stream: scene.stream,
             pointer: scene.pointer,
+            phoneFiles: scene.phoneFiles,
           );
           await scene.setUp?.call(tester);
           await expectLater(

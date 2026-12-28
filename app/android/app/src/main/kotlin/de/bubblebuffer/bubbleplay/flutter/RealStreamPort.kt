@@ -15,6 +15,7 @@ import de.bubblebuffer.bubbleplay.protocol.FileWire
 import de.bubblebuffer.bubbleplay.net.SecureDesktop
 import de.bubblebuffer.bubbleplay.net.ViewerApp
 import de.bubblebuffer.bubbleplay.net.ViewerGrant
+import org.json.JSONObject
 
 /** The real [Session] of the native app, built the way `StreamActivity.startSession` builds it. */
 internal object RealStreamOpener : StreamOpener {
@@ -37,7 +38,7 @@ internal object RealStreamOpener : StreamOpener {
         )
         val sink = RemoteInputSink(RemoteInput(session, events::onInputSequence, onDeferredInput), session)
         adapter.bind(session, sink)
-        return RealStreamPort(session, sink)
+        return RealStreamPort(session, sink, config)
     }
 
     /** Session callbacks to [StreamEvents]; what a Flutter texture has no use for is dropped. */
@@ -82,23 +83,31 @@ internal object RealStreamOpener : StreamOpener {
         override fun onCursor(state: CursorState) = events.onCursor(state)
         override fun onCursorType(kind: CursorKind) = events.onCursorType(kind)
 
-        // No clipboard, files, follow or secure-prompt answer in this milestone.
-        override fun onRemoteClipboard(text: String) = Unit
+        override fun onRemoteClipboard(text: String) = events.share.onRemoteClipboard(text)
+        // No follow or secure-prompt answer in this milestone.
         override fun onSecureActionResult(ok: Boolean, reason: String) = Unit
-        override fun onFileCapability(enabled: Boolean?) = Unit
-        override fun onFileEpoch(epoch: String?) = Unit
-        override fun onFileOffer(offer: FileWire.Offer) = Unit
+        override fun onFileCapability(enabled: Boolean?) = events.share.onFileCapability(enabled)
+        override fun onFileEpoch(epoch: String?) = events.share.onFileEpoch(epoch)
+        override fun onFileOffer(offer: FileWire.Offer) = events.share.onFileOffer(offer)
+        override fun onFileBatchAck(ack: FileWire.BatchAck) = events.share.onFileBatchAck(ack)
+        override fun onFileResult(result: FileWire.FileResult) = events.share.onFileResult(result)
+        override fun onViewerGrant(grant: ViewerGrant) = events.share.onViewerGrant(grant)
         override fun onFollowCapability(enabled: Boolean) = Unit
         override fun onFollowState(follow: Boolean) = Unit
-        override fun onViewerGrant(grant: ViewerGrant) = Unit
     }
 }
 
 internal class RealStreamPort(
     private val session: Session,
     override val input: InputSink,
+    private val config: ServerConfig,
 ) : StreamPort {
     override val ctl get() = session.ctl
+    override val files = object : FileLink {
+        override fun url(epoch: String) = config.fileUrl(epoch)
+        override fun send(message: JSONObject) = session.sendFileControl(message)
+        override fun mode() = session.fileMode()
+    }
     private val latency = LatencyStats {
         BpLog.i(
             "stream.latency",

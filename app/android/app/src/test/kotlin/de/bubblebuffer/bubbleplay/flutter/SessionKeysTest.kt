@@ -101,11 +101,16 @@ class SessionKeysTest {
     @Test
     fun thePasteAnswersWhatBecameOfIt() {
         var clip: String? = null
-        val router = KeysRouter(keys, soft) { clip }
+        var picture = false
+        val router = KeysRouter(keys, soft, { clip }) { picture }
         assertEquals("empty", router.handle("paste", null))
         clip = "copied"
         assertEquals("sent", router.handle("paste", null))
         assertEquals(listOf("paste copied"), sent())
+        picture = true
+        assertEquals("a picture goes as a file, its text is not typed", "sent", router.handle("paste", null))
+        assertEquals(emptyList<String>(), sent().drop(1))
+        picture = false
         live = null
         assertEquals("failed", router.handle("paste", null))
     }

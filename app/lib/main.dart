@@ -21,6 +21,7 @@ import 'src/logging/upload/ctl_bridge_factory.dart';
 import 'src/logging/upload/upload_coordinator.dart';
 import 'src/session/monitor_previews.dart';
 import 'src/session/monitor_previews_windows.dart';
+import 'src/session/session_files.dart';
 import 'src/session/session_keys.dart';
 import 'src/session/session_pointer.dart';
 import 'src/session/stream_channel.dart';
@@ -80,6 +81,7 @@ Future<void> _start(List<String> args) async {
         stream: MethodStreamChannel(),
         keys: Platform.isAndroid ? MethodSessionKeys() : null,
         pointer: Platform.isAndroid ? MethodSessionPointer() : null,
+        phoneFiles: Platform.isAndroid ? MethodSessionFiles() : null,
         previews: isWindows ? const RustMonitorPreviews() : const NoMonitorPreviews(),
         theme: ValueNotifier<Brightness?>(null),
         devices: devicesChannel == null ? null : DevicesController(devicesChannel),

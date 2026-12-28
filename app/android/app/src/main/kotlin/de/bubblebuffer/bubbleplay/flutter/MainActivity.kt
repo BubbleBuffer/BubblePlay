@@ -1,5 +1,6 @@
 package de.bubblebuffer.bubbleplay.flutter
 
+import android.content.Intent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -26,6 +27,8 @@ class MainActivity : FlutterActivity() {
     private var backend: AppBackend? = null
     private var stream: StreamController? = null
     private var keyboard: SoftKeyboard? = null
+    private var share: PhoneShare? = null
+    private var runner: ActRunner? = null
 
     // While a session is open the snapshot's live numbers (fps, RTT, ...) are refreshed once a second.
     private val statsTick = object : Runnable {
@@ -40,6 +43,8 @@ class MainActivity : FlutterActivity() {
         // First thing: the log and the crash handler must exist before anything else can fail.
         BpLog.init(applicationContext)
         super.onCreate(savedInstanceState)
+        // A recreated activity gets the old intent again: its files were taken then.
+        if (savedInstanceState == null) share?.take(intent)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -72,11 +77,19 @@ class MainActivity : FlutterActivity() {
                 window.decorView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             }
         }
+        val flutterApi = AppFlutterApi(messenger)
+        val prefs = Prefs(context)
+        val filesChannel = MethodChannel(messenger, "bubbleplay/files")
+        val phone = PhoneShare(
+            this, prefs, link = { controller.files }, notify = { changed(flutterApi) },
+            notice = { filesChannel.invokeMethod("notice", it.map()) },
+        )
         controller = StreamController(
             flutterEngine.renderer, onCtl = ctlShell::attach, soft = soft, onKeysChanged = keysChanged,
-            prefs = Prefs(context), pointer = pointer, density = resources.displayMetrics.density,
+            prefs = prefs, pointer = pointer, density = resources.displayMetrics.density, share = phone.session,
         )
-        keysRouter = KeysRouter(controller.keys, soft, soft::clipboardText)
+        keysRouter = KeysRouter(controller.keys, soft, soft::clipboardText, phone::paste)
+        share = phone
         keyboard = soft
         stream = controller
         val backend = try {
@@ -87,6 +100,7 @@ class MainActivity : FlutterActivity() {
                 deviceLabel = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android viewer",
                 keyPathText = "App storage, protected by the Android Keystore",
                 stream = controller,
+                extras = phone.session,
             )
         } catch (e: Throwable) {
             // Not swallowed: the engine setup fails as before, but the cause is now in the log.
@@ -96,16 +110,8 @@ class MainActivity : FlutterActivity() {
         }
         this.backend = backend
         val runner = ActRunner(backend, worker)
-        val flutterApi = AppFlutterApi(messenger)
-        backend.setNotifier {
-            CoroutineScope(Dispatchers.Main).launch {
-                flutterApi.changed()
-                if (backend.hasSession) {
-                    main.removeCallbacks(statsTick)
-                    main.postDelayed(statsTick, STATS_MS)
-                }
-            }
-        }
+        this.runner = runner
+        backend.setNotifier { changed(flutterApi) }
         AppHostApi.setUp(
             messenger,
             object : AppHostApi {
@@ -131,6 +137,41 @@ class MainActivity : FlutterActivity() {
         keysChannel.answer("keys", keysRouter::handle)
         // Touch mode, pointer speed, zoom and the PC's cursor (app/lib/src/session/session_pointer.dart).
         pointerChannel.answer("pointer", controller.pointer::handle)
+        // The file picker, Open and Share, and what became of a file (app/lib/src/session/session_files.dart).
+        filesChannel.answer("files", phone::handle)
+    }
+
+    /** Dart reads the snapshot again. */
+    private fun changed(api: AppFlutterApi) {
+        CoroutineScope(Dispatchers.Main).launch {
+            api.changed()
+            if (backend?.hasSession == true) {
+                main.removeCallbacks(statsTick)
+                main.postDelayed(statsTick, STATS_MS)
+            }
+        }
+    }
+
+    /** Files from the share sheet. As in the native app the person picks their PC, so an open session ends. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val asked = runner ?: return
+        if (share?.take(intent) != true || backend?.hasSession != true) return
+        CoroutineScope(Dispatchers.Main).launch { asked.act("\"Disconnect\"") }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (share?.picked(requestCode, resultCode, data) != true) super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        share?.focus(hasFocus)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        share?.resumed(true)
     }
 
     private fun MethodChannel.answer(name: String, handle: (String, Map<String, Any?>?) -> Any?) =
@@ -147,6 +188,7 @@ class MainActivity : FlutterActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean = keyboard?.forward(event) == true || super.dispatchKeyEvent(event)
 
     override fun onPause() {
+        share?.resumed(false)
         super.onPause()
         stream?.letGo()
     }
@@ -174,6 +216,7 @@ class MainActivity : FlutterActivity() {
             stream?.close()
             UnlockedKey.clear()
         }
+        share?.destroy()
         super.onDestroy()
     }
 

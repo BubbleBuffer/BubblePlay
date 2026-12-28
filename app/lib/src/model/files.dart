@@ -85,6 +85,7 @@ class FileRow {
     required this.state,
     this.error,
     this.purpose = FilePurpose.save,
+    this.queued = 0,
   });
 
   factory FileRow.fromJson(Object? json) {
@@ -100,6 +101,7 @@ class FileRow {
       purpose: map['purpose'] == null
           ? FilePurpose.save
           : FilePurpose.fromJson(map['purpose']),
+      queued: map['queued'] == null ? 0 : jsonInt(map['queued']),
     );
   }
 
@@ -118,6 +120,9 @@ class FileRow {
   /// Where an upload goes; a download is always a save.
   final FilePurpose purpose;
 
+  /// How many files wait behind this one, where the platform has one row a direction (Android).
+  final int queued;
+
   Object? toJson() => <String, Object?>{
         'id': id,
         'direction': direction.toJson(),
@@ -127,6 +132,7 @@ class FileRow {
         'bytes': bytes,
         'state': state.toJson(),
         'error': error,
+        if (queued > 0) 'queued': queued,
       };
 }
 
@@ -308,9 +314,20 @@ class DismissDrop extends FileAction {
   Object? toJson() => 'DismissDrop';
 }
 
-/// The panel's wording of a transfer's error code: the web viewer's `describeFileError`.
-String describeFileError(String? code) {
+/// The panel's wording of a transfer's error code: the web viewer's `describeFileError`, and the
+/// codes only the Android app has. An upload ([direction]) is read by this device, not the PC.
+String describeFileError(String? code, [FileDirection direction = FileDirection.down]) {
   switch (code) {
+    case 'unreadable' when direction == FileDirection.up:
+      return 'This phone could not read the file.';
+    case 'size-changed':
+      return 'The file changed while sending.';
+    case 'storage':
+      return 'No room in Downloads.';
+    case 'e2ee-refused':
+      return 'The file failed its encryption checks; nothing was kept.';
+    case 'batch-failed':
+      return 'Another file of the same batch failed.';
     case 'hash-mismatch':
       return 'The file arrived damaged; nothing was kept.';
     case 'size-mismatch':
@@ -344,12 +361,14 @@ String describeFileError(String? code) {
       return 'The transfer stalled.';
     case 'not-confirmed':
       return 'Not confirmed';
+    case 'unavailable':
     case 'no-peer':
     case 'not-ready':
       return 'The PC is not ready for files. Try again in a moment.';
     case 'version-mismatch':
       return 'The PC app and this app differ in version. Update the PC app or '
           'this app.';
+    case 'connection':
     case 'disconnected':
       return 'The connection dropped; the transfer was stopped.';
     case 'too-many':
