@@ -22,6 +22,5 @@ Start with a relay setup guide, then install the native Windows host. BubblePlay
 - [Roadmap](roadmap.md) — planned and deferred work beyond the release blockers, with status per entry.
 - [Flutter app](app/README.md) — the one Windows and Android app: architecture, JSON contract, screens, tests and builds.
 - [End-to-end tests](../e2e/README.md) — real relay, host and app on one Windows machine, driven like a user; how to run them and add a journey.
-- [Native Android app](../android/README.md) — the Kotlin client: setup and validation scope.
 
 Docker runs the relay and browser site; Windows capture and encoding stay native. CI builds the container and streams from the real host through the relay on one test machine; setup by an independent operator and a stream over a real network remain [release acceptance checks](release-status.md#before-publication).
