@@ -3,8 +3,8 @@ package de.bubblebuffer.bubbleplay.flutter
 import de.bubblebuffer.bubbleplay.ui.Prefs
 
 /**
- * The settings only a phone has, behind `bubbleplay/settings`. They are the native app's [Prefs], and a
- * change takes hold in a running session as in its `StreamActivity`. Main thread only.
+ * The settings only a phone has, behind `bubbleplay/settings`. They are [Prefs], and a change takes
+ * hold in a running session. Main thread only.
  */
 internal class PhoneSettings(
     private val prefs: Prefs,

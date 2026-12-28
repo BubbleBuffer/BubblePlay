@@ -8,7 +8,7 @@ import de.bubblebuffer.bubbleplay.ui.MainActivity as LauncherActivity
 import de.bubblebuffer.bubbleplay.ui.PendingShares
 
 /**
- * Share-sheet target, as in the native app: no screen of its own. It hands the shared files to
+ * Share-sheet target: no screen of its own. It hands the shared files to
  * [MainActivity], which keeps them until the person picks a PC, so a share never skips the device
  * key or pairing.
  */

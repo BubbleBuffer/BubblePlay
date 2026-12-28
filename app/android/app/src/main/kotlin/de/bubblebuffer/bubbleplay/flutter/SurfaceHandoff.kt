@@ -1,9 +1,8 @@
 package de.bubblebuffer.bubbleplay.flutter
 
 /**
- * Keeps the decoder's surface in step with the Flutter texture's surface, the way
- * StreamActivity does with surfaceCreated / surfaceDestroyed: a lost surface detaches the
- * decoder (blocking, so the codec is released before the surface goes), a new one attaches it.
+ * Keeps the decoder's surface in step with the Flutter texture's surface: a lost surface detaches
+ * the decoder (blocking, so the codec is released before the surface goes), a new one attaches it.
  * [S] is `Surface` in production; the logic never looks inside it.
  *
  * Main thread only.

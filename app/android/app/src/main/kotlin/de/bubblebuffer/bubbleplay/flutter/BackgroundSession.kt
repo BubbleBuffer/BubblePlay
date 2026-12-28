@@ -3,16 +3,16 @@ package de.bubblebuffer.bubbleplay.flutter
 import de.bubblebuffer.bubbleplay.ui.KeepAlive
 import de.bubblebuffer.bubbleplay.ui.SessionService
 
-/** The native [SessionService]; a fake in tests. */
+/** The [SessionService]; a fake in tests. */
 internal interface SessionNotice {
     fun start(host: String)
     fun stop()
 }
 
 /**
- * Keeps the session open while another app is in front, as the native app's `StreamActivity` does: its
- * notification starts with the session, and as long as it is there the session runs on in full. Without
- * it (switched off, refused or ended by Android) the session gets the background grace. Main thread only.
+ * Keeps the session open while another app is in front: its notification starts with the session,
+ * and as long as it is there the session runs on in full. Without it (switched off, refused or
+ * ended by Android) the session gets the background grace. Main thread only.
  */
 internal class BackgroundSession(
     /** The setting "Stay connected in the background". */

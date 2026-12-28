@@ -110,18 +110,17 @@ internal interface PointerListener {
 }
 
 /**
- * Pointing from Dart into the Kotlin input path of the native app, with the rules of its
- * `StreamActivity` on its own classes: `TouchGestures` (trackpad and direct touch), `Viewport`
- * (local zoom and pan), `PointerSpeed` and `CursorReconciler` (the cursor runs ahead of the PC and
- * settles on the PC's position). Dart sends touches relative to the whole video area and draws
- * the [PointerView]. Main thread only.
+ * Pointing from Dart into the Kotlin input path: `TouchGestures` (trackpad and direct touch),
+ * `Viewport` (local zoom and pan), `PointerSpeed` and `CursorReconciler` (the cursor runs ahead of
+ * the PC and settles on the PC's position). Dart sends touches relative to the whole video area and
+ * draws the [PointerView]. Main thread only.
  */
 internal class StreamInput(
     private val sink: () -> InputSink?,
     private val timers: InputTimers,
     private val prefs: Prefs,
     private val listener: PointerListener = PointerListener.None,
-    /** Physical pixels per logical one: the native thresholds are physical, Dart's events logical. */
+    /** Physical pixels per logical one: the thresholds of `TouchGestures` are physical, Dart's events logical. */
     density: Float = 1f,
     /** A mouse in Game mode; null where there is none. */
     private val mouse: MouseCapture? = null,
@@ -406,7 +405,7 @@ internal class StreamInput(
     private fun num(value: Any?): Double = (value as? Number)?.toDouble() ?: 0.0
 
     private companion object {
-        /** The native app scrolls one notch per 40 dp of finger travel. */
+        /** One notch per 40 dp of finger travel. */
         const val SCROLL_PX_PER_NOTCH = 40f
         const val WHEEL_NOTCH = 120f
 
