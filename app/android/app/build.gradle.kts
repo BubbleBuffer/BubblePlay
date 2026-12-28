@@ -88,6 +88,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            if (emulatorTestSigning) {
+                // The debug instrumentation test APK runs in this process and reads the app's Kotlin stdlib.
+                // Keep it whole for that test-only build; published release builds do not include this rule.
+                proguardFiles("proguard-emulator-test.pro")
+            }
         }
     }
 
@@ -146,7 +151,4 @@ dependencies {
     // The update run in an emulator (.github/workflows/android-update-emulator.yml); never part of the unit tests.
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
-    // The update run tests the shrunk release app, whose R8 pass removes Kotlin stdlib methods the app itself no
-    // longer calls. Carry the test APK's own stdlib so the test code does not depend on the shrunk app's copy.
-    androidTestImplementation("org.jetbrains.kotlin:kotlin-stdlib:2.4.0")
 }
