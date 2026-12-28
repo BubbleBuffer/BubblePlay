@@ -439,7 +439,7 @@ fn handshake_start_and_first_frame_then_stream() {
         (frame.width, frame.height, frame.capture_ts_us),
         (640, 360, 1_000)
     );
-    wait_for(|| h.stats.state() == NetState::Streaming);
+    wait_for(|| h.stats.state() == NetState::Streaming && h.stats.snapshot().frames_accepted == 1);
 
     let seen = drain_log(&h.relay.log, QUIET);
 
@@ -541,11 +541,11 @@ fn every_valid_frame_is_acked_even_when_the_gate_drops_it() {
     assert_eq!(until_frame(&h.events).1.seq, 2);
     let (between, key9) = until_frame(&h.events);
     assert_eq!(
-        between,
-        vec![reset(1, "sequence-gap")],
+        between, vec![reset(1, "sequence-gap")],
         "the gap resets once, before the next keyframe"
     );
     assert_eq!((key9.seq, key9.key), (9, true));
+    wait_for(|| h.stats.snapshot().frames_accepted == 3);
 
     let seen = drain_log(&h.relay.log, QUIET);
     assert_eq!(
@@ -634,10 +634,10 @@ fn strict_controls_on_the_media_socket_are_counted_and_dropped() {
     let h = start(vec![scenario(EPOCH_A, steps)], timing(), 8);
     let (_, frame) = until_frame(&h.events);
     assert_eq!(frame.seq, 1, "a bad control does not stop the stream");
+    wait_for(|| h.stats.snapshot().frames_accepted == 1);
     let snapshot = h.stats.snapshot();
     assert_eq!(
-        snapshot.rejected_controls, 4,
-        "mystery, not json, bad media-peer, relay error"
+        snapshot.rejected_controls, 4, "mystery, not json, bad media-peer, relay error"
     );
     assert_eq!(snapshot.frames_accepted, 1);
     h.finish().expect("clean stop");
