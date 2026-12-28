@@ -118,6 +118,15 @@ flutter {
     source = "../.."
 }
 
+// With Android resources in the unit tests, AGP's package task reads the merged assets that Flutter's
+// copyFlutterAssets* task writes, but does not declare the dependency (Gradle 9 rejects the build).
+tasks.configureEach {
+    if (name.startsWith("package") && name.endsWith("UnitTestForUnitTest")) {
+        val variant = name.removePrefix("package").removeSuffix("UnitTestForUnitTest")
+        dependsOn("copyFlutterAssets$variant")
+    }
+}
+
 dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.bouncycastle:bcprov-jdk18on:1.86")
