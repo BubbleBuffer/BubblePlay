@@ -1,8 +1,8 @@
-# Phone APK of the Flutter app (app/, de.bubblebuffer.bubbleplay), same path as android-apk: a GitHub-hosted
+# Phone APK of the Flutter app (app/, de.bubblebuffer.bubbleplay): a GitHub-hosted
 # runner builds the release APK and uploads it as a workflow artifact named
 # bubbleplay-flutter-apk-<commit sha>-<build number>. The owner's apk-repo tooling downloads it and the publish host
 # re-signs it with the BubblePlay release key and publishes it to the private F-Droid repo. It has the applicationId and
-# the key of the native app, so it installs over that one. No keystore or secret is involved.
+# the key of the native app that came before, so it installs over that one. No keystore or secret is involved.
 name: flutter-apk
 
 on:
@@ -25,7 +25,7 @@ env:
 
 jobs:
   apk:
-    # Same guard as android-apk: only a successful Checks push run on this repository's own master.
+    # Only a successful Checks push run on this repository's own master.
     if: >-
       github.repository == 'BubbleBuffer/BubblePlay' &&
       (github.event_name == 'workflow_dispatch' ||

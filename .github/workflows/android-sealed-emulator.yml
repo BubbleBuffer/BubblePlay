@@ -14,7 +14,7 @@ on:
       - "worker/test-e2e/android-standin.mjs"
       - "worker/test-e2e/e2ee-pc.mjs"
       - "worker/test-e2e/android-clip.json"
-      - "android/app/src/androidTest/**"
+      - "app/android/app/src/androidTest/**"
 
 permissions:
   contents: read
@@ -22,6 +22,9 @@ permissions:
 concurrency:
   group: android-sealed-emulator-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: "3.47.5"
 
 jobs:
   run:
@@ -37,6 +40,30 @@ jobs:
           distribution: temurin
           java-version: "17"
           cache: gradle
+      - name: Flutter SDK
+        # As in app.yml.
+        run: |
+          dir="$HOME/flutter-$FLUTTER_VERSION"
+          if [ ! -x "$dir/bin/flutter" ]; then
+            tmp="$(mktemp -d)"
+            curl --proto '=https' --tlsv1.2 -sSfL -o "$tmp/flutter.tar.xz" \
+              "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz"
+            tar -xJf "$tmp/flutter.tar.xz" -C "$tmp"
+            rm -rf "$dir"
+            mv "$tmp/flutter" "$dir"
+            rm -rf "$tmp"
+          fi
+          echo "$dir/bin" >> "$GITHUB_PATH"
+          echo "PUB_CACHE=$HOME/.pub-cache" >> "$GITHUB_ENV"
+      - name: Flutter configuration
+        run: |
+          flutter --version
+          flutter config --no-analytics --no-cli-animations
+      - name: Dependencies
+        working-directory: app
+        run: |
+          rm -rf .dart_tool
+          flutter pub get
       - name: Install pinned Rust toolchain
         run: |
           rustup toolchain install 1.97.1 --profile minimal --no-self-update
@@ -57,12 +84,15 @@ jobs:
           cache-dependency-path: worker/package-lock.json
       - run: npm --prefix worker ci --ignore-scripts
       - name: Build the debug app and its instrumentation test
-        working-directory: android
-        # android/gradlew is committed without the executable bit, so run it via bash. Retried: a transient registry error must not fail the job.
+        working-directory: app
+        # flutter build apk generates the Gradle wrapper (not committed), so run it via bash. Retried:
+        # a transient registry error must not fail the job.
         run: |
           for attempt in 1 2 3; do
-            bash ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest && exit 0
-            echo "Gradle attempt $attempt failed"; sleep $((attempt * 30))
+            flutter build apk --debug --target-platform android-x64 \
+              && (cd android && bash ./gradlew --no-daemon -Ptarget-platform=android-x64 :app:assembleDebugAndroidTest) \
+              && exit 0
+            echo "Build attempt $attempt failed"; sleep $((attempt * 30))
           done
           exit 1
       - name: Enable KVM
@@ -81,8 +111,8 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none -camera-front none
           script: |
-            adb install -r -t android/app/build/outputs/apk/debug/app-debug.apk
-            adb install -r -t android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb install -r -t app/build/app/outputs/flutter-apk/app-debug.apk
+            adb install -r -t app/build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             node worker/test-e2e/android-standin.mjs
       - name: Upload the run's logs
         if: always()
