@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../app_tokens.dart';
+
 /// The last frame of a session that is coming back.
 @immutable
 class FrozenPicture {
@@ -86,9 +88,6 @@ class _Cover<T extends Object> {
 class CoverPictures extends StatelessWidget {
   const CoverPictures({super.key, required this.covers, required this.picture});
 
-  /// How much darker the last frame is than a live one.
-  static const _dim = Color(0x59000000);
-
   final StreamCovers covers;
   final Widget picture;
 
@@ -101,7 +100,8 @@ class CoverPictures extends StatelessWidget {
           _FadesOut(
             value: covers.frozen,
             child: (frozen) => ColorFiltered(
-              colorFilter: const ColorFilter.mode(_dim, BlendMode.srcATop),
+              // Darker than a live one.
+              colorFilter: ColorFilter.mode(videoBackdrop.withValues(alpha: Alpha.wash), BlendMode.srcATop),
               child: _image(frozen.image),
             ),
           ),

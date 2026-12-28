@@ -3,6 +3,7 @@ package de.bubblebuffer.bubbleplay.ui
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -51,7 +52,7 @@ class KeepAliveTest {
         assertNull("not stopped before it arrived", shadowOf(app).nextStoppedService)
         val service = Robolectric.buildService(SessionService::class.java, shadowOf(app).nextStartedService)
             .create().startCommand(0, 1).get()
-        assertNotNull(shadowOf(service).lastForegroundNotification)
+        assertNotEquals("it was in front", 0, shadowOf(service).lastForegroundNotificationId)
         assertTrue(shadowOf(service).isForegroundStopped)
         assertTrue(shadowOf(service).isStoppedBySelf)
         assertFalse(KeepAlive.active)

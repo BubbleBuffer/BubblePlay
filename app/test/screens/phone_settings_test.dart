@@ -37,7 +37,7 @@ void main() {
     final settings = FakePhoneSettings(
       const PhoneSettingsState(startFullscreen: true, defaultMonitorName: 'Projector'),
     )..reconnects = true;
-    await pumpApp(
+    final app = await pumpApp(
       tester,
       contractState('session', (state) => (state['settings']! as Map)['default_monitor'] = 'gone'),
       size: _small,
@@ -62,9 +62,15 @@ void main() {
     await _turn(tester);
     expect(Scrollable.of(tester.element(find.text('Keep screen on'))).position.pixels, before);
 
+    await _tapKey(tester, 'session-default-monitor');
+    await tester.tap(find.text("Host's choice").last);
+    await tester.pumpAndSettle();
+    expect(app.actions.last, {'SetDefaultMonitor': null});
+
     await _tapKey(tester, 'phone-codec');
     await tester.tap(find.text('H.264').last);
-    await tester.pumpAndSettle(const Duration(milliseconds: 50));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(settings.state.value.codec, StreamCodec.h264);
     expect(find.text('Reconnecting with the new codec\u2026'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -88,10 +94,12 @@ void main() {
       expect(tester.widget<EditableText>(field(2)).focusNode.hasFocus, isTrue);
 
       Future<void> save() async {
+        await tester.pumpAndSettle();
         await tester.ensureVisible(find.text('Save'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Save'));
-        await tester.pumpAndSettle(const Duration(milliseconds: 50));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
       }
 
       await save();
@@ -134,7 +142,8 @@ void main() {
     final covers = FakeStreamCovers();
     await pumpApp(
       tester,
-      contractState('session'),
+      // The phone's decoder always has the whole picture.
+      contractState('session', (state) => (state['session'] as Map)['crop'] = null),
       screen: Screen.phone,
       windows: false,
       stream: RecordingStream()..texture = 1,

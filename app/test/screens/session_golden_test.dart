@@ -218,7 +218,7 @@ void main() {
     'phonedisplay': _files(
       then: (tester) async {
         await openPhoneSettings(tester);
-        await tester.drag(find.text('Keep screen on'), const Offset(0, -900), warnIfMissed: false);
+        await tester.ensureVisible(find.text('Report'));
         await tester.pumpAndSettle();
       },
     ),

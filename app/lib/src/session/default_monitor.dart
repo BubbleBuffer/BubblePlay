@@ -17,21 +17,22 @@ class DefaultMonitorRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // A saved monitor the host does not list now stays in the choices.
-    final names = <String?, String>{
-      null: "Host's choice",
+    // The host's choice is '' here: SelectButton takes null for "nothing chosen yet" and for a
+    // dismissed menu. A saved monitor the host does not list now stays in the choices.
+    final names = <String, String>{
+      '': "Host's choice",
       for (final monitor in monitors) monitor.selector: monitor.name,
     };
     if (saved case final saved?) names.putIfAbsent(saved, () => savedName.isEmpty ? saved : savedName);
     return SettingsRow(
       label: 'Default monitor for new sessions',
-      trailing: SelectButton<String?>(
+      trailing: SelectButton<String>(
         key: const ValueKey('session-default-monitor'),
         title: 'Default monitor',
-        value: saved,
+        value: saved ?? '',
         options: names.keys.toList(),
-        labelOf: (selector) => names[selector] ?? "Host's choice",
-        intent: (selector) => ActIntent(SetDefaultMonitor(selector)),
+        labelOf: (selector) => names[selector]!,
+        intent: (selector) => ActIntent(SetDefaultMonitor(selector.isEmpty ? null : selector)),
       ),
     );
   }

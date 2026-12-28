@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bb_ui/bb_ui.dart';
+import 'package:flutter/services.dart' show TextInputAction;
 import 'package:flutter/widgets.dart';
 
 import '../key_passphrase.dart';
