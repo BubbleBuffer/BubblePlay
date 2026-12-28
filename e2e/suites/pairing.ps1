@@ -1,5 +1,5 @@
 # Deliverable 1: pairing and the main screen, no video. Two instances of the real app run on the machine:
-#   host-ui  sees the host's Devices pipe, so it shows the "This PC" side (Let a device connect, Allow, Deny, Revoke);
+#   host-ui  sees the host's Devices pipe, so it shows the "This PC" side (Pair, Allow, Deny, Revoke);
 #   viewer   cannot see the pipe (test hook), so it is the app on another PC: Add a PC, the number, the PC list.
 # The Devices pipe observer ($Pipe) says what the host itself reports, as ground truth next to what the screens show.
 
@@ -295,17 +295,17 @@ function Invoke-Suite-pairing {
     Wait-BbContains 'Waiting for the PC to allow this' 30
     Assert-True ($Pipe.WaitFor('accessRequest', $mark, 20000)) 'the host asks its owner'
     $Pipe.Send(@{ type = 'accessDeny'; id = $dev.id })
-    Wait-BbContains 'Not allowed' 30
+    Wait-BbContains 'Denied at the PC' 30
     Assert-True (-not (Test-BbContains 'Waiting for the PC to allow this')) 'the waiting panel is gone after the Deny'
     # The host answers a repeat attempt with the same outcome for 15 s: wait that out, then ask again.
     Start-Sleep -Seconds 17
     $mark = $Pipe.Mark()
-    Tap-Label 'Try again'
+    Tap-Label 'Retry'
     Wait-BbContains 'Waiting for the PC to allow this' 30
     Assert-True ($Pipe.WaitFor('accessRequest', $mark, 20000)) 'the host asks its owner again'
     $Pipe.Send(@{ type = 'accessAllow'; id = $dev.id })
     $null = Wait-Until { -not (Test-BbContains 'Waiting for the PC to allow this') } 30 'the viewer is past the gate after the Allow'
-    Assert-True (-not (Test-BbContains 'Not allowed')) 'an allowed connect does not show the denied outcome'
+    Assert-True (-not (Test-BbContains 'Denied at the PC')) 'an allowed connect does not show the denied outcome'
   }
 
   # Last: it stops the host. The app asks the relay every 30 s who is online.

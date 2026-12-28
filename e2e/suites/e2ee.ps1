@@ -138,13 +138,13 @@ function Open-FilesPanel {
   Use-App 'viewer'
   Ensure-Strip
   Tap-Label 'Files'
-  Wait-BbContains 'Choose files' 15
+  Wait-BbContains 'Choose' 15
 }
 
-# "Choose files" opens the system dialog: the path goes in through the clipboard, as a person pastes it, and Enter.
+# "Choose" opens the system dialog: the path goes in through the clipboard, as a person pastes it, and Enter.
 function Send-FileThroughDialog([string]$Path) {
   $appPid = Get-ViewerPid
-  Tap-Label ('Choose files' + [char]0x2026)
+  Tap-Label 'Choose'
   $null = Wait-Until { [E2eDialog]::Find([uint32]$appPid) -ne [IntPtr]::Zero } 20 'the system file dialog opens'
   Set-Clipboard -Value $Path
   $null = Wait-Until { $script:dlgFront = $false; Invoke-Input { $script:dlgFront = [E2eDialog]::Front([uint32]$appPid) }; $script:dlgFront } 15 'the file dialog is in front'
