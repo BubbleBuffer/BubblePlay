@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The update from the last native build to this app, in the running emulator (.github/workflows/android-update-emulator.yml).
-# Test keys and made-up PCs only. APKS holds old.apk, old-test.apk, new.apk and new-test.apk, all signed with one test key;
+# Test keys and made-up PCs only. APKS holds old.apk, old-test.apk, new.apk, new-test.apk and shipped.apk, all signed with one test key;
 # OUT receives screenshots, the screens as text, and logcat.
 set -euo pipefail
 
@@ -102,5 +102,25 @@ adb install -t "$APKS/new.apk"
 instrument "$ID.flutter.UpdateTest#aFreshInstallHasNoKeyAndAsksForOne"
 open_app
 shows 4-fresh-install "Set up this device"
+no_crash
+# No test runs inside this one: it keeps no more code than the published app, and would not start if a rule were missing.
+echo "== the app as it is published"
+install_old
+instrument "$ID.OldAppWritesTest"
+hash="$(key_hash)"
+adb uninstall "$ID.test" >/dev/null
+adb install -r -t "$APKS/shipped.apk"
+open_app
+shows 5-published-update "Studio PC"
+[ "$(key_hash)" = "$hash" ] || fail "the published app changed the key file"
+adb shell "am start -W -a android.intent.action.VIEW -d 'bubbleplay://pair?test=1' $ID"
+sleep 3
+adb shell "am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT hello $ID"
+sleep 3
+no_crash
+adb uninstall "$ID" >/dev/null
+adb install -t "$APKS/shipped.apk"
+open_app
+shows 6-published-fresh "Set up this device"
 no_crash
 echo "The update keeps the key, the PCs and the settings."

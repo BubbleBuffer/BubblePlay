@@ -88,7 +88,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            if (emulatorTestSigning) {
+            if (providers.gradleProperty("bpEmulatorTestRules").orNull == "true") {
                 // The debug instrumentation test APK runs in this process and reads the app's Kotlin stdlib.
                 // Keep it whole for that test-only build; published release builds do not include this rule.
                 proguardFiles("proguard-emulator-test.pro")

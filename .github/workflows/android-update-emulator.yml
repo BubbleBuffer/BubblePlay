@@ -78,12 +78,19 @@ jobs:
       - name: Build this app and its test
         working-directory: app
         # The app under test is the shrunk release build (R8), signed with the runner's own debug key by this property;
-        # the instrumentation test is the usual debug test APK.
+        # the instrumentation test is the usual debug test APK. It needs more kept than a user's app has, so the app is
+        # built twice: shipped.apk has the published rules only, and is what the last part of the run starts.
         env:
           ORG_GRADLE_PROJECT_bpEmulatorTestSigning: "true"
         run: |
           flutter pub get
-          flutter build apk --release --target-platform android-x64 --build-number="$(( $(date +%s) / 60 ))"
+          number="$(( $(date +%s) / 60 ))"
+          flutter build apk --release --target-platform android-x64 --build-number="$number"
+          mkdir -p ../apks
+          cp build/app/outputs/flutter-apk/app-release.apk ../apks/shipped.apk
+          export ORG_GRADLE_PROJECT_bpEmulatorTestRules=true
+          flutter build apk --release --target-platform android-x64 --build-number="$number"
+          cmp -s build/app/outputs/flutter-apk/app-release.apk ../apks/shipped.apk && { echo "both apps have the same rules"; exit 1; }
           cd android && bash ./gradlew --no-daemon -Ptarget-platform=android-x64 :app:assembleDebugAndroidTest
       - name: Collect the APKs
         run: |
