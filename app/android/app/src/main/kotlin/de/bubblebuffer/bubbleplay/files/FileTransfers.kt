@@ -59,9 +59,7 @@ class FileTransfers internal constructor(
     enum class Phase { WAITING, ACTIVE, VERIFYING }
 
     /** One progress row: the active file in a direction plus how many wait behind it. */
-    data class Row(val direction: Direction, val name: String, val done: Long, val total: Long, val phase: Phase, val queued: Int) {
-        val percent: Int get() = if (total <= 0) (if (phase == Phase.VERIFYING) 100 else 0) else ((done * 100) / total).toInt().coerceIn(0, 100)
-    }
+    data class Row(val direction: Direction, val name: String, val done: Long, val total: Long, val phase: Phase, val queued: Int)
 
     interface Listener {
         fun onProgress(up: Row?, down: Row?)

@@ -41,7 +41,6 @@ class PrefsTest {
         assertTrue(prefs.keyboardLock)
         assertTrue(prefs.stayConnected)
         assertEquals(Prefs.VERSION, store.map[Prefs.KEY_VERSION])
-        assertNull("a fresh install has no relay to contact", prefs.serverConfig())
     }
 
     @Test

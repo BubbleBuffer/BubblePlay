@@ -341,11 +341,6 @@ class Session(
         diagAt = now; diagBytes = mediaBytes; diagPresented = framesPresented
     }
 
-    /** Sends an extra signaling ping so the round trip is fresh (diagnostics only; the relay answers pong). */
-    fun probeRoundTrip() = handler.post {
-        if (pingSentAt == 0L || now() - pingSentAt > PING_STALE_MS) sendPing()
-    }
-
     private fun sendPing() {
         if (sendSig(JSONObject().put("type", "ping"))) pingSentAt = now()
     }
@@ -1405,7 +1400,6 @@ class Session(
         private const val TAG = "BubblePlaySession"
         const val MODE_WORK = "work"
         const val MODE_GAME = "game"
-        private const val PING_STALE_MS = 10_000L
 
         /** "hevc" when a hardware HEVC decoder exists, else "h264" (override with a setting). */
         fun chooseCodec(preference: String): String = when (preference) {

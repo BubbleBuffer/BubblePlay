@@ -3,7 +3,6 @@ package de.bubblebuffer.bubbleplay.ui
 import android.content.Context
 import android.content.SharedPreferences
 import de.bubblebuffer.bubbleplay.input.PointerSpeed
-import de.bubblebuffer.bubbleplay.net.ServerConfig
 
 /** The key-value store behind [Prefs]; SharedPreferences on the phone, a map in the JVM tests. */
 interface PrefStore {
@@ -118,9 +117,6 @@ class Prefs(private val store: PrefStore) {
         if (selector.isBlank()) { remove(KEY_DEFAULT_MONITOR); remove(KEY_DEFAULT_MONITOR_NAME) }
         else { putString(KEY_DEFAULT_MONITOR, selector); putString(KEY_DEFAULT_MONITOR_NAME, name) }
     }
-
-    // The PC list has no active relay until a PC is selected.
-    fun serverConfig(): ServerConfig? = null
 
     /**
      * Version 1 (unversioned) stored only server, labRun, codec and the last
