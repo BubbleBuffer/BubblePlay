@@ -10,8 +10,8 @@ mod batch;
 mod confirm;
 mod dest;
 mod download;
-mod drop_batch;
 mod drag;
+mod drop_batch;
 mod engine;
 mod hash;
 mod names;
@@ -109,9 +109,13 @@ impl FileHub {
         let capable = transfer
             .as_u64()
             .is_some_and(|version| version >= wire::PROTOCOL);
+        let takes_parts = transfer
+            .as_u64()
+            .is_some_and(|version| version >= wire::TAKES_PARTS);
         {
             let mut state = self.shared.lock();
             state.capable = capable;
+            state.takes_parts = capable && takes_parts;
             state.drop_capable = capable && drop.as_u64().is_some_and(|version| version >= 1);
             state.preview_capable = state.drop_capable && preview.as_u64() == Some(1);
         }
@@ -152,6 +156,24 @@ impl FileHub {
                 }
                 state.offer = Some(offer);
             }
+        }
+        self.shared.wake();
+    }
+
+    /// Further items of the current offer; only the next part of the same offer counts.
+    pub(crate) fn on_offer_more(&self, message: &Value) {
+        let Some(more) = wire::parse_offer_more(message) else {
+            return;
+        };
+        {
+            let mut state = self.shared.lock();
+            let Some(offer) = state.offer.as_mut() else {
+                return;
+            };
+            if offer.offer_id != more.offer_id || offer.items.len() != more.from {
+                return;
+            }
+            offer.items.extend(more.items);
         }
         self.shared.wake();
     }
@@ -291,7 +313,8 @@ impl FileHub {
     }
 
     /// One row per file. A file that cannot be sent fails its own row; the rest go as one batch.
-    /// A drop is all or nothing: more than 64 files or more than 2 GiB together fail every row.
+    /// A drop is all or nothing: more than 2 GiB together fails every row. A PC without
+    /// `fileTransfer` 4 takes at most 64 files in a send.
     fn send_files(&self, paths: Vec<String>, dest: Dest) {
         let purpose = dest.row_purpose();
         let mut seeds = Vec::new();
@@ -299,10 +322,15 @@ impl FileHub {
             .iter()
             .map(|path| std::fs::metadata(path).ok().filter(|meta| meta.is_file()))
             .collect();
+        let unsupported = paths.len() > wire::FILES_PER_MESSAGE && !self.shared.lock().takes_parts;
         let whole = match dest {
-            Dest::Drop(_) if paths.len() > wire::MAX_BATCH => Some("too-many"),
+            _ if unsupported => Some("version-mismatch"),
             Dest::Drop(_)
-                if metas.iter().flatten().map(std::fs::Metadata::len).sum::<u64>()
+                if metas
+                    .iter()
+                    .flatten()
+                    .map(std::fs::Metadata::len)
+                    .sum::<u64>()
                     > wire::MAX_FILE =>
             {
                 Some("drop-too-large")
@@ -327,7 +355,6 @@ impl FileHub {
             }
             match meta {
                 None => self.shared.fail(row, "unreadable"),
-                Some(_) if seeds.len() >= wire::MAX_BATCH => self.shared.fail(row, "too-many"),
                 Some(meta) if meta.len() > wire::MAX_FILE => self.shared.fail(row, "too-large"),
                 Some(meta) => seeds.push(Seed {
                     row,
@@ -362,7 +389,8 @@ impl FileHub {
             .map(|item| {
                 let name = names::sanitize_file_name(&item.name);
                 (
-                    self.shared.add_row(FileDirection::Down, name, item.size, FilePurpose::Save),
+                    self.shared
+                        .add_row(FileDirection::Down, name, item.size, FilePurpose::Save),
                     item,
                 )
             })

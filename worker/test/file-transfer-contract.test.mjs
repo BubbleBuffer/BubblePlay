@@ -19,7 +19,7 @@ test("browser file-transfer constants equal the contract", () => {
   assert.equal(ft.FT_ACK_EVERY_BYTES, limits.ackEveryBytes);
   assert.equal(ft.FT_ACK_EVERY_MS, limits.ackEveryMs);
   assert.equal(ft.FT_MAX_FILE_BYTES, limits.maxFileBytes);
-  assert.equal(ft.FT_MAX_BATCH_FILES, limits.maxBatchFiles);
+  assert.equal(ft.FT_FILES_PER_MESSAGE, limits.filesPerMessage);
   assert.equal(ft.FT_MAX_NAME_BYTES, limits.maxNameBytes);
   assert.equal(ft.FT_IDLE_CLOSE_MS, limits.idleCloseMs);
 });
@@ -51,8 +51,9 @@ test("every rejected contract packet fails with the contract's reason", () => {
 });
 
 test("sealed file control messages the browser builds and accepts match the contract", () => {
-  const { fileOffer, fileBatch, fileBatchAck, fileBatchCancel, fileRequest } = contract.signaling;
+  const { fileOffer, fileOfferMore, fileBatch, fileBatchAck, fileBatchCancel, fileRequest } = contract.signaling;
   for (const { text, accepted } of fileOffer) assert.equal(ft.validFileOffer(JSON.parse(text)), accepted, text);
+  for (const { text, accepted } of fileOfferMore.cases) assert.equal(ft.validFileOfferMore(JSON.parse(text)), accepted, text);
   for (const { text, ok, error } of fileBatchAck.cases) {
     const message = JSON.parse(text);
     assert.equal(ft.validBatchAck(message), true, text);

@@ -21,7 +21,6 @@ export function describeFileError(code) {
     case "no-peer": case "not-ready": return "The PC is not ready for files. Try again in a moment.";
     case "version-mismatch": return "The PC app and this page differ in version. Reload the page or update the PC app.";
     case "disconnected": return "The connection dropped; the transfer was stopped.";
-    case "too-many": return "More than 64 files in one go.";
     case "blob-too-large": return "Over 256 MB: this browser can only save it with Chrome or Edge on a computer.";
     case "save-failed": return "The browser could not save the file.";
     case "invalid-drop": return "The file drop could not be prepared. Try again.";

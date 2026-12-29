@@ -109,7 +109,7 @@ class FileWireTest {
         assertNull(parse { put("size", 1.5) })
         assertNull(parse { put("size", "12") })
         assertNull(parse { put("purpose", "open") })
-        assertNull(parse { put("batchCount", 65) })
+        assertNotNull(parse { put("batchCount", 1000) })
         assertNull(parse { put("batchIndex", 2) })
         assertNull(parse { remove("mime") })
     }
@@ -137,6 +137,6 @@ class FileWireTest {
         dup.getJSONArray("items").getJSONObject(1).put("id", 1)
         assertNull(FileWire.parseOfferMessage(dup))
         val many = JSONObject(msg.toString()).put("items", org.json.JSONArray((0..64).map { JSONObject().put("id", it).put("name", "f$it").put("size", 1).put("mime", "").put("mtimeMs", 0).put("sha256", "0".repeat(64)) }))
-        assertNull(FileWire.parseOfferMessage(many))
+        assertEquals(65, FileWire.parseOfferMessage(many)!!.items.size)
     }
 }

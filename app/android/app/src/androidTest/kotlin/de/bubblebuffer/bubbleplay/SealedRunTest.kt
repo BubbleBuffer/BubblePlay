@@ -64,7 +64,7 @@ class SealedRunTest {
         override fun onSecureActionResult(ok: Boolean, reason: String) {}
         override fun onDesktopChanged() {}
         override fun onInputLost() {}
-        override fun onFileCapability(enabled: Boolean?) { files?.setEnabled(enabled == true) }
+        override fun onFileCapability(enabled: Boolean?, parts: Boolean) { files?.setEnabled(enabled == true) }
         override fun onFileEpoch(epoch: String?) { this.epoch.set(epoch); files?.epochChanged() }
         override fun onViewerGrant(grant: ViewerGrant) { this.grant.set(grant) }
         override fun onApproval(state: ApprovalState) {}

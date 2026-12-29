@@ -9,6 +9,8 @@ const CANCEL_BARRIER: Duration = Duration::from_secs(1);
 /// thread may be stuck in a cross-process call to a target that does not answer, and nothing
 /// else may wait for it. Its gate is released so the next preview and the next drop go ahead.
 const ABANDON_AFTER: Duration = Duration::from_millis(1500);
+/// Hover previews list at most this many type hints.
+const MAX_PREVIEW_FILES: u32 = 64;
 /// The id of the preview that owns the hover gate, or 0 when free.
 static PREVIEW_ACTIVE: AtomicU64 = AtomicU64::new(0);
 static NEXT_PREVIEW: AtomicU64 = AtomicU64::new(1);
@@ -190,7 +192,7 @@ impl Drop for NativeDropPreview {
 
 fn preview_names(count: u16, hints: &[String]) -> Result<Vec<String>> {
     if count == 0
-        || count as u32 > ft::MAX_BATCH_FILES
+        || count as u32 > MAX_PREVIEW_FILES
         || hints.len() > count as usize
         || hints.iter().any(|mime| mime.len() > 96)
     {

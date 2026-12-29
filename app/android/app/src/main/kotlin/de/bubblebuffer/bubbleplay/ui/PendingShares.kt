@@ -13,7 +13,7 @@ object PendingShares {
 
     /** What another app shared, by the rules of [ShareParse]. */
     @Suppress("DEPRECATION")
-    fun collect(intent: Intent, applicationId: String): ShareParse.Result<Uri> {
+    fun collect(intent: Intent, applicationId: String): List<Uri> {
         val stream: Uri? = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
         else intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
         val streams: List<Uri?>? = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)

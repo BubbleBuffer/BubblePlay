@@ -9,7 +9,7 @@ import org.json.JSONObject
 /** What the session tells about the clipboard and files. On the main thread. */
 internal interface ShareEvents {
     fun onRemoteClipboard(text: String) = Unit
-    fun onFileCapability(enabled: Boolean?) = Unit
+    fun onFileCapability(enabled: Boolean?, parts: Boolean = false) = Unit
     fun onFileEpoch(epoch: String?) = Unit
     fun onViewerGrant(grant: ViewerGrant) = Unit
     fun onFileOffer(offer: FileWire.Offer) = Unit
@@ -87,7 +87,7 @@ internal class SessionShare<U>(
     }
 
     override fun onRemoteClipboard(text: String) = clipboard.receive(text)
-    override fun onFileCapability(enabled: Boolean?) = files.capability(enabled)
+    override fun onFileCapability(enabled: Boolean?, parts: Boolean) = files.capability(enabled, parts)
     override fun onFileEpoch(epoch: String?) = files.epoch(epoch)
     override fun onFileOffer(offer: FileWire.Offer) = files.offered(offer)
     override fun onFileBatchAck(ack: FileWire.BatchAck) = files.batchAck(ack)

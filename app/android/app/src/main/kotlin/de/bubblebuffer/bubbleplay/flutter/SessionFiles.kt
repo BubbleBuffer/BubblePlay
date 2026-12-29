@@ -10,6 +10,7 @@ import org.json.JSONObject
 /** The part of [FileTransfers] the session uses; [U] is a content URI. A fake in tests. */
 internal interface Transfers<U> {
     fun setEnabled(value: Boolean)
+    fun setParts(value: Boolean) = Unit
     fun upload(uris: List<U>, purpose: String)
     fun download(offer: FileWire.Offer)
     fun epochChanged()
@@ -52,6 +53,7 @@ internal class SessionFiles<U>(
     private var known = false
     private var open = false
     private var offer: FileWire.Offer? = null
+    private var hiddenOfferId: String? = null
 
     /** Uploads asked for before the host said it takes files. */
     private val waiting = ArrayList<Pair<List<U>, String>>()
@@ -93,6 +95,7 @@ internal class SessionFiles<U>(
         capability = null
         known = false
         offer = null
+        hiddenOfferId = null
         epoch = null
         grant = ViewerGrant.NONE
         waiting.clear()
@@ -117,9 +120,10 @@ internal class SessionFiles<U>(
 
     // ---- from the PC -----------------------------------------------------------------------
 
-    fun capability(enabled: Boolean?) {
+    fun capability(enabled: Boolean?, parts: Boolean = false) {
         capability = enabled
         transfers.setEnabled(enabled == true)
+        transfers.setParts(parts)
         if (enabled != null) known = enabled
         if (enabled != true) offer = null
         if (enabled != null) {
@@ -140,6 +144,8 @@ internal class SessionFiles<U>(
     /** A new offer replaces the previous one; no items withdraws it. Nothing is fetched yet. */
     fun offered(value: FileWire.Offer) {
         if (!ready) return
+        if (value.offerId == hiddenOfferId) return
+        hiddenOfferId = null
         offer = value.takeIf { it.items.isNotEmpty() }
         changed()
     }
@@ -152,6 +158,7 @@ internal class SessionFiles<U>(
     /** The person takes the offer; [before] asks for the notification first. */
     fun download(before: () -> Unit) {
         val taken = offer ?: return
+        hiddenOfferId = taken.offerId
         offer = null
         before()
         transfers.download(taken)
@@ -159,6 +166,7 @@ internal class SessionFiles<U>(
     }
 
     fun dismissOffer() {
+        hiddenOfferId = offer?.offerId
         offer = null
         changed()
     }

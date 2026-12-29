@@ -14,10 +14,10 @@
 //   client.cancel(id) / client.dismiss(id) / client.clearFinished()
 //   client.reset(reason)                    epoch or capability gone: fail everything, drop the offer
 import {
-  FT, FT_IDLE_CLOSE_MS, FT_MAX_BATCH_FILES, FT_MAX_DATA_BYTES, FT_MAX_FILE_BYTES, FT_MAX_NAME_BYTES,
+  FT, FT_IDLE_CLOSE_MS, FT_FILES_PER_MESSAGE, FT_MAX_DATA_BYTES, FT_MAX_FILE_BYTES, FT_MAX_NAME_BYTES,
   FT_ACK_EVERY_BYTES, FT_ACK_EVERY_MS, FT_WINDOW_BYTES, bytesToHex, encodeFilePacket,
   FileIncoming, FileSendWindow, Sha256, decodeFilePacket, encodeAccept, encodeAck, encodeCancel, encodeData,
-  encodeDone, encodeOffer, encodeRequest, validDropPoint, validFileOffer, validOfferMeta,
+  encodeDone, encodeOffer, encodeRequest, validDropPoint, validFileOffer, validFileOfferMore, validOfferMeta,
   FT_PROTOCOL, fileRequestMessage, randomId128, validBatchAck,
 } from "./file-transfer.js";
 import { ensureAnnounced, settleBatch } from "./file-announce.js";
@@ -57,7 +57,7 @@ export class FileTransferClient extends EventTarget {
     this.nextTransferId = 1;
     this.byTransferId = new Map();
     this.waiters = new Set();
-    this.uploadRunning = this.downloadRunning = false;
+    this.uploadRunning = this.downloadRunning = false; this.takesParts = false;
     this.idleTimer = this.pingTimer = this.ackTimer = this.peerTimer = null;
   }
 
@@ -68,28 +68,29 @@ export class FileTransferClient extends EventTarget {
 
   setOffer(message) {
     if (!validFileOffer(message)) return false;
-    this.currentOffer = message.items.length
-      ? { offerId: message.offerId, source: message.source, items: message.items.map(item => ({ ...item })) }
-      : null;
+    this.currentOffer = message.items.length ? { offerId: message.offerId, source: message.source, items: message.items.map(item => ({ ...item })) } : null;
     this.changed();
+    return true;
+  }
+
+  addOffer(message) {
+    const offer = this.currentOffer;
+    if (!validFileOfferMore(message) || offer?.offerId !== message.offerId || message.from !== offer.items.length) return false;
+    offer.items.push(...message.items.map(item => ({ ...item }))); this.changed();
     return true;
   }
 
   upload(files, purpose = "save", dropPoint) {
     const list = Array.from(files || []);
-    if (!["save", "paste", "drop"].includes(purpose) || (purpose === "drop" && !validDropPoint(dropPoint))) {
-      return this.rejectUpload(list, purpose, "invalid-drop");
-    }
-    if (purpose === "drop" && (list.length > FT_MAX_BATCH_FILES || list.reduce((sum, file) => sum + (file?.size ?? Infinity), 0) > FT_MAX_FILE_BYTES)) {
-      return this.rejectUpload(list, purpose, list.length > FT_MAX_BATCH_FILES ? "too-many" : "drop-too-large");
-    }
+    if (!["save", "paste", "drop"].includes(purpose) || (purpose === "drop" && !validDropPoint(dropPoint))) return this.rejectUpload(list, purpose, "invalid-drop");
+    if (list.length > FT_FILES_PER_MESSAGE && !this.takesParts) return this.rejectUpload(list, purpose, "version-mismatch");
+    if (purpose === "drop" && list.reduce((sum, file) => sum + (file?.size ?? Infinity), 0) > FT_MAX_FILE_BYTES) return this.rejectUpload(list, purpose, "drop-too-large");
     const ids = [];
     const accepted = [];
     for (const file of list) {
       const row = this.addRow("upload", file?.name || "file", file?.size ?? 0, purpose);
       ids.push(row.id);
-      if (accepted.length >= FT_MAX_BATCH_FILES) this.fail(row, "too-many");
-      else if (!(file?.size <= FT_MAX_FILE_BYTES)) this.fail(row, "too-large");
+      if (!(file?.size <= FT_MAX_FILE_BYTES)) this.fail(row, "too-large");
       else { row.file = file; accepted.push(row); }
     }
     const batchId = randomId128();
@@ -109,8 +110,7 @@ export class FileTransferClient extends EventTarget {
 
   rejectUpload(files, purpose, error) {
     return Array.from(files || []).map(file => {
-      const row = this.addRow("upload", file?.name || "file", file?.size ?? 0, purpose);
-      this.fail(row, error);
+      const row = this.addRow("upload", file?.name || "file", file?.size ?? 0, purpose); this.fail(row, error);
       return row.id;
     });
   }

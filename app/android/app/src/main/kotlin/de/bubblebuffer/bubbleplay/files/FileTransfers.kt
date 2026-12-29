@@ -87,25 +87,6 @@ class FileTransfers internal constructor(
         .build()
 
     // ---- jobs ---------------------------------------------------------------------------
-    private class Upload(
-        val source: Uri, val staged: File?, val name: String, val size: Long, val mime: String, val mtimeMs: Long,
-        val purpose: String, val batch: Batch, val batchIndex: Int, val sha256: ByteArray,
-    )
-
-    private class Batch(val id: String, val purpose: String, var count: Int) {
-        val track = AnnounceTracker()
-        var announce by track::state
-        var announceSeq by track::seq
-        var retried by track::retried
-        val jobs = ArrayList<Upload>()
-        var finished = 0
-        var saved = 0
-        /** Cancelled by the user: no summary message. */
-        var silent = false
-    }
-
-    private class Download(val offerId: String, val item: FileWire.Item)
-
     private class ActiveUp(val job: Upload, val tid: Long, val mode: FileMode) {
         var accepted = false
         val result = UploadResult(mode is FileMode.Sealed)
@@ -140,6 +121,7 @@ class FileTransfers internal constructor(
     private var nextTid = 1L
     private var failures = 0
     private var enabled = false
+    private var takesParts = false
     private var closed = false
     private var lastProgressAt = 0L
 
@@ -173,12 +155,20 @@ class FileTransfers internal constructor(
         if (value) startNext()
     }
 
+    /** Whether the host takes a batch in parts (`fileTransfer` 4 or more). */
+    fun setParts(value: Boolean) = handler.post { takesParts = value }
+
     /**
      * Uploads [uris] as one batch. Unreadable or too-large items are reported
      * and left out of the batch before it starts.
      */
     fun upload(uris: List<Uri>, purpose: String) = handler.post {
         if (closed || uris.isEmpty()) return@post
+        // A batch over one message needs a PC that takes parts.
+        if (uris.size > FileWire.FILES_PER_MESSAGE && !takesParts) {
+            fail(Direction.UP, "${uris.size} files", ERR_VERSION_MISMATCH)
+            return@post
+        }
         val generation = uploadGeneration
         prep.execute { prepareBatch(uris, purpose, generation) }
     }
@@ -187,7 +177,7 @@ class FileTransfers internal constructor(
     private fun prepareBatch(uris: List<Uri>, purpose: String, generation: Int) {
         val batch = Batch(FileWire.randomId128(random), purpose, 0)
         val jobs = ArrayList<Upload>()
-        for (uri in uris.take(FileWire.MAX_BATCH)) {
+        for (uri in uris) {
             val rejection = ShareParse.rejectionReason(uri.scheme, uri.authority, app.packageName)
             if (rejection != null) {
                 Log.w(TAG, "upload dropped: $rejection")
@@ -480,7 +470,16 @@ class FileTransfers internal constructor(
     private fun admitted(batch: Batch): Boolean {
         if (batch.announce != Announce.NEW) return batch.announce == Announce.ACKED
         val files = batch.jobs.map { FileWire.Announced(it.name, it.size, it.mime, it.mtimeMs, it.sha256) }
-        if (!sendControl(FileWire.batchMessage(batch.id, batch.purpose, files))) { failBatch(batch, ERR_UNAVAILABLE); return false }
+        val messages = FileWire.batchMessages(batch.id, batch.purpose, files)
+        var sentAny = false
+        for (message in messages) {
+            if (!sendControl(message)) {
+                if (sentAny) batch.announce = Announce.SENT
+                failBatch(batch, ERR_UNAVAILABLE)
+                return false
+            }
+            sentAny = true
+        }
         batch.announce = Announce.SENT
         val seq = ++batch.announceSeq
         handler.postDelayed({ if (batch.announce == Announce.SENT && batch.announceSeq == seq) failBatch(batch, ERR_TIMEOUT) }, ACK_WAIT_MS)
@@ -898,6 +897,7 @@ class FileTransfers internal constructor(
         const val ERR_REFUSED = "refused"
         const val ERR_TIMEOUT = "timeout"
         const val ERR_BATCH = "batch-failed"
+        const val ERR_VERSION_MISMATCH = "version-mismatch"
         /** A sealed chunk failed its checks (the log names which). */
         const val ERR_E2EE = "e2ee-refused"
         /** A sealed upload got no sealed result: shown as "Not confirmed". */

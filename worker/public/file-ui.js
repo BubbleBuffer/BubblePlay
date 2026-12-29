@@ -20,6 +20,11 @@ export function installFileTransferUi({ client, root, veil, resolveDrop = () => 
   const offerDismiss = root.querySelector("[data-file-offer-dismiss]");
   const list = root.querySelector("[data-file-list]");
   const sweepTimers = new Map();
+  const rowViews = new Map();
+  let renderedRows = [];
+  let renderedErrorText = null, renderedErrorNode = null;
+  let offerView = null, offerCount = -1;
+  const liveRows = () => client.rows || client.transfers;
   const badge = veil.querySelector("div");
   badge.classList.add("file-drop-badge");
   const marker = document.createElement("i");
@@ -49,8 +54,8 @@ export function installFileTransferUi({ client, root, veil, resolveDrop = () => 
   }
   function renderDropProgress() {
     if (!pendingDrop) return;
-    const rows = client.transfers.filter(row => pendingDrop.ids.includes(row.id));
-    if (!enabled || rows.length !== pendingDrop.ids.length || rows.some(row => row.error === "disconnected")) { clearDropProgress(); return; }
+    const rows = liveRows().filter(row => pendingDrop.ids.has(row.id));
+    if (!enabled || rows.length !== pendingDrop.ids.size || rows.some(row => row.error === "disconnected")) { clearDropProgress(); return; }
     const current = resolveDrop(pendingDrop.event);
     if (current.error || current.purpose !== "drop" || !sameDropPoint(current.drop, pendingDrop.drop)) { clearDropProgress(); return; }
     const state = largeDropStatus(rows);
@@ -75,7 +80,7 @@ export function installFileTransferUi({ client, root, veil, resolveDrop = () => 
   progressAction.onclick = event => {
     event.stopPropagation();
     if (!pendingDrop) return;
-    const rows = client.transfers.filter(row => pendingDrop.ids.includes(row.id));
+    const rows = liveRows().filter(row => pendingDrop.ids.has(row.id));
     if (largeDropStatus(rows).terminal) clearDropProgress();
     else {
       const active = rows.find(row => !["done", "failed", "cancelled"].includes(row.state));
@@ -87,14 +92,30 @@ export function installFileTransferUi({ client, root, veil, resolveDrop = () => 
     const offer = client.offer;
     const showOffer = enabled && offer && offerDismissed !== offer.offerId;
     offerChip.hidden = !showOffer;
-    if (showOffer) {
-      const count = offer.items.length;
+    if (showOffer && (offerView !== offer || offerCount !== offer.items.length)) {
+      offerView = offer; offerCount = offer.items.length;
       const total = offer.items.reduce((sum, item) => sum + item.size, 0);
-      offerLabel.textContent = `${count} ${count === 1 ? "file" : "files"} from PC · ${formatBytes(total)}`;
+      offerLabel.textContent = `${offerCount} ${offerCount === 1 ? "file" : "files"} from PC · ${formatBytes(total)}`;
       offerChip.title = offer.items.map(item => item.name).join("\n");
     }
-    const rows = enabled ? client.transfers : [];
-    list.replaceChildren(...(offerError ? [renderOfferError()] : []), ...rows.map(renderRow));
+    const rows = enabled ? liveRows() : [];
+    if (offerError && offerError !== renderedErrorText) {
+      renderedErrorText = offerError; renderedErrorNode = renderOfferError();
+    } else if (!offerError) { renderedErrorText = null; renderedErrorNode = null; }
+    const next = renderedErrorNode ? [renderedErrorNode] : [];
+    for (const row of rows) {
+      let view = rowViews.get(row.id);
+      if (!view) { view = { item: null, key: null }; rowViews.set(row.id, view); }
+      const key = rowKey(row);
+      if (view.key !== key) { updateRowView(client, view, row); view.key = key; }
+      next.push(view.item);
+    }
+    const live = new Set(rows.map(row => row.id));
+    for (const id of rowViews.keys()) if (!live.has(id)) rowViews.delete(id);
+    if (next.length !== renderedRows.length || next.some((node, index) => node !== renderedRows[index])) {
+      list.replaceChildren(...next);
+      renderedRows = next;
+    }
     root.hidden = !enabled || (!showOffer && rows.length === 0 && !offerError);
     renderDropProgress();
     for (const row of rows) {
@@ -117,39 +138,6 @@ export function installFileTransferUi({ client, root, veil, resolveDrop = () => 
     dismiss.textContent = "Dismiss";
     dismiss.onclick = event => { event.stopPropagation(); offerError = null; render(); };
     item.append(status, dismiss);
-    return item;
-  }
-
-  function renderRow(row) {
-    const item = document.createElement("li");
-    item.className = "file-row";
-    item.dataset.state = row.state;
-    item.dataset.direction = row.direction;
-    const name = document.createElement("span");
-    name.className = "file-row-name";
-    name.textContent = row.name;
-    name.title = row.name;
-    const status = document.createElement("span");
-    status.className = "file-row-status";
-    status.textContent = statusText(row);
-    const bar = document.createElement("span");
-    bar.className = "file-row-bar";
-    bar.setAttribute("role", "progressbar");
-    bar.setAttribute("aria-label", `${row.name} progress`);
-    bar.setAttribute("aria-valuemin", "0");
-    bar.setAttribute("aria-valuemax", "100");
-    const percent = row.size > 0 ? Math.min(100, Math.floor((row.bytes / row.size) * 100)) : (row.state === "done" ? 100 : 0);
-    bar.setAttribute("aria-valuenow", String(percent));
-    const fill = document.createElement("span");
-    fill.style.width = `${percent}%`;
-    bar.append(fill);
-    const action = document.createElement("button");
-    action.type = "button";
-    const terminal = ["done", "failed", "cancelled"].includes(row.state);
-    action.textContent = terminal ? "Dismiss" : "Cancel";
-    action.setAttribute("aria-label", `${terminal ? "Dismiss" : "Cancel"} ${row.name}`);
-    action.onclick = event => { event.stopPropagation(); terminal ? client.dismiss(row.id) : client.cancel(row.id); };
-    item.append(name, action, bar, status);
     return item;
   }
 
@@ -264,7 +252,7 @@ export function installFileTransferUi({ client, root, veil, resolveDrop = () => 
         const ids = client.upload(files, target.purpose, target.drop);
         if (target.purpose === "drop" && files.reduce((sum, file) => sum + file.size, 0) >= LARGE_DROP_BYTES && ids?.length) {
           clearDropProgress();
-          pendingDrop = { ids: [...ids], drop: { ...target.drop }, point: { x: event.clientX, y: event.clientY },
+          pendingDrop = { ids: new Set(ids), drop: { ...target.drop }, point: { x: event.clientX, y: event.clientY },
             event: { clientX: event.clientX, clientY: event.clientY, target: event.target } };
           renderDropProgress();
           if (pendingDrop) progressTimer = setInterval(renderDropProgress, 500);
@@ -368,6 +356,46 @@ export function positionFileDropBadge(point, size, viewport) {
     if (point.x < placed.x - 12 || point.x > placed.x + size.width + 12 || point.y < placed.y - 12 || point.y > placed.y + size.height + 12) return placed;
   }
   return null;
+}
+
+function rowKey(row) {
+  return `${row.direction}|${row.purpose}|${row.name}|${row.state}|${row.error}|${row.bytes}|${row.size}`;
+}
+
+function updateRowView(client, view, row) {
+  if (!view.item) {
+    const item = document.createElement("li");
+    item.className = "file-row";
+    item.dataset.direction = row.direction;
+    const name = document.createElement("span");
+    name.className = "file-row-name";
+    const status = document.createElement("span");
+    status.className = "file-row-status";
+    const bar = document.createElement("span");
+    bar.className = "file-row-bar";
+    bar.setAttribute("role", "progressbar");
+    bar.setAttribute("aria-valuemin", "0");
+    bar.setAttribute("aria-valuemax", "100");
+    const fill = document.createElement("span");
+    bar.append(fill);
+    const action = document.createElement("button");
+    action.type = "button";
+    item.append(name, action, bar, status);
+    Object.assign(view, { item, name, status, bar, fill, action });
+  }
+  const { item, name, status, bar, fill, action } = view;
+  item.dataset.state = row.state;
+  name.textContent = row.name;
+  name.title = row.name;
+  status.textContent = statusText(row);
+  bar.setAttribute("aria-label", `${row.name} progress`);
+  const percent = row.size > 0 ? Math.min(100, Math.floor((row.bytes / row.size) * 100)) : (row.state === "done" ? 100 : 0);
+  bar.setAttribute("aria-valuenow", String(percent));
+  fill.style.width = `${percent}%`;
+  const terminal = ["done", "failed", "cancelled"].includes(row.state);
+  action.textContent = terminal ? "Dismiss" : "Cancel";
+  action.setAttribute("aria-label", `${terminal ? "Dismiss" : "Cancel"} ${row.name}`);
+  action.onclick = event => { event.stopPropagation(); terminal ? client.dismiss(row.id) : client.cancel(row.id); };
 }
 
 export function statusText(row) {

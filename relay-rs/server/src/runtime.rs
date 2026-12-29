@@ -18,7 +18,7 @@ use bp_relay_core::RelayRng;
 use bp_relay_core::gate::{
     COOKIE_NAME, Gate, GateEffect, GateRecord, GateSnapshot, Response as GateResponse,
 };
-use bp_relay_core::limits::{QUEUE_BYTE_LIMIT, QUEUE_FRAMES};
+use bp_relay_core::limits::{QUEUE_BYTE_LIMIT, QUEUE_MESSAGE_BYTES};
 use bp_relay_core::presence;
 use bp_relay_core::relay::{Action, ConnId, PcRecord, PcTable, Relay};
 use ipnet::IpNet;
@@ -69,15 +69,13 @@ pub enum Out {
 }
 
 impl Out {
-    pub fn len(&self) -> usize {
-        match self {
-            Out::Text(text) => text.len(),
-            Out::Binary(bytes) => bytes.len(),
-        }
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
+    /// What it counts for in the socket's queue.
+    pub fn queued_bytes(&self) -> usize {
+        QUEUE_MESSAGE_BYTES
+            + match self {
+                Out::Text(text) => text.len(),
+                Out::Binary(bytes) => bytes.len(),
+            }
     }
 }
 
@@ -94,14 +92,14 @@ pub struct Close {
 
 /// The adapter side of one upgraded socket, kept in the registry while it is open.
 pub struct Conn {
-    out: mpsc::Sender<Out>,
+    out: mpsc::UnboundedSender<Out>,
     bytes: Arc<AtomicUsize>,
     stop: watch::Sender<Option<Close>>,
 }
 
 /// The receiving halves handed to the socket's tasks.
 pub struct Wiring {
-    pub out: mpsc::Receiver<Out>,
+    pub out: mpsc::UnboundedReceiver<Out>,
     pub bytes: Arc<AtomicUsize>,
     pub stop: watch::Receiver<Option<Close>>,
 }
@@ -224,7 +222,7 @@ impl Shared {
 
     /// Registers the outbound side of a new socket.
     pub fn register(&self, id: ConnId) -> Wiring {
-        let (out_tx, out_rx) = mpsc::channel(QUEUE_FRAMES);
+        let (out_tx, out_rx) = mpsc::unbounded_channel();
         let (stop_tx, stop_rx) = watch::channel(None);
         let bytes = Arc::new(AtomicUsize::new(0));
         let conn = Conn {
@@ -313,19 +311,15 @@ impl Shared {
         let Some(conn) = conns.get(&id) else {
             return Enqueue::Missing;
         };
-        let len = out.len();
+        let len = out.queued_bytes();
         let before = conn.bytes.fetch_add(len, Ordering::SeqCst);
         if before + len > QUEUE_BYTE_LIMIT {
             conn.bytes.fetch_sub(len, Ordering::SeqCst);
             return Enqueue::Overflow;
         }
-        match conn.out.try_send(out) {
+        match conn.out.send(out) {
             Ok(()) => Enqueue::Sent,
-            Err(mpsc::error::TrySendError::Full(_)) => {
-                conn.bytes.fetch_sub(len, Ordering::SeqCst);
-                Enqueue::Overflow
-            }
-            Err(mpsc::error::TrySendError::Closed(_)) => {
+            Err(mpsc::error::SendError(_)) => {
                 conn.bytes.fetch_sub(len, Ordering::SeqCst);
                 Enqueue::Missing
             }

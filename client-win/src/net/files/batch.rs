@@ -37,8 +37,9 @@ impl Engine {
         match batch.announce {
             Announce::Acked => true,
             Announce::New => {
-                let message = wire::batch_message(id, batch.dest, &batch.files);
-                self.shared.push_outbound(message);
+                for message in wire::batch_messages(id, batch.dest, &batch.files) {
+                    self.shared.push_outbound(message);
+                }
                 batch.announce = Announce::Sent;
                 batch.deadline = Some(Instant::now() + ACK_WAIT);
                 false

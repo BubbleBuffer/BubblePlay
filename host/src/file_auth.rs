@@ -17,7 +17,8 @@ use crate::file_transfer::{DropPoint, OfferMeta, Purpose, SHA256_BYTES};
 const SAVE_IDLE: Duration = Duration::from_secs(15 * 60);
 /// A paste or drop batch must be complete this long after its announcement ...
 const INJECT_BASE: Duration = Duration::from_secs(60);
-/// ... plus one second per MiB announced (a floor of 1 MiB/s for large files).
+/// ... plus one second per MiB announced (a floor of 1 MiB/s for large files)
+/// and one second per file (each needs a round trip).
 const INJECT_BYTES_PER_SEC: u64 = 1024 * 1024;
 /// A download grant is dropped when the REQUEST does not follow this soon.
 const GRANT_TTL: Duration = Duration::from_secs(60);
@@ -105,7 +106,10 @@ impl Authorizations {
             + if refresh {
                 SAVE_IDLE
             } else {
-                INJECT_BASE + Duration::from_secs(total / INJECT_BYTES_PER_SEC)
+                INJECT_BASE
+                    + Duration::from_secs(
+                        total / INJECT_BYTES_PER_SEC + announcement.files.len() as u64,
+                    )
             };
         self.batches.push(AnnouncedBatch {
             announcement,
@@ -356,7 +360,8 @@ mod tests {
         let near_end = now + INJECT_BASE - Duration::from_secs(1);
         assert_eq!(auth.begin_file(&offer(1, 0, 2, 5), near_end), Ok([0; 32]));
         auth.end_file(&id(1), 0, near_end);
-        let late = now + INJECT_BASE + Duration::from_secs(1);
+        assert!(auth.has_batch(&id(1), now + INJECT_BASE + Duration::from_secs(1)));
+        let late = now + INJECT_BASE + Duration::from_secs(3);
         assert!(
             !auth.has_batch(&id(1), late),
             "a relay cannot keep a paste alive by trickling"
@@ -365,11 +370,11 @@ mod tests {
             auth.begin_file(&offer(1, 1, 2, 7), late),
             Err("unannounced")
         );
-        // The deadline allows a second per MiB announced.
+        // The deadline allows a second per MiB announced and one per file.
         let big = 600 * 1024 * 1024;
         auth.announce(announcement(2, &[big]), now).unwrap();
-        assert!(auth.has_batch(&id(2), now + INJECT_BASE + Duration::from_secs(599)));
-        assert!(!auth.has_batch(&id(2), now + INJECT_BASE + Duration::from_secs(601)));
+        assert!(auth.has_batch(&id(2), now + INJECT_BASE + Duration::from_secs(600)));
+        assert!(!auth.has_batch(&id(2), now + INJECT_BASE + Duration::from_secs(602)));
     }
 
     #[test]

@@ -3,8 +3,8 @@
 
 use bp_relay_core::{
     FILE_LIMIT, HELLO_LIMIT, Invalid, MEDIA_CONTROL_MAX, MEDIA_HEADER_BYTES, MEDIA_LIMIT,
-    PENDING_LIMIT, QUEUE_BYTE_LIMIT, QUEUE_FRAMES, SIGNAL_LIMIT, Side, SignalKind,
-    validate_file_binary, validate_media_binary, validate_media_text, validate_signal_text,
+    PENDING_LIMIT, QUEUE_BYTE_LIMIT, SIGNAL_LIMIT, Side, SignalKind, validate_file_binary,
+    validate_media_binary, validate_media_text, validate_signal_text,
 };
 
 const EPOCH: &str = "0123456789abcdef0123456789abcdef";
@@ -31,7 +31,6 @@ fn limits_match_relay_server_go() {
     assert_eq!(MEDIA_LIMIT, 8 * 1024 * 1024 + 28);
     assert_eq!(FILE_LIMIT, 64 * 1024 + 16);
     assert_eq!(MEDIA_CONTROL_MAX, 512);
-    assert_eq!(QUEUE_FRAMES, 80);
     assert_eq!(QUEUE_BYTE_LIMIT, 16 * 1024 * 1024);
     assert_eq!(PENDING_LIMIT, 64);
 }
@@ -298,6 +297,11 @@ fn file_offer_metadata_fields() {
         )
         .is_err()
     );
+    // A batch may hold any number of files.
+    let large = base
+        .replace(r#""batchIndex":0"#, r#""batchIndex":999"#)
+        .replace(r#""batchCount":1"#, r#""batchCount":1000"#);
+    assert!(validate_file_binary(Side::Viewer, &meta(&large)).is_ok());
     // batchIndex must be below batchCount.
     assert!(
         validate_file_binary(

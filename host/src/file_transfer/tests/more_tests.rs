@@ -10,7 +10,7 @@ fn decoder_rejects_inconsistent_control_payloads() {
         r#"{"name":"a","size":2147483649,"mime":"","mtimeMs":0,"purpose":"save","batchId":"00000000000000000000000000000001","batchIndex":0,"batchCount":1}"#,
         r#"{"name":"a","size":1,"mime":"","mtimeMs":0,"purpose":"open","batchId":"00000000000000000000000000000001","batchIndex":0,"batchCount":1}"#,
         r#"{"name":"a","size":1,"mime":"","mtimeMs":0,"purpose":"save","batchId":"00000000000000000000000000000001","batchIndex":1,"batchCount":1}"#,
-        r#"{"name":"a","size":1,"mime":"","mtimeMs":0,"purpose":"save","batchId":"00000000000000000000000000000001","batchIndex":0,"batchCount":65}"#,
+        r#"{"name":"a","size":1,"mime":"","mtimeMs":0,"purpose":"save","batchId":"00000000000000000000000000000001","batchIndex":0,"batchCount":0}"#,
         r#"{"name":"a","size":1.5,"mime":"","mtimeMs":0,"purpose":"save","batchId":"00000000000000000000000000000001","batchIndex":0,"batchCount":1}"#,
         r#"[1]"#,
     ] {

@@ -12,7 +12,6 @@ enum FileNoticeKind {
   /// It goes once the PC is connected.
   waiting,
   unsupported,
-  tooMany,
   uploaded,
   uploadedPartly,
   pasted,
@@ -40,7 +39,6 @@ class FileNotice {
   String get title => switch (kind) {
         FileNoticeKind.waiting => 'Files will send when the PC is connected',
         FileNoticeKind.unsupported => "This PC's BubblePlay host can't receive files yet",
-        FileNoticeKind.tooMany => 'Only the first 64 files are sent; $count left out',
         FileNoticeKind.uploaded when saved == 1 => 'Saved on the PC · on the PC clipboard',
         FileNoticeKind.uploaded => '$saved files saved on the PC · on the PC clipboard',
         FileNoticeKind.uploadedPartly => '$saved of $count files saved on the PC',

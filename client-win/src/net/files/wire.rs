@@ -10,6 +10,10 @@ use serde_json::{json, Value};
 
 use super::dest::{Dest, DropPoint};
 
+mod offer;
+
+pub(crate) use offer::{parse_offer, parse_offer_more, Item, Offer};
+
 /// `protocol` of the sealed file messages and the `fileTransfer` capability a host must have.
 pub(crate) const PROTOCOL: u64 = 3;
 pub(crate) const HEADER: usize = 16;
@@ -31,7 +35,10 @@ pub(crate) const WINDOW: u64 = 1 << 20;
 pub(crate) const ACK_BYTES: u64 = 256 * 1024;
 pub(crate) const ACK_MS: u64 = 100;
 pub(crate) const MAX_FILE: u64 = 2 << 30;
-pub(crate) const MAX_BATCH: usize = 64;
+/// How many files one sealed message lists; a longer batch is announced in parts.
+pub(crate) const FILES_PER_MESSAGE: usize = 64;
+/// The `fileTransfer` capability from which the PC takes a batch in parts.
+pub(crate) const TAKES_PARTS: u64 = 4;
 const MAX_JSON: usize = 4096;
 const MAX_MESSAGE: usize = HEADER + MAX_CHUNK;
 const MAX_NAME_BYTES: usize = 1024;
@@ -206,7 +213,7 @@ pub(crate) fn parse_meta(payload: &[u8]) -> Option<Meta> {
     let purpose = field_text(&value, "purpose", 16)
         .filter(|purpose| purpose == PURPOSE_SAVE || purpose == PURPOSE_PASTE)?;
     let batch_id = field_text(&value, "batchId", 32).filter(|id| valid_id(id))?;
-    let count = integer(value.get("batchCount")?).filter(|n| (1..=MAX_BATCH as u64).contains(n))?;
+    let count = integer(value.get("batchCount")?).filter(|n| *n >= 1)?;
     let index = integer(value.get("batchIndex")?).filter(|index| *index < count)?;
     Some(Meta {
         name: name_field(&value)?,
@@ -261,69 +268,6 @@ pub(crate) fn parse_result(payload: &[u8]) -> Option<(bool, Option<String>)> {
     Some((ok, error))
 }
 
-// ---- signaling: file-offer ----------------------------------------------------------------
-
-/// One offered file; `sha256` (64 lowercase hex digits) is sealed with the offer: a download is
-/// verified against it, never against the file socket.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Item {
-    pub id: u32,
-    pub name: String,
-    pub size: u64,
-    pub sha256: String,
-}
-
-/// A host offer; empty `items` withdraws the previous one.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Offer {
-    pub offer_id: String,
-    pub items: Vec<Item>,
-}
-
-impl Offer {
-    pub(crate) fn total_bytes(&self) -> u64 {
-        self.items.iter().map(|item| item.size).sum()
-    }
-}
-
-pub(crate) fn parse_offer(msg: &Value) -> Option<Offer> {
-    if integer(msg.get("protocol")?)? != PROTOCOL {
-        return None;
-    }
-    let offer_id = field_text(msg, "offerId", 32).filter(|id| valid_id(id))?;
-    field_text(msg, "source", 16).filter(|source| source == "clipboard" || source == "sendto")?;
-    let array = msg.get("items")?.as_array()?;
-    if array.len() > MAX_BATCH {
-        return None;
-    }
-    let mut items: Vec<Item> = Vec::with_capacity(array.len());
-    for entry in array {
-        let item = parse_item(entry)?;
-        if items.iter().any(|other| other.id == item.id) {
-            return None;
-        }
-        items.push(item);
-    }
-    Some(Offer { offer_id, items })
-}
-
-fn parse_item(entry: &Value) -> Option<Item> {
-    let sha256 = field_text(entry, "sha256", 64).filter(|hash| {
-        hash.len() == 64
-            && hash
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-    })?;
-    field_text(entry, "mime", MAX_MIME_BYTES)?;
-    integer(entry.get("mtimeMs")?)?;
-    Some(Item {
-        id: u32::try_from(integer(entry.get("id")?)?).ok()?,
-        name: name_field(entry)?,
-        size: integer(entry.get("size")?).filter(|size| *size <= MAX_FILE)?,
-        sha256,
-    })
-}
-
 // ---- sealed control: file-batch / file-batch-ack / file-request ----------------------------
 
 /// One file of a `file-batch` announcement: the PC accepts exactly these bytes for it.
@@ -336,24 +280,35 @@ pub(crate) struct Announced {
     pub sha256: [u8; 32],
 }
 
-pub(crate) fn batch_message(batch_id: &str, dest: Dest, files: &[Announced]) -> String {
-    let files: Vec<Value> = files
-        .iter()
-        .map(|file| {
-            json!({
-                "name": file.name, "size": file.size, "mime": file.mime,
-                "mtimeMs": file.mtime_ms, "sha256": hex(&file.sha256),
-            })
+pub(crate) fn batch_messages(batch_id: &str, dest: Dest, files: &[Announced]) -> Vec<String> {
+    let total = files.len();
+    files
+        .chunks(FILES_PER_MESSAGE)
+        .enumerate()
+        .map(|(part, chunk)| {
+            let files: Vec<Value> = chunk
+                .iter()
+                .map(|file| {
+                    json!({
+                        "name": file.name, "size": file.size, "mime": file.mime,
+                        "mtimeMs": file.mtime_ms, "sha256": hex(&file.sha256),
+                    })
+                })
+                .collect();
+            let mut message = json!({
+                "type": "file-batch", "protocol": PROTOCOL, "batchId": batch_id,
+                "purpose": dest.purpose(), "files": files,
+            });
+            if let Some(point) = dest.point() {
+                message["drop"] = drop_json(point);
+            }
+            if total > FILES_PER_MESSAGE {
+                message["from"] = json!(part * FILES_PER_MESSAGE);
+                message["total"] = json!(total);
+            }
+            message.to_string()
         })
-        .collect();
-    let mut message = json!({
-        "type": "file-batch", "protocol": PROTOCOL, "batchId": batch_id, "purpose": dest.purpose(),
-        "files": files,
-    });
-    if let Some(point) = dest.point() {
-        message["drop"] = drop_json(point);
-    }
-    message.to_string()
+        .collect()
 }
 
 pub(crate) fn batch_cancel_message(batch_id: &str) -> String {
@@ -412,7 +367,12 @@ mod tests {
     /// save or a paste has no spot.
     #[test]
     fn a_drop_carries_its_spot_in_the_batch_and_every_offer() {
-        let point = DropPoint { x: 100, y: 200, generation: 3, viewport_revision: 0 };
+        let point = DropPoint {
+            x: 100,
+            y: 200,
+            generation: 3,
+            viewport_revision: 0,
+        };
         let file = Announced {
             name: "a.txt".into(),
             size: 3,
@@ -421,17 +381,24 @@ mod tests {
             sha256: [0; 32],
         };
         let batch = |dest| {
-            let text = batch_message("id", dest, std::slice::from_ref(&file));
+            let text = batch_messages("id", dest, std::slice::from_ref(&file)).remove(0);
             serde_json::from_str::<Value>(&text).unwrap()
         };
         let spot = json!({"x": 100, "y": 200, "generation": 3, "viewportRevision": 0});
         let dropped = batch(Dest::Drop(point));
-        assert_eq!((&dropped["purpose"], &dropped["drop"]), (&json!("drop"), &spot));
+        assert_eq!(
+            (&dropped["purpose"], &dropped["drop"]),
+            (&json!("drop"), &spot)
+        );
         for dest in [Dest::Save, Dest::Paste] {
             assert!(batch(dest).get("drop").is_none());
             assert_eq!(batch(dest)["purpose"], dest.purpose());
         }
-        let offer = Meta { purpose: "drop".into(), drop: Some(point), ..meta() };
+        let offer = Meta {
+            purpose: "drop".into(),
+            drop: Some(point),
+            ..meta()
+        };
         assert_eq!(offer.to_json()["drop"], spot);
         assert!(meta().to_json().get("drop").is_none());
     }

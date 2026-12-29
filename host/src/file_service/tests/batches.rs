@@ -1,6 +1,88 @@
 //! Tests of the file service (see `file_service.rs`).
 
 use super::*;
+use crate::file_control::parse_client_control;
+
+fn batch_part_text(batch_id: &str, from: usize, count: usize, total: usize) -> String {
+    let files: Vec<serde_json::Value> = (from..from + count)
+        .map(|index| {
+            serde_json::json!({
+                "name": format!("f{index}.bin"),
+                "size": 1,
+                "mime": "",
+                "mtimeMs": 0,
+                "sha256": "0".repeat(64),
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "type": "file-batch",
+        "protocol": 3,
+        "batchId": batch_id,
+        "purpose": "paste",
+        "files": files,
+        "from": from,
+        "total": total,
+    })
+    .to_string()
+}
+
+fn batch_part(text: &str) -> (BatchAnnouncement, usize, usize) {
+    match parse_client_control(text) {
+        Some(ClientControl::BatchPart { part, from, total }) => (part, from, total),
+        other => panic!("expected a batch part, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_batch_of_130_files_in_three_parts_is_acked_once_and_accepts_its_last_file() {
+    let (_session, _ws, _client, shared, dir) = native_test_session();
+    let batch_id = format!("{:032x}", 7);
+    let mut acks = Vec::new();
+    for (from, count) in [(0, 64), (64, 64), (128, 2)] {
+        let (part, part_from, total) = batch_part(&batch_part_text(&batch_id, from, count, 130));
+        assert_eq!((part_from, total), (from, 130));
+        if let Some(ack) = announce::batch_part(&shared, part, part_from, total) {
+            acks.push(ack);
+        }
+    }
+    assert_eq!(acks.len(), 1, "only the last part is answered");
+    let ack: serde_json::Value = serde_json::from_str(&acks[0]).unwrap();
+    assert_eq!(ack["ok"], true);
+    assert_eq!(ack["batchId"], batch_id.as_str());
+    let last = OfferMeta {
+        name: "f129.bin".into(),
+        size: 1,
+        mime: String::new(),
+        mtime_ms: 0,
+        purpose: Purpose::Paste,
+        batch_id: batch_id.clone(),
+        batch_index: 129,
+        batch_count: 130,
+        drop: None,
+    };
+    assert_eq!(
+        lock(&shared).auth.begin_file(&last, Instant::now()),
+        Ok([0; 32])
+    );
+    assert!(lock(&shared).pending_batch.is_none());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_last_part_after_a_missing_middle_part_is_not_ready() {
+    let (_session, _ws, _client, shared, dir) = native_test_session();
+    let batch_id = format!("{:032x}", 8);
+    let (first, from, total) = batch_part(&batch_part_text(&batch_id, 0, 64, 130));
+    assert!(announce::batch_part(&shared, first, from, total).is_none());
+    let (last, from, total) = batch_part(&batch_part_text(&batch_id, 128, 2, 130));
+    let ack = announce::batch_part(&shared, last, from, total).expect("last part is answered");
+    let ack: serde_json::Value = serde_json::from_str(&ack).unwrap();
+    assert_eq!(ack["ok"], false);
+    assert_eq!(ack["error"], "not-ready");
+    assert!(lock(&shared).pending_batch.is_none());
+    fs::remove_dir_all(dir).unwrap();
+}
 
 #[test]
 fn uploaded_clipboard_write_does_not_hold_the_input_owners_mutex() {

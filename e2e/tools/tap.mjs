@@ -127,8 +127,19 @@ const server = net.createServer((client) => {
   const textType = (p) => { try { const j = JSON.parse(p.toString('utf8')); return typeof j.type === 'string' ? j.type.slice(0, 40) : '?'; } catch { return '?'; } };
 
   const hold = { c2s: null, s2c: null };
+  const pieces = { c2s: [], s2c: [] };
+  // A browser may send one message in several frames: they are joined, so the whole message is recorded and scanned.
+  function joined(dir, f) {
+    if (f.opcode > 2 || (f.fin && !pieces[dir].length)) return f;
+    pieces[dir].push(f);
+    if (!f.fin) return null;
+    const all = pieces[dir]; pieces[dir] = [];
+    return { ...all[0], fin: true, raw: Buffer.concat(all.map((p) => p.raw)), payload: Buffer.concat(all.map((p) => p.payload)) };
+  }
   // A file-socket message: recorded (header fields, never content), scanned for the known files, and changed when a file mode is armed.
-  function onFileFrame(dir, f, out, mask) {
+  function onFileFrame(dir, part, out, mask) {
+    const f = joined(dir, part);
+    if (!f) return;
     if (f.opcode !== 2) return out(f.raw);
     const idx = dir === 'c2s' ? ++sum.c2sBinary : ++sum.s2cBinary;
     const b = f.payload;

@@ -87,7 +87,7 @@ internal class RealStreamOpener(private val prefs: Prefs) : StreamOpener {
 
         override fun onRemoteClipboard(text: String) = events.share.onRemoteClipboard(text)
         override fun onSecureActionResult(ok: Boolean, reason: String) = events.onSecureActionResult(ok, reason)
-        override fun onFileCapability(enabled: Boolean?) = events.share.onFileCapability(enabled)
+        override fun onFileCapability(enabled: Boolean?, parts: Boolean) = events.share.onFileCapability(enabled, parts)
         override fun onFileEpoch(epoch: String?) = events.share.onFileEpoch(epoch)
         override fun onFileOffer(offer: FileWire.Offer) = events.share.onFileOffer(offer)
         override fun onFileBatchAck(ack: FileWire.BatchAck) = events.share.onFileBatchAck(ack)

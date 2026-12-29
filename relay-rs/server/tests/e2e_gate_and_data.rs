@@ -456,9 +456,9 @@ async fn e2e_slow_peer_is_closed_with_1013() {
     )
     .await;
 
-    // 400 frames of 64 KiB is about 25 MB: far past the 80-frame queue and the kernel buffers.
+    // 600 frames of 64 KiB is about 39 MB: far past the 16 MiB queue and the kernel buffers.
     let chunk = vec![5u8; 64 * 1024];
-    for _ in 0..400 {
+    for _ in 0..600 {
         send_binary(&mut host_media, chunk.clone()).await;
     }
     assert_eq!(

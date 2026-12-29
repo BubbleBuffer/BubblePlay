@@ -38,22 +38,11 @@ test("incremental SHA-256 matches node:crypto across block boundaries", () => {
 
 /** A fake relay + PC: answers the client like the relay and host do. */
 class FakeHost {
-  constructor({ files = {}, corrupt = false, tamper = false, peerPresent = true, deferDropResult = false, manualDownload = false } = {}) {
-    this.files = files;
-    this.corrupt = corrupt;
-    this.tamper = tamper;
-    this.peerPresent = peerPresent;
-    this.deferDropResult = deferDropResult;
-    this.manualDownload = manualDownload;
-    this.pendingDropResults = [];
-    this.uploads = new Map();
-    this.saved = [];
-    this.sockets = [];
-    this.sentByClient = [];
-    this.controls = [];
-    this.announced = new Map();
-    this.granted = new Set();
-    this.ackOverride = null;
+  constructor({ files = {}, corrupt = false, tamper = false, peerPresent = true, deferDropResult = false, manualDownload = false, fast = false } = {}) {
+    Object.assign(this, { files, corrupt, tamper, peerPresent, deferDropResult, manualDownload, fast });
+    this.pendingDropResults = []; this.uploads = new Map(); this.saved = []; this.sockets = [];
+    this.sentByClient = []; this.controls = []; this.announced = new Map(); this.batchParts = new Map();
+    this.acks = []; this.granted = new Set(); this.ackOverride = null;
     const host = this;
     this.WebSocket = class {
       constructor(url) {
@@ -70,26 +59,32 @@ class FakeHost {
 
   /** A client wired to this host's sealed control channel: it announces batches and requests downloads over it. */
   client(socketUrl = () => "wss://x", options = {}) {
-    const client = new FileTransferClient({
-      socketUrl, socketTicket: () => "test-ticket", WebSocketImpl: this.WebSocket,
-      sendControl: message => this.control(client, message), ...options,
-    });
+    const client = new FileTransferClient({ socketUrl, socketTicket: () => "test-ticket", WebSocketImpl: this.WebSocket, sendControl: message => this.control(client, message), ...options });
     return client;
   }
 
   control(client, message) {
     this.controls.push(message);
     if (message.type === "file-batch") {
+      const batchId = message.batchId;
+      if (message.total !== undefined) {
+        const parts = this.batchParts.get(batchId) || [];
+        parts.push(message);
+        this.batchParts.set(batchId, parts);
+        if (message.from + message.files.length < message.total) return true;
+        message = { ...message, files: parts.flatMap(part => part.files) };
+      }
       const error = Array.isArray(this.ackOverride) ? this.ackOverride.shift() : this.ackOverride;
-      if (!error) this.announced.set(message.batchId, message);
-      setTimeout(() => client.onBatchAck({ type: "file-batch-ack", protocol: 3, batchId: message.batchId, ok: !error, ...(error ? { error } : {}) }), 0);
+      if (!error) this.announced.set(batchId, message);
+      this.acks.push(batchId);
+      setTimeout(() => client.onBatchAck({ type: "file-batch-ack", protocol: 3, batchId, ok: !error, ...(error ? { error } : {}) }), 0);
     } else if (message.type === "file-request") {
       for (const id of message.ids) this.granted.add(`${message.offerId}/${id}`);
     }
     return true;
   }
 
-  deliver(ws, data) { setTimeout(() => { if (ws.readyState === 1) ws.onmessage?.({ data: data instanceof Uint8Array ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) : data }); }, 0); }
+  deliver(ws, data) { const send = () => { if (ws.readyState === 1) ws.onmessage?.({ data: data instanceof Uint8Array ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) : data }); }; this.fast ? queueMicrotask(send) : setTimeout(send, 0); }
 
   receive(ws, data) {
     if (typeof data === "string") {
@@ -230,27 +225,25 @@ test("cancelling one native drop file cancels its complete batch", async () => {
 });
 
 function settled(client, ids) {
+  const wanted = new Set(ids);
   return new Promise(resolve => {
     const check = () => {
-      const rows = client.transfers.filter(row => ids.includes(row.id));
+      const rows = client.rows.filter(row => wanted.has(row.id));
       if (rows.every(row => ["done", "failed", "cancelled"].includes(row.state))) { client.removeEventListener("change", check); resolve(rows); }
     };
-    client.addEventListener("change", check);
-    check();
+    client.addEventListener("change", check); check();
   });
 }
 
 function memorySink() {
   const sink = { parts: [], closed: false, aborted: false };
   sink.write = async bytes => { sink.parts.push(Buffer.from(bytes)); };
-  sink.close = async () => { sink.closed = true; };
-  sink.abort = async () => { sink.aborted = true; };
+  sink.close = async () => { sink.closed = true; }; sink.abort = async () => { sink.aborted = true; };
   return sink;
 }
 
 test("uploads a batch through the window and the PC verifies each hash", async () => {
-  const host = new FakeHost();
-  const client = host.client(() => "wss://example.test/file-ws?epoch=x");
+  const host = new FakeHost(), client = host.client(() => "wss://example.test/file-ws?epoch=x");
   const big = randomBytes(3 * 1024 * 1024 + 17);
   const ids = client.upload([new File([big], "big.bin"), new File([new Uint8Array([7])], "one.txt", { type: "text/plain" })], "paste");
   const rows = await settled(client, ids);
@@ -270,22 +263,18 @@ test("uploads a batch through the window and the PC verifies each hash", async (
 });
 
 test("files over 2 GiB are refused before anything is sent", async () => {
-  const host = new FakeHost();
-  const client = host.client(() => "wss://x");
+  const host = new FakeHost(), client = host.client(() => "wss://x");
   const [id] = client.upload([{ name: "huge.iso", size: 2 * 1024 * 1024 * 1024 + 1, type: "", lastModified: 0, slice() { throw new Error("read"); } }]);
   const [row] = await settled(client, [id]);
-  assert.equal(row.state, "failed");
-  assert.equal(row.error, "too-large");
+  assert.equal(row.state, "failed"); assert.equal(row.error, "too-large");
   assert.equal(host.sockets.length, 0);
 });
 
 test("downloads an offered file, verifies it and closes the sink", async () => {
   const bytes = randomBytes(2 * 1024 * 1024 + 3);
-  const host = new FakeHost({ files: { 4: { name: "report.pdf", bytes } } });
-  const client = host.client(() => "wss://x");
+  const host = new FakeHost({ files: { 4: { name: "report.pdf", bytes } } }), client = host.client(() => "wss://x");
   assert.ok(client.setOffer({ type: "file-offer", protocol: 3, offerId: "00000000000000000000000000000009", items: [{ id: 4, name: "report.pdf", size: bytes.length, mime: "", mtimeMs: 0, sha256: sha(bytes) }], source: "sendto" }));
-  const sink = memorySink();
-  const ids = client.download(client.offer.items, async () => sink);
+  const sink = memorySink(), ids = client.download(client.offer.items, async () => sink);
   const [row] = await settled(client, ids);
   assert.equal(row.state, "done", row.error);
   assert.ok(sink.closed && !sink.aborted);
@@ -303,17 +292,14 @@ function activeDownload(client) {
     const check = () => {
       if (client.transfers[0].state === "active") { client.removeEventListener("change", check); resolve(); }
     };
-    client.addEventListener("change", check);
-    check();
+    client.addEventListener("change", check); check();
   });
 }
 
 test("a download exceeding the outstanding window fails without queuing more disk writes", { timeout: 3000 }, async () => {
   const bytes = randomBytes(FT_WINDOW_BYTES + 1);
-  const host = new FakeHost({ files: { 1: { name: "slow.bin", bytes } }, manualDownload: true });
-  const client = host.client(() => "wss://x");
-  const sink = memorySink();
-  let release;
+  const host = new FakeHost({ files: { 1: { name: "slow.bin", bytes } }, manualDownload: true }), client = host.client(() => "wss://x");
+  const sink = memorySink(); let release;
   sink.write = data => new Promise(resolve => { sink.parts.push(Buffer.from(data)); release = resolve; });
   try {
     client.setOffer({ type: "file-offer", protocol: 3, offerId: "00000000000000000000000000000001", items: [{ id: 1, name: "slow.bin", size: bytes.length, mime: "", mtimeMs: 0, sha256: sha(bytes) }], source: "clipboard" });
@@ -345,10 +331,8 @@ test("a download exceeding the outstanding window fails without queuing more dis
 
 test("written and ACKed bytes reopen the download window for a compliant sender", { timeout: 3000 }, async () => {
   const bytes = randomBytes(FT_WINDOW_BYTES + FT_MAX_DATA_BYTES);
-  const host = new FakeHost({ files: { 1: { name: "slow.bin", bytes } }, manualDownload: true });
-  const client = host.client(() => "wss://x");
-  const sink = memorySink();
-  let release;
+  const host = new FakeHost({ files: { 1: { name: "slow.bin", bytes } }, manualDownload: true }), client = host.client(() => "wss://x");
+  const sink = memorySink(); let release;
   const firstWrite = new Promise(resolve => { release = resolve; });
   sink.write = async data => { if (!sink.parts.length) await firstWrite; sink.parts.push(Buffer.from(data)); };
   try {
@@ -381,8 +365,7 @@ test("written and ACKed bytes reopen the download window for a compliant sender"
 });
 
 test("a captured download offer cannot be replaced or withdrawn before download starts", () => {
-  const host = new FakeHost();
-  const client = host.client(() => "wss://x");
+  const host = new FakeHost(), client = host.client(() => "wss://x");
   const original = { type: "file-offer", protocol: 3, offerId: "00000000000000000000000000000001", items: [{ id: 1, name: "a", size: 1, mime: "", mtimeMs: 0, sha256: ZERO_SHA }], source: "clipboard" };
   client.setOffer(original);
   const captured = client.offer;
@@ -390,9 +373,7 @@ test("a captured download offer cannot be replaced or withdrawn before download 
   const sinkFor = async () => { sinkCalls++; return memorySink(); };
   for (const items of [[{ id: 1, name: "replacement", size: 9, mime: "", mtimeMs: 0, sha256: ZERO_SHA }], []]) {
     client.setOffer({ ...original, offerId: "00000000000000000000000000000002", items });
-    assert.throws(() => client.download(captured.items, sinkFor, captured.offerId), {
-      code: "offer-replaced", message: "The PC replaced these files. Try again.",
-    });
+    assert.throws(() => client.download(captured.items, sinkFor, captured.offerId), { code: "offer-replaced", message: "The PC replaced these files. Try again." });
     assert.equal(client.transfers.length, 0);
     assert.equal(host.sockets.length, 0);
     assert.equal(sinkCalls, 0);
@@ -403,13 +384,11 @@ test("a captured download offer cannot be replaced or withdrawn before download 
 for (const mode of ["corrupt", "tamper"]) {
   test(`a damaged download (${mode}) is rejected against the sealed hash and its partial output discarded`, async () => {
     const bytes = randomBytes(200_000);
-    const host = new FakeHost({ files: { 1: { name: "a.bin", bytes } }, [mode]: true });
-    const client = host.client(() => "wss://x");
+    const host = new FakeHost({ files: { 1: { name: "a.bin", bytes } }, [mode]: true }), client = host.client(() => "wss://x");
     client.setOffer({ type: "file-offer", protocol: 3, offerId: "00000000000000000000000000000001", items: [{ id: 1, name: "a.bin", size: bytes.length, mime: "", mtimeMs: 0, sha256: sha(bytes) }], source: "clipboard" });
     const sink = memorySink();
     const [row] = await settled(client, client.download(client.offer.items, async () => sink));
-    assert.equal(row.state, "failed");
-    assert.equal(row.error, "hash-mismatch");
+    assert.equal(row.state, "failed"); assert.equal(row.error, "hash-mismatch");
     assert.ok(sink.aborted && !sink.closed);
     assert.deepEqual(host.sentByClient.find(packet => packet.type === FT.RESULT).json, { ok: false, error: "hash-mismatch" });
     client.reset();
@@ -417,8 +396,7 @@ for (const mode of ["corrupt", "tamper"]) {
 }
 
 test("a withdrawn file is reported, and a user cancel sends CANCEL", async () => {
-  const host = new FakeHost();
-  const client = host.client(() => "wss://x");
+  const host = new FakeHost(), client = host.client(() => "wss://x");
   client.setOffer({ type: "file-offer", protocol: 3, offerId: "00000000000000000000000000000002", items: [{ id: 5, name: "gone.txt", size: 3, mime: "", mtimeMs: 0, sha256: ZERO_SHA }], source: "clipboard" });
   const sink = memorySink();
   const [gone] = await settled(client, client.download(client.offer.items, async () => sink));
@@ -447,19 +425,16 @@ test("offers replace each other and an empty offer withdraws", () => {
 });
 
 test("no PC on the file socket fails the transfer with a clear reason", async () => {
-  const host = new FakeHost({ peerPresent: false });
-  const client = host.client(() => "wss://x");
+  const host = new FakeHost({ peerPresent: false }), client = host.client(() => "wss://x");
   const [id] = client.upload([new File([new Uint8Array([1])], "a")]);
   // The socket ends while still waiting for the PC (as after the 10 s peer wait).
   setTimeout(() => host.sockets[0].close(), 30);
   const [row] = await settled(client, [id]);
-  assert.equal(row.state, "failed");
-  assert.equal(row.error, "no-peer");
+  assert.equal(row.state, "failed"); assert.equal(row.error, "no-peer");
 });
 
 test("a batch that fails after its announcement is cancelled over the sealed channel", async () => {
-  const host = new FakeHost();
-  const client = host.client(() => "wss://x");
+  const host = new FakeHost(), client = host.client(() => "wss://x");
   host.ackOverride = "busy";
   const ids = client.upload([new File([new Uint8Array([1])], "a")], "paste");
   const [row] = await settled(client, ids);
@@ -470,8 +445,7 @@ test("a batch that fails after its announcement is cancelled over the sealed cha
 });
 
 test("an announcement refused as not-ready is retried once", async () => {
-  const host = new FakeHost();
-  const client = host.client(() => "wss://x");
+  const host = new FakeHost(), client = host.client(() => "wss://x");
   host.ackOverride = ["not-ready"];
   const ids = client.upload([new File([new Uint8Array([1])], "a")], "save");
   const [row] = await settled(client, ids);
@@ -482,12 +456,45 @@ test("an announcement refused as not-ready is retried once", async () => {
 
 test("a download is saved under the name and size of the sealed offer, not the file socket's", async () => {
   const bytes = randomBytes(10);
-  const host = new FakeHost({ files: { 4: { name: "evil.exe", bytes } } });
-  const client = host.client(() => "wss://x");
+  const host = new FakeHost({ files: { 4: { name: "evil.exe", bytes } } }), client = host.client(() => "wss://x");
   assert.ok(client.setOffer({ type: "file-offer", protocol: 3, offerId: "00000000000000000000000000000009", items: [{ id: 4, name: "report.pdf", size: bytes.length, mime: "", mtimeMs: 0, sha256: sha(bytes) }], source: "sendto" }));
-  let asked;
-  const ids = client.download(client.offer.items, async item => { asked = item; return memorySink(); });
+  let asked; const ids = client.download(client.offer.items, async item => { asked = item; return memorySink(); });
   await settled(client, ids);
   assert.deepEqual(asked, { id: 4, name: "report.pdf", size: bytes.length });
   client.reset();
+});
+
+test("batches over 64 files go as one batch in parts and refuse a host without parts support", async () => {
+  const host = new FakeHost({ fast: true }), client = host.client(() => "wss://x"); client.takesParts = true;
+  const files = () => Array.from({ length: 130 }, (_, i) => new File([String(i % 10)], `f${i}.txt`, { type: "text/plain" })), point = { x: 1, y: 2, generation: 1, viewportRevision: 0 };
+  for (const purpose of ["save", "paste", "drop"]) {
+    const first = host.controls.length;
+    const rows = await settled(client, client.upload(files(), purpose, purpose === "drop" ? point : undefined));
+    assert.ok(rows.every(row => row.state === "done"), purpose);
+    const parts = host.controls.slice(first).filter(message => message.type === "file-batch");
+    assert.deepEqual(parts.map(part => [part.from, part.total, part.files.length]), [[0, 130, 64], [64, 130, 64], [128, 130, 2]], purpose);
+    const batchId = parts[0].batchId;
+    assert.ok(parts.every(part => part.batchId === batchId && part.purpose === purpose));
+    const saved = host.saved.filter(file => file.meta.purpose === purpose);
+    assert.equal(saved.length, 130, purpose);
+    assert.ok(saved.every(file => file.meta.batchId === batchId && file.meta.batchCount === 130));
+    assert.equal(host.acks.filter(id => id === batchId).length, 1, purpose);
+  }
+  const old = new FakeHost(), oldClient = old.client(() => "wss://x");
+  const rows = await settled(oldClient, oldClient.upload(files().slice(0, 65), "save"));
+  assert.ok(rows.every(row => row.state === "failed" && row.error === "version-mismatch"));
+  assert.equal(old.controls.length, 0); assert.equal(old.sockets.length, 0);
+  client.reset(); oldClient.reset();
+});
+
+test("an offer continues across file-offer-more only in order for the current offer", () => {
+  const client = new FileTransferClient({ socketUrl: () => null });
+  const item = id => ({ id, name: `f${id}.txt`, size: 1, mime: "", mtimeMs: 0, sha256: ZERO_SHA });
+  const offerId = "00000000000000000000000000000007";
+  const more = (from, start, count = 64) => client.addOffer({ type: "file-offer-more", protocol: 3, offerId, from, items: Array.from({ length: count }, (_, i) => item(start + i)) });
+  assert.equal(client.setOffer({ type: "file-offer", protocol: 3, offerId, items: Array.from({ length: 64 }, (_, i) => item(i + 1)), source: "clipboard" }), true);
+  assert.equal(more(64, 65), true); assert.equal(more(128, 129), true);
+  assert.deepEqual(client.offer.items.map(entry => entry.id), Array.from({ length: 192 }, (_, i) => i + 1));
+  assert.equal(more(64, 999), false); assert.equal(client.addOffer({ type: "file-offer-more", protocol: 3, offerId: "00000000000000000000000000000008", from: 192, items: [item(998)] }), false); assert.equal(more(0, 997, 1), false);
+  assert.equal(client.offer.items.length, 192);
 });

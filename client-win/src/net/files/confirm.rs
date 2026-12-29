@@ -12,8 +12,8 @@ use serde_json::{json, Value};
 
 use super::download::DownJob;
 use super::engine::Engine;
-use super::upload::ActiveUp;
 use super::state::Shared;
+use super::upload::ActiveUp;
 use super::wire;
 
 /// The error code of a transfer no sealed result confirmed; the panel words it "Not confirmed"
@@ -21,8 +21,6 @@ use super::wire;
 pub(super) const NOT_CONFIRMED: &str = "not-confirmed";
 /// How long a sealed result is awaited after the clear RESULT `ok`.
 pub(super) const WAIT: Duration = Duration::from_secs(30);
-/// Sealed results kept for uploads whose clear RESULT has not come yet.
-const KEPT: usize = 64;
 
 /// The pair the file stream key uses: batch id and batch index.
 pub(super) type Key = (String, u32);
@@ -108,7 +106,7 @@ impl Confirm {
         if let Some(at) = self.waiting.iter().position(|waiting| waiting.key == key) {
             return Some((self.waiting.remove(at), verdict));
         }
-        if active && self.arrived.len() < KEPT {
+        if active {
             self.arrived.entry(key).or_insert(verdict);
         }
         None
@@ -127,7 +125,11 @@ impl Engine {
     /// A sealed upload got its clear RESULT `ok` (or lost the socket after DONE): it ends on the
     /// sealed verdict, here already or within [`WAIT`].
     pub(super) fn await_confirmation(&mut self, row: u64, key: Key, now: Instant) {
-        let waiting = Waiting { key, row, since: now };
+        let waiting = Waiting {
+            key,
+            row,
+            since: now,
+        };
         if let Some((waiting, verdict)) = self.confirm.wait(waiting) {
             self.settle(waiting, verdict);
         }
@@ -177,7 +179,8 @@ impl Engine {
     /// Uploads whose 30 seconds are over end as not confirmed, logged `e2ee-result`.
     pub(super) fn confirm_timers(&mut self, now: Instant) {
         for waiting in self.confirm.expired(now) {
-            self.shared.note("file e2ee-result: not confirmed".to_owned());
+            self.shared
+                .note("file e2ee-result: not confirmed".to_owned());
             self.finish_row(waiting.row, false, Some(NOT_CONFIRMED));
             self.finish_batch_item(&waiting.key.0, false);
         }

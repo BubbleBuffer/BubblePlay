@@ -115,6 +115,28 @@ function Pair-WebViewer {
   $script:WebPc = $w.pcId
 }
 
+# Many small files, each with its own content; the tag starts every name.
+function New-SmallFiles([string]$Tag, [int]$Count) {
+  $tag = 'bp-{0}-{1}-' -f $Tag, (New-RandomHex 6)
+  $dir = New-Item -ItemType Directory -Force (Join-Path $RunDir "small-files/$tag")
+  $paths = foreach ($i in 1..$Count) {
+    $path = Join-Path $dir.FullName "$tag$i.txt"
+    [IO.File]::WriteAllText($path, "$tag file $i")
+    $path
+  }
+  [pscustomobject]@{ Tag = $tag; Paths = @($paths) }
+}
+function Send-WebFiles($Files) {
+  $null = Web-Eval '(() => { const p = document.getElementById("pop-files"); if (p && p.hidden) document.getElementById("strip-files").click(); return true; })()'
+  $null = Invoke-WebDriver 'files' @{ selector = '#file-picker'; paths = $Files.Paths }
+}
+function Assert-SameFiles($Files, [string]$Dir, [string]$Where) {
+  $got = @(Get-ChildItem $Dir -Recurse -File -Filter "$($Files.Tag)*")
+  Assert-Equal $got.Count $Files.Paths.Count "files $Where"
+  $wrong = @($Files.Paths | Where-Object { $n = Split-Path $_ -Leaf; $f = $got | Where-Object Name -eq $n; -not $f -or [IO.File]::ReadAllText($f.FullName) -cne [IO.File]::ReadAllText($_) })
+  Assert-Equal $wrong.Count 0 "files missing or changed ${Where}: $($wrong -join ', ')"
+}
+
 function Invoke-Suite-web {
   $variant = $script:Variant
   Assert-True ($variant -in 'sealed', 'oldhost', 'oldviewer') "a variant (sealed, oldhost or oldviewer), got '$variant'"
@@ -172,6 +194,37 @@ function Invoke-Suite-web {
     $null = Wait-Until { Test-Path $dest } 90 'the downloaded file appears under its name'
     Start-Sleep -Milliseconds 500
     Assert-Equal (Get-FileHash $dest -Algorithm SHA256).Hash $down.Hash 'SHA-256 of the downloaded file'
+  }
+
+  # More files than one message holds (64): the announcement and the offer go in parts.
+  if ($sealed) {
+    Invoke-Test 'sealed : 130 files at once each way, all intact' {
+      $up = New-SmallFiles 'wmany' 130
+      Send-WebFiles $up
+      $prefix = ConvertTo-Json $up.Tag -Compress
+      $done = "Object.entries(window.__rows).filter(([name, row]) => name.startsWith($prefix) && row.states.includes('done')).length"
+      try { $null = Wait-Until { (Web-Eval $done) -eq 130 } 180 'all 130 upload rows say done' } catch { Save-WebState 'many-up'; throw }
+      Assert-SameFiles $up (Join-Path $RunDir 'host-downloads') 'on the PC'
+
+      $down = New-SmallFiles 'wmanydown' 130
+      Offer-FromPc $down.Paths
+      $null = Wait-Until { (Web-Text '[data-file-offer-label]') -like '130 files from PC*' } 60 'the offer chip counts all 130 files'
+      Web-Click '[data-file-offer-download]'
+      $dest = Join-Path $RunDir 'web-downloads'
+      try { $null = Wait-Until { @(Get-ChildItem $dest -File -Filter "$($down.Tag)*.txt").Count -eq 130 } 180 'all 130 downloads appear' } catch { Save-WebState 'many-down'; throw }
+      Start-Sleep -Milliseconds 500
+      Assert-SameFiles $down $dest 'in the browser downloads'
+    }
+  }
+  if ($variant -eq 'oldhost') {
+    Invoke-Test 'oldhost : more files than the old host can take are refused with the reason, and none arrives' {
+      $up = New-SmallFiles 'wmany' 65
+      Send-WebFiles $up
+      $prefix = ConvertTo-Json $up.Tag -Compress
+      $told = "Object.entries(window.__rows).filter(([name, row]) => name.startsWith($prefix) && row.status.includes('update the PC app')).length"
+      try { $null = Wait-Until { (Web-Eval $told) -eq 65 } 60 'every row says that the PC app needs an update' } catch { Save-WebState 'many-old'; throw }
+      Assert-Equal @(Get-PcReceivedFiles | Where-Object { $_.Name -like "$($up.Tag)*" }).Count 0 'files that arrived on the old host'
+    }
   }
 
   if ($sealed) {

@@ -73,8 +73,8 @@ class Session(
         fun onDesktopChanged()
         /** The signaling socket carrying input was lost: drop held keys/buttons locally. */
         fun onInputLost()
-        /** File transfer v1: true/false from host-capabilities, null while no host is known. */
-        fun onFileCapability(enabled: Boolean?)
+        /** File transfer v1: true/false from host-capabilities, null while no host is known; [parts] when the host takes batches in parts. */
+        fun onFileCapability(enabled: Boolean?, parts: Boolean)
         /** The signaling epoch the file socket pairs on (null: none). */
         fun onFileEpoch(epoch: String?)
         /** The grant of the current signaling session (PC and ticket, session memory only); empty once signaling closed. */
@@ -214,6 +214,7 @@ class Session(
     private var desktopGeneration: Int? = null
     private var hasPresented = false
     private val clipboardReceiver = ClipboardReceiver()
+    private var fileOffer: FileWire.Offer? = null
 
     // Media (/media-ws, v4).
     private var media: WebSocket? = null
@@ -608,11 +609,11 @@ class Session(
         sig = null; sigOpen = false; registered = false
         clearGrant()
         closeMedia()
-        mediaEpoch = null
+        mediaEpoch = null; fileOffer = null
         main.post {
             listener.onInputLost()
             listener.onFileEpoch(null)
-            listener.onFileCapability(null)
+            listener.onFileCapability(null, false)
             listener.onSoundCapability(false)
             onPcState(lastSeen, problem.resource)
         }
@@ -744,9 +745,9 @@ class Session(
             }
             "logs-state", "logs-ack", "feedback-ack" -> ctl.onEndpoint(msg)
             "host-capabilities" -> {
-                val files = msg.optInt("fileTransfer") >= FileWire.PROTOCOL
+                val files = msg.optInt("fileTransfer") >= FileWire.PROTOCOL; val parts = msg.optInt("fileTransfer") >= FileWire.PARTS_PROTOCOL
                 val sound = msg.optInt("audio") >= 1
-                main.post { listener.onFileCapability(files); listener.onSoundCapability(sound) }
+                main.post { listener.onFileCapability(files, parts); listener.onSoundCapability(sound) }
                 followCapable = FollowWindow.capable(msg)
                 val follow = followCapable
                 main.post { listener.onFollowCapability(follow) }
@@ -754,10 +755,9 @@ class Session(
                 if (follow && followWanted) sendSig(FollowWindow.control(true, mediaEpoch))
                 if (!mediaOpen && media == null && registered) startMedia()
             }
-            "file-offer" -> {
-                val offer = FileWire.parseOfferMessage(msg) ?: return
-                main.post { listener.onFileOffer(offer) }
-            }
+            "file-offer" -> FileWire.parseOfferMessage(msg)?.also { fileOffer = it; main.post { listener.onFileOffer(it) } } ?: return
+            "file-offer-more" -> FileWire.parseOfferMore(msg)?.let { FileWire.appendOffer(fileOffer, it) }
+                ?.also { fileOffer = it; main.post { listener.onFileOffer(it) } } ?: return
             "file-result" -> {
                 val result = FileWire.parseFileResult(msg) ?: return
                 main.post { listener.onFileResult(result) }
@@ -846,11 +846,11 @@ class Session(
         clearGrant()
         closeWire()
         closeMedia()
-        mediaEpoch = null
+        mediaEpoch = null; fileOffer = null
         resetFirstFrame()
         desktopKind = "default"; secureDesktop = null
         followCapable = false
-        main.post { listener.onInputLost(); listener.onSecureDesktop(null); listener.onFileCapability(null); listener.onSoundCapability(false); listener.onFileEpoch(null); listener.onFollowCapability(false) }
+        main.post { listener.onInputLost(); listener.onSecureDesktop(null); listener.onFileCapability(null, false); listener.onSoundCapability(false); listener.onFileEpoch(null); listener.onFollowCapability(false) }
         sigRetry.resetBackoff()
         scheduleSignalingReconnect(why)
     }

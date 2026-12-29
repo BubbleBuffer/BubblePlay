@@ -68,6 +68,7 @@ internal class PhoneShare(
         transfers = native
         return object : Transfers<Uri> {
             override fun setEnabled(value: Boolean) { native.setEnabled(value) }
+            override fun setParts(value: Boolean) { native.setParts(value) }
             override fun upload(uris: List<Uri>, purpose: String) { native.upload(uris, purpose) }
             override fun download(offer: FileWire.Offer) { native.download(offer) }
             override fun epochChanged() { native.epochChanged() }
@@ -118,8 +119,7 @@ internal class PhoneShare(
         val clip = data.clipData
         val uris = clip?.let { (0 until it.itemCount).mapNotNull { i -> it.getItemAt(i).uri } }.orEmpty()
             .ifEmpty { listOfNotNull(data.data) }
-        if (uris.size > FileWire.MAX_BATCH) notice(FileNotice("tooMany", count = uris.size - FileWire.MAX_BATCH))
-        session.files.send(uris.distinct().take(FileWire.MAX_BATCH), FileWire.PURPOSE_SAVE)
+        session.files.send(uris.distinct(), FileWire.PURPOSE_SAVE)
         return true
     }
 

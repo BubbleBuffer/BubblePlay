@@ -20,9 +20,10 @@
 
 use crate::file_control::valid_id128;
 use serde::{Deserialize, Serialize};
-
-/// `fileTransfer` capability and `protocol` of the sealed file messages (3: hex ids, announced batches, sealed download hashes).
+/// `protocol` of the sealed file messages (3: hex ids, announced batches, sealed download hashes).
 pub const PROTOCOL_VERSION: u8 = 3;
+/// `fileTransfer` capability in host-capabilities; 4 takes a batch in parts.
+pub const CAPABILITY: u8 = 4;
 pub const MAGIC: [u8; 4] = *b"BPF1";
 pub const HEADER_BYTES: usize = 16;
 pub const MAX_DATA_BYTES: usize = 64 * 1024;
@@ -36,14 +37,14 @@ pub const ACK_EVERY_BYTES: u64 = 256 * 1024;
 /// ... or this often while bytes are un-ACKed.
 pub const ACK_EVERY_MS: u64 = 100;
 pub const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
-pub const MAX_BATCH_FILES: u32 = 64;
+/// Files one sealed `file-batch` or `file-offer` message lists.
+pub const FILES_PER_MESSAGE: usize = 64;
 /// UTF-8 bytes of a file name inside OFFER and file-offer.
 pub const MAX_NAME_BYTES: usize = 1024;
 pub const MAX_MIME_BYTES: usize = 255;
 pub const MAX_REASON_BYTES: usize = 256;
 pub const IDLE_CLOSE_MS: u64 = 60_000;
 pub const SHA256_BYTES: usize = 32;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum PacketType {
@@ -352,7 +353,6 @@ pub fn valid_offer_meta(meta: &OfferMeta) -> bool {
         && meta.size <= MAX_FILE_BYTES
         && meta.mime.len() <= MAX_MIME_BYTES
         && meta.batch_count >= 1
-        && meta.batch_count <= MAX_BATCH_FILES
         && meta.batch_index < meta.batch_count
         && ((meta.purpose == Purpose::Drop) == meta.drop.is_some())
         && meta.drop.is_none_or(|point| point.generation != 0)
@@ -677,7 +677,7 @@ mod tests {
         assert_eq!(limits["ackEveryBytes"], ACK_EVERY_BYTES);
         assert_eq!(limits["ackEveryMs"], ACK_EVERY_MS);
         assert_eq!(limits["maxFileBytes"], MAX_FILE_BYTES);
-        assert_eq!(limits["maxBatchFiles"], MAX_BATCH_FILES);
+        assert_eq!(limits["filesPerMessage"], FILES_PER_MESSAGE);
         assert_eq!(limits["maxNameBytes"], MAX_NAME_BYTES);
         assert_eq!(limits["idleCloseMs"], IDLE_CLOSE_MS);
         for (name, value) in contract["types"].as_object().unwrap() {

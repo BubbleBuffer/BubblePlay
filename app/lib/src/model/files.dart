@@ -366,13 +366,11 @@ String describeFileError(String? code, [FileDirection direction = FileDirection.
     case 'not-ready':
       return 'The PC is not ready for files. Try again in a moment.';
     case 'version-mismatch':
-      return 'The PC app and this app differ in version. Update the PC app or '
-          'this app.';
+      return 'The PC and this app have different BubblePlay versions. Update '
+          'BubblePlay on the PC or this app.';
     case 'connection':
     case 'disconnected':
       return 'The connection dropped; the transfer was stopped.';
-    case 'too-many':
-      return 'More than 64 files in one go.';
     case 'invalid-drop':
       return 'The file drop could not be prepared. Try again.';
     case 'drop-not-ready':

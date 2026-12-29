@@ -1,6 +1,5 @@
 package de.bubblebuffer.bubbleplay.files
 
-import de.bubblebuffer.bubbleplay.protocol.FileWire
 import java.nio.charset.StandardCharsets
 
 /** File names and MIME types for both directions. Pure (unit tested). */
@@ -84,8 +83,6 @@ object ShareParse {
     const val ACTION_SEND = "android.intent.action.SEND"
     const val ACTION_SEND_MULTIPLE = "android.intent.action.SEND_MULTIPLE"
 
-    class Result<T>(val items: List<T>, val dropped: Int)
-
     /** Shared by intent intake and the final upload boundary, before any provider is opened. */
     fun rejectionReason(scheme: String?, authority: String?, applicationId: String): String? = when {
         !scheme.equals("content", ignoreCase = true) -> "non-content scheme"
@@ -99,26 +96,24 @@ object ShareParse {
     /**
      * ACTION_SEND uses EXTRA_STREAM, ACTION_SEND_MULTIPLE the stream list;
      * either falls back to the ClipData items (some apps only fill those).
-     * Only external content providers are accepted. Duplicates are dropped;
-     * more than [max] accepted items keeps the first [max].
+     * Only external content providers are accepted. Duplicates are dropped.
      */
     fun <T : Any> collect(
         action: String?, stream: T?, streams: List<T?>?, clip: List<T?>,
         applicationId: String, uriParts: (T) -> Pair<String?, String?>,
-        max: Int = FileWire.MAX_BATCH, onRejected: (String) -> Unit = {},
-    ): Result<T> {
+        onRejected: (String) -> Unit = {},
+    ): List<T> {
         val primary: List<T?> = when (action) {
             ACTION_SEND -> listOfNotNull(stream)
             ACTION_SEND_MULTIPLE -> streams.orEmpty()
-            else -> return Result(emptyList(), 0)
+            else -> return emptyList()
         }
         val chosen = primary.filterNotNull().ifEmpty { clip.filterNotNull() }
-        val unique = LinkedHashSet(chosen).filter { uri ->
+        return LinkedHashSet(chosen).filter { uri ->
             val (scheme, authority) = uriParts(uri)
             val reason = rejectionReason(scheme, authority, applicationId)
             if (reason != null) onRejected(reason)
             reason == null
         }
-        return Result(unique.take(max), (unique.size - max).coerceAtLeast(0))
     }
 }

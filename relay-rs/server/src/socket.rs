@@ -150,13 +150,13 @@ async fn closing(stop: &mut watch::Receiver<Option<Close>>) -> Option<Close> {
 /// closes promptly. Only frames that were queued before the close are sent.
 async fn flush_then_close(
     sink: &mut SplitSink<Socket, Message>,
-    queue: &mut mpsc::Receiver<Out>,
+    queue: &mut mpsc::UnboundedReceiver<Out>,
     queued_bytes: &AtomicUsize,
     close: Close,
 ) {
     let deadline = tokio::time::Instant::now() + CLOSE_TIMEOUT;
     while let Ok(out) = queue.try_recv() {
-        let len = out.len();
+        let len = out.queued_bytes();
         let sent = tokio::time::timeout_at(deadline, sink.send(into_message(out))).await;
         queued_bytes.fetch_sub(len, Ordering::SeqCst);
         if !matches!(sent, Ok(Ok(()))) {
@@ -183,7 +183,7 @@ fn into_message(out: Out) -> Message {
 
 async fn write_loop(
     mut sink: SplitSink<Socket, Message>,
-    mut queue: mpsc::Receiver<Out>,
+    mut queue: mpsc::UnboundedReceiver<Out>,
     queued_bytes: Arc<AtomicUsize>,
     mut stop: watch::Receiver<Option<Close>>,
 ) {
@@ -201,7 +201,7 @@ async fn write_loop(
         let Some(out) = next else {
             break;
         };
-        let len = out.len();
+        let len = out.queued_bytes();
         let message = into_message(out);
         let sent = tokio::select! {
             biased;

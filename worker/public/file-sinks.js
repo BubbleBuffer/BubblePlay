@@ -6,6 +6,10 @@ import { FT_BLOB_DOWNLOAD_MAX_BYTES } from "./file-transfer.js";
 const MAX_NAME_TRIES = 1000;
 const REVOKE_AFTER_MS = 60_000;
 const PART_SUFFIX = ".bubbleplay-part";
+// Chrome drops, without an error, every save a page starts after the tenth within one second.
+const SAVES_PER_WINDOW = 10;
+const SAVE_WINDOW_MS = 1_100;
+let recentSaves = [];
 
 /** True when the File System Access API can save straight to disk. */
 export function canSaveToDisk() {
@@ -75,11 +79,22 @@ async function freeName(directory, name) {
   return name;
 }
 
+/** Waits until the browser will take another save. */
+async function saveSlot() {
+  for (;;) {
+    const now = performance.now();
+    recentSaves = recentSaves.filter(at => now - at < SAVE_WINDOW_MS);
+    if (recentSaves.length < SAVES_PER_WINDOW) { recentSaves.push(now); return; }
+    await new Promise(resolve => setTimeout(resolve, SAVE_WINDOW_MS - (now - recentSaves[0])));
+  }
+}
+
 function blobSink(name) {
   let parts = [];
   return {
     write: async bytes => { parts.push(bytes); },
     close: async () => {
+      await saveSlot();
       const url = URL.createObjectURL(new Blob(parts));
       parts = [];
       const link = document.createElement("a");

@@ -8,8 +8,6 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 pub(super) const WAIT: Duration = Duration::from_secs(30);
-/// Sealed results kept for downloads that have not asked yet.
-const KEPT: usize = 64;
 
 /// The pair the file stream key uses: offer id and item id.
 pub(super) type Key = (String, u32);
@@ -59,7 +57,7 @@ impl Confirm {
             self.waiting.remove(at);
             return Some(verdict);
         }
-        if self.active.contains(&key) && self.arrived.len() < KEPT {
+        if self.active.contains(&key) {
             self.arrived.entry(key).or_insert(verdict);
         }
         None

@@ -15,17 +15,13 @@ import de.bubblebuffer.bubbleplay.ui.PendingShares
 class ShareActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val result = PendingShares.collect(intent, packageName)
-        if (result.items.isEmpty()) {
+        val uris = PendingShares.collect(intent, packageName)
+        if (uris.isEmpty()) {
             Toast.makeText(this, R.string.file_nothing, Toast.LENGTH_LONG).show()
         } else {
-            if (result.dropped > 0) {
-                val text = resources.getQuantityString(R.plurals.file_too_many, result.dropped, result.dropped)
-                Toast.makeText(this, text, Toast.LENGTH_LONG).show()
-            }
             val forward = Intent(this, LauncherActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            startActivity(PendingShares.attach(forward, result.items))
+            startActivity(PendingShares.attach(forward, uris))
         }
         finish()
     }

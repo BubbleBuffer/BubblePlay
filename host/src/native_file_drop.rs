@@ -338,7 +338,7 @@ impl Drop for Inner {
 pub(crate) struct DropBatch(Arc<Inner>);
 impl DropBatch {
     pub(crate) fn new(metas: Vec<OfferMeta>) -> Result<Self> {
-        if metas.is_empty() || metas.len() > ft::MAX_BATCH_FILES as usize {
+        if metas.is_empty() {
             bail!("invalid drop count");
         }
         let total: u64 = metas.iter().map(|m| m.size).sum();

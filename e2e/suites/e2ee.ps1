@@ -156,7 +156,7 @@ function Send-FileThroughDialog([string]$Path) {
 }
 
 # The PC offers a file the way the Send To menu does: a spool request the host picks up.
-function Offer-FromPc([string]$Path) {
+function Offer-FromPc([string[]]$Path) {
   $dir = Join-Path $RunDir 'host-sendto'
   New-Item -ItemType Directory -Force $dir | Out-Null
   $ms = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()

@@ -1112,7 +1112,7 @@ async function handleEndpointSignal(socket, generation, msg) {
       };
       sessionState.hostCapabilitiesGeneration = generation;
       // File transfer hook (3/5): all file UI stays hidden without the capability.
-      setFileTransferAvailable(Number.isInteger(msg.fileTransfer) && msg.fileTransfer >= FT_PROTOCOL);
+      setFileTransferAvailable(Number.isInteger(msg.fileTransfer) && msg.fileTransfer >= FT_PROTOCOL); fileClient.takesParts = Number.isInteger(msg.fileTransfer) && msg.fileTransfer >= FT_PROTOCOL + 1;
       nativeFileDropAvailable = Number.isInteger(msg.fileDrop) && msg.fileDrop >= 1;
       nativeFileDropPreviewAvailable = msg.fileDropPreview === 1 && nativeFileDropAvailable && fileUi.enabled;
       if (!nativeFileDropPreviewAvailable) fileDragPreview.cancel();
@@ -1125,7 +1125,7 @@ async function handleEndpointSignal(socket, generation, msg) {
       if (sessionState.wssSelected && !sessionState.usingWssMedia) requestWssMediaStart();
       break;
     case "clipboard-copied": copyOrder.pcCopied(); break;
-    case "file-offer": if (fileClient.setOffer(msg)) copyOrder.pcOffered(msg); break;
+    case "file-offer": if (fileClient.setOffer(msg)) copyOrder.pcOffered(msg); break; case "file-offer-more": fileClient.addOffer(msg); break;
     case "file-batch-ack": fileClient.onBatchAck(msg); break; case "file-result": fileClient.onFileResult(msg); break;
     case "first-frame":
       handleFirstFrameMessage(msg);
@@ -3734,7 +3734,7 @@ function renderFilesSlot() {
     if (popovers.isOpen("pop-files")) popovers.close({ restore: false });
     return;
   }
-  const rows = fileClient.transfers;
+  const rows = fileClient.rows;
   const running = rows.filter(row => !["done", "failed", "cancelled"].includes(row.state)).length;
   const offerShown = !document.querySelector("#file-transfer [data-file-offer]").hidden;
   const badge = stripFiles.querySelector(".strip-badge");

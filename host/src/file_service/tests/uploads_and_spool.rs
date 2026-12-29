@@ -8,6 +8,7 @@ fn failed_or_cancelled_uploads_leave_no_partial_file() {
         generation: 0,
         rate_cap_bps: 0,
         offer: None,
+        pending_batch: None,
         auth: Authorizations::default(),
         outbox: FileOutbox::default(),
         own_clipboard_seq: None,
@@ -56,6 +57,7 @@ fn spool_requests_become_file_offers_and_replace_each_other() {
         generation: 1,
         rate_cap_bps: 0,
         offer: None,
+        pending_batch: None,
         auth: Authorizations::default(),
         outbox: FileOutbox::default(),
         own_clipboard_seq: None,
@@ -122,4 +124,86 @@ fn spool_requests_become_file_offers_and_replace_each_other() {
     assert_eq!(lock(&shared).outbox.signals.len(), 3);
     drop(fs::remove_dir_all(&dir));
     drop(fs::remove_dir_all(&files));
+}
+
+#[test]
+fn an_offer_of_130_items_sends_parts_in_the_contract_shape() {
+    let (_session, _ws, _client, shared, dir) = native_test_session();
+    let items = (1..=130)
+        .map(|id| OfferedFile {
+            id,
+            path: PathBuf::new(),
+            name: format!("f{id}.txt"),
+            size: id as u64,
+            mime: "text/plain".into(),
+            mtime_ms: 0,
+            sha256: digest(format!("f{id}").as_bytes()),
+        })
+        .collect();
+    publish_offer(&shared, "clipboard", items);
+    let messages: Vec<serde_json::Value> = lock(&shared)
+        .outbox
+        .signals
+        .iter()
+        .map(|text| serde_json::from_str(text).unwrap())
+        .collect();
+    assert_eq!(messages.len(), 3);
+    let contract: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../fixtures/file-transfer-contract.json"
+    ))
+    .unwrap();
+    let offer_shape: serde_json::Value = serde_json::from_str(
+        contract["signaling"]["fileOffer"][0]["text"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let more_shape: serde_json::Value = serde_json::from_str(
+        contract["signaling"]["fileOfferMore"]["cases"][0]["text"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let keys = |value: &serde_json::Value| {
+        let mut keys: Vec<String> = value.as_object().unwrap().keys().cloned().collect();
+        keys.sort();
+        keys
+    };
+    assert_eq!(keys(&messages[0]), keys(&offer_shape));
+    assert_eq!(keys(&messages[1]), keys(&more_shape));
+    assert_eq!(keys(&messages[2]), keys(&more_shape));
+    assert_eq!(
+        keys(&messages[0]["items"][0]),
+        keys(&offer_shape["items"][0])
+    );
+    for message in &messages[1..] {
+        assert_eq!(keys(&message["items"][0]), keys(&more_shape["items"][0]));
+    }
+    let offer_id = messages[0]["offerId"].as_str().unwrap();
+    for message in &messages {
+        assert_eq!(message["protocol"], 3);
+        assert_eq!(message["offerId"], offer_id);
+    }
+    assert_eq!(messages[0]["source"], "clipboard");
+    let parts: Vec<_> = messages
+        .iter()
+        .map(|message| {
+            let items = message["items"].as_array().unwrap();
+            (
+                message["type"].as_str().unwrap(),
+                message["from"].as_u64(),
+                items.len(),
+                items[0]["id"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        parts,
+        [
+            ("file-offer", None, 64, 1),
+            ("file-offer-more", Some(64), 64, 65),
+            ("file-offer-more", Some(128), 2, 129),
+        ]
+    );
+    fs::remove_dir_all(dir).unwrap();
 }

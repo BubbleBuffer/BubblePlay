@@ -17,7 +17,7 @@
 //! - `BUBBLEPLAY_FILE_CLIPBOARD=0`: never read or write the clipboard and
 //!   never inject a paste (uploads are only saved; offers come from Send To).
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::net::TcpStream;
@@ -33,6 +33,7 @@ use tracing::{debug, info, warn};
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Message, WebSocket};
 
+mod announce;
 mod confirm;
 mod offers;
 mod requests;
@@ -41,8 +42,7 @@ mod upload_batch;
 
 use crate::file_auth::Authorizations;
 use crate::file_control::{
-    file_batch_ack_message, file_offer_message, random_id128, to_hex, BatchAnnouncement,
-    ClientControl, DownloadRequest, FileOfferItem,
+    file_batch_ack_message, random_id128, BatchAnnouncement, ClientControl, DownloadRequest,
 };
 use crate::file_hash::Sha256;
 use crate::file_transfer::{
@@ -164,24 +164,6 @@ struct CurrentOffer {
     items: Vec<OfferedFile>,
 }
 
-impl CurrentOffer {
-    fn message(&self) -> String {
-        let items: Vec<FileOfferItem> = self
-            .items
-            .iter()
-            .map(|item| FileOfferItem {
-                id: item.id,
-                name: item.name.clone(),
-                size: item.size,
-                mime: item.mime.clone(),
-                mtime_ms: item.mtime_ms,
-                sha256: to_hex(&item.sha256),
-            })
-            .collect();
-        file_offer_message(&self.id, &items, self.source)
-    }
-}
-
 /// Counters for logs and the lab.
 #[derive(Clone, Debug, Default)]
 pub struct FileStats {
@@ -210,6 +192,8 @@ struct Shared {
     generation: u64,
     rate_cap_bps: u64,
     offer: Option<CurrentOffer>,
+    /// Parts of a batch announcement still waiting for the rest.
+    pending_batch: Option<BatchAnnouncement>,
     /// What the viewer announced and asked for over the sealed control channel.
     auth: Authorizations,
     outbox: FileOutbox,
@@ -240,6 +224,7 @@ impl FileService {
             generation: 0,
             rate_cap_bps: 0,
             offer: None,
+            pending_batch: None,
             auth: Authorizations::default(),
             outbox: FileOutbox::default(),
             own_clipboard_seq: None,
@@ -310,6 +295,10 @@ impl FileService {
                 refusal.inspect(|reason| warn!(reason, "file batch announcement refused"));
                 Some(file_batch_ack_message(&batch_id, refusal))
             }
+            // Parts are assembled until the last one; only it is answered.
+            ClientControl::BatchPart { part, from, total } => {
+                announce::batch_part(&self.shared, part, from, total)
+            }
             ClientControl::Mismatch(mismatch) => Some(mismatch.ack()),
             ClientControl::Request(request) => {
                 self.grant_download(&request);
@@ -335,7 +324,15 @@ impl FileService {
     /// The viewer gave up on a batch over the sealed control channel: its uploads stop and the
     /// file socket cannot complete it any more.
     pub fn cancel_batch(&self, batch_id: &str) {
-        self.lock().auth.forget_batch(batch_id);
+        let mut state = self.lock();
+        state.auth.forget_batch(batch_id);
+        if state
+            .pending_batch
+            .as_ref()
+            .is_some_and(|pending| pending.batch_id == batch_id)
+        {
+            state.pending_batch = None;
+        }
     }
 
     /// The viewer asked for items of a host offer over the sealed control channel. Only those
@@ -385,14 +382,6 @@ struct Bound {
 }
 
 impl Shared {
-    /// Admits an announced batch for the bound viewer; `not-ready` before one is bound.
-    fn announce(&mut self, announcement: BatchAnnouncement) -> Result<(), &'static str> {
-        if self.epoch.is_none() {
-            return Err("not-ready");
-        }
-        self.auth.announce(announcement, Instant::now())
-    }
-
     fn bound(&self) -> Option<Bound> {
         self.epoch.clone().map(|epoch| Bound {
             epoch,
@@ -416,10 +405,11 @@ fn rebind(state: &mut Shared, epoch: Option<&str>) -> Vec<NativeDropRequest> {
     state.epoch = epoch.map(str::to_owned);
     state.generation = state.generation.wrapping_add(1);
     state.auth.clear();
+    state.pending_batch = None;
     let stale = std::mem::take(&mut state.outbox);
     if epoch.is_some() {
-        if let Some(message) = state.offer.as_ref().map(CurrentOffer::message) {
-            state.outbox.signals.push(message);
+        if let Some(offer) = state.offer.as_ref() {
+            state.outbox.signals.extend(offer.messages());
         }
     }
     stale.drops
@@ -463,10 +453,10 @@ fn publish_offer(shared: &Mutex<Shared>, source: &'static str, items: Vec<Offere
             "published"
         }
     );
-    let message = offer.message();
+    let messages = offer.messages();
     state.offer = (!offer.items.is_empty()).then_some(offer);
     if state.epoch.is_some() {
-        state.outbox.signals.push(message);
+        state.outbox.signals.extend(messages);
     }
 }
 
@@ -689,6 +679,11 @@ struct DropUpload {
     id: String,
     point: ft::DropPoint,
     offers: Vec<Option<(u32, OfferMeta)>>,
+    /// Transfer ids admitted so far.
+    ids: HashSet<u32>,
+    /// Running sum of admitted sizes and admitted count.
+    bytes: u64,
+    count: usize,
     /// Announced SHA-256 per file, set as each offer is admitted.
     hashes: Vec<[u8; ft::SHA256_BYTES]>,
     receiving: HashMap<u32, Receiving>,
@@ -1017,6 +1012,9 @@ impl Session {
                 id: meta.batch_id.clone(),
                 point,
                 offers: vec![None; meta.batch_count as usize],
+                ids: HashSet::new(),
+                bytes: 0,
+                count: 0,
                 hashes: vec![[0; ft::SHA256_BYTES]; meta.batch_count as usize],
                 receiving: HashMap::new(),
                 batch: None,
@@ -1025,24 +1023,26 @@ impl Session {
             });
         }
         let drop = self.drop_upload.as_mut().unwrap();
+        let index = meta.batch_index as usize;
         if drop.id != meta.batch_id
             || drop.point != point
             || drop.offers.len() != meta.batch_count as usize
             || drop.batch.is_some()
             || drop.seal.is_some() != self.offer_seal.is_some()
-            || drop.offers[meta.batch_index as usize].is_some()
-            || drop.offers.iter().flatten().any(|(prior, _)| *prior == id)
+            || drop.offers[index].is_some()
+            || !drop.ids.insert(id)
         {
             return self.cancel_drop(ws, "invalid-drop", shared);
         }
-        let index = meta.batch_index as usize;
-        drop.hashes[index] = announced;
-        drop.offers[index] = Some((id, meta));
-        let total: u64 = drop.offers.iter().flatten().map(|(_, m)| m.size).sum();
-        if total > ft::MAX_FILE_BYTES {
+        drop.bytes += meta.size;
+        drop.count += 1;
+        if drop.bytes > ft::MAX_FILE_BYTES {
             return self.cancel_drop(ws, "drop-too-large", shared);
         }
-        if drop.offers.iter().all(Option::is_some) {
+        drop.hashes[index] = announced;
+        drop.offers[index] = Some((id, meta));
+        if drop.count == drop.offers.len() {
+            let total = drop.bytes;
             let metas = drop
                 .offers
                 .iter()

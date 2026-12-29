@@ -2,7 +2,7 @@
 // SHA-256 of every file) before any OFFER packet uses the file socket, and waiting for its ack.
 // The PC accepts nothing on the file socket that was not announced this way.
 // Intent: docs/architecture/file-transfer.md; wire: fixtures/file-transfer-contract.json.
-import { Sha256, bytesToHex, fileBatchCancelMessage, fileBatchMessage } from "./file-transfer.js";
+import { Sha256, bytesToHex, fileBatchCancelMessage, fileBatchMessages } from "./file-transfer.js";
 
 const KIB = 1024;
 const READ_BLOCK_BYTES = KIB * KIB;
@@ -30,9 +30,9 @@ async function hashFile(row, terminal, Aborted) {
   return hash.finish();
 }
 
-/** Sends the announcement and waits for the PC's ack. */
-async function sendBatch(client, first, message) {
-  if (!client.sendControl(message)) throw fail("no-peer");
+/** Sends the announcement (all its parts) and waits for the PC's single ack. */
+async function sendBatch(client, first, messages) {
+  for (const message of messages) if (!client.sendControl(message)) throw fail("no-peer");
   let timer;
   const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(fail("timeout")), BATCH_ACK_WAIT_MS); });
   try { return await Promise.race([client.until(first, () => client.batchAcks.get(first.meta.batchId)), timeout]); } finally {
@@ -47,12 +47,12 @@ async function announce(client, rows, terminal, Aborted) {
   const files = [];
   for (const row of rows) files.push({ name: row.meta.name, size: row.size, mime: row.meta.mime, mtimeMs: row.meta.mtimeMs, sha256: bytesToHex(await hashFile(row, terminal, Aborted)) });
   if (rows.some(row => terminal.has(row.state))) throw new Aborted();
-  const message = fileBatchMessage(first.meta.batchId, first.purpose, files, first.meta.drop);
-  let ack = await sendBatch(client, first, message);
+  const messages = fileBatchMessages(first.meta.batchId, first.purpose, files, first.meta.drop);
+  let ack = await sendBatch(client, first, messages);
   if (!ack.ok && ack.error === "not-ready") {
     await new Promise(resolve => setTimeout(resolve, NOT_READY_RETRY_MS));
     if (rows.some(row => terminal.has(row.state))) throw new Aborted();
-    ack = await sendBatch(client, first, message);
+    ack = await sendBatch(client, first, messages);
   }
   if (!ack.ok) throw fail(ack.error || "failed");
 }

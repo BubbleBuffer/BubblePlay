@@ -2,14 +2,14 @@
 //! `file-request`, host -> viewer `file-batch-ack`) and the id helpers they share with the
 //! file packets. The host enforces them in `file_auth`; see `docs/architecture/file-transfer.md`.
 
+mod offer;
 mod result;
+pub use offer::{file_offer_message, file_offer_more_message, FileOfferItem};
 pub use result::{file_result_message, SealedResult};
 
-use serde::{Deserialize, Serialize};
-
 use crate::file_transfer::{
-    DropPoint, Purpose, MAX_BATCH_FILES, MAX_FILE_BYTES, MAX_MIME_BYTES, MAX_NAME_BYTES,
-    PROTOCOL_VERSION, SHA256_BYTES,
+    DropPoint, Purpose, MAX_FILE_BYTES, MAX_MIME_BYTES, MAX_NAME_BYTES, PROTOCOL_VERSION,
+    SHA256_BYTES,
 };
 
 /// A batch or offer id: 32 lowercase hex digits.
@@ -89,6 +89,11 @@ pub struct DownloadRequest {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClientControl {
     Batch(BatchAnnouncement),
+    BatchPart {
+        part: BatchAnnouncement,
+        from: usize,
+        total: usize,
+    },
     Request(DownloadRequest),
     /// `file-batch-cancel`: the viewer gave up on this batch.
     Cancel(String),
@@ -142,6 +147,55 @@ pub fn log_unparsable_signal(error: &serde_json::Error, text: &str) {
     }
 }
 
+fn parse_batch(object: &serde_json::Map<String, serde_json::Value>) -> Option<ClientControl> {
+    let only = [
+        "type", "protocol", "batchId", "purpose", "drop", "files", "from", "total",
+    ];
+    if object.keys().any(|key| !only.contains(&key.as_str())) {
+        return None;
+    }
+    let batch_id = object.get("batchId")?.as_str()?.to_owned();
+    let purpose: Purpose = serde_json::from_value(object.get("purpose")?.clone()).ok()?;
+    let drop: Option<DropPoint> = match object.get("drop") {
+        Some(point) => Some(serde_json::from_value(point.clone()).ok()?),
+        None => None,
+    };
+    let list = object.get("files")?.as_array()?;
+    if !valid_id128(&batch_id)
+        || list.is_empty()
+        || (purpose == Purpose::Drop) != drop.is_some()
+        || drop.is_some_and(|point| point.generation == 0)
+    {
+        return None;
+    }
+    let range = match (object.get("from"), object.get("total")) {
+        (None, None) => None,
+        (Some(from), Some(total)) => {
+            let from = usize::try_from(from.as_u64()?).ok()?;
+            let total = usize::try_from(total.as_u64()?).ok()?;
+            if from.checked_add(list.len())? > total {
+                return None;
+            }
+            Some((from, total))
+        }
+        _ => return None,
+    };
+    let files = list
+        .iter()
+        .map(announced_file)
+        .collect::<Option<Vec<_>>>()?;
+    let part = BatchAnnouncement {
+        batch_id,
+        purpose,
+        drop,
+        files,
+    };
+    Some(match range {
+        Some((from, total)) => ClientControl::BatchPart { part, from, total },
+        None => ClientControl::Batch(part),
+    })
+}
+
 /// Parses a decrypted control text; `None` when it is not a file control or is malformed.
 pub fn parse_client_control(text: &str) -> Option<ClientControl> {
     if !text.contains("\"file-") || text.len() > MAX_BATCH_TEXT_BYTES {
@@ -164,37 +218,7 @@ pub fn parse_client_control(text: &str) -> Option<ClientControl> {
         });
     }
     match object.get("type")?.as_str()? {
-        "file-batch" => {
-            let only = ["type", "protocol", "batchId", "purpose", "drop", "files"];
-            if object.keys().any(|key| !only.contains(&key.as_str())) {
-                return None;
-            }
-            let batch_id = object.get("batchId")?.as_str()?.to_owned();
-            let purpose: Purpose = serde_json::from_value(object.get("purpose")?.clone()).ok()?;
-            let drop: Option<DropPoint> = match object.get("drop") {
-                Some(point) => Some(serde_json::from_value(point.clone()).ok()?),
-                None => None,
-            };
-            let list = object.get("files")?.as_array()?;
-            if !valid_id128(&batch_id)
-                || list.is_empty()
-                || list.len() > MAX_BATCH_FILES as usize
-                || (purpose == Purpose::Drop) != drop.is_some()
-                || drop.is_some_and(|point| point.generation == 0)
-            {
-                return None;
-            }
-            let files = list
-                .iter()
-                .map(announced_file)
-                .collect::<Option<Vec<_>>>()?;
-            Some(ClientControl::Batch(BatchAnnouncement {
-                batch_id,
-                purpose,
-                drop,
-                files,
-            }))
-        }
+        "file-batch" => parse_batch(object),
         "file-batch-cancel" => {
             if object
                 .keys()
@@ -212,7 +236,7 @@ pub fn parse_client_control(text: &str) -> Option<ClientControl> {
             }
             let offer_id = object.get("offerId")?.as_str()?.to_owned();
             let list = object.get("ids")?.as_array()?;
-            if !valid_id128(&offer_id) || list.is_empty() || list.len() > MAX_BATCH_FILES as usize {
+            if !valid_id128(&offer_id) || list.is_empty() {
                 return None;
             }
             let ids = list
@@ -275,30 +299,6 @@ pub fn file_batch_ack_message_for(protocol: u8, batch_id: &str, error: Option<&s
     message.to_string()
 }
 
-/// Signaling `file-offer` (host -> client on `/ws`).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct FileOfferItem {
-    pub id: u32,
-    pub name: String,
-    pub size: u64,
-    pub mime: String,
-    #[serde(rename = "mtimeMs")]
-    pub mtime_ms: u64,
-    /// SHA-256 of the file, 64 lowercase hex digits. The viewer verifies the download against it.
-    pub sha256: String,
-}
-
-pub fn file_offer_message(offer_id: &str, items: &[FileOfferItem], source: &str) -> String {
-    serde_json::json!({
-        "type": "file-offer",
-        "protocol": PROTOCOL_VERSION,
-        "offerId": offer_id,
-        "items": items,
-        "source": source,
-    })
-    .to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -340,7 +340,10 @@ mod tests {
         let signaling = &contract["signaling"];
         for case in signaling["fileBatch"]["cases"].as_array().unwrap() {
             let text = case["text"].as_str().unwrap();
-            let parsed = matches!(parse_client_control(text), Some(ClientControl::Batch(_)));
+            let parsed = matches!(
+                parse_client_control(text),
+                Some(ClientControl::Batch(_) | ClientControl::BatchPart { .. })
+            );
             assert_eq!(parsed, case["accepted"].as_bool().unwrap(), "{text}");
         }
         for case in signaling["fileBatchCancel"]["cases"].as_array().unwrap() {
@@ -395,13 +398,20 @@ mod tests {
     #[test]
     fn fixture_signaling_offers_parse() {
         let contract = fixture();
-        for case in contract["signaling"]["fileOffer"].as_array().unwrap() {
-            let text = case["text"].as_str().unwrap();
-            assert_eq!(
-                valid_file_offer_text(text),
-                case["accepted"].as_bool().unwrap(),
-                "{text}"
-            );
+        for cases in [
+            contract["signaling"]["fileOffer"].as_array().unwrap(),
+            contract["signaling"]["fileOfferMore"]["cases"]
+                .as_array()
+                .unwrap(),
+        ] {
+            for case in cases {
+                let text = case["text"].as_str().unwrap();
+                assert_eq!(
+                    valid_file_offer_text(text),
+                    case["accepted"].as_bool().unwrap(),
+                    "{text}"
+                );
+            }
         }
         let items = [FileOfferItem {
             id: 1,
@@ -432,29 +442,34 @@ mod tests {
         let Some(items) = value["items"].as_array() else {
             return false;
         };
-        value["type"] == "file-offer"
-            && value["protocol"] == 3
+        let valid_items = items.iter().all(|item| {
+            item["id"].as_u64().is_some_and(|id| id <= u32::MAX as u64)
+                && item["name"]
+                    .as_str()
+                    .is_some_and(|name| !name.is_empty() && name.len() <= MAX_NAME_BYTES)
+                && item["size"]
+                    .as_u64()
+                    .is_some_and(|size| size <= MAX_FILE_BYTES)
+                && item["mime"]
+                    .as_str()
+                    .is_some_and(|mime| mime.len() <= MAX_MIME_BYTES)
+                && item["mtimeMs"].as_u64().is_some()
+                && item["sha256"].as_str().is_some_and(|hash| {
+                    hash.len() == SHA256_BYTES * 2
+                        && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+                })
+        });
+        value["protocol"] == 3
             && value["offerId"].as_str().is_some_and(valid_id128)
-            && matches!(value["source"].as_str(), Some("clipboard" | "sendto"))
-            && items.len() <= MAX_BATCH_FILES as usize
-            && items.iter().all(|item| {
-                item["id"].as_u64().is_some_and(|id| id <= u32::MAX as u64)
-                    && item["name"]
-                        .as_str()
-                        .is_some_and(|name| !name.is_empty() && name.len() <= MAX_NAME_BYTES)
-                    && item["size"]
-                        .as_u64()
-                        .is_some_and(|size| size <= MAX_FILE_BYTES)
-                    && item["mime"]
-                        .as_str()
-                        .is_some_and(|mime| mime.len() <= MAX_MIME_BYTES)
-                    && item["mtimeMs"].as_u64().is_some()
-                    && item["sha256"].as_str().is_some_and(|hash| {
-                        hash.len() == SHA256_BYTES * 2
-                            && hash
-                                .bytes()
-                                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-                    })
-            })
+            && valid_items
+            && match value["type"].as_str() {
+                Some("file-offer") => {
+                    matches!(value["source"].as_str(), Some("clipboard" | "sendto"))
+                }
+                Some("file-offer-more") => {
+                    value["from"].as_u64().is_some_and(|from| from >= 1) && !items.is_empty()
+                }
+                _ => false,
+            }
     }
 }

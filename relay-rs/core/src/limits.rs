@@ -34,11 +34,11 @@ pub const PREAUTH_READ_LIMIT: usize = 64 * 1024;
 /// Media-control text on a media socket (`validMediaControl`).
 pub const MEDIA_CONTROL_MAX: usize = 512;
 
-/// Outbound queue depth per peer.
-pub const QUEUE_FRAMES: usize = 80;
+/// What a queued message counts for on top of its length, so small ones are not free.
+pub const QUEUE_MESSAGE_BYTES: usize = 256;
 
 /// Outbound queue bytes per peer (`queueByteLimit`); a peer over this is
-/// closed as slow.
+/// closed as slow. The number of messages does not matter.
 pub const QUEUE_BYTE_LIMIT: usize = 16 * 1024 * 1024;
 
 /// Buffered viewer-to-host messages kept for the next host; a 65th entry

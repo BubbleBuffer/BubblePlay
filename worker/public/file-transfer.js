@@ -18,7 +18,7 @@ export const FT_WINDOW_BYTES = 1024 * 1024;
 export const FT_ACK_EVERY_BYTES = 256 * 1024;
 export const FT_ACK_EVERY_MS = 100;
 export const FT_MAX_FILE_BYTES = 2 * 1024 * 1024 * 1024;
-export const FT_MAX_BATCH_FILES = 64;
+export const FT_FILES_PER_MESSAGE = 64;
 export const FT_MAX_NAME_BYTES = 1024;
 export const FT_MAX_MIME_BYTES = 255;
 export const FT_MAX_REASON_BYTES = 256;
@@ -125,7 +125,7 @@ export function validOfferMeta(meta) {
     (meta.purpose === "save" || meta.purpose === "paste" || meta.purpose === "drop") &&
     (meta.purpose === "drop" ? validDropPoint(meta.drop) : meta.drop === undefined) &&
     validId128(meta.batchId) &&
-    Number.isInteger(meta.batchCount) && meta.batchCount >= 1 && meta.batchCount <= FT_MAX_BATCH_FILES &&
+    Number.isInteger(meta.batchCount) && meta.batchCount >= 1 &&
     Number.isInteger(meta.batchIndex) && meta.batchIndex >= 0 && meta.batchIndex < meta.batchCount;
 }
 
@@ -198,6 +198,17 @@ export function fileBatchMessage(batchId, purpose, files, drop) {
   };
 }
 
+/** Sealed control message announcing a batch; over FT_FILES_PER_MESSAGE files it goes out in parts. */
+export function fileBatchMessages(batchId, purpose, files, drop) {
+  if (files.length <= FT_FILES_PER_MESSAGE) return [fileBatchMessage(batchId, purpose, files, drop)];
+  const messages = [];
+  for (let from = 0; from < files.length; from += FT_FILES_PER_MESSAGE) {
+    const part = files.slice(from, from + FT_FILES_PER_MESSAGE);
+    messages.push({ ...fileBatchMessage(batchId, purpose, part, drop), from, total: files.length });
+  }
+  return messages;
+}
+
 /** Sealed control message: the viewer gave up on a batch; the PC stops it and frees its slot. */
 export function fileBatchCancelMessage(batchId) { return { type: "file-batch-cancel", protocol: FT_PROTOCOL, batchId }; }
 
@@ -215,12 +226,22 @@ export function validBatchAck(message) {
 export function validFileOffer(message) {
   return plainObject(message) && message.type === "file-offer" && message.protocol === FT_PROTOCOL &&
     validId128(message.offerId) && (message.source === "clipboard" || message.source === "sendto") &&
-    Array.isArray(message.items) && message.items.length <= FT_MAX_BATCH_FILES &&
-    message.items.every(item => plainObject(item) && uint32(item.id) &&
-      typeof item.name === "string" && item.name.length > 0 && utf8Bytes(item.name) <= FT_MAX_NAME_BYTES &&
-      Number.isSafeInteger(item.size) && item.size >= 0 && item.size <= FT_MAX_FILE_BYTES &&
-      typeof item.mime === "string" && utf8Bytes(item.mime) <= FT_MAX_MIME_BYTES &&
-      Number.isSafeInteger(item.mtimeMs) && item.mtimeMs >= 0 && validSha256Hex(item.sha256));
+    Array.isArray(message.items) && message.items.every(validOfferItem);
+}
+
+/** Validates host -> client `file-offer-more` signaling text: further items of the current offer. */
+export function validFileOfferMore(message) {
+  return plainObject(message) && message.type === "file-offer-more" && message.protocol === FT_PROTOCOL &&
+    validId128(message.offerId) && Number.isInteger(message.from) && message.from >= 1 &&
+    Array.isArray(message.items) && message.items.length > 0 && message.items.every(validOfferItem);
+}
+
+function validOfferItem(item) {
+  return plainObject(item) && uint32(item.id) &&
+    typeof item.name === "string" && item.name.length > 0 && utf8Bytes(item.name) <= FT_MAX_NAME_BYTES &&
+    Number.isSafeInteger(item.size) && item.size >= 0 && item.size <= FT_MAX_FILE_BYTES &&
+    typeof item.mime === "string" && utf8Bytes(item.mime) <= FT_MAX_MIME_BYTES &&
+    Number.isSafeInteger(item.mtimeMs) && item.mtimeMs >= 0 && validSha256Hex(item.sha256);
 }
 
 /** A SHA-256 as 64 lowercase hex digits. */

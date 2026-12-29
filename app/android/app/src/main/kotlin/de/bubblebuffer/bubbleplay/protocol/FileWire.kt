@@ -40,7 +40,10 @@ object FileWire {
     /** ...or this often while data is arriving. */
     const val ACK_MS = 100L
     const val MAX_FILE = 2L shl 30
-    const val MAX_BATCH = 64
+    /** At most this many files or offered items go in one signaling message. */
+    const val FILES_PER_MESSAGE = 64
+    /** The `fileTransfer` capability from which the host takes a batch in parts. */
+    const val PARTS_PROTOCOL = 4
     const val IDLE_CLOSE_MS = 60_000L
     /** OFFER, CANCEL, RESULT and REQUEST carry small UTF-8 JSON objects. */
     const val MAX_JSON = 4096
@@ -154,7 +157,7 @@ object FileWire {
         val mtime = integer(o, "mtimeMs")?.takeIf { it >= 0 } ?: return null
         val purpose = (o.opt("purpose") as? String)?.takeIf { it == PURPOSE_SAVE || it == PURPOSE_PASTE } ?: return null
         val batchId = (o.opt("batchId") as? String)?.takeIf(::validId128) ?: return null
-        val count = integer(o, "batchCount")?.takeIf { it in 1..MAX_BATCH.toLong() } ?: return null
+        val count = integer(o, "batchCount")?.takeIf { it in 1..Int.MAX_VALUE.toLong() } ?: return null
         val index = integer(o, "batchIndex")?.takeIf { it in 0 until count } ?: return null
         return Meta(name, size, mime, mtime, purpose, batchId, index.toInt(), count.toInt())
     }
@@ -200,13 +203,10 @@ object FileWire {
         val totalBytes: Long get() = items.sumOf { it.size }
     }
 
-    fun parseOfferMessage(msg: JSONObject): Offer? {
-        if (msg.optString("type") != "file-offer") return null
-        if (integer(msg, "protocol") != PROTOCOL.toLong()) return null
-        val offerId = (msg.opt("offerId") as? String)?.takeIf(::validId128) ?: return null
-        val source = (msg.opt("source") as? String)?.takeIf { it == "clipboard" || it == "sendto" } ?: return null
-        val array = msg.opt("items") as? JSONArray ?: return null
-        if (array.length() > MAX_BATCH) return null
+    /** Further items of the current offer. */
+    data class OfferMore(val offerId: String, val from: Int, val items: List<Item>)
+
+    private fun parseItems(array: JSONArray): List<Item>? {
         val items = ArrayList<Item>()
         val ids = HashSet<Long>()
         for (i in 0 until array.length()) {
@@ -219,7 +219,32 @@ object FileWire {
             val sha256 = (item.opt("sha256") as? String)?.takeIf { it.length == 64 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } } ?: return null
             items += Item(id, name, size, mime, mtime, sha256)
         }
-        return Offer(offerId, items, source)
+        return items
+    }
+
+    fun parseOfferMessage(msg: JSONObject): Offer? {
+        if (msg.optString("type") != "file-offer") return null
+        if (integer(msg, "protocol") != PROTOCOL.toLong()) return null
+        val offerId = (msg.opt("offerId") as? String)?.takeIf(::validId128) ?: return null
+        val source = (msg.opt("source") as? String)?.takeIf { it == "clipboard" || it == "sendto" } ?: return null
+        val array = msg.opt("items") as? JSONArray ?: return null
+        return Offer(offerId, parseItems(array) ?: return null, source)
+    }
+
+    fun parseOfferMore(msg: JSONObject): OfferMore? {
+        if (msg.optString("type") != "file-offer-more") return null
+        if (integer(msg, "protocol") != PROTOCOL.toLong()) return null
+        val offerId = (msg.opt("offerId") as? String)?.takeIf(::validId128) ?: return null
+        val from = integer(msg, "from")?.takeIf { it in 1..Int.MAX_VALUE.toLong() } ?: return null
+        val array = msg.opt("items") as? JSONArray ?: return null
+        if (array.length() < 1) return null
+        return OfferMore(offerId, from.toInt(), parseItems(array) ?: return null)
+    }
+
+    /** The current offer with [more] appended, or null when the message does not belong to it. */
+    fun appendOffer(offer: Offer?, more: OfferMore): Offer? {
+        if (offer == null || offer.offerId != more.offerId || more.from != offer.items.size) return null
+        return offer.copy(items = offer.items + more.items)
     }
 
     // ---- sealed control: file-batch / file-batch-ack / file-request ---------------------------
@@ -234,12 +259,23 @@ object FileWire {
     /** One file of a `file-batch` announcement: the PC accepts exactly these bytes for it. */
     data class Announced(val name: String, val size: Long, val mime: String, val mtimeMs: Long, val sha256: ByteArray)
 
-    /** The announcement the viewer sends over the sealed control channel before the batch's OFFER packets. */
-    fun batchMessage(batchId: String, purpose: String, files: List<Announced>): JSONObject = JSONObject()
-        .put("type", "file-batch").put("protocol", PROTOCOL).put("batchId", batchId).put("purpose", purpose)
-        .put("files", JSONArray(files.map {
-            JSONObject().put("name", it.name).put("size", it.size).put("mime", it.mime).put("mtimeMs", it.mtimeMs).put("sha256", hex(it.sha256))
-        }))
+    /**
+     * The announcement the viewer sends over the sealed control channel before the batch's OFFER packets:
+     * one message for a batch of at most [FILES_PER_MESSAGE] files, other parts of up to that many with
+     * `from` and `total`, in order.
+     */
+    fun batchMessages(batchId: String, purpose: String, files: List<Announced>): List<JSONObject> {
+        fun message(part: List<Announced>, from: Int?, total: Int?): JSONObject = JSONObject()
+            .put("type", "file-batch").put("protocol", PROTOCOL).put("batchId", batchId).put("purpose", purpose)
+            .put("files", JSONArray(part.map {
+                JSONObject().put("name", it.name).put("size", it.size).put("mime", it.mime).put("mtimeMs", it.mtimeMs).put("sha256", hex(it.sha256))
+            }))
+            .apply { if (from != null && total != null) put("from", from).put("total", total) }
+        if (files.size <= FILES_PER_MESSAGE) return listOf(message(files, null, null))
+        return files.chunked(FILES_PER_MESSAGE).mapIndexed { i, part ->
+            message(part, i * FILES_PER_MESSAGE, files.size)
+        }
+    }
 
     /** The viewer gave up on a batch: the PC stops it and frees its slot. */
     fun batchCancelMessage(batchId: String): JSONObject =

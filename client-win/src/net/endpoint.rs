@@ -48,6 +48,7 @@ pub(super) fn is_host_message(kind: &str) -> bool {
             | "clipboard-image"
             | "clipboard-copied"
             | "file-offer"
+            | "file-offer-more"
             | "file-batch-ack"
             | "file-result"
             | "media-view"
@@ -62,7 +63,11 @@ pub(super) fn host_message(controls: &SessionControls, kind: &str, value: &Value
         "host-capabilities" => {
             controls.live().host_capabilities(&value["followWindow"]);
             let files = controls.live().files();
-            files.set_capable(&value["fileTransfer"], &value["fileDrop"], &value["fileDropPreview"]);
+            files.set_capable(
+                &value["fileTransfer"],
+                &value["fileDrop"],
+                &value["fileDropPreview"],
+            );
         }
         "media-view" => controls.sharp_media_view(value),
         "file-offer" => {
@@ -74,6 +79,7 @@ pub(super) fn host_message(controls: &SessionControls, kind: &str, value: &Value
             controls.live().files().on_offer(value);
         }
         "file-batch-ack" => controls.live().files().on_batch_ack(value),
+        "file-offer-more" => controls.live().files().on_offer_more(value),
         "file-result" => controls.live().files().on_file_result(value),
         "clipboard" | "clipboard-image" => controls.live().clipboard().receive(value),
         "clipboard-copied" if value["protocol"] == 1 => controls.live().clipboard().pc_copied(),
@@ -149,7 +155,8 @@ pub(super) fn input_status(controls: &SessionControls, value: &Value) -> bool {
 /// An admitted `first-frame` report: the RTP timestamp and the generation it carries.
 pub(super) fn admitted_frame(value: &Value) -> Option<(Option<u32>, Option<u32>)> {
     let word = |v: &Value| v.as_u64().and_then(|v| u32::try_from(v).ok());
-    (value["phase"] == "admitted").then(|| (word(&value["rtpTimestamp"]), word(&value["generation"])))
+    (value["phase"] == "admitted")
+        .then(|| (word(&value["rtpTimestamp"]), word(&value["generation"])))
 }
 
 #[cfg(test)]
@@ -162,8 +169,16 @@ mod tests {
     #[test]
     fn every_message_host_message_reads_is_routed_to_it() {
         for kind in [
-            "host-capabilities", "secure-action-result", "media-view", "file-offer",
-            "file-batch-ack", "file-result", "clipboard", "clipboard-image", "clipboard-copied",
+            "host-capabilities",
+            "secure-action-result",
+            "media-view",
+            "file-offer",
+            "file-offer-more",
+            "file-batch-ack",
+            "file-result",
+            "clipboard",
+            "clipboard-image",
+            "clipboard-copied",
         ] {
             assert!(is_host_message(kind), "{kind}");
         }
@@ -172,19 +187,37 @@ mod tests {
     #[test]
     fn the_secure_desktop_and_the_admin_warning_reach_the_snapshot() {
         let controls = SessionControls::new();
-        desktop_kind(&controls, &json!({ "state": "active", "desktop": "secure" }));
-        assert_eq!(controls.snapshot().notice, Some(SessionNotice::SecureDesktop));
+        desktop_kind(
+            &controls,
+            &json!({ "state": "active", "desktop": "secure" }),
+        );
+        assert_eq!(
+            controls.snapshot().notice,
+            Some(SessionNotice::SecureDesktop)
+        );
         // A message with an unknown desktop leaves it; `default` clears it.
         desktop_kind(&controls, &json!({ "desktop": "elsewhere" }));
-        assert_eq!(controls.snapshot().notice, Some(SessionNotice::SecureDesktop));
+        assert_eq!(
+            controls.snapshot().notice,
+            Some(SessionNotice::SecureDesktop)
+        );
         desktop_kind(&controls, &json!({ "desktop": "default" }));
         assert_eq!(controls.snapshot().notice, None);
 
-        assert!(input_status(&controls, &json!({ "reason": "admin-required" })));
-        assert_eq!(controls.snapshot().notice, Some(SessionNotice::AdminRequired));
+        assert!(input_status(
+            &controls,
+            &json!({ "reason": "admin-required" })
+        ));
+        assert_eq!(
+            controls.snapshot().notice,
+            Some(SessionNotice::AdminRequired)
+        );
         // A receipt without a reason keeps the warning; an explicit null clears it.
         assert!(input_status(&controls, &json!({ "receivedPackets": 3 })));
-        assert_eq!(controls.snapshot().notice, Some(SessionNotice::AdminRequired));
+        assert_eq!(
+            controls.snapshot().notice,
+            Some(SessionNotice::AdminRequired)
+        );
         assert!(input_status(&controls, &json!({ "reason": null })));
         assert_eq!(controls.snapshot().notice, None);
         assert!(!input_status(&controls, &json!({ "reason": "other" })));
@@ -216,9 +249,17 @@ mod tests {
             &json!({ "desktop": "secure", "secureKind": "uac", "secureCapabilities": ["view", "deny"] }),
         );
         assert!(controls.deny_secure_prompt());
-        host_message(&controls, "secure-action-result", &json!({ "action": "other", "ok": false }));
+        host_message(
+            &controls,
+            "secure-action-result",
+            &json!({ "action": "other", "ok": false }),
+        );
         assert!(controls.snapshot().secure.is_some_and(|s| s.deny_pending));
-        host_message(&controls, "secure-action-result", &json!({ "action": "deny", "ok": false }));
+        host_message(
+            &controls,
+            "secure-action-result",
+            &json!({ "action": "deny", "ok": false }),
+        );
         let error = controls.snapshot().secure.and_then(|s| s.deny_error);
         assert_eq!(error.as_deref(), Some("failed"));
     }

@@ -26,6 +26,8 @@ struct Entry {
 pub(crate) struct State {
     /// `host-capabilities.fileTransfer` is at least the protocol.
     pub(super) capable: bool,
+    /// `host-capabilities.fileTransfer` is 4 or more: the host takes a batch in parts.
+    pub(super) takes_parts: bool,
     /// `host-capabilities.fileDrop`: the host can drop files on a spot of its screen.
     pub(super) drop_capable: bool,
     /// `host-capabilities.fileDropPreview`: the host shows where a drag hovers.

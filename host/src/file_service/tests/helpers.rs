@@ -130,6 +130,7 @@ pub(super) fn native_test_session() -> (
         generation: 1,
         rate_cap_bps: 0,
         offer: None,
+        pending_batch: None,
         auth: Authorizations::default(),
         outbox: FileOutbox::default(),
         own_clipboard_seq: None,

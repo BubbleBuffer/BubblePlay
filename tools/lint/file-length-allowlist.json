@@ -107,7 +107,7 @@
   "relay-rs/core/src/gate.rs": 859,
   "relay-rs/core/tests/relay_m2.rs": 1299,
   "relay-rs/core/tests/relay_m3.rs": 615,
-  "relay-rs/server/src/runtime.rs": 525,
+  "relay-rs/server/src/runtime.rs": 519,
   "relay-rs/server/tests/e2e_gate_and_data.rs": 707,
   "relay-rs/worker/tests/m3-support.mjs": 628,
   "relay-rs/worker/tests/relay.test.mjs": 913,

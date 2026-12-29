@@ -42,7 +42,7 @@ class FileContractTest {
         assertEquals(FileWire.ACK_BYTES, limits.getLong("ackEveryBytes"))
         assertEquals(FileWire.ACK_MS, limits.getLong("ackEveryMs"))
         assertEquals(FileWire.MAX_FILE, limits.getLong("maxFileBytes"))
-        assertEquals(FileWire.MAX_BATCH.toLong(), limits.getLong("maxBatchFiles"))
+        assertEquals(FileWire.FILES_PER_MESSAGE.toLong(), limits.getLong("filesPerMessage"))
         assertEquals(FileWire.MAX_NAME_BYTES.toLong(), limits.getLong("maxNameBytes"))
         assertEquals(FileWire.IDLE_CLOSE_MS, limits.getLong("idleCloseMs"))
     }
@@ -158,6 +158,42 @@ class FileContractTest {
     }
 
     @Test
+    fun fileOfferMoreCasesDecode() {
+        val cases = fixture.getJSONObject("signaling").getJSONObject("fileOfferMore").getJSONArray("cases")
+        for (i in 0 until cases.length()) {
+            val case = cases.getJSONObject(i)
+            val more = FileWire.parseOfferMore(JSONObject(case.getString("text")))
+            assertEquals(case.getString("text").take(80), case.getBoolean("accepted"), more != null)
+        }
+    }
+
+    @Test
+    fun batchMessagesSplitAboveFilesPerMessage() {
+        fun files(count: Int) = (0 until count).map {
+            FileWire.Announced("f$it.txt", 1, "text/plain", 0, ByteArray(32))
+        }
+        val whole = FileWire.batchMessages("0".repeat(32), "save", files(FileWire.FILES_PER_MESSAGE)).single()
+        assertNull(whole.opt("from"))
+        assertNull(whole.opt("total"))
+        assertEquals(FileWire.FILES_PER_MESSAGE, whole.getJSONArray("files").length())
+        val parts = FileWire.batchMessages("0".repeat(32), "save", files(130))
+        assertEquals(listOf(64, 64, 2), parts.map { it.getJSONArray("files").length() })
+        assertEquals(listOf(0, 64, 128), parts.map { it.getInt("from") })
+        assertTrue(parts.all { it.getInt("total") == 130 })
+    }
+
+    @Test
+    fun offerMoreAppendsOnlyTheNextPartOfTheCurrentOffer() {
+        val item = FileWire.Item(1, "a.txt", 1, "", 0, "0".repeat(64))
+        val offer = FileWire.Offer("0".repeat(32), listOf(item), "clipboard")
+        val next = FileWire.Item(2, "b.txt", 1, "", 0, "0".repeat(64))
+        val appended = FileWire.appendOffer(offer, FileWire.OfferMore(offer.offerId, 1, listOf(next)))!!
+        assertEquals(listOf(1L, 2L), appended.items.map { it.id })
+        assertNull(FileWire.appendOffer(offer, FileWire.OfferMore(offer.offerId, 2, listOf(next))))
+        assertNull(FileWire.appendOffer(offer, FileWire.OfferMore("1".repeat(32), 1, listOf(next))))
+    }
+
+    @Test
     fun sealedControlMessagesMatchTheContract() {
         val signaling = fixture.getJSONObject("signaling")
         val acks = signaling.getJSONObject("fileBatchAck").getJSONArray("cases")
@@ -169,8 +205,8 @@ class FileContractTest {
         }
         val batch = JSONObject(signaling.getJSONObject("fileBatch").getJSONArray("cases").getJSONObject(0).getString("text"))
         val file = batch.getJSONArray("files").getJSONObject(0)
-        val built = FileWire.batchMessage(batch.getString("batchId"), batch.getString("purpose"),
-            listOf(FileWire.Announced(file.getString("name"), file.getLong("size"), file.getString("mime"), file.getLong("mtimeMs"), hex(file.getString("sha256")))))
+        val built = FileWire.batchMessages(batch.getString("batchId"), batch.getString("purpose"),
+            listOf(FileWire.Announced(file.getString("name"), file.getLong("size"), file.getString("mime"), file.getLong("mtimeMs"), hex(file.getString("sha256"))))).single()
         assertEquals(batch.getString("type"), built.getString("type"))
         assertEquals(batch.getString("batchId"), built.getString("batchId"))
         assertEquals(batch.getString("purpose"), built.getString("purpose"))
