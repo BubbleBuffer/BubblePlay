@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bb_ui/bb_ui.dart';
 import 'package:flutter/widgets.dart';
 
+import 'echo.dart';
 import 'session_intents.dart';
 import 'session_pointer.dart';
 
@@ -38,20 +39,42 @@ class TouchModeButton extends StatelessWidget {
 
   final SessionPointer pointer;
 
+  static String _said(TouchMode mode) => switch (mode) {
+        TouchMode.trackpad => '${mode.label}: drag anywhere to move the pointer',
+        TouchMode.direct => '${mode.label}: tap where you want to click',
+      };
+
+  Future<void> _set(BuildContext context, TouchMode mode) async {
+    final echo = EchoScope.of(context);
+    try {
+      await pointer.setMode(mode);
+    } catch (_) {
+      return;
+    }
+    echo?.say(_said(mode));
+  }
+
   @override
   Widget build(BuildContext context) => PointerActions(
         pointer: pointer,
-        child: ValueListenableBuilder(
-          valueListenable: pointer.settings,
-          builder: (context, settings, _) {
-            final direct = settings.mode == TouchMode.direct;
-            return EdgeStripButton(
-              key: const ValueKey('session-touch-mode'),
-              icon: direct ? Ico.hand : Ico.pointerClick,
-              semanticLabel: 'Touch mode, ${settings.mode.label}',
-              intent: SetTouchModeIntent(direct ? TouchMode.trackpad : TouchMode.direct),
-            );
+        child: Actions(
+          actions: {
+            SetTouchModeIntent: IntentAction<SetTouchModeIntent>(
+              (intent, context) => unawaited(_set(context, intent.mode)),
+            ),
           },
+          child: ValueListenableBuilder(
+            valueListenable: pointer.settings,
+            builder: (context, settings, _) {
+              final direct = settings.mode == TouchMode.direct;
+              return EdgeStripButton(
+                key: const ValueKey('session-touch-mode'),
+                icon: direct ? Ico.hand : Ico.pointerClick,
+                semanticLabel: 'Touch mode, ${settings.mode.label}',
+                intent: SetTouchModeIntent(direct ? TouchMode.trackpad : TouchMode.direct),
+              );
+            },
+          ),
         ),
       );
 }

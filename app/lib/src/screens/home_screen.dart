@@ -89,7 +89,12 @@ class _HomeScreenState extends State<HomeScreen> {
       compact: compact,
     );
     final thisPc = env.isWindows
-        ? ThisPcPane(key: _thisPc, devices: env.devices)
+        ? Padding(
+            // Inside the key, so bringing the pane into view keeps the space above it.
+            key: _thisPc,
+            padding: const EdgeInsets.only(top: Space.xl),
+            child: ThisPcPane(devices: env.devices),
+          )
         : null;
     final Widget body;
     if (compact) {
@@ -100,7 +105,6 @@ class _HomeScreenState extends State<HomeScreen> {
           if (thisPc != null) ...[
             const Gap(Space.lg),
             const HLine(),
-            const Gap(Space.xl),
             thisPc,
           ],
         ],
@@ -134,7 +138,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   primary: false,
                   padding: const EdgeInsets.fromLTRB(
                     Space.xl,
-                    Space.xl,
+                    0,
                     Space.xl,
                     Space.lg,
                   ),
@@ -162,6 +166,15 @@ class _HomeScreenState extends State<HomeScreen> {
               }
               return;
             }
+          }
+        }),
+        PairPcAgainIntent: IntentAction<PairPcAgainIntent>((intent, context) {
+          for (final pc in widget.state.pcs) {
+            if (pc.id != intent.pcId) continue;
+            unawaited(
+              forgetAndPairAgain(context, pcId: pc.id, pcName: pc.name),
+            );
+            return;
           }
         }),
         OpenSettingsIntent: IntentAction<OpenSettingsIntent>(

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:bb_ui/bb_ui.dart';
 import 'package:bubbleplay_app/src/session/cursor_shape.dart';
+import 'package:bubbleplay_app/src/session/echo.dart';
 import 'package:bubbleplay_app/src/session/key_bar.dart';
 import 'package:bubbleplay_app/src/session/pointer_surface.dart';
 import 'package:bubbleplay_app/src/session/session_pointer.dart';
@@ -12,6 +13,46 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/harness.dart';
 import 'stream_video_test.dart' show RecordingStream, sessionWith;
+
+/// Mounts only the bar, with an echo line and a pointer, as the session does.
+Future<Echo> _mountBar(WidgetTester tester, FakeSessionPointer pointer) async {
+  tester.view.physicalSize = const Size(390, 780);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final echo = Echo();
+  await tester.pumpWidget(
+    MediaQuery(
+      data: const MediaQueryData(size: Size(390, 780)),
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: AppTheme(
+          colors: AppColors.darkTheme,
+          density: Density.touch,
+          child: SizeClassScope(
+            sizeClass: SizeClass.compact,
+            child: EchoScope(
+              echo: echo,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  EchoLine(echo),
+                  const Spacer(),
+                  KeyBar(
+                    keys: FakeSessionKeys(),
+                    pointer: pointer,
+                    live: true,
+                    more: () => const <Widget>[],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  return echo;
+}
 
 void main() {
   Future<RecordingStream> open(WidgetTester tester, SessionPointer pointer) async {
@@ -47,6 +88,20 @@ void main() {
     expect(pointer.settings.value.tapToClick, isFalse);
     expect(pointer.settings.value.speed, 9);
     expect(find.text('9 / 9'), findsOneWidget);
+  });
+
+  testWidgets('switching the touch mode says which mode is on', (tester) async {
+    final pointer = FakeSessionPointer();
+    await _mountBar(tester, pointer);
+    await tester.tap(find.byKey(const ValueKey('session-touch-mode')));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Direct touch: tap where you want to click'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('session-touch-mode')));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Trackpad: drag anywhere to move the pointer'), findsOneWidget);
+    await tester.pump(Motion.confirm);
   });
 
   testWidgets('the picture and the cursor sit where the platform says; the chip resets the zoom',

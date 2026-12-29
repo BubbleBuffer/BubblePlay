@@ -58,7 +58,7 @@ pub use files::FileAction;
 pub use host::{BuildInfo, BuildState, ConnectedViewer, HostRun, HostSetting, HostSettings};
 pub use monitor::Monitor;
 pub use secure::SecureDesktop;
-pub use session_parts::{Link, Session, SessionNotice, Stats};
+pub use session_parts::{ConnectStage, Link, Session, SessionNotice, Stats};
 pub use settings::{Quality, ScrollSpeed, ViewerSettings};
 pub use shortcut::Shortcut;
 pub use steps::{ConnStep, RotatePc, StepStatus};
@@ -355,6 +355,8 @@ pub enum ConnError {
     /// The PC's key does not match the pinned one and no signed rotation
     /// came with it ("PC key changed"); nothing was sent.
     PcKeyChanged,
+    /// A session that was running ended; `message` says why, shown as it is.
+    Ended { message: String },
 }
 
 // -------------------------------------------------------------- actions

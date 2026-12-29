@@ -1,5 +1,6 @@
 package de.bubblebuffer.bubbleplay.flutter
 
+import de.bubblebuffer.bubbleplay.net.SessionProblem
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -102,6 +103,41 @@ internal object StateJson {
 
     fun reconnecting(attempt: Int): JSONObject = tagged("Reconnecting", obj("attempt" to attempt, "secs" to 0))
 
+    fun connecting(stage: String): JSONObject = tagged("Connecting", obj("stage" to stage))
+
+    fun failed(pcId: String, detail: String, error: Any): JSONObject = tagged(
+        "Failed",
+        obj(
+            "pc_id" to pcId,
+            "steps" to JSONArray(listOf(obj("label" to "Connect", "detail" to detail, "status" to "Failed"))),
+            "error" to error,
+        ),
+    )
+
+    /** The PC a flow is about, null when it names none. */
+    fun pcOf(flow: JSONObject): String? =
+        flow.keys().asSequence().firstOrNull()?.let(flow::optJSONObject)?.optString("pc_id")
+
+    fun keyLocked(pcId: String): JSONObject =
+        failed(pcId, "This device's key is locked, so it cannot connect. Unlock it first.", "KeyLocked")
+
+    fun refused(pcId: String): JSONObject = tagged("Refused", obj("pc_id" to pcId))
+
+    fun ended(message: String): JSONObject = tagged("Ended", obj("message" to message))
+
+    fun other(message: String): JSONObject = tagged("Other", obj("message" to message))
+
+    fun endedFlow(pcId: String, message: String): JSONObject = failed(pcId, message, ended(message))
+
+    fun failureFlow(pcId: String, problem: String?, text: String, live: Boolean): JSONObject = when (problem) {
+        SessionProblem.RELAY_REFUSED.resource, SessionProblem.DEVICE_REMOVED.resource -> refused(pcId)
+        SessionProblem.PC_KEY_CHANGED.resource -> failed(pcId, text, "PcKeyChanged")
+        SessionProblem.AUTH_TIMEOUT.resource -> failed(pcId, text, "PcOffline")
+        SessionProblem.APPROVAL_DENIED.resource -> approval(pcId, 0, deniedByPc())
+        SessionProblem.APPROVAL_TIMEOUT.resource -> approval(pcId, 0, "TimedOut")
+        else -> failed(pcId, text, if (live) ended(text) else other(text))
+    }
+
     fun session(pcId: String, pcName: String, mode: String, quality: String, audio: Boolean): JSONObject = obj(
         "pc_id" to pcId,
         "pc_name" to pcName,
@@ -129,7 +165,7 @@ internal object StateJson {
         ),
         "captured" to false,
         "released" to false,
-        "link" to "Live",
+        "link" to connecting("Relay"),
         "notice" to null,
         "secure" to null,
         "crop" to null,

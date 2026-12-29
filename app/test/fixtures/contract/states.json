@@ -381,6 +381,64 @@
       "key_path": "C:\\Users\\me\\AppData\\Local\\BubblePlay\\viewer\\device-key.bpkey"
     }
   },
+  "failed_ended": {
+    "flow": {
+      "Failed": {
+        "error": {
+          "Ended": {
+            "message": "The PC removed this device."
+          }
+        },
+        "pc_id": "77VH-7M56-8GJK-Y12J",
+        "steps": [
+          {
+            "detail": "relay.example",
+            "label": "Reach relay",
+            "status": "Done"
+          },
+          {
+            "detail": "",
+            "label": "Wait for first frame",
+            "status": "Now"
+          },
+          {
+            "detail": "",
+            "label": "Start stream",
+            "status": "Waiting"
+          }
+        ]
+      }
+    },
+    "host": null,
+    "pcs": [
+      {
+        "allowed": "View and input",
+        "default_monitor": "DISPLAY1",
+        "id": "77VH-7M56-8GJK-Y12J",
+        "kind": "Desktop",
+        "last_mode": "Game",
+        "last_seen": "Today 09:12",
+        "name": "Studio",
+        "online": true,
+        "problem": null,
+        "relay": "https://relay.example",
+        "vouch_request": null
+      }
+    ],
+    "session": null,
+    "settings": {
+      "clipboard_auto_copy": true,
+      "default_monitor": null,
+      "follow_window": false,
+      "keyboard_lock": true,
+      "quality": "High",
+      "scroll_speed": "Normal"
+    },
+    "this_device": {
+      "id": "AB12-CD34-EF56-GH78",
+      "key_path": "C:\\Users\\me\\AppData\\Local\\BubblePlay\\viewer\\device-key.bpkey"
+    }
+  },
   "failed_key_changed": {
     "flow": {
       "Failed": {
@@ -1787,6 +1845,89 @@
         "route": "host->srflx",
         "rtt_ms": 18,
         "transport": "WebRTC"
+      }
+    },
+    "settings": {
+      "clipboard_auto_copy": true,
+      "default_monitor": null,
+      "follow_window": false,
+      "keyboard_lock": true,
+      "quality": "High",
+      "scroll_speed": "Normal"
+    },
+    "this_device": {
+      "id": "AB12-CD34-EF56-GH78",
+      "key_path": "C:\\Users\\me\\AppData\\Local\\BubblePlay\\viewer\\device-key.bpkey"
+    }
+  },
+  "session_connecting": {
+    "flow": null,
+    "host": null,
+    "pcs": [
+      {
+        "allowed": "View and input",
+        "default_monitor": "DISPLAY1",
+        "id": "77VH-7M56-8GJK-Y12J",
+        "kind": "Desktop",
+        "last_mode": "Game",
+        "last_seen": "Today 09:12",
+        "name": "Studio",
+        "online": true,
+        "problem": null,
+        "relay": "https://relay.example",
+        "vouch_request": null
+      }
+    ],
+    "session": {
+      "audio": false,
+      "audio_controls_available": false,
+      "captured": false,
+      "clipboard_pending": false,
+      "crop": null,
+      "cursor": null,
+      "files": {
+        "available": false,
+        "capable": false,
+        "drag": null,
+        "drop_progress": null,
+        "offer": null,
+        "rows": [],
+        "status": null
+      },
+      "follow_window": false,
+      "follow_window_available": false,
+      "link": {
+        "Connecting": {
+          "stage": "Pc"
+        }
+      },
+      "mode": "Work",
+      "monitor": 0,
+      "monitor_error": null,
+      "monitor_pending": false,
+      "monitors": [],
+      "notice": null,
+      "pc_id": "77VH-7M56-8GJK-Y12J",
+      "pc_name": "Studio",
+      "quality": "High",
+      "quality_controls_available": false,
+      "released": false,
+      "rtt_ms": 0,
+      "secure": null,
+      "stats": {
+        "bitrate_mbps": 0.0,
+        "codec": "",
+        "decode_ms": 0.0,
+        "dropped": 0,
+        "encryption": "",
+        "fps": 0.0,
+        "frame_ms": [],
+        "jitter_ms": 0.0,
+        "loss_percent": 0.0,
+        "resolution": "",
+        "route": "",
+        "rtt_ms": 0,
+        "transport": ""
       }
     },
     "settings": {

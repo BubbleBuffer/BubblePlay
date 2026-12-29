@@ -29,8 +29,7 @@ RemotePc? lastUsedPc(List<RemotePc> pcs, {String? connectedId}) {
   return pcs.first;
 }
 
-/// "Connect to another PC": Your PCs, each with Connect and a more menu, and Add a PC. This is
-/// the only pane Android has.
+/// Your PCs, each with Connect and a more menu, and Add a PC. This is the only pane Android has.
 class ConnectPane extends StatelessWidget {
   const ConnectPane({
     super.key,
@@ -47,8 +46,10 @@ class ConnectPane extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Beside the title when there is room, under it on a narrow window or at large text.
-    final stacked = compact || MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    // Beside the title; at large text it goes under it.
+    final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    final last = lastUsed;
+    final accentId = last == null || pcNeedsPairing(last) ? null : last.id;
     final addPc = IntrinsicWidth(
       child: Button.secondary(
         key: const ValueKey('home.add-pc'),
@@ -61,19 +62,14 @@ class ConnectPane extends StatelessWidget {
     return Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const FittedBox(
-        fit: BoxFit.scaleDown,
-        alignment: Alignment.centerLeft,
-        child: SectionLabel('Connect to another PC', icon: Ico.monitorPlay),
-      ),
-      const Gap(Space.sm),
-      SectionHeader('Your PCs', trailing: stacked || pcs.isEmpty ? null : addPc),
-      if (stacked && pcs.isNotEmpty) ...[const Gap(Space.sm), addPc],
+      SectionHeader('Your PCs', trailing: largeText || pcs.isEmpty ? null : addPc),
+      if (largeText && pcs.isNotEmpty) ...[const Gap(Space.sm), addPc],
       const Gap(Space.md),
       if (pcs.isEmpty)
         EmptyState(
           icon: Ico.monitor,
           title: 'No PCs yet',
+          message: 'On the PC, open BubblePlay and choose Pair to get a code.',
           action: const Button.primary(
             key: ValueKey('home.add-pc'),
             label: 'Add',
@@ -87,7 +83,7 @@ class ConnectPane extends StatelessWidget {
           PcRow(
             key: ValueKey(pc.id),
             pc: pc,
-            accent: pc.id == lastUsed?.id,
+            accent: pc.id == accentId,
             compact: compact,
           ),
     ],
@@ -95,7 +91,8 @@ class ConnectPane extends StatelessWidget {
   }
 }
 
-/// One of Your PCs. Wide: a Connect button (accent on the last used PC) and the more menu.
+/// One of Your PCs. Wide: a Connect button (accent on the last used PC; Pair again when that is
+/// the next step) and the more menu.
 /// Narrow: the Connect button sits under the row, full width, and the more menu is the row's
 /// only button.
 class PcRow extends StatelessWidget {
@@ -121,7 +118,15 @@ class PcRow extends StatelessWidget {
       intent: ShowPcActionsIntent(pc.id),
     );
     final connectKey = ValueKey('home.pc.connect.${pc.id}');
-    final connectButton = accent
+    final connectButton = pcNeedsPairing(pc)
+        ? Button.secondary(
+            key: ValueKey('home.pc.pair.${pc.id}'),
+            label: 'Pair again',
+            size: compact ? null : ControlSize.md,
+            expand: compact,
+            intent: PairPcAgainIntent(pc.id),
+          )
+        : accent
         ? Button.primary(
             key: connectKey,
             label: 'Connect',
@@ -141,8 +146,7 @@ class PcRow extends StatelessWidget {
       icon: pc.kind == PcKind.laptop ? Ico.laptop : Ico.monitor,
       title: pc.name,
       status: pcStatusPill(pc),
-      id: pc.id,
-      meta: [pcLastText(pc)],
+      meta: [pcMetaText(pc)],
       trailing: compact
           ? more
           : Row(

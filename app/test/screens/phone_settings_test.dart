@@ -83,6 +83,11 @@ void main() {
       await pumpApp(tester, contractState('home'), size: _small, windows: false, passphrase: passphrase);
       await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('key-passphrase')),
+        100,
+        scrollable: find.byType(Scrollable).last,
+      );
       await _tapKey(tester, 'key-passphrase');
       await tester.enterText(field(0), 'wrong');
       await tester.enterText(field(1), 'new');
@@ -150,14 +155,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump();
     final image = MemoryImage(_pixel);
-    final label = find.text('Reconnecting\u2026');
     covers.frozen.value = FrozenPicture(image);
     await tester.pump();
     expect(tester.getSize(find.byType(Image)), tester.getSize(find.byType(Texture)));
-    expect(label, findsOneWidget);
-    covers.frozen.value = FrozenPicture(image, waiting: false);
-    await tester.pump();
-    expect(label, findsNothing);
     covers.frozen.value = null;
     await tester.pump();
     expect(find.byType(Image), findsOneWidget, reason: 'it fades');
@@ -170,7 +170,7 @@ void main() {
     final covers = MethodStreamCovers();
     Future<void> send(Uint8List? jpeg) => tester.binding.defaultBinaryMessenger.handlePlatformMessage(
           'bubbleplay/covers',
-          const StandardMethodCodec().encodeMethodCall(MethodCall('frozen', {'jpeg': jpeg, 'waiting': true})),
+          const StandardMethodCodec().encodeMethodCall(MethodCall('frozen', {'jpeg': jpeg})),
           (_) {},
         );
     final seen = <bool>[];

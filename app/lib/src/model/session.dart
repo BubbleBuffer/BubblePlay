@@ -1,6 +1,7 @@
 import 'common.dart';
 import 'files.dart';
 import 'json_util.dart';
+import 'link.dart';
 import 'secure.dart';
 import 'view_parts.dart';
 
@@ -330,51 +331,6 @@ class ViewerSettings {
         'scroll_speed': scrollSpeed.toJson(),
         'default_monitor': defaultMonitor,
         'follow_window': followWindow,
-      };
-}
-
-/// The state of the connection to the host.
-sealed class Link {
-  const Link();
-
-  factory Link.fromJson(Object? json) {
-    final variant = JsonVariant.parse(json);
-    switch (variant.name) {
-      case 'Live':
-        return const Live();
-      case 'Reconnecting':
-        {
-          final map = jsonMap(variant.value);
-          return Reconnecting(
-            attempt: jsonInt(jsonField(map, 'attempt')),
-            secs: jsonInt(jsonField(map, 'secs')),
-          );
-        }
-    }
-    throw FormatException('Unknown Link variant: ${variant.name}');
-  }
-
-  Object? toJson();
-}
-
-/// The stream is up.
-class Live extends Link {
-  const Live();
-
-  @override
-  Object? toJson() => 'Live';
-}
-
-/// The stream dropped and is being re-established.
-class Reconnecting extends Link {
-  const Reconnecting({required this.attempt, required this.secs});
-
-  final int attempt;
-  final int secs;
-
-  @override
-  Object? toJson() => <String, Object?>{
-        'Reconnecting': <String, Object?>{'attempt': attempt, 'secs': secs},
       };
 }
 

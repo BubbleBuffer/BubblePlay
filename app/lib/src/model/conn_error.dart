@@ -34,6 +34,11 @@ sealed class ConnError {
         }
       case 'PcKeyChanged':
         return const PcKeyChanged();
+      case 'Ended':
+        {
+          final map = jsonMap(variant.value);
+          return EndedConnError(message: jsonString(jsonField(map, 'message')));
+        }
     }
     throw FormatException('Unknown ConnError variant: ${variant.name}');
   }
@@ -110,4 +115,16 @@ class PcKeyChanged extends ConnError {
 
   @override
   Object? toJson() => 'PcKeyChanged';
+}
+
+/// A session that was running ended; [message] says why.
+class EndedConnError extends ConnError {
+  const EndedConnError({required this.message});
+
+  final String message;
+
+  @override
+  Object? toJson() => <String, Object?>{
+        'Ended': <String, Object?>{'message': message},
+      };
 }

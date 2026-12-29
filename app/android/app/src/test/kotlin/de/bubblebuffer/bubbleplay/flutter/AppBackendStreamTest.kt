@@ -5,6 +5,7 @@ import de.bubblebuffer.bubbleplay.keys.DeviceKey
 import de.bubblebuffer.bubbleplay.net.ApprovalState
 import de.bubblebuffer.bubbleplay.net.PairingListener
 import de.bubblebuffer.bubbleplay.net.Session
+import de.bubblebuffer.bubbleplay.net.SessionProblem
 import de.bubblebuffer.bubbleplay.pcs.PcEntry
 import de.bubblebuffer.bubbleplay.pcs.PcListStore
 import org.json.JSONObject
@@ -94,6 +95,18 @@ class AppBackendStreamTest {
 
     private fun noSession() = JSONObject(backend.snapshot()).isNull("session")
 
+    private fun flow() = JSONObject(backend.snapshot()).optJSONObject("flow")
+
+    private fun linkedStage() = session().getJSONObject("link").getJSONObject("Connecting").getString("stage")
+
+    private data class FailureCase(
+        val problem: String,
+        val live: Boolean = false,
+        val kind: String,
+        val error: String? = null,
+        val outcome: String? = null,
+    )
+
     private fun monitors(vararg picked: Boolean) =
         picked.mapIndexed { i, p -> Session.Monitor("DISPLAY${i + 1}", "Display ${i + 1}", 1920, 1080, p) }
 
@@ -122,10 +135,13 @@ class AppBackendStreamTest {
         events.onBackgroundExpired()
         assertEquals("close", host.log.last())
         assertTrue(noSession())
+        val ended = flow()!!.getJSONObject("Failed").getJSONObject("error").getJSONObject("Ended")
+        assertEquals("Disconnected after 5 minutes in the background.", ended.getString("message"))
         host.log.clear()
         backend.act("""{"Connect":{"pc_id":"$pcId"}}""")
         assertEquals(listOf("close", "open $pcId Test phone"), host.log)
         assertFalse(noSession())
+        assertEquals(null, flow())
         // The expired session's late events do nothing to the new one.
         events.onBackgroundExpired()
         assertFalse(noSession())
@@ -232,19 +248,120 @@ class AppBackendStreamTest {
     }
 
     @Test
-    fun reconnectingAndLiveFollowTheSessionStatus() {
+    fun aFirstConnectShowsItsStagesAndReconnectsOnlyAfterAPicture() {
         val events = connect()
+        assertEquals("Relay", linkedStage())
+        events.onStatus(Session.Status(Session.State.CONNECTING, "Waiting for the PC…", stage = Session.Stage.PC))
+        assertEquals("Pc", linkedStage())
+        events.onStatus(Session.Status(Session.State.CONNECTING, "Starting stream…", stage = Session.Stage.VIDEO))
+        assertEquals("Video", linkedStage())
+        events.onStatus(Session.Status(Session.State.CONNECTED, "Connected"))
         assertEquals("Live", session().getString("link"))
-        events.onStatus(Session.Status(Session.State.RECONNECTING, "Reconnecting"))
+        events.onStatus(Session.Status(Session.State.CONNECTING, "Connecting…", stage = Session.Stage.PC))
         val link = session().getJSONObject("link").getJSONObject("Reconnecting")
         assertEquals(1, link.getInt("attempt"))
+        events.onStatus(Session.Status(Session.State.RECONNECTING, "Reconnecting"))
+        assertEquals(2, session().getJSONObject("link").getJSONObject("Reconnecting").getInt("attempt"))
         events.onStatus(Session.Status(Session.State.CONNECTED, "Connected"))
         assertEquals("Live", session().getString("link"))
     }
 
     @Test
+    fun terminalProblemsBecomeTheirFlows() {
+        val cases = listOf(
+            FailureCase(SessionProblem.RELAY_REFUSED.resource, kind = "Refused"),
+            FailureCase(SessionProblem.DEVICE_REMOVED.resource, kind = "Refused"),
+            FailureCase(SessionProblem.PC_KEY_CHANGED.resource, kind = "Failed", error = "PcKeyChanged"),
+            FailureCase(SessionProblem.AUTH_TIMEOUT.resource, kind = "Failed", error = "PcOffline"),
+            FailureCase(SessionProblem.APPROVAL_DENIED.resource, kind = "Approval", outcome = "Denied"),
+            FailureCase(SessionProblem.APPROVAL_TIMEOUT.resource, kind = "Approval", outcome = "TimedOut"),
+            FailureCase(SessionProblem.CONTROL_FAILED.resource, kind = "Failed", error = "Other"),
+            FailureCase(SessionProblem.CONTROL_FAILED.resource, live = true, kind = "Failed", error = "Ended"),
+        )
+        for (case in cases) {
+            val events = connect()
+            if (case.live) events.onStatus(Session.Status(Session.State.CONNECTED, "Connected"))
+            events.onStatus(Session.Status(Session.State.ERROR, "Why it ended", problem = case.problem))
+            assertTrue(noSession())
+            val shown = flow() ?: error("no flow for ${case.problem}")
+            assertTrue("${case.problem} -> ${case.kind}", shown.has(case.kind))
+            when (case.kind) {
+                "Refused" -> assertEquals(pcId, shown.getJSONObject("Refused").getString("pc_id"))
+                "Failed" -> {
+                    val failed = shown.getJSONObject("Failed")
+                    assertEquals(pcId, failed.getString("pc_id"))
+                    val step = failed.getJSONArray("steps").getJSONObject(0)
+                    assertEquals("Connect", step.getString("label"))
+                    assertEquals("Why it ended", step.getString("detail"))
+                    assertEquals("Failed", step.getString("status"))
+                    if (case.error == "Other" || case.error == "Ended") {
+                        val typed = failed.get("error") as JSONObject
+                        assertEquals("Why it ended", typed.getJSONObject(case.error!!).getString("message"))
+                    } else {
+                        assertEquals(case.error, failed.get("error"))
+                    }
+                }
+                "Approval" -> {
+                    val approval = shown.getJSONObject("Approval")
+                    assertEquals(pcId, approval.getString("pc_id"))
+                    if (case.outcome == "Denied") {
+                        val denied = approval.get("outcome") as JSONObject
+                        assertEquals("Pc", denied.getJSONObject("Denied").getString("by"))
+                    } else {
+                        assertEquals(case.outcome, approval.get("outcome"))
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun retryReconnectsFromAFailedFlowAndFromAReconnectingSession() {
+        val failed = connect()
+        failed.onStatus(Session.Status(Session.State.ERROR, "No", problem = SessionProblem.RELAY_REFUSED.resource))
+        host.log.clear()
+        backend.act("\"Retry\"")
+        assertEquals(listOf("close", "open $pcId Test phone"), host.log)
+        assertEquals(null, flow())
+        assertFalse(noSession())
+
+        val reconnecting = host.events!!
+        reconnecting.onStatus(Session.Status(Session.State.CONNECTED, "Connected"))
+        reconnecting.onStatus(Session.Status(Session.State.RECONNECTING, "Reconnecting"))
+        host.log.clear()
+        backend.act("\"Retry\"")
+        assertEquals(listOf("close", "open $pcId Test phone"), host.log)
+        assertFalse(noSession())
+    }
+
+    @Test
+    fun theAdminNoticeComesAndGoes() {
+        val events = connect()
+        events.onStatus(Session.Status(Session.State.CONNECTED, "Connected"))
+        events.onStatus(
+            Session.Status(
+                Session.State.CONNECTED, "This window needs Admin mode",
+                inputWarning = true, warningReason = "admin-required",
+            ),
+        )
+        assertEquals("AdminRequired", session().getString("notice"))
+        events.onStatus(Session.Status(Session.State.CONNECTED, "Connected"))
+        assertTrue(session().isNull("notice"))
+        events.onStatus(
+            Session.Status(
+                Session.State.CONNECTED, "Admin mode helper isn’t responding",
+                inputWarning = true, warningReason = "admin-unavailable",
+            ),
+        )
+        assertEquals("AdminUnavailable", session().getString("notice"))
+        events.onStatus(Session.Status(Session.State.CONNECTED, "Connected"))
+        assertTrue(session().isNull("notice"))
+    }
+
+    @Test
     fun anUnavailableDesktopKeepsTheSessionUntilThePictureIsBack() {
         val events = connect()
+        events.onStatus(Session.Status(Session.State.CONNECTED, "Connected"))
         events.onStatus(Session.Status(Session.State.ERROR, "Desktop unavailable", recovers = true))
         assertTrue(session().getJSONObject("link").has("Reconnecting"))
         assertEquals("open $pcId Test phone", host.log.last())

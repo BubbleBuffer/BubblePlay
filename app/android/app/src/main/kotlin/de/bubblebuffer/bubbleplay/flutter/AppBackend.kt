@@ -13,6 +13,7 @@ import de.bubblebuffer.bubbleplay.net.PairingFailure
 import de.bubblebuffer.bubbleplay.net.PairingListener
 import de.bubblebuffer.bubbleplay.net.PairingStage
 import de.bubblebuffer.bubbleplay.net.ApprovalState
+import de.bubblebuffer.bubbleplay.net.BackgroundGrace
 import de.bubblebuffer.bubbleplay.net.Session
 import org.json.JSONArray
 import de.bubblebuffer.bubbleplay.pcs.PcEntry
@@ -77,7 +78,6 @@ internal class AppBackend(
     private var pairPc: Pair<String, String>? = null // pcId to relay of the pairing in progress
     private var streamGeneration = 0 // tells the events of the current session from older ones
     private var monitorSelectors = emptyList<String>()
-    private var reconnectAttempt = 0
     private var lastStats = ""
 
     init {
@@ -146,6 +146,7 @@ internal class AppBackend(
             "Rename" -> rename(args.getString("pc_id"), args.getString("name"))
             "Connect" -> connect(args.getString("pc_id"))
             "Disconnect" -> endSession()
+            "Retry" -> retry()
             "SetMode" -> editSession {
                 val mode = args.getString("value")
                 it.put("mode", mode)
@@ -365,14 +366,18 @@ internal class AppBackend(
     private fun connect(pcId: String) {
         val pc = pcs.get(pcId) ?: return
         endSession()
+        val key = unlocked.get() ?: return run { flow = StateJson.keyLocked(pc.id) }
         session = StateJson.session(pc.id, displayName(pc), if (stream.gameMode(pc.id)) "Game" else "Work", "Auto", true)
         flow = null
         monitorSelectors = emptyList()
-        reconnectAttempt = 0
         lastStats = ""
-        val key = unlocked.get() ?: return
         val generation = ++streamGeneration
         stream.open(pc, key, deviceLabel, StreamListener(generation, pc.id))
+    }
+
+    private fun retry() {
+        val target = flow?.let(StateJson::pcOf) ?: session?.optString("pc_id")
+        if (!target.isNullOrEmpty()) connect(target)
     }
 
     /** Closes the stream and drops the session; events of the closed session are ignored from now on. */
@@ -417,6 +422,8 @@ internal class AppBackend(
 
     /** Events of one session, on the main thread. Anything from an older session is dropped. */
     private inner class StreamListener(private val generation: Int, private val pcId: String) : StreamEvents {
+        private val link = SessionLink()
+
         private fun current(block: (JSONObject) -> Unit) = synchronized(this@AppBackend) {
             if (generation != streamGeneration) return@synchronized
             val s = session ?: held ?: return@synchronized
@@ -428,21 +435,13 @@ internal class AppBackend(
             if (status.state == Session.State.ERROR && !status.recovers) {
                 synchronized(this@AppBackend) {
                     if (generation != streamGeneration) return
-                    // A failed session ends; the PC card shows why (onPcState saved the problem).
                     endSession()
+                    flow = StateJson.failureFlow(pcId, status.problem, status.text, link.live)
                     notify()
                 }
                 return
             }
-            current { s ->
-                if (status.state == Session.State.RECONNECTING || status.recovers) {
-                    reconnectAttempt++
-                    s.put("link", StateJson.reconnecting(reconnectAttempt))
-                } else {
-                    if (status.state == Session.State.CONNECTED) reconnectAttempt = 0
-                    s.put("link", "Live")
-                }
-            }
+            current { s -> link.update(s, status) }
         }
 
         override fun onMonitors(monitors: List<Session.Monitor>, error: String?) = current { s ->
@@ -496,6 +495,7 @@ internal class AppBackend(
             synchronized(this@AppBackend) {
                 if (generation != streamGeneration) return
                 endSession()
+                flow = StateJson.endedFlow(pcId, "Disconnected after ${BackgroundGrace.GRACE_MS / 60_000L} minutes in the background.")
                 notify()
             }
         }

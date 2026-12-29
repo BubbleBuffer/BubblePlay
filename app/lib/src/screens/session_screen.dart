@@ -7,23 +7,23 @@ import 'package:flutter/services.dart'
 import 'package:flutter/widgets.dart' hide Action, Flow;
 
 import '../app.dart';
-import '../app_intents.dart';
 import '../app_tokens.dart';
 import '../model/model.dart';
 import '../session/chrome_regions.dart';
 import '../session/connection_status.dart';
 import '../session/diagnostics.dart';
 import '../session/drop_notices.dart';
+import '../session/echo.dart';
 import '../session/files_panel.dart';
-import '../session/game_hint.dart';
 import '../session/key_bar.dart';
 import '../session/monitor_picker.dart';
 import '../session/notice_intents.dart';
 import '../session/phone_settings.dart';
-import '../session/secure_notice.dart';
 import '../session/session_intents.dart';
 import '../session/session_menu.dart';
+import '../session/session_notices.dart';
 import '../session/session_settings.dart';
+import '../session/session_strip.dart';
 import '../session/shortcuts_menu.dart';
 import '../session/stream_channel.dart';
 import '../session/video_zoom.dart';
@@ -62,6 +62,12 @@ class _SessionScreenState extends State<SessionScreen> {
 
   /// The stream metrics are shown (Settings, Diagnostics).
   final ValueNotifier<bool> _diagnostics = ValueNotifier(false);
+
+  /// Says what the person just did when the picture does not show it.
+  final Echo _echo = Echo();
+
+  /// The clipboard copy was asked for; its echo waits until the pending clip clears.
+  bool _copyAsked = false;
 
   /// How far the picture is zoomed (Ctrl and the wheel, Windows); the strip's chip resets it.
   final VideoZoom _zoom = VideoZoom();
@@ -106,6 +112,7 @@ class _SessionScreenState extends State<SessionScreen> {
   @override
   void didUpdateWidget(SessionScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _sessionChanged(oldWidget.session);
     final error = _session.monitorError;
     if (error == null || error == oldWidget.session.monitorError) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -115,6 +122,22 @@ class _SessionScreenState extends State<SessionScreen> {
         builder: (context, progress) => ToastCard(title: 'Monitor not switched', message: error, progress: progress),
       );
     });
+  }
+
+  /// Echoes what changed without a visible mark, and the clipboard copy once it lands.
+  void _sessionChanged(Session previous) {
+    if (!AppScope.of(context).isWindows) {
+      if (previous.mode != _session.mode) {
+        _echo.say(_session.mode == StreamMode.game ? 'Game mode' : 'Work mode');
+      }
+      if (previous.audio != _session.audio) {
+        _echo.say(_session.audio ? 'Sound on' : 'Sound off');
+      }
+    }
+    if (_copyAsked && !_session.clipboardPending) {
+      _copyAsked = false;
+      _echo.say(AppScope.of(context).isWindows ? 'Copied to this PC' : 'Copied to this phone');
+    }
   }
 
   /// Back asks, so a stray swipe does not end the session.
@@ -137,6 +160,7 @@ class _SessionScreenState extends State<SessionScreen> {
     if (_fullscreen) unawaited(_stream?.setFullscreen(false).catchError((_) {}));
     _keys.dispose();
     _diagnostics.dispose();
+    _echo.dispose();
     super.dispose();
   }
 
@@ -175,8 +199,20 @@ class _SessionScreenState extends State<SessionScreen> {
     final compact = context.sizeClass.isCompact;
     final status = connectionStatus(_session);
     final keys = AppScope.of(context).keys;
+    final waiting = switch (_session.link) {
+      Connecting() => status.label,
+      Reconnecting() => null,
+      Live() => 'Starting video\u2026',
+    };
+    final notice = sessionNotice(
+      context,
+      _session,
+      keyboardLock: widget.state.settings.keyboardLock,
+    );
 
-    return Actions(
+    return EchoScope(
+      echo: _echo,
+      child: Actions(
       actions: {
         ToggleStripIntent: IntentAction<ToggleStripIntent>(
           (intent, context) => _toggleStrip(),
@@ -197,11 +233,16 @@ class _SessionScreenState extends State<SessionScreen> {
         ),
         TakeOfferIntent: IntentAction<TakeOfferIntent>((intent, context) {
           _act(const Files(DownloadFiles()));
-          unawaited(openFiles(context));
+          _echo.say('Downloading\u2026');
         }),
         SendShortcutIntent: IntentAction<SendShortcutIntent>((intent, context) {
           Navigator.of(context).pop();
+          _echo.say('${intent.shortcut.chord} sent');
           _act(SendShortcut(intent.shortcut));
+        }),
+        CopyClipboardIntent: IntentAction<CopyClipboardIntent>((intent, context) {
+          _copyAsked = true;
+          _act(const CopyRemoteClipboard());
         }),
         ToggleAudioIntent: IntentAction<ToggleAudioIntent>(
           (intent, context) => _act(SetAudio(!_session.audio)),
@@ -260,7 +301,8 @@ class _SessionScreenState extends State<SessionScreen> {
                   resolution: _session.stats.resolution,
                   pointer: AppScope.of(context).pointer,
                   covers: AppScope.of(context).covers,
-                  waiting: 'Waiting for video.',
+                  waiting: waiting,
+                  waitingOverPicture: _session.link is Connecting,
                   zoom: AppScope.of(context).isWindows ? _zoom : null,
                   captured: _session.captured,
                   crop: _session.crop,
@@ -279,6 +321,12 @@ class _SessionScreenState extends State<SessionScreen> {
               if (_session.files.drag case final veil?)
                 Positioned.fill(child: DropVeil(veil: veil)),
               Positioned(
+                left: 0,
+                right: 0,
+                bottom: Space.lg,
+                child: Center(child: EchoLine(_echo)),
+              ),
+              Positioned(
                 top: 0,
                 left: 0,
                 right: 0,
@@ -288,13 +336,15 @@ class _SessionScreenState extends State<SessionScreen> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (keys != null && !status.live) ConnectingNotice(status),
                       if (keys == null) Center(
                         child: ChromeRegion(
                           child: EdgeTab(
                             label: _session.pcName,
                             // The tab has no room for the words on a narrow window; the mark still says live or not.
-                            value: MediaQuery.sizeOf(context).width >= 480 ? status.label : null,
+                            value: MediaQuery.sizeOf(context).width >= 480 &&
+                                    (status.live || _session.secure != null)
+                                ? status.label
+                                : null,
                             mark: status.live
                                 ? context.colors.accent
                                 : context.colors.iconTertiary,
@@ -305,9 +355,15 @@ class _SessionScreenState extends State<SessionScreen> {
                       ),
                       if (_open) ...[
                         const Gap(Space.xs),
-                        Center(child: _strip(context)),
+                        Center(
+                          child: SessionStrip(
+                            session: _session,
+                            zoom: _zoom,
+                            fullscreen: _fullscreen,
+                          ),
+                        ),
                       ],
-                      for (final notice in _notices(context))
+                      if (notice != null)
                         Padding(
                           padding: const EdgeInsets.fromLTRB(
                             Space.md,
@@ -344,6 +400,7 @@ class _SessionScreenState extends State<SessionScreen> {
                                       metrics: sessionMetrics(_session, zoom: _pictureZoom),
                                       trend: _session.stats.frameMs,
                                       trendCaption: 'Frame time',
+                                      intent: const ToggleDiagnosticsIntent(),
                                     ),
                                   ),
                                 ),
@@ -360,137 +417,7 @@ class _SessionScreenState extends State<SessionScreen> {
         ),
         ),
       ),
+      ),
     );
-  }
-
-  Widget _strip(BuildContext context) {
-    // The web viewer's order: monitors, pointer mode, sound, settings; Leave closes the session.
-    final next = _session.mode == StreamMode.game
-        ? StreamMode.work
-        : StreamMode.game;
-    final strip = EdgeStrip(
-      pinLast: true,
-      groups: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const EdgeStripButton(
-              key: ValueKey('session-monitors'),
-              icon: Ico.monitor,
-              label: 'Monitors',
-              menu: true,
-              intent: PickDisplayIntent(),
-            ),
-            EdgeStripButton(
-              key: const ValueKey('session-mode'),
-              icon: _session.mode == StreamMode.game
-                  ? Ico.gamepad
-                  : Ico.pointer,
-              label: _modeText(_session.mode),
-              selected: _session.mode == StreamMode.game,
-              intent: ActIntent(SetMode(next)),
-            ),
-            const EdgeStripButton(
-              key: ValueKey('session-shortcuts'),
-              icon: Ico.keyboard,
-              label: 'Shortcuts',
-              menu: true,
-              intent: OpenShortcutsIntent(),
-            ),
-          ],
-        ),
-        if (_zoom.zoomed)
-          EdgeStripButton(
-            key: const ValueKey('session-zoom-reset'),
-            icon: Ico.zoomOut,
-            label: _zoom.chip,
-            intent: const ResetZoomIntent(),
-          ),
-        if (_session.files.capable)
-          EdgeStripButton(
-            key: const ValueKey('session-files'),
-            icon: Ico.folder,
-            label: 'Files',
-            menu: true,
-            signal: _session.files.attention,
-            intent: const OpenFilesIntent(),
-          ),
-        if (_session.clipboardPending)
-          const EdgeStripButton(
-            key: ValueKey('session-copy-clipboard'),
-            icon: Ico.copy,
-            label: 'Copy',
-            semanticLabel: 'Copy remote clipboard',
-            intent: ActIntent(CopyRemoteClipboard()),
-          ),
-        if (AppScope.of(context).isWindows && _session.link is Reconnecting)
-          const EdgeStripButton(
-            key: ValueKey('session-retry'),
-            icon: Ico.refresh,
-            label: 'Retry',
-            intent: ActIntent(Retry()),
-          ),
-        if (_session.audioControlsAvailable)
-          EdgeStripButton(
-            key: const ValueKey('session-sound'),
-            icon: Ico.volume,
-            label: _session.audio ? 'Mute' : 'Unmute',
-            selected: !_session.audio,
-            intent: const ToggleAudioIntent(),
-          ),
-        EdgeStripButton(
-          key: const ValueKey('session-fullscreen'),
-          icon: _fullscreen ? Ico.minimize2 : Ico.maximize,
-          label: _fullscreen ? 'Exit fullscreen' : 'Fullscreen',
-          selected: _fullscreen,
-          intent: const ToggleFullscreenIntent(),
-        ),
-        const EdgeStripButton(
-          key: ValueKey('session-settings'),
-          icon: Ico.slidersHorizontal,
-          label: 'Settings',
-          intent: OpenSessionSettingsIntent(),
-        ),
-        const EdgeStripButton(
-          key: ValueKey('session-leave'),
-          icon: Ico.logOut,
-          label: 'Leave',
-          intent: ActIntent(Disconnect()),
-        ),
-      ],
-    );
-    // The strip fits the width it gets and scrolls when the controls do not.
-    return ChromeRegion(child: strip);
-  }
-
-  List<Widget> _notices(BuildContext context) {
-    // A host that names the secure screen gets the web viewer's card.
-    final secure = _session.secure;
-    if (secure != null) return [secureNotice(secure)];
-    final text = switch (_session.notice) {
-      SessionNotice.adminRequired =>
-        'This window needs Admin mode \u2014 turn it on at the PC',
-      SessionNotice.adminUnavailable => "Admin mode helper isn't responding",
-      SessionNotice.secureDesktop => 'Secure screen open on the PC',
-      null => null,
-    };
-    return [
-      if (text != null)
-        NoticeBanner(kind: NoticeKind.attention, message: text),
-      if (_session.mode == StreamMode.game)
-        GameHint(
-          captured: _session.captured,
-          released: _session.released,
-          escapeHeld: AppScope.of(context).isWindows ? null : widget.state.settings.keyboardLock,
-        ),
-      if (AppScope.of(context).phoneFiles != null)
-        if (_session.files.offer case final offer?) offerNotice(offer),
-      // The card of a large drop shows while the veil does not.
-      if (_session.files.dropProgress case final drop? when _session.files.drag == null)
-        dropCard(drop),
-    ];
   }
 }
-
-/// "Work" or "Game": what the stream is set up for.
-String _modeText(StreamMode mode) => mode == StreamMode.game ? 'Game' : 'Work';

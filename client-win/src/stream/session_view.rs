@@ -4,7 +4,10 @@ use std::sync::Arc;
 use super::{player::StreamSession, stats::SessionStats};
 use crate::{
     media::Codec,
-    model::{session_parts::CursorAt, Link, Quality, Session, Stats},
+    model::{
+        session_parts::{ConnectStage, CursorAt},
+        Link, Quality, Session, Stats,
+    },
     net::{CursorFeed, InputLink, NetState},
 };
 
@@ -17,6 +20,25 @@ pub fn cursor_feed(session: &StreamSession) -> &Arc<CursorFeed> {
 /// or `None` when it is not asking: the session is connecting, streaming or over.
 pub fn approval_wait_secs(session: &StreamSession) -> Option<u32> {
     session.stats.transport.approval_wait_secs()
+}
+
+/// What the connection is doing: first setup, streaming, or re-establishing a picture.
+fn link(state: NetState, streamed: bool, attempts: u64) -> Link {
+    if state == NetState::Streaming {
+        return Link::Live;
+    }
+    if streamed {
+        return Link::Reconnecting {
+            attempt: attempts as u32,
+            secs: 0,
+        };
+    }
+    let stage = match state {
+        NetState::MediaHandshake => ConnectStage::Pc,
+        NetState::Starting => ConnectStage::Video,
+        _ => ConnectStage::Relay,
+    };
+    Link::Connecting { stage }
 }
 
 pub(super) fn media_session(stats: &SessionStats, input: &InputLink) -> Session {
@@ -32,14 +54,7 @@ pub(super) fn media_session(stats: &SessionStats, input: &InputLink) -> Session 
     Session {
         cursor,
         quality: Quality::High,
-        link: if net.state == NetState::Streaming {
-            Link::Live
-        } else {
-            Link::Reconnecting {
-                attempt: net.attempts as u32,
-                secs: 0,
-            }
-        },
+        link: link(net.state, stats.transport.streamed(), net.attempts),
         rtt_ms: rtt.round() as u32,
         stats: Stats {
             resolution: format!("{} × {}", sample.width, sample.height),
@@ -57,5 +72,42 @@ pub(super) fn media_session(stats: &SessionStats, input: &InputLink) -> Session 
             ..Default::default()
         },
         ..Default::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn link_names_the_first_connect_stage_and_reconnects_only_after_a_picture() {
+        for (state, stage) in [
+            (NetState::Idle, ConnectStage::Relay),
+            (NetState::Signaling, ConnectStage::Relay),
+            (NetState::Backoff, ConnectStage::Relay),
+            (NetState::Stopped, ConnectStage::Relay),
+            (NetState::MediaHandshake, ConnectStage::Pc),
+            (NetState::Starting, ConnectStage::Video),
+        ] {
+            assert_eq!(link(state, false, 0), Link::Connecting { stage });
+        }
+        assert_eq!(link(NetState::Streaming, false, 0), Link::Live);
+        for state in [
+            NetState::Idle,
+            NetState::Signaling,
+            NetState::MediaHandshake,
+            NetState::Starting,
+            NetState::Backoff,
+            NetState::Stopped,
+        ] {
+            assert_eq!(
+                link(state, true, 3),
+                Link::Reconnecting {
+                    attempt: 3,
+                    secs: 0,
+                }
+            );
+        }
+        assert_eq!(link(NetState::Streaming, true, 3), Link::Live);
     }
 }

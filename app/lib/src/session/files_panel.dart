@@ -80,7 +80,7 @@ class _FilesPanel extends StatelessWidget {
                 ),
               if (files.available) ...[
                 const MenuItem(
-                  label: 'Choose',
+                  label: 'Send files',
                   icon: Ico.upload,
                   intent: ChooseFilesIntent(),
                 ),
@@ -142,7 +142,7 @@ class _FileRowView extends StatelessWidget {
         return 'Connecting to the PC…';
       case FileState.active:
         return '${formatBytes(row.bytes)} of ${formatBytes(row.size)} · '
-            '${up ? 'sending to PC' : 'downloading'}${row.queued > 0 ? ' · +${row.queued}' : ''}';
+            '${up ? 'sending to PC' : 'downloading'}${row.queued > 0 ? ' · ${row.queued} more waiting' : ''}';
       case FileState.verifying:
         return up && row.purpose == FilePurpose.drop
             ? 'Waiting for the PC app to accept…'
@@ -195,12 +195,14 @@ class _FileRowView extends StatelessWidget {
             ],
           ),
           const Gap(Space.xxs),
-          ProgressBar(
-            value: _fraction,
-            semanticLabel: '${row.name} progress',
-            color: failed ? c.palette.dangerInk : null,
-          ),
-          const Gap(Space.xxs),
+          if (!row.state.finished) ...[
+            ProgressBar(
+              value: _fraction,
+              semanticLabel: '${row.name} progress',
+              color: failed ? c.palette.dangerInk : null,
+            ),
+            const Gap(Space.xxs),
+          ],
           Text(
             _status,
             style: ts(context.type.uiSmall, failed ? c.palette.dangerInk : c.textSecondary),

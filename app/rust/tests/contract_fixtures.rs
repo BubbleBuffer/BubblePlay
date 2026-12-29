@@ -343,6 +343,12 @@ fn states() -> BTreeMap<&'static str, AppState> {
                 detail: "no hardware decoder".into(),
             },
         ),
+        (
+            "failed_ended",
+            ConnError::Ended {
+                message: "The PC removed this device.".into(),
+            },
+        ),
         ("failed_key_changed", ConnError::PcKeyChanged),
     ];
     for (name, error) in errors {
@@ -509,6 +515,16 @@ fn states() -> BTreeMap<&'static str, AppState> {
         ..Session::default()
     });
     put("session_placeholder", live);
+    let mut connecting = base();
+    connecting.session = Some(Session {
+        pc_id: "77VH-7M56-8GJK-Y12J".into(),
+        pc_name: "Studio".into(),
+        link: Link::Connecting {
+            stage: bubbleplay_client::model::ConnectStage::Pc,
+        },
+        ..Session::default()
+    });
+    put("session_connecting", connecting);
     let mut dragging = base();
     dragging.session = Some(Session {
         pc_id: "77VH-7M56-8GJK-Y12J".into(),

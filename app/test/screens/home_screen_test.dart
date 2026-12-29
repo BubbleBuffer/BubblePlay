@@ -1,5 +1,7 @@
+import 'package:bb_ui/bb_ui.dart' show StatusKind;
 import 'package:bubbleplay_app/src/model/model.dart';
 import 'package:bubbleplay_app/src/screens/home_pcs.dart';
+import 'package:bubbleplay_app/src/screens/pc_actions.dart';
 import 'package:flutter/widgets.dart' show EditableText, TextSelection, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -9,11 +11,12 @@ const _studio = '77VH-7M56-8GJK-Y12J';
 
 void main() {
   group('home on desktop', () {
-    testWidgets('has Connect to another PC on the left and This PC on the right', (tester) async {
+    testWidgets('has Your PCs on the left and This PC on the right', (tester) async {
       await pumpApp(tester, contractState('home'));
-      expect(find.text('Connect to another PC'), findsOneWidget);
+      expect(find.text('Connect to another PC'), findsNothing);
       expect(find.text('Your PCs'), findsOneWidget);
       expect(find.text('Studio'), findsOneWidget);
+      expect(find.text(_studio), findsNothing);
       expect(find.text('This PC'), findsOneWidget);
       expect(find.text('Not connected'), findsOneWidget);
       expect(find.text('Add'), findsOneWidget);
@@ -42,6 +45,10 @@ void main() {
     testWidgets('an empty list offers Add a PC as its one main action', (tester) async {
       final app = await pumpApp(tester, contractState('home_empty'));
       expect(find.text('No PCs yet'), findsOneWidget);
+      expect(
+        find.text('On the PC, open BubblePlay and choose Pair to get a code.'),
+        findsOneWidget,
+      );
       await tester.tap(find.byKey(const ValueKey('home.add-pc')));
       await tester.pump();
       expect(app.actions.single, 'StartPairing');
@@ -84,7 +91,31 @@ void main() {
 
     testWidgets('a PC with a problem says so on its row', (tester) async {
       await pumpApp(tester, contractState('home_problems'));
-      expect(find.text('Relay unreachable'), findsOneWidget);
+      expect(find.text('Not reachable'), findsOneWidget);
+      expect(find.text('Did not answer the last time.'), findsOneWidget);
+    });
+
+    testWidgets('a PC that needs pairing offers that, and Connect in its menu', (tester) async {
+      const laptop = '55EE-66FF-77GG-88HH';
+      final app = await pumpApp(tester, contractState('home_problems'));
+      expect(find.text('Connect'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('home.pc.more.$laptop')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('home.pc.connect')));
+      await tester.pumpAndSettle();
+      expect(app.actions.single, {
+        'Connect': {'pc_id': laptop},
+      });
+      await tester.tap(find.byKey(const ValueKey('home.pc.pair.$laptop')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('confirm-ok')));
+      await tester.pumpAndSettle();
+      expect(app.actions.skip(1), [
+        {
+          'Forget': {'pc_id': laptop},
+        },
+        'StartPairing',
+      ]);
     });
 
     testWidgets('each side has one accent action', (tester) async {
@@ -118,6 +149,85 @@ void main() {
     });
   });
 
+  group('PC row state', () {
+    test('shows each problem and use time in the pill and line', () {
+      RemotePc pc({
+        bool online = false,
+        PcProblem? problem,
+        StreamMode? mode,
+        String? seen,
+      }) => RemotePc(
+        id: 'PC',
+        name: 'PC',
+        kind: PcKind.desktop,
+        relay: 'r',
+        online: online,
+        lastMode: mode,
+        lastSeen: seen,
+        allowed: 'View and input',
+        problem: problem,
+      );
+      final cases = <(String, RemotePc, String?, StatusKind?, String)>[
+        (
+          'relay unreachable',
+          pc(problem: PcProblem.relayUnreachable),
+          'Not reachable',
+          StatusKind.attention,
+          'Did not answer the last time.',
+        ),
+        (
+          'not accepted',
+          pc(problem: PcProblem.notAccepted),
+          'Not accepted',
+          StatusKind.danger,
+          'The PC no longer accepts this device.',
+        ),
+        (
+          'key changed',
+          pc(problem: PcProblem.keyChanged),
+          'PC key changed',
+          StatusKind.danger,
+          'The PC answers with a different key. If it was reinstalled, pair again.',
+        ),
+        ('never connected', pc(), null, null, 'Never connected'),
+        (
+          'used today',
+          pc(online: true, mode: StreamMode.work, seen: 'Today 09:12'),
+          'Online',
+          StatusKind.online,
+          'Last used today 09:12',
+        ),
+        (
+          'yesterday',
+          pc(mode: StreamMode.work, seen: 'Yesterday 18:40'),
+          null,
+          null,
+          'Last used yesterday 18:40',
+        ),
+        (
+          'game mode',
+          pc(mode: StreamMode.game, seen: '2 Oct'),
+          null,
+          null,
+          'Last used 2 Oct · Game mode',
+        ),
+        (
+          'game mode without a time',
+          pc(mode: StreamMode.game),
+          null,
+          null,
+          'Used before · Game mode',
+        ),
+      ];
+      for (final (name, item, label, kind, line) in cases) {
+        final pill = pcStatusPill(item);
+        expect(pill?.label, label, reason: '$name pill');
+        expect(pill?.kind, kind, reason: '$name kind');
+        expect(pcMetaText(item), line, reason: '$name line');
+      }
+    });
+  });
+
   group('home on a phone', () {
     testWidgets('has no This PC section on Android', (tester) async {
       await pumpApp(tester, contractState('home'), screen: Screen.phone, windows: false);
@@ -140,6 +250,7 @@ void main() {
       await pumpApp(tester, contractState('home'), screen: Screen.phone, windows: false);
       await tester.tap(find.bySemanticsLabel('Actions for Studio'));
       await tester.pumpAndSettle();
+      expect(find.text('Connect'), findsOneWidget);
       expect(find.text('Rename'), findsOneWidget);
       expect(find.text('Forget'), findsOneWidget);
     });

@@ -103,13 +103,13 @@ class Session(
     }
 
     enum class State { CONNECTING, CONNECTED, STATIC, RECONNECTING, ERROR }
-
+    enum class Stage { RELAY, PC, VIDEO }
     data class Status(
         val state: State, val text: String, val inputWarning: Boolean = false,
         /** Resource name for a terminal failure; [text] remains a usable fallback. */
         val problem: String? = null, val detail: String? = null,
         /** An [State.ERROR] that ends by itself while the session stays open. */
-        val recovers: Boolean = false,
+        val recovers: Boolean = false, val stage: Stage? = null, val warningReason: String? = null,
     )
 
     /** Live values for the settings view's Diagnostics (null: not known yet). */
@@ -1369,22 +1369,22 @@ class Session(
 
     private fun computeStatus(): Status {
         terminal?.let { return Status(State.ERROR, it, problem = terminalProblem, detail = terminalDetail) }
-        if (surfaceRecovery.exhausted) return Status(State.ERROR, "Stream recovery stopped. Tap to retry.")
+        if (surfaceRecovery.exhausted) return Status(State.ERROR, "The picture could not be restored.")
         if (link.inputReconnecting && framesPresented > 0) return Status(State.RECONNECTING, "Input reconnecting…")
-        if (!sigOpen || !registered) return Status(if (sigReconnecting) State.RECONNECTING else State.CONNECTING, if (sigReconnecting) "Reconnecting…" else "Connecting…")
-        if (approvalWaiting) return Status(State.CONNECTING, "Waiting for the PC to allow this device…")
-        if (!desktopAvailable) return Status(State.ERROR, "Desktop unavailable", recovers = true)
-        if (mediaOpen && !hostPresent && framesPresented == 0L) return Status(State.CONNECTING, "Waiting for host…")
+        if (!sigOpen || !registered) return if (sigReconnecting) Status(State.RECONNECTING, "Reconnecting…") else Status(State.CONNECTING, "Connecting…", stage = Stage.RELAY)
+        if (approvalWaiting) return Status(State.CONNECTING, "Waiting for the PC to allow this device…", stage = Stage.PC)
+        if (!desktopAvailable) return Status(State.ERROR, "Desktop unavailable", recovers = true, stage = Stage.PC)
+        if (mediaOpen && !hostPresent && framesPresented == 0L) return Status(State.CONNECTING, "Waiting for host…", stage = Stage.PC)
         val status = when (V4.status(mediaOpen, mediaReconnecting, framesPresented, lastFrameAt, now())) {
             V4.Status.CONNECTED -> Status(State.CONNECTED, "Connected · ${streamLabel()}")
             V4.Status.PAUSED_STATIC -> Status(State.STATIC, "Connected · static")
             V4.Status.RECONNECTING -> Status(State.RECONNECTING, "Reconnecting media…")
-            V4.Status.STARTING -> Status(State.CONNECTING, "Starting stream…")
-            V4.Status.CONNECTING -> Status(State.CONNECTING, "Connecting…")
+            V4.Status.STARTING -> Status(State.CONNECTING, "Starting stream…", stage = Stage.VIDEO)
+            V4.Status.CONNECTING -> Status(State.CONNECTING, "Connecting…", stage = Stage.PC)
         }
         val warning = inputWarning.text
         return if (warning != null && status.state in setOf(State.CONNECTED, State.STATIC))
-            status.copy(text = warning, inputWarning = true) else status
+            status.copy(text = warning, inputWarning = true, warningReason = inputWarning.reason) else status
     }
 
     private fun streamLabel(): String {

@@ -6,12 +6,14 @@ import 'package:flutter/widgets.dart' hide Action, Flow;
 import '../app.dart';
 import '../app_tokens.dart';
 import '../model/model.dart';
+import 'echo.dart';
 import 'session_intents.dart';
 import 'session_keys.dart';
 
 /// The Shortcuts menu: chords the person cannot type on the remote PC, in the web viewer's order or,
 /// on a phone, those of the platform ([SessionKeys.shortcuts]). Picking one sends it and closes the menu.
 Future<void> openShortcuts(BuildContext context) async {
+  final echo = EchoScope.of(context);
   final keys = AppScope.of(context).keys;
   final chords = keys == null
       ? [
@@ -26,7 +28,7 @@ Future<void> openShortcuts(BuildContext context) async {
       actions: {
         SendChordIntent: IntentAction<SendChordIntent>((intent, context) {
           Navigator.of(context).pop();
-          unawaited(keys?.shortcut(intent.index).catchError((_) {}));
+          if (keys != null) unawaited(_send(keys, intent.index, chords[intent.index].keys.join('+'), echo));
         }),
       },
       child: _ShortcutsMenu(
@@ -38,6 +40,15 @@ Future<void> openShortcuts(BuildContext context) async {
     desktopWidth: AppSizes.settingsWidth,
     desktopScroll: true,
   );
+}
+
+Future<void> _send(SessionKeys keys, int index, String chord, Echo? echo) async {
+  try {
+    await keys.shortcut(index);
+    echo?.say('$chord sent');
+  } catch (_) {
+    echo?.say('Shortcut not sent');
+  }
 }
 
 class _ShortcutsMenu extends StatelessWidget {

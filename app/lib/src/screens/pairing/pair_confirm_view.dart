@@ -23,7 +23,7 @@ class PairConfirmView extends StatelessWidget {
         const Gap(Space.xxs),
         KeyValueRow('PC ID', confirm.pcId, mono: true),
         const Gap(Space.lg),
-        if (!connecting) ...[
+        if (waiting && !connecting) ...[
           ComparisonNumber(
             confirm.number.toString().padLeft(6, '0'),
             group: 3,
@@ -38,24 +38,30 @@ class PairConfirmView extends StatelessWidget {
 
   Widget _outcome(BuildContext context) => switch (confirm.outcome) {
     Waiting() => _waiting(context),
-    final Approved approved => _answer(context, approved.by, approved: true),
-    final Denied denied => _answer(context, denied.by, approved: false),
-    TimedOut() => _banner(
+    final Approved approved => _paired(approved.by),
+    final Denied denied => _ended(
+      context,
+      kind: NoticeKind.danger,
+      title: 'Pairing denied',
+      message: 'Denied ${_who(denied.by)}.',
+    ),
+    TimedOut() => _ended(
       context,
       kind: NoticeKind.attention,
       title: 'Pairing timed out',
       message: 'Nobody answered.',
-      label: 'Close',
-      primary: false,
     ),
-    Cancelled() => _banner(
+    Cancelled() => _ended(
       context,
       kind: NoticeKind.attention,
       title: 'Pairing closed',
       message: 'The pairing window on the PC was closed.',
-      label: 'Close',
-      primary: false,
     ),
+  };
+
+  String _who(Answerer by) => switch (by) {
+    Pc() => 'at the PC',
+    Device(:final name) => 'by $name',
   };
 
   Widget _waiting(BuildContext context) {
@@ -72,7 +78,7 @@ class PairConfirmView extends StatelessWidget {
               child: Text(
                 confirm.number == 0
                     ? 'Connecting…'
-                    : 'Waiting for the PC to confirm',
+                    : 'If the PC shows the same number, approve it there.',
                 style: ts(context.type.ui, c.textPrimary),
               ),
             ),
@@ -82,49 +88,67 @@ class PairConfirmView extends StatelessWidget {
             ),
           ],
         ),
-        const Gap(Space.xl),
-        const Button.secondary(label: 'Cancel', intent: ActIntent(CancelFlow())),
+        if (!context.sizeClass.isCompact) ...[
+          const Gap(Space.xl),
+          const Button.secondary(
+            label: 'Cancel',
+            intent: ActIntent(CancelFlow()),
+          ),
+        ],
       ],
     );
   }
 
-  Widget _answer(BuildContext context, Answerer by, {required bool approved}) {
-    final who = switch (by) {
-      Pc() => 'at the PC',
-      Device(:final name) => 'by $name',
-    };
-    final verb = approved ? 'Approved' : 'Denied';
-    return _banner(
-      context,
-      kind: approved ? NoticeKind.success : NoticeKind.danger,
-      title: approved ? 'Paired' : 'Pairing denied',
-      message: '$verb $who.',
-      label: approved ? 'Done' : 'Close',
-      primary: approved,
-    );
-  }
+  Widget _paired(Answerer by) => _banner(
+    kind: NoticeKind.success,
+    title: 'Paired',
+    message: 'Approved ${_who(by)}.',
+    actions: const [
+      Button.primary(
+        label: 'Done',
+        expand: true,
+        intent: ActIntent(CancelFlow()),
+      ),
+    ],
+  );
 
-  Widget _banner(
+  Widget _ended(
     BuildContext context, {
     required NoticeKind kind,
     required String title,
     required String message,
-    required String label,
-    required bool primary,
+  }) => _banner(
+    kind: kind,
+    title: title,
+    message: message,
+    actions: [
+      const Button.primary(
+        label: 'Pair again',
+        expand: true,
+        intent: ActIntent(StartPairing()),
+      ),
+      if (!context.sizeClass.isCompact) ...[
+        const Gap(Space.sm),
+        const Button.secondary(
+          label: 'Close',
+          intent: ActIntent(CancelFlow()),
+        ),
+      ],
+    ],
+  );
+
+  Widget _banner({
+    required NoticeKind kind,
+    required String title,
+    required String message,
+    required List<Widget> actions,
   }) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     mainAxisSize: MainAxisSize.min,
     children: [
       NoticeBanner(kind: kind, title: title, message: message),
       const Gap(Space.xl),
-      if (primary)
-        Button.primary(
-          label: label,
-          expand: true,
-          intent: const ActIntent(CancelFlow()),
-        )
-      else
-        Button.secondary(label: label, intent: const ActIntent(CancelFlow())),
+      ...actions,
     ],
   );
 }

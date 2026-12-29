@@ -245,11 +245,9 @@ void main() {
     await pumpApp(tester, contractState('home'), feedback: _services());
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
-    // The row is last, below the fold of the panel: scroll the settings list to it.
-    await tester.drag(find.text('Device ID'), const Offset(0, -800));
-    await tester.pumpAndSettle();
     expect(find.text('Report a problem'), findsOneWidget);
-    await tester.pump();
+    await tester.ensureVisible(find.text('Report'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Report'));
     await tester.pumpAndSettle();
     expect(find.text('Send feedback'), findsOneWidget);

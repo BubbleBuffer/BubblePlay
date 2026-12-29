@@ -1,4 +1,6 @@
 import 'package:bb_ui/bb_ui.dart';
+import 'package:bubbleplay_app/src/session/echo.dart';
+import 'package:bubbleplay_app/src/session/key_bar.dart';
 import 'package:bubbleplay_app/src/session/session_keys.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -18,6 +20,41 @@ void _connect(Map<String, Object?> state) => (state['session'] as Map)
 
 Finder _button(String name) => find.byKey(ValueKey('session-$name'));
 Finder _key(String code) => find.byKey(ValueKey('key-$code'));
+
+/// Mounts only the bar, with an echo line, as the session does.
+Future<Echo> _mountBar(WidgetTester tester, FakeSessionKeys keys) async {
+  tester.view.physicalSize = const Size(390, 780);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final echo = Echo();
+  await tester.pumpWidget(
+    MediaQuery(
+      data: const MediaQueryData(size: Size(390, 780)),
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: AppTheme(
+          colors: AppColors.darkTheme,
+          density: Density.touch,
+          child: SizeClassScope(
+            sizeClass: SizeClass.compact,
+            child: EchoScope(
+              echo: echo,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  EchoLine(echo),
+                  const Spacer(),
+                  KeyBar(keys: keys, live: true, more: () => const <Widget>[]),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  return echo;
+}
 
 void main() {
   testWidgets('the monitors and sending files are one tap away, the rest is in More', (tester) async {
@@ -58,10 +95,24 @@ void main() {
     await tester.longPress(find.text('Shift'));
     await tester.pumpAndSettle();
     expect(keys.state.value.modifiers, {Modifier.ctrl: KeyLatch.once, Modifier.shift: KeyLatch.locked});
-    await tester.tap(find.text('Ctrl+Shift'));
+    await tester.tap(find.text('Shift'));
+    await tester.pump();
+    await tester.tap(find.text('Ctrl'));
+    await tester.pump();
+    await tester.tap(find.text('Ctrl'));
     await tester.pumpAndSettle();
     expect(keys.state.value.modifiers, isEmpty);
     expect(keys.state.value.keyboard, isTrue, reason: 'letting go does not close the keyboard');
+  });
+
+  testWidgets('a held modifier shows once under the bar, with More last', (tester) async {
+    final keys = FakeSessionKeys(
+      const SessionKeysState(modifiers: {Modifier.ctrl: KeyLatch.locked}),
+    );
+    await pumpApp(tester, _live(), screen: Screen.phone, windows: false, keys: keys);
+    expect(find.byType(LatchKey), findsNWidgets(Modifier.values.length));
+    final buttons = find.descendant(of: find.byType(EdgeStrip), matching: find.byType(EdgeStripButton));
+    expect(tester.widgetList<EdgeStripButton>(buttons).last.key, const ValueKey('session-more'));
   });
 
   testWidgets('a held key goes down once, repeats and comes up; hardware keys go on meanwhile',
@@ -102,14 +153,14 @@ void main() {
     expect(find.byType(ArrowPad), findsNothing);
   });
 
-  testWidgets('a paste that does not reach the PC says why', (tester) async {
+  testWidgets('an empty clipboard says so', (tester) async {
     final keys = FakeSessionKeys()..paste = PasteResult.empty;
-    await pumpApp(tester, _live(), screen: Screen.phone, windows: false, keys: keys);
+    await _mountBar(tester, keys);
     await tester.tap(_button('paste'));
     await tester.pump();
     await tester.pump();
     expect(find.text('The phone clipboard is empty'), findsOneWidget);
-    await tester.pumpAndSettle(const Duration(seconds: 1));
+    await tester.pump(Motion.confirm);
   });
 
   testWidgets('the platform\u2019s state arrives as the modifiers of the bar', (tester) async {

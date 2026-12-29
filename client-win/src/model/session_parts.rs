@@ -5,10 +5,24 @@ use serde::{Deserialize, Serialize};
 use super::files::FilesState;
 use super::{Monitor, Quality, SecureDesktop, StreamMode};
 
+/// What a first connection is waiting for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ConnectStage {
+    /// The relay to answer.
+    Relay,
+    /// The PC to answer.
+    Pc,
+    /// The first picture.
+    Video,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Link {
     #[default]
     Live,
+    /// A first connection still setting up; no picture has been shown yet.
+    Connecting { stage: ConnectStage },
+    /// A session that had a picture is re-establishing it.
     Reconnecting {
         attempt: u32,
         secs: u32,

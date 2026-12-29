@@ -65,9 +65,6 @@ abstract interface class SessionKeys {
 
   Future<void> setModifier(Modifier modifier, KeyLatch latch);
 
-  /// Lets go of every modifier.
-  Future<void> releaseModifiers();
-
   /// Pastes the text on the phone's clipboard on the PC.
   Future<PasteResult> pasteClipboard();
 
@@ -118,9 +115,6 @@ class MethodSessionKeys implements SessionKeys {
   @override
   Future<void> setModifier(Modifier modifier, KeyLatch latch) =>
       _channel.invokeMethod<void>('modifier', {'code': modifier.code, 'state': latch.name});
-
-  @override
-  Future<void> releaseModifiers() => _channel.invokeMethod<void>('clear');
 
   @override
   Future<PasteResult> pasteClipboard() async {

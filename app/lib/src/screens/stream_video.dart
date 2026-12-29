@@ -16,16 +16,17 @@ import '../session/video_zoom.dart';
 /// The session picture: the platform's native video as a Flutter `Texture`, centred at the
 /// stream's aspect ratio, with the input Android needs forwarded from here.
 ///
-/// Until the platform has a picture it shows [waiting]. The video itself never passes through
-/// Dart; this widget only asks for the texture id, reports where the picture sits (Windows
-/// captures the keyboard and mouse on the window and needs the rectangle), and on Android puts it
-/// in a [PointerSurface].
+/// Until the platform has a picture it shows [waiting], and while [waitingOverPicture] it keeps
+/// [waiting] over an existing picture. The video itself never passes through Dart; this widget
+/// only asks for the texture id, reports where the picture sits (Windows captures the keyboard and
+/// mouse on the window and needs the rectangle), and on Android puts it in a [PointerSurface].
 class StreamVideo extends StatefulWidget {
   const StreamVideo({
     super.key,
     required this.stream,
     required this.resolution,
     required this.waiting,
+    this.waitingOverPicture = false,
     this.pointer,
     this.covers,
     this.zoom,
@@ -48,8 +49,11 @@ class StreamVideo extends StatefulWidget {
   /// What stands over the video while it is not live (Android); null has nothing.
   final StreamCovers? covers;
 
-  /// What to show until there is a picture.
-  final String waiting;
+  /// What to show until there is a picture; null shows nothing.
+  final String? waiting;
+
+  /// [waiting] also stands over a picture that is already there (a first connection).
+  final bool waitingOverPicture;
 
   /// The picture's zoom, driven by Ctrl and the mouse wheel (Windows); null shows it at its size.
   final VideoZoom? zoom;
@@ -268,16 +272,8 @@ class _StreamVideoState extends State<StreamVideo> {
     _queueReport();
     final texture = _texture;
     if (texture == null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(Space.xl),
-          child: Text(
-            widget.waiting,
-            textAlign: TextAlign.center,
-            style: ts(context.type.ui, AppColors.darkTheme.textSecondary),
-          ),
-        ),
-      );
+      final waiting = widget.waiting;
+      return waiting == null ? const SizedBox.shrink() : _waitingText(context, waiting);
     }
     Widget video = Texture(textureId: texture, filterQuality: FilterQuality.medium);
     final crop = widget.crop;
@@ -305,45 +301,61 @@ class _StreamVideoState extends State<StreamVideo> {
           ? SizedBox.expand(key: _box, child: video)
           : AspectRatio(key: _box, aspectRatio: aspect, child: video),
     );
+    final Widget shown;
     if (widget.pointer case final pointer?) {
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          PointerSurface(stream: widget.stream, pointer: pointer, aspect: aspect, picture: picture),
-          if (widget.covers case final covers?) CoverLabel(covers: covers),
-        ],
-      );
-    }
-    final zoom = widget.zoom;
-    if (zoom == null) return picture;
-    return Listener(
-      behavior: HitTestBehavior.translucent,
-      onPointerSignal: _wheel,
-      child: ClipRect(
-        child: ListenableBuilder(
-          listenable: zoom,
-          builder: (context, child) {
-            // The rectangle the platform maps the pointer through moves with the picture.
-            _queueReport();
-            final area = _sizeOf(this.context.findRenderObject());
-            final picture = _sizeOf(_box.currentContext?.findRenderObject());
-            final crop = widget.crop;
-            // While the PC sends a crop, only what the crop covers can be drawn (see VideoZoom.shown).
-            final drawn = area == null || picture == null || crop == null
-                ? null
-                : zoom.shown(area, picture, Rect.fromLTWH(crop.x, crop.y, crop.w, crop.h));
-            return Transform(
-              transform: drawn == null
-                  ? zoom.matrix
-                  : (Matrix4.translationValues(drawn.offset.dx, drawn.offset.dy, 0)
-                    ..scaleByDouble(drawn.zoom, drawn.zoom, 1, 1)),
-              alignment: Alignment.topLeft,
-              child: child,
-            );
-          },
-          child: picture,
+      shown = PointerSurface(stream: widget.stream, pointer: pointer, aspect: aspect, picture: picture);
+    } else if (widget.zoom case final zoom?) {
+      shown = Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerSignal: _wheel,
+        child: ClipRect(
+          child: ListenableBuilder(
+            listenable: zoom,
+            builder: (context, child) {
+              // The rectangle the platform maps the pointer through moves with the picture.
+              _queueReport();
+              final area = _sizeOf(this.context.findRenderObject());
+              final picture = _sizeOf(_box.currentContext?.findRenderObject());
+              final crop = widget.crop;
+              // While the PC sends a crop, only what the crop covers can be drawn (see VideoZoom.shown).
+              final drawn = area == null || picture == null || crop == null
+                  ? null
+                  : zoom.shown(area, picture, Rect.fromLTWH(crop.x, crop.y, crop.w, crop.h));
+              return Transform(
+                transform: drawn == null
+                    ? zoom.matrix
+                    : (Matrix4.translationValues(drawn.offset.dx, drawn.offset.dy, 0)
+                      ..scaleByDouble(drawn.zoom, drawn.zoom, 1, 1)),
+                alignment: Alignment.topLeft,
+                child: child,
+              );
+            },
+            child: picture,
+          ),
         ),
-      ),
+      );
+    } else {
+      shown = picture;
+    }
+    final waiting = widget.waiting;
+    if (!widget.waitingOverPicture || waiting == null) return shown;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        shown,
+        IgnorePointer(child: _waitingText(context, waiting)),
+      ],
     );
   }
+
+  Widget _waitingText(BuildContext context, String waiting) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(Space.xl),
+          child: Text(
+            waiting,
+            textAlign: TextAlign.center,
+            style: ts(context.type.ui, AppColors.darkTheme.textSecondary),
+          ),
+        ),
+      );
 }

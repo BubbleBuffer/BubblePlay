@@ -14,6 +14,12 @@ void main() {
     testWidgets('says Not connected and offers nothing', (tester) async {
       await pumpApp(tester, contractState('home'));
       expect(find.text('Not connected'), findsOneWidget);
+      expect(
+        find.text(
+          'The BubblePlay host is not running on this PC, so other devices cannot connect to it.',
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Pair'), findsNothing);
     });
   });
@@ -32,10 +38,10 @@ void main() {
       expect(find.text('Never seen'), findsOneWidget);
       expect(find.text('Revoke'), findsNWidgets(3));
       expect(find.text('Pair'), findsOneWidget);
-      // One accent action on this side.
+      // The accent action is Connect on the other side.
       expect(
         find.descendant(of: find.byType(ThisPcPane), matching: findAccentButtons),
-        findsOneWidget,
+        findsNothing,
       );
     });
 

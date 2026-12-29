@@ -12,8 +12,8 @@ use std::time::Instant;
 use anyhow::Result;
 use bp_device_key::{phase2::PairingCode, DeviceId, DeviceIdentity, DeviceKeyError, KeyFile};
 use bubbleplay_client::model::{
-    Action, Answerer, AppState, Backend, ConnError, ConnStep, EnrollStep, Flow, Notifier, Outcome,
-    PairErrorKind, PcKind, PcProblem, RemotePc, Session, StepStatus, StreamMode,
+    Action, Answerer, AppState, Backend, ConnError, ConnStep, ConnectStage, EnrollStep, Flow, Link,
+    Notifier, Outcome, PairErrorKind, PcKind, PcProblem, RemotePc, Session, StepStatus, StreamMode,
 };
 use bubbleplay_client::net::{self, Codec, NetConfig, ViewerAuth};
 use bubbleplay_client::store::key::{KeyStore, KEY_FILE_NAME};
@@ -574,6 +574,9 @@ impl AppBackend {
                     pc_id: pc.id.clone(),
                     pc_name: pc.name.clone(),
                     mode,
+                    link: Link::Connecting {
+                        stage: ConnectStage::Relay,
+                    },
                     ..Session::default()
                 });
                 inner.state.flow = None;

@@ -88,4 +88,31 @@ class StateJsonTest {
         assertEquals("Choose", StateJson.choose.getString("Enroll"))
         assertEquals("Created", StateJson.created.getString("Enroll"))
     }
+
+    @Test
+    fun theFailedAndRefusedBuildersHaveTheFixtureShape() {
+        val failed = flows().firstNotNullOf { (it as? JSONObject)?.optJSONObject("Failed") }
+        val built = StateJson.failed("77VH-7M56-8GJK-Y12J", "text", StateJson.ended("text"))
+            .getJSONObject("Failed")
+        assertEquals(keysOf(failed), keysOf(built))
+        assertEquals(
+            keysOf(failed.getJSONArray("steps").getJSONObject(0)),
+            keysOf(built.getJSONArray("steps").getJSONObject(0)),
+        )
+        val refused = flows().firstNotNullOf { (it as? JSONObject)?.optJSONObject("Refused") }
+        assertEquals(
+            keysOf(refused),
+            keysOf(StateJson.refused("77VH-7M56-8GJK-Y12J").getJSONObject("Refused")),
+        )
+    }
+
+    @Test
+    fun theConnectingLinkHasTheFixtureShapeAndSessionsStartAtTheRelay() {
+        val link = states.getJSONObject("session_connecting").getJSONObject("session").getJSONObject("link")
+        val built = StateJson.connecting("Pc")
+        assertEquals(keysOf(link), keysOf(built))
+        assertEquals(keysOf(link.getJSONObject("Connecting")), keysOf(built.getJSONObject("Connecting")))
+        val started = StateJson.session("a", "b", "Work", "Auto", true).getJSONObject("link")
+        assertEquals("Relay", started.getJSONObject("Connecting").getString("stage"))
+    }
 }

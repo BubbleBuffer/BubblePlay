@@ -10,12 +10,9 @@ import '../app_tokens.dart';
 /// The last frame of a session that is coming back.
 @immutable
 class FrozenPicture {
-  const FrozenPicture(this.image, {this.waiting = true});
+  const FrozenPicture(this.image);
 
   final ImageProvider image;
-
-  /// The session reconnects; false once it says what is wrong instead.
-  final bool waiting;
 }
 
 /// What stands over the video while there is no live picture (Android). The platform decides when.
@@ -46,7 +43,7 @@ class MethodStreamCovers implements StreamCovers {
     if (at is! Map) return null;
     final jpeg = at['jpeg'] as Uint8List?;
     if (call.method == 'frozen') {
-      _frozen.set(jpeg, (image) => FrozenPicture(image, waiting: at['waiting'] == true));
+      _frozen.set(jpeg, FrozenPicture.new);
     } else if (call.method == 'preview') {
       _preview.set(jpeg, (image) => image);
     }
@@ -110,25 +107,6 @@ class CoverPictures extends StatelessWidget {
 
   static Widget _image(ImageProvider image) =>
       Image(image: image, fit: BoxFit.fill, gaplessPlayback: true, filterQuality: FilterQuality.medium);
-}
-
-/// "Reconnecting" in the middle of the last frame, whatever the zoom.
-class CoverLabel extends StatelessWidget {
-  const CoverLabel({super.key, required this.covers});
-
-  final StreamCovers covers;
-
-  @override
-  Widget build(BuildContext context) => IgnorePointer(
-        child: _FadesOut(
-          value: covers.frozen,
-          child: (frozen) => Center(
-            child: frozen.waiting
-                ? Text('Reconnecting\u2026', style: ts(context.type.ui, AppColors.darkTheme.textPrimary))
-                : null,
-          ),
-        ),
-      );
 }
 
 /// Shows [value] at once and fades it out when it goes.

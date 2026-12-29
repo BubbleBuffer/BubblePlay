@@ -29,7 +29,6 @@ internal class KeysRouter(
                 mapOf("label" to text(chord.label), "keys" to (chord.mods + chord.key).map(Shortcuts::keyName))
             }
             "shortcut" -> keys.shortcut((args?.get("index") as? Number)?.toInt() ?: -1)
-            "clear" -> keys.releaseModifiers()
             "paste" -> {
                 if (pasteFile()) {
                     soft.resetContext()

@@ -51,8 +51,8 @@ class ShowFeedbackIntent extends Intent {
   const ShowFeedbackIntent();
 }
 
-/// Settings: this device's key (ID, where it lives, export) and the theme choice. Desktop gets a
-/// modal panel; a phone gets a full page. Both show the same body.
+/// Settings: the device's key, theme, updates and support. Desktop gets a modal panel; a phone
+/// gets a full page. Both show the same body.
 Future<void> openSettings(BuildContext context, AppState state) {
   final device = state.thisDevice;
   final body = _SettingsBody(deviceId: device.id, keyPath: device.keyPath);
@@ -65,49 +65,10 @@ Future<void> openSettings(BuildContext context, AppState state) {
   }
   return showModalPanel<void>(
     context,
-    (panel) => _SettingsPanel(body: body),
+    (panel) => body,
     width: AppSizes.settingsWidth,
     height: AppSizes.settingsMaxHeight,
     shrink: true,
-  );
-}
-
-/// The desktop panel: title, close button, and the body.
-class _SettingsPanel extends StatelessWidget {
-  const _SettingsPanel({required this.body});
-
-  final Widget body;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(
-          Space.xl,
-          Space.xl,
-          Space.xl,
-          Space.xxs,
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Settings',
-                style: ts(context.type.h3, context.colors.textPrimary),
-              ),
-            ),
-            const Button.icon(
-              Ico.close,
-              semanticLabel: 'Close',
-              intent: DismissIntent(),
-            ),
-          ],
-        ),
-      ),
-      Flexible(child: body),
-    ],
   );
 }
 
@@ -171,155 +132,169 @@ class _SettingsBodyState extends State<_SettingsBody> {
           enabled: (intent) => updates != null && !updates.state.value.adminPending,
         ),
       },
-      child: ListView(
-        shrinkWrap: !compact,
-        padding: EdgeInsets.all(compact ? Layout.gutter : Space.xl),
-        children: [
-          const SettingsHeading('This device'),
-          const Gap(Space.sm),
-          SettingsRow(
-            label: 'Device ID',
-            stack: compact,
-            trailing: SizedBox(
-              width: compact ? null : AppSizes.settingsValue,
-              child: CopyableText(widget.deviceId),
-            ),
-          ),
-          SettingsRow(label: 'Key file', description: widget.keyPath),
-          if (env.passphrase case final passphrase?) KeyPassphraseRow(passphrase: passphrase),
-          SettingsRow(
-            label: 'Export key',
-            trailing: const Button.secondary(
-              label: 'Export',
-              semanticLabel: 'Export key',
-              intent: ExportKeyIntent(),
-            ),
-          ),
-          if (_exportFailed) ...[
-            const Gap(Space.md),
-            const NoticeBanner(
-              kind: NoticeKind.danger,
-              message: 'The key could not be exported.',
-            ),
-          ],
-          if (env.passphrase != null)
-            const SettingsRow(label: 'Remove key', trailing: RemoveKeyButton()),
-          if (updates != null)
-            ValueListenableBuilder<UpdateState>(
-              valueListenable: updates.state,
-              builder: (context, update, _) => update.adminMode == null
-                  ? const SizedBox.shrink()
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const SettingsHeading('This PC', top: Space.xl),
-                        const Gap(Space.sm),
-                        SettingsRow(
-                          label: 'Admin mode',
-                          trailing: Toggle(
-                            key: const ValueKey('settings.adminMode'),
-                            value: update.adminMode ?? false,
-                            semanticLabel: 'Admin mode',
-                            intent: SetAdminModeIntent.new,
-                          ),
-                        ),
-                        if (update.adminFailed) ...[
-                          const Gap(Space.md),
-                          NoticeBanner(
-                            kind: NoticeKind.danger,
-                            message: switch (update.adminFailedReason) {
-                              'session' => 'Admin mode was not switched: a session is active.',
-                              'installer' => 'Admin mode was not switched: an installer is already running.',
-                              _ => 'Admin mode was not switched: no release could be downloaded.',
-                            },
-                          ),
-                        ],
-                      ],
-                    ),
-            ),
-          if (phone != null) ...[
-            PhoneSettingsSection.connection(settings: phone, top: Space.xl),
-            ListenableBuilder(
-              listenable: env.controller,
-              builder: (context, _) => PhoneSettingsSection.display(
+      child: ListenableBuilder(
+        listenable: Listenable.merge([
+          if (updates != null) updates.state,
+          if (phone != null) env.controller,
+        ]),
+        builder: (context, _) {
+          final update = updates?.state.value;
+          final rows = <Widget>[];
+          var first = true;
+          double top() {
+            if (first) {
+              first = false;
+              return 0;
+            }
+            return Space.xl;
+          }
+
+          if (phone != null) {
+            rows.add(
+              PhoneSettingsSection(
                 settings: phone,
                 defaultMonitor: env.controller.state?.settings.defaultMonitor,
-                top: Space.xl,
+                top: top(),
               ),
-            ),
-            PhoneSettingsSection.video(settings: phone, top: Space.xl),
-          ],
-          if (theme != null) ...[
-            const SettingsHeading('Appearance', top: Space.xl),
-            const Gap(Space.sm),
-            SettingsRow(
-              label: 'Theme',
-              trailing: ValueListenableBuilder<Brightness?>(
-                valueListenable: theme,
-                builder: (context, value, _) => SelectButton<String>(
-                  value: _themeName(value),
-                  options: const ['System', 'Light', 'Dark'],
-                  labelOf: (name) => name,
-                  intent: SetThemeIntent.new,
+            );
+          }
+          if (theme != null) {
+            rows.addAll([
+              SettingsHeading('Appearance', top: top()),
+              const Gap(Space.sm),
+              SettingsRow(
+                label: 'Theme',
+                trailing: ValueListenableBuilder<Brightness?>(
+                  valueListenable: theme,
+                  builder: (context, value, _) => SelectButton<String>(
+                    value: _themeName(value),
+                    options: const ['System', 'Light', 'Dark'],
+                    labelOf: (name) => name,
+                    intent: SetThemeIntent.new,
+                  ),
                 ),
               ),
+            ]);
+          }
+          if (update != null && update.adminMode != null) {
+            rows.addAll([
+              SettingsHeading('This PC', top: top()),
+              const Gap(Space.sm),
+              SettingsRow(
+                label: 'Admin mode',
+                trailing: Toggle(
+                  key: const ValueKey('settings.adminMode'),
+                  value: update.adminMode ?? false,
+                  semanticLabel: 'Admin mode',
+                  intent: SetAdminModeIntent.new,
+                ),
+              ),
+              if (update.adminFailed) ...[
+                const Gap(Space.md),
+                NoticeBanner(
+                  kind: NoticeKind.danger,
+                  message: switch (update.adminFailedReason) {
+                    'session' => 'Admin mode was not switched: a session is active.',
+                    'installer' => 'Admin mode was not switched: an installer is already running.',
+                    _ => 'Admin mode was not switched: no release could be downloaded.',
+                  },
+                ),
+              ],
+            ]);
+          }
+          if (update != null && update.phase != UpdatePhase.unavailable) {
+            rows.addAll([
+              SettingsHeading('Updates', top: top()),
+              const Gap(Space.sm),
+              SettingsRow(
+                label: 'Check for updates automatically',
+                trailing: Toggle(
+                  key: const ValueKey('settings.autoUpdate'),
+                  value: update.autoCheck,
+                  semanticLabel: 'Check for updates automatically',
+                  intent: SetAutoUpdateIntent.new,
+                ),
+              ),
+            ]);
+          }
+          rows.addAll([
+            SettingsHeading('This device', top: top()),
+            const Gap(Space.sm),
+            SettingsRow(
+              label: 'Device ID',
+              stack: compact,
+              trailing: SizedBox(
+                width: compact ? null : AppSizes.settingsValue,
+                child: CopyableText(widget.deviceId),
+              ),
             ),
-          ],
-          if (updates != null)
-            ValueListenableBuilder<UpdateState>(
-              valueListenable: updates.state,
-              builder: (context, update, _) => update.phase == UpdatePhase.unavailable
-                  ? const SizedBox.shrink()
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const SettingsHeading('Updates', top: Space.xl),
-                        const Gap(Space.sm),
-                        SettingsRow(
-                          label: 'Check for updates automatically',
-                          trailing: Toggle(
-                            key: const ValueKey('settings.autoUpdate'),
-                            value: update.autoCheck,
-                            semanticLabel: 'Check for updates automatically',
-                            intent: SetAutoUpdateIntent.new,
-                          ),
-                        ),
-                      ],
-                    ),
+            if (env.isWindows) SettingsRow(label: 'Key file', description: widget.keyPath),
+            if (env.passphrase case final passphrase?) KeyPassphraseRow(passphrase: passphrase),
+            SettingsRow(
+              label: 'Export key',
+              trailing: const Button.secondary(
+                label: 'Export',
+                semanticLabel: 'Export key',
+                intent: ExportKeyIntent(),
+              ),
             ),
-          const SettingsHeading('About', top: Space.xl),
-          const Gap(Space.sm),
-          SettingsRow(
-            label: 'Version',
-            trailing: Text(
-              appVersion,
-              style: ts(context.type.ui, context.colors.textSecondary),
+            if (_exportFailed) ...[
+              const Gap(Space.md),
+              const NoticeBanner(
+                kind: NoticeKind.danger,
+                message: 'The key could not be exported.',
+              ),
+            ],
+            if (env.passphrase != null)
+              const SettingsRow(label: 'Remove key', trailing: RemoveKeyButton()),
+            const SettingsRow(
+              label: 'Stored on this device',
+              description: 'The key and the list of PCs never leave this device.',
             ),
-          ),
-          SettingsRow(
-            label: 'Source code',
-            stack: compact,
-            trailing: Text(
-              'github.com/BubbleBuffer/BubblePlay',
-              style: ts(context.type.ui, context.colors.textSecondary),
+          ]);
+          rows.addAll([
+            SettingsHeading('Support', top: top()),
+            const Gap(Space.sm),
+            SettingsRow(
+              label: 'Report a problem',
+              description: 'Send a note with the recent logs from this device.',
+              trailing: const Button.secondary(
+                label: 'Report',
+                semanticLabel: 'Report a problem',
+                intent: ShowFeedbackIntent(),
+              ),
             ),
-          ),
-          const SettingsRow(
-            label: 'Stored on this device',
-            description: 'The key and the list of PCs never leave this device.',
-          ),
-          const SettingsHeading('Support', top: Space.xl),
-          const Gap(Space.sm),
-          SettingsRow(
-            label: 'Report a problem',
-            description: 'Send a note with the recent logs from this device.',
-            trailing: const Button.secondary(
-              label: 'Report',
-              semanticLabel: 'Report a problem',
-              intent: ShowFeedbackIntent(),
+          ]);
+          rows.addAll([
+            SettingsHeading('About', top: top()),
+            const Gap(Space.sm),
+            SettingsRow(
+              label: 'Version',
+              trailing: Text(
+                appVersion,
+                style: ts(context.type.ui, context.colors.textSecondary),
+              ),
             ),
-          ),
-        ],
+            SettingsRow(
+              label: 'Source code',
+              stack: compact,
+              trailing: Text(
+                'github.com/BubbleBuffer/BubblePlay',
+                style: ts(context.type.ui, context.colors.textSecondary),
+              ),
+            ),
+          ]);
+          if (compact) {
+            return ListView(
+              padding: const EdgeInsets.all(Layout.gutter),
+              children: rows,
+            );
+          }
+          return DialogFrame(
+            title: 'Settings',
+            body: rows,
+          );
+        },
       ),
     );
   }

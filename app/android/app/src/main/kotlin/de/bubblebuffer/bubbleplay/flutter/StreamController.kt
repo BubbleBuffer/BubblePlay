@@ -202,11 +202,6 @@ internal class StreamController(
             // Nothing late from a session that has ended.
             override val share: ShareEvents get() = if (producer === texture) sharing else ShareEvents.None
 
-            override fun onStatus(status: Session.Status) {
-                if (producer === texture) covers.status(status.state == Session.State.ERROR)
-                events.onStatus(status)
-            }
-
             // After the backend has the list: the default monitor is an action on it.
             override fun onMonitors(monitors: List<Session.Monitor>, error: String?) {
                 events.onMonitors(monitors, error)

@@ -7,11 +7,6 @@ import '../app.dart';
 import '../model/model.dart';
 import 'focus_field.dart';
 
-/// Connects to the PC the surrounding actions are for.
-class ConnectPcIntent extends Intent {
-  const ConnectPcIntent();
-}
-
 /// Asks for a new name for the PC the surrounding actions are for.
 class RenamePcIntent extends Intent {
   const RenamePcIntent();
@@ -27,15 +22,35 @@ class ForgetPcIntent extends Intent {
   const ForgetPcIntent();
 }
 
+/// Asks to forget [pcId] here and then opens the pairing form.
+class PairPcAgainIntent extends ValueIntent {
+  const PairPcAgainIntent(this.pcId);
+
+  final String pcId;
+
+  @override
+  List<Object?> get props => [pcId];
+}
+
+/// Connects to the PC the surrounding menu is for, although its row offers to pair again.
+class _ConnectPcIntent extends Intent {
+  const _ConnectPcIntent();
+}
+
 /// Confirms the typed name in the rename box.
 class _SubmitRenameIntent extends Intent {
   const _SubmitRenameIntent();
 }
 
-StatusPill pcStatusPill(RemotePc pc) {
+/// Whether pairing again, not connecting, is the next step for [pc].
+bool pcNeedsPairing(RemotePc pc) =>
+    pc.problem == PcProblem.notAccepted || pc.problem == PcProblem.keyChanged;
+
+/// The pill for [pc]: its problem, "Online" while the relay says it is online, or none.
+StatusPill? pcStatusPill(RemotePc pc) {
   switch (pc.problem) {
     case PcProblem.relayUnreachable:
-      return const StatusPill('Relay unreachable', kind: StatusKind.attention);
+      return const StatusPill('Not reachable', kind: StatusKind.attention);
     case PcProblem.notAccepted:
       return const StatusPill('Not accepted', kind: StatusKind.danger);
     case PcProblem.keyChanged:
@@ -43,19 +58,44 @@ StatusPill pcStatusPill(RemotePc pc) {
     case null:
       return pc.online
           ? const StatusPill('Online', kind: StatusKind.online)
-          : const StatusPill('Offline', kind: StatusKind.offline);
+          : null;
   }
 }
 
-/// "Game, Today 09:12" for a PC that has been used, "Last seen 2 Oct" when only the time is known,
-/// "Never connected" otherwise.
+/// The row's line for [pc]: what is wrong with it, else when it was last used.
+String pcMetaText(RemotePc pc) {
+  switch (pc.problem) {
+    case PcProblem.relayUnreachable:
+      return 'Did not answer the last time.';
+    case PcProblem.notAccepted:
+      return 'The PC no longer accepts this device.';
+    case PcProblem.keyChanged:
+      return 'The PC answers with a different key. If it was reinstalled, pair again.';
+    case null:
+      return pcLastText(pc);
+  }
+}
+
+/// "Never connected", "Last used today 09:12" or "Last used 2 Oct"; with Game as the last mode
+/// it ends " · Game mode", and without a time it says "Used before".
 String pcLastText(RemotePc pc) {
   final mode = pc.lastMode;
   final seen = pc.lastSeen;
-  if (mode != null) {
-    return [mode == StreamMode.game ? 'Game' : 'Work', ?seen].join(', ');
+  final String line;
+  if (seen != null) {
+    line = 'Last used ${_lowerLeadingDay(seen)}';
+  } else if (mode != null) {
+    line = 'Used before';
+  } else {
+    return 'Never connected';
   }
-  return seen == null ? 'Never connected' : 'Last seen $seen';
+  return mode == StreamMode.game ? '$line · Game mode' : line;
+}
+
+String _lowerLeadingDay(String seen) {
+  if (seen.startsWith('Today')) return 'today${seen.substring(5)}';
+  if (seen.startsWith('Yesterday')) return 'yesterday${seen.substring(9)}';
+  return seen;
 }
 
 /// Closes the popover or sheet around [surface] and runs [next] once it is gone and has given its
@@ -68,7 +108,13 @@ Future<void> _closeThen(BuildContext surface, Future<void> Function() next) asyn
   await next();
 }
 
-/// Desktop: a popover under the more button with Rename and Forget.
+void _connectFrom(BuildContext surface, BuildContext opener, RemotePc pc) {
+  Navigator.of(surface).pop();
+  unawaited(AppScope.of(opener).controller.act(Connect(pcId: pc.id)));
+}
+
+/// Desktop: a popover under the more button with Rename, Details and Forget, and Connect when the
+/// row offers to pair again.
 Future<void> showPcMenu(BuildContext context, RemotePc pc) {
   final opener = context;
   return showPopover<void>(
@@ -76,6 +122,9 @@ Future<void> showPcMenu(BuildContext context, RemotePc pc) {
     globalRectOf(context),
     (menu) => Actions(
       actions: {
+        _ConnectPcIntent: IntentAction<_ConnectPcIntent>(
+          (intent, menu) => _connectFrom(menu, opener, pc),
+        ),
         RenamePcIntent: IntentAction<RenamePcIntent>((intent, menu) {
           unawaited(_closeThen(menu, () async { if (opener.mounted) await renamePc(opener, pc); }));
         }),
@@ -87,21 +136,28 @@ Future<void> showPcMenu(BuildContext context, RemotePc pc) {
           forgetPc(opener, pc);
         }),
       },
-      child: const MenuList(
+      child: MenuList(
         children: [
-          MenuItem(
+          if (pcNeedsPairing(pc))
+            const MenuItem(
+              key: ValueKey('home.pc.connect'),
+              label: 'Connect',
+              icon: Ico.monitorPlay,
+              intent: _ConnectPcIntent(),
+            ),
+          const MenuItem(
             key: ValueKey('home.pc.rename'),
             label: 'Rename',
             icon: Ico.pencil,
             intent: RenamePcIntent(),
           ),
-          MenuItem(
+          const MenuItem(
             key: ValueKey('home.pc.details'),
             label: 'Details',
             icon: Ico.info,
             intent: ShowPcDetailsIntent(),
           ),
-          MenuItem(
+          const MenuItem(
             key: ValueKey('home.pc.forget'),
             label: 'Forget',
             icon: Ico.trash,
@@ -114,17 +170,15 @@ Future<void> showPcMenu(BuildContext context, RemotePc pc) {
   );
 }
 
-/// Phone: a sheet with Connect, Rename and Forget for one PC.
+/// Phone: a sheet with the same actions.
 Future<void> showPcActions(BuildContext context, RemotePc pc) {
-  final controller = AppScope.of(context).controller;
   return showSheet<void>(
     context,
     (sheet) => Actions(
       actions: {
-        ConnectPcIntent: IntentAction<ConnectPcIntent>((intent, sheet) {
-          Navigator.of(sheet).pop();
-          controller.act(Connect(pcId: pc.id));
-        }),
+        _ConnectPcIntent: IntentAction<_ConnectPcIntent>(
+          (intent, sheet) => _connectFrom(sheet, context, pc),
+        ),
         RenamePcIntent: IntentAction<RenamePcIntent>((intent, sheet) {
           unawaited(_closeThen(sheet, () async { if (context.mounted) await renamePc(context, pc); }));
         }),
@@ -139,11 +193,12 @@ Future<void> showPcActions(BuildContext context, RemotePc pc) {
       child: SheetSurface(
         children: [
           SheetHeader(pc.name),
-          const SheetItem(
-            label: 'Connect',
-            icon: Ico.monitorPlay,
-            intent: ConnectPcIntent(),
-          ),
+          if (pcNeedsPairing(pc))
+            const SheetItem(
+              label: 'Connect',
+              icon: Ico.monitorPlay,
+              intent: _ConnectPcIntent(),
+            ),
           const SheetItem(
             label: 'Rename',
             icon: Ico.pencil,
@@ -198,6 +253,25 @@ Future<void> forgetPc(BuildContext context, RemotePc pc) async {
     danger: true,
   );
   if (yes) await controller.act(Forget(pcId: pc.id));
+}
+
+/// Forgets [pcName] after a confirmation, then opens the pairing form.
+Future<void> forgetAndPairAgain(
+  BuildContext context, {
+  required String pcId,
+  required String pcName,
+}) async {
+  final controller = AppScope.of(context).controller;
+  final yes = await showConfirm(
+    context,
+    title: 'Pair $pcName again?',
+    message: 'This device forgets it first. Pairing needs a new code from the PC.',
+    confirmLabel: 'Pair again',
+    danger: true,
+  );
+  if (!yes) return;
+  await controller.act(Forget(pcId: pcId));
+  await controller.act(const StartPairing());
 }
 
 Future<void> renamePc(BuildContext context, RemotePc pc) async {

@@ -1,9 +1,7 @@
 import 'package:bb_ui/bb_ui.dart';
 import 'package:flutter/widgets.dart';
 
-import '../app.dart';
 import '../app_intents.dart';
-import '../app_tokens.dart';
 import '../model/model.dart';
 import 'connection_status.dart';
 import 'session_intents.dart';
@@ -27,7 +25,7 @@ List<Widget> sessionMenu(Session session, ConnectionStatus status, {required boo
         icon: Ico.copy,
         label: 'Copy remote clipboard',
         closesMenu: true,
-        intent: ActIntent(CopyRemoteClipboard()),
+        intent: CopyClipboardIntent(),
       ),
     MenuItem(
       key: const ValueKey('session-mode'),
@@ -68,30 +66,4 @@ List<Widget> sessionMenu(Session session, ConnectionStatus status, {required boo
       intent: ActIntent(Disconnect()),
     ),
   ];
-}
-
-/// Says on a phone that the connection is gone, unless the last frame already does.
-class ConnectingNotice extends StatelessWidget {
-  const ConnectingNotice(this.status, {super.key});
-
-  final ConnectionStatus status;
-
-  @override
-  Widget build(BuildContext context) {
-    final notice = Padding(
-      padding: const EdgeInsets.fromLTRB(Space.md, Space.sm, Space.md, 0),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: AppSizes.sessionNotice),
-          child: NoticeBanner(kind: NoticeKind.attention, message: status.label),
-        ),
-      ),
-    );
-    final covers = AppScope.of(context).covers;
-    if (covers == null) return notice;
-    return ValueListenableBuilder(
-      valueListenable: covers.frozen,
-      builder: (context, frozen, _) => frozen == null ? notice : const SizedBox.shrink(),
-    );
-  }
 }

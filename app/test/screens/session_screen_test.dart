@@ -33,12 +33,35 @@ final Finder blackArea = find.byWidgetPredicate(
   (widget) => widget is ColoredBox && widget.color == const Color(0xFF000000),
 );
 
-/// The fixture shows the secure-screen card, which takes the place of every other notice.
+/// Clears the fixture's secure card, notice and reconnect, leaving a live session.
 void _noSecureNotice(Map<String, Object?> state) {
-  (state['session'] as Map)
+  final session = state['session'] as Map;
+  session
     ..['secure'] = null
-    ..['notice'] = null;
+    ..['notice'] = null
+    ..['link'] = 'Live';
+  (session['files'] as Map)['drop_progress'] = null;
 }
+
+/// A live session in Work mode with no notice, drop or offer; [edit] changes the session.
+Object? _plainSession([void Function(Map<String, Object?> session)? edit]) =>
+    contractState('session', (snapshot) {
+      final session = snapshot['session']! as Map<String, Object?>;
+      final files = session['files']! as Map<String, Object?>;
+      session
+        ..['link'] = 'Live'
+        ..['secure'] = null
+        ..['notice'] = null
+        ..['mode'] = 'Work'
+        ..['captured'] = false
+        ..['released'] = false
+        ..['clipboard_pending'] = false;
+      files
+        ..['drag'] = null
+        ..['drop_progress'] = null
+        ..['offer'] = null;
+      edit?.call(session);
+    });
 
 void main() {
   testWidgets('Back closes the menu of the key bar, then asks before it leaves', (tester) async {
@@ -79,10 +102,9 @@ void main() {
   });
 
   group('the placeholder session', () {
-    testWidgets('fills the screen with black and says there is no video', (tester) async {
+    testWidgets('fills the screen with black under the session chrome', (tester) async {
       await pumpApp(tester, contractState('session'));
       expect(blackArea, findsOneWidget);
-      expect(find.text('Waiting for video.'), findsOneWidget);
       expect(find.byType(EdgeTab), findsOneWidget);
       expect(find.byType(EdgeStrip), findsNothing);
     });
@@ -90,8 +112,7 @@ void main() {
     testWidgets('shows the same on a phone', (tester) async {
       await pumpApp(tester, contractState('session'), screen: Screen.phone, windows: false);
       expect(blackArea, findsOneWidget);
-      expect(find.text('Waiting for video.'), findsOneWidget);
-      expect(find.text('Reconnecting\u2026'), findsOneWidget);
+      expect(find.byType(NoticeBanner), findsOneWidget);
       expect(find.byType(EdgeTab), findsNothing, reason: 'the controls are in the key bar');
     });
 
@@ -237,6 +258,28 @@ void main() {
       expect(app.actions.single, 'CopyRemoteClipboard');
     });
 
+    testWidgets('a manual copy echoes once the pending clip clears, on phone and Windows', (tester) async {
+      for (final (screen, windows, said) in [
+        (Screen.phone, false, 'Copied to this phone'),
+        (Screen.desktop, true, 'Copied to this PC'),
+      ]) {
+        final app = await pumpApp(
+          tester,
+          _plainSession((session) {
+            session['clipboard_pending'] = true;
+          }),
+          screen: screen,
+          windows: windows,
+        );
+        await tapControl(tester, 'copy-clipboard');
+        expect(app.actions.single, 'CopyRemoteClipboard', reason: '$screen');
+        expect(find.text(said), findsNothing, reason: '$screen waits for the clip to clear');
+        app.channel.push(_plainSession());
+        await tester.pumpAndSettle();
+        expect(find.text(said), findsOneWidget, reason: '$screen');
+      }
+    });
+
     testWidgets('Settings has Copy from the PC automatically and flipping it sends SetAutoCopy', (tester) async {
       final app = await openStrip(tester, contractState('session'));
       await tester.tap(inStrip('Settings'));
@@ -284,7 +327,7 @@ void main() {
       await tester.tap(
         find.byWidgetPredicate((w) => w is Button && w.semanticLabel == 'Hide the files offered by the PC'),
       );
-      await tester.tap(find.text('Choose'));
+      await tester.tap(find.text('Send files'));
       await tester.pump();
       expect(app.actions, [
         {'Files': 'Download'},
@@ -300,7 +343,7 @@ void main() {
       await tester.tap(inStrip('Files'));
       await tester.pumpAndSettle();
       expect(find.text('Files are paused on the Windows secure desktop.'), findsOneWidget);
-      expect(find.text('Choose'), findsNothing);
+      expect(find.text('Send files'), findsNothing);
     });
 
     testWidgets('dropped and pasted files read as the web viewer words them', (tester) async {
@@ -332,6 +375,7 @@ void main() {
     testWidgets('a large drop shows the web viewer card with Cancel, then Dismiss', (tester) async {
       Object? drop(String phase, bool terminal, {int bytes = 1048576, int saved = 0, String? error}) => contractState('session', (snapshot) {
             final session = snapshot['session']! as Map<String, Object?>;
+            session['link'] = 'Live';
             session['secure'] = null;
             session['notice'] = null;
             (session['files']! as Map<String, Object?>)
@@ -367,6 +411,7 @@ void main() {
     testWidgets('a drop the PC app did not take says where the files were saved, not that the drop failed', (tester) async {
       Object? drop(String phase, bool terminal, {int bytes = 12582912, int saved = 0, String? error}) => contractState('session', (snapshot) {
             final session = snapshot['session']! as Map<String, Object?>;
+            session['link'] = 'Live';
             session['secure'] = null;
             session['notice'] = null;
             (session['files']! as Map<String, Object?>)
@@ -480,6 +525,32 @@ void main() {
     });
   });
 
+  testWidgets('a phone echoes mode and sound changes', (tester) async {
+    Object? state({required String mode, required bool audio}) => _plainSession((session) {
+          session
+            ..['mode'] = mode
+            ..['audio'] = audio;
+        });
+    final app = await pumpApp(
+      tester,
+      state(mode: 'Work', audio: false),
+      screen: Screen.phone,
+      windows: false,
+    );
+    app.channel.push(state(mode: 'Game', audio: false));
+    await tester.pumpAndSettle();
+    expect(find.text('Game mode'), findsOneWidget);
+    app.channel.push(state(mode: 'Work', audio: false));
+    await tester.pumpAndSettle();
+    expect(find.text('Work mode'), findsOneWidget);
+    app.channel.push(state(mode: 'Work', audio: true));
+    await tester.pumpAndSettle();
+    expect(find.text('Sound on'), findsOneWidget);
+    app.channel.push(state(mode: 'Work', audio: false));
+    await tester.pumpAndSettle();
+    expect(find.text('Sound off'), findsOneWidget);
+  });
+
   group('the display picker', () {
     testWidgets('lists the monitors and picking one sends SetMonitor', (tester) async {
       final app = await openStrip(tester, contractState('session'));
@@ -515,11 +586,50 @@ void main() {
   });
 
   group('the connection', () {
-    testWidgets('Retry shows only while reconnecting and sends Retry', (tester) async {
-      final app = await openStrip(tester, contractState('session'));
-      await tester.tap(inStrip('Retry'));
-      await tester.pump();
-      expect(app.actions.single, 'Retry');
+    testWidgets('reconnecting shows one Reconnecting\u2026 banner whose Retry sends Retry on phone and Windows',
+        (tester) async {
+      for (final (screen, windows) in [(Screen.phone, false), (Screen.desktop, true)]) {
+        final app = await pumpApp(
+          tester,
+          _plainSession((session) {
+            session['link'] = {
+              'Reconnecting': {'attempt': 2, 'secs': 4},
+            };
+          }),
+          screen: screen,
+          windows: windows,
+        );
+        expect(find.text('Reconnecting\u2026'), findsOneWidget, reason: '$screen');
+        expect(find.byType(NoticeBanner), findsOneWidget, reason: '$screen');
+        await tester.tap(find.byKey(const ValueKey('session-retry')));
+        await tester.pump();
+        expect(app.actions.single, 'Retry', reason: '$screen');
+      }
+    });
+
+    testWidgets('a first connection shows its stage once in the picture and no banner', (tester) async {
+      const stages = {
+        'Relay': 'Connecting\u2026',
+        'Pc': 'Waiting for the PC\u2026',
+        'Video': 'Starting video\u2026',
+      };
+      for (final MapEntry(:key, :value) in stages.entries) {
+        for (final (screen, windows) in [(Screen.phone, false), (Screen.desktop, true)]) {
+          await pumpApp(
+            tester,
+            contractState('session_connecting', (snapshot) {
+              final session = snapshot['session']! as Map<String, Object?>;
+              session['link'] = {
+                'Connecting': {'stage': key},
+              };
+            }),
+            screen: screen,
+            windows: windows,
+          );
+          expect(find.text(value), findsOneWidget, reason: '$key on $screen');
+          expect(find.byType(NoticeBanner), findsNothing, reason: '$key on $screen');
+        }
+      }
     });
   });
 
@@ -548,6 +658,20 @@ void main() {
       expect(app.actions, isEmpty);
       expect(find.text('Task Manager'), findsNothing);
     });
+
+    testWidgets('a sent shortcut echoes with its keys and goes away after its time', (tester) async {
+      final app = await openStrip(tester, _plainSession());
+      await tester.tap(inStrip('Shortcuts'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reopen closed tab'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Ctrl+Shift+T sent'), findsOneWidget);
+      expect(app.actions.single, {'SendShortcut': 'ReopenTab'});
+      await tester.pump(Motion.confirm);
+      await tester.pump(Motion.fast + const Duration(milliseconds: 100));
+      expect(find.text('Ctrl+Shift+T sent'), findsNothing);
+    });
   });
 
   group('the settings', () {
@@ -556,7 +680,10 @@ void main() {
       await openStrip(tester, state);
       await tester.tap(inStrip('Settings'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Show'));
+      final toggle = find.byKey(const ValueKey('session-diagnostics-toggle'));
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      await tester.tap(toggle);
       await tester.pumpAndSettle();
     }
 
@@ -595,23 +722,79 @@ void main() {
   });
 
   group('what the session says', () {
-    testWidgets('a reconnecting link says which attempt it is on', (tester) async {
-      final state = contractState('session', (snapshot) {
-        final session = snapshot['session']! as Map<String, Object?>;
-        session['link'] = {
-          'Reconnecting': {'attempt': 3, 'secs': 6},
-        };
-        session['notice'] = null;
-        session['secure'] = null;
-        session['mode'] = 'Work';
-        (session['files']! as Map<String, Object?>)
-          ..['drag'] = null
-          ..['drop_progress'] = null;
-      });
-      await pumpApp(tester, state);
-      // The tab says it; there is no banner as well.
-      expect(find.text('Reconnecting\u2026'), findsOneWidget);
-      expect(find.byType(NoticeBanner), findsNothing);
+    testWidgets('shows one notice at a time, the first in order', (tester) async {
+      final secure = {
+        'kind': 'Uac',
+        'view': true,
+        'deny': false,
+        'input': false,
+        'deny_pending': false,
+        'deny_error': null,
+      };
+      final notices = <(String, void Function(Map<String, Object?>), Finder)>[
+        ('secure screen', (session) => session['secure'] = secure, find.text('Admin prompt open on the PC')),
+        (
+          'reconnecting',
+          (session) => session['link'] = {
+                'Reconnecting': {'attempt': 1, 'secs': 1},
+              },
+          find.text('Reconnecting\u2026'),
+        ),
+        (
+          'session notice',
+          (session) => session['notice'] = 'SecureDesktop',
+          find.text('Secure screen open on the PC'),
+        ),
+        (
+          'large drop',
+          (session) {
+            (session['files']! as Map)['drop_progress'] = {
+              'phase': 'Sending',
+              'terminal': false,
+              'count': 2,
+              'bytes': 1048576,
+              'total': 12582912,
+              'saved': 0,
+              'error': null,
+            };
+          },
+          find.text('Sending files to PC\u2026 8%'),
+        ),
+        (
+          'file offer',
+          (session) {
+            (session['files']! as Map)['offer'] = {'count': 2, 'bytes': 3145728};
+          },
+          find.text('2 files from PC \u00b7 3.0 MB'),
+        ),
+        (
+          'game hint',
+          (session) {
+            session['mode'] = 'Game';
+            session['captured'] = true;
+          },
+          find.byKey(const ValueKey('session-game-hint')),
+        ),
+      ];
+      for (var i = 0; i < notices.length; i++) {
+        for (var j = i + 1; j < notices.length; j++) {
+          final first = notices[i];
+          final second = notices[j];
+          await pumpApp(
+            tester,
+            _plainSession((session) {
+              first.$2(session);
+              second.$2(session);
+            }),
+            screen: Screen.phone,
+            windows: false,
+          );
+          final reason = '${first.$1} before ${second.$1}';
+          expect(first.$3, findsOneWidget, reason: reason);
+          expect(second.$3, findsNothing, reason: reason);
+          expect(find.byType(NoticeBanner), findsOneWidget, reason: reason);
+        }
+      }
     });
 
     testWidgets('AdminRequired says input is blocked until Admin mode is on', (tester) async {
@@ -666,6 +849,7 @@ void main() {
     testWidgets('a host that sends no secure details keeps the plain notice', (tester) async {
       final state = contractState('session', (snapshot) {
         final session = snapshot['session']! as Map<String, Object?>;
+        session['link'] = 'Live';
         session['secure'] = null;
       });
       await pumpApp(tester, state);

@@ -4,14 +4,14 @@ import de.bubblebuffer.bubbleplay.ui.FrozenFrame
 
 /** Draws pictures over the video (`bubbleplay/covers`); null takes one away. */
 internal interface CoverListener {
-    /** The last picture of a session that is coming back; [waiting] says that it reconnects. */
-    fun onFrozen(jpeg: ByteArray?, waiting: Boolean)
+    /** The last picture of a session that is coming back. */
+    fun onFrozen(jpeg: ByteArray?)
 
     /** The monitor the PC just switched to, until its first live frame. */
     fun onPreview(jpeg: ByteArray?)
 
     object None : CoverListener {
-        override fun onFrozen(jpeg: ByteArray?, waiting: Boolean) = Unit
+        override fun onFrozen(jpeg: ByteArray?) = Unit
         override fun onPreview(jpeg: ByteArray?) = Unit
     }
 }
@@ -23,7 +23,6 @@ internal interface CoverListener {
  */
 internal class StreamCovers(private val listener: CoverListener) {
     private val frozen = FrozenFrame<ByteArray>()
-    private var failed = false
     private var preview = false
 
     /** The app leaves the screen: [copy] hands over the picture on it (null: it failed). */
@@ -37,17 +36,10 @@ internal class StreamCovers(private val listener: CoverListener) {
     }
 
     fun liveFrame() {
-        if (frozen.livePresented()) listener.onFrozen(null, false)
+        if (frozen.livePresented()) listener.onFrozen(null)
     }
 
-    /** [error]: the session says what is wrong instead of reconnecting. */
-    fun status(error: Boolean) {
-        if (error == failed) return
-        failed = error
-        if (frozen.showing) showFrozen()
-    }
-
-    private fun showFrozen() = listener.onFrozen(frozen.snapshot, waiting = !failed)
+    private fun showFrozen() = listener.onFrozen(frozen.snapshot)
 
     fun preview(jpeg: ByteArray?) {
         if (jpeg == null && !preview) return
@@ -59,8 +51,7 @@ internal class StreamCovers(private val listener: CoverListener) {
     fun clear() {
         val shown = frozen.showing
         frozen.clear()
-        failed = false
-        if (shown) listener.onFrozen(null, false)
+        if (shown) listener.onFrozen(null)
         preview(null)
     }
 }

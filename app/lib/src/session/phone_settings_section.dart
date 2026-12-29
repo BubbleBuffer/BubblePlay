@@ -47,39 +47,29 @@ class SetCodecIntent extends ValueIntent {
   List<Object?> get props => [codec];
 }
 
-/// One heading of the phone's settings with its rows. The session's settings and the app's show
-/// the same ones, each where it belongs in their order.
+/// The phone's settings section and its rows. The session's settings and the app's show
+/// the same ones, each in their own order.
 class PhoneSettingsSection extends StatelessWidget {
-  const PhoneSettingsSection.connection({super.key, required this.settings, this.top = Space.lg})
-      : _rows = _connection,
-        _title = 'Connection',
-        monitors = const [],
-        defaultMonitor = null;
-
-  /// [monitors] are the ones the PC lists now, [defaultMonitor] the selector of the saved one.
-  const PhoneSettingsSection.display({
+  const PhoneSettingsSection({
     super.key,
     required this.settings,
     this.monitors = const [],
-    required this.defaultMonitor,
+    this.defaultMonitor,
     this.top = Space.lg,
-  })  : _rows = _display,
-        _title = 'Display';
-
-  const PhoneSettingsSection.video({super.key, required this.settings, this.top = Space.lg})
-      : _rows = _video,
-        _title = 'Video',
-        monitors = const [],
-        defaultMonitor = null;
+    this.extra = const [],
+  });
 
   final PhoneSettings settings;
+
+  /// The ones the PC lists now, and the selector of the saved one.
   final List<Monitor> monitors;
   final String? defaultMonitor;
 
   /// The space above the heading.
   final double top;
-  final String _title;
-  final List<Widget> Function(PhoneSettingsSection section, PhoneSettingsState now) _rows;
+
+  /// Rows after the phone's own.
+  final List<Widget> extra;
 
   void _tell(Future<void> call) => unawaited(call.catchError((_) {}));
 
@@ -106,7 +96,34 @@ class PhoneSettingsSection extends StatelessWidget {
           valueListenable: settings.state,
           builder: (context, now, _) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [SettingsHeading(_title, top: top), ..._rows(this, now)],
+            children: [
+              SettingsHeading('Session', top: top),
+              DefaultMonitorRow(
+                saved: defaultMonitor,
+                savedName: now.defaultMonitorName,
+                monitors: monitors,
+              ),
+              SettingsRow(
+                label: 'Codec',
+                trailing: SelectButton<StreamCodec>(
+                  key: const ValueKey('phone-codec'),
+                  title: 'Codec',
+                  value: now.codec,
+                  options: StreamCodec.values,
+                  labelOf: (codec) => codec.label,
+                  intent: SetCodecIntent.new,
+                ),
+              ),
+              _toggle('phone-keep-screen-on', 'Keep screen on', now.keepScreenOn, SetKeepScreenOnIntent.new),
+              _toggle('phone-start-fullscreen', 'Start in full screen', now.startFullscreen, SetStartFullscreenIntent.new),
+              _toggle(
+                'phone-stay-connected',
+                'Stay connected in the background',
+                now.stayConnected,
+                SetStayConnectedIntent.new,
+              ),
+              ...extra,
+            ],
           ),
         ),
       );
@@ -115,37 +132,4 @@ class PhoneSettingsSection extends StatelessWidget {
         label: label,
         trailing: Toggle(key: ValueKey(key), value: value, semanticLabel: label, intent: intent),
       );
-
-  static List<Widget> _connection(PhoneSettingsSection section, PhoneSettingsState now) => [
-        _toggle(
-          'phone-stay-connected',
-          'Stay connected in the background',
-          now.stayConnected,
-          SetStayConnectedIntent.new,
-        ),
-      ];
-
-  static List<Widget> _display(PhoneSettingsSection section, PhoneSettingsState now) => [
-        _toggle('phone-start-fullscreen', 'Start in full screen', now.startFullscreen, SetStartFullscreenIntent.new),
-        _toggle('phone-keep-screen-on', 'Keep screen on', now.keepScreenOn, SetKeepScreenOnIntent.new),
-        DefaultMonitorRow(
-          saved: section.defaultMonitor,
-          savedName: now.defaultMonitorName,
-          monitors: section.monitors,
-        ),
-      ];
-
-  static List<Widget> _video(PhoneSettingsSection section, PhoneSettingsState now) => [
-        SettingsRow(
-          label: 'Codec',
-          trailing: SelectButton<StreamCodec>(
-            key: const ValueKey('phone-codec'),
-            title: 'Codec',
-            value: now.codec,
-            options: StreamCodec.values,
-            labelOf: (codec) => codec.label,
-            intent: SetCodecIntent.new,
-          ),
-        ),
-      ];
 }

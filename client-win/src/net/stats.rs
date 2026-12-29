@@ -74,6 +74,7 @@ impl NetState {
 #[derive(Debug, Default)]
 pub struct TransportStats {
     pub(crate) state: AtomicU8,
+    streamed: AtomicBool,
     pub(crate) attempts: AtomicU64,
     pub(crate) established: AtomicU64,
     pub(crate) local_epoch: AtomicU64,
@@ -213,6 +214,11 @@ impl TransportStats {
         NetState::from_u8(self.state.load(Relaxed))
     }
 
+    /// Whether this transport has reached Streaming since it was created.
+    pub fn streamed(&self) -> bool {
+        self.streamed.load(Relaxed)
+    }
+
     /// Records that the PC is, or no longer is, asking its owner. The first call of a wait
     /// keeps its start time.
     pub(crate) fn set_approval_wait(&self, waiting: bool) {
@@ -287,6 +293,9 @@ impl TransportStats {
 
     pub(crate) fn set_state(&self, state: NetState) {
         self.state.store(state as u8, Relaxed);
+        if state == NetState::Streaming {
+            self.streamed.store(true, Relaxed);
+        }
     }
 
     pub(crate) fn record_received(&self, at: Instant, bytes: usize) {

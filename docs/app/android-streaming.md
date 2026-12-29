@@ -110,9 +110,9 @@ AppBackend  --StreamHost-->  StreamController  --StreamPort-->  Session (net/Ses
   stays in memory and is not logged. It waits for the key to be unlocked, and is refused with a message while a session
   is open or a pairing is waiting.
 - **Phone settings** (`flutter/PhoneSettings.kt`, `MethodChannel` `bubbleplay/settings`): "Start in full screen", "Keep
-  screen on", "Stay connected in the background" and "Codec" are `ui/Prefs`, shown in the session's settings and in
-  the app's. A change acts on the running session; another codec opens it again. Full screen hides the system bars from
-  Dart (`AndroidStreamChannel`).
+  screen on", "Stay connected in the background" and "Codec" are `ui/Prefs`, shown in the Session section of the
+  session's settings and in the app's. A change acts on the running session; another codec opens it again. Full screen
+  hides the system bars from Dart (`AndroidStreamChannel`).
 - **Monitors** (`flutter/SessionMonitors.kt`): the default monitor is asked for once per session, after the PC's first
   list, and at once when it is picked in between. "Follow active window" is in the monitor picker when the PC can do it;
   it shows what the PC says, else the saved choice.

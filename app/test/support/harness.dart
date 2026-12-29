@@ -138,13 +138,15 @@ class FakeSessionKeys implements SessionKeys {
   Future<void> key(String code, KeyPhase phase) async => calls.add('$code ${phase.name}');
 
   @override
-  Future<void> setModifier(Modifier modifier, KeyLatch latch) async => state.value = SessionKeysState(
-        keyboard: state.value.keyboard,
-        modifiers: {...state.value.modifiers, modifier: latch},
-      );
-
-  @override
-  Future<void> releaseModifiers() async => state.value = SessionKeysState(keyboard: state.value.keyboard);
+  Future<void> setModifier(Modifier modifier, KeyLatch latch) async {
+    final modifiers = {...state.value.modifiers};
+    if (latch == KeyLatch.off) {
+      modifiers.remove(modifier);
+    } else {
+      modifiers[modifier] = latch;
+    }
+    state.value = SessionKeysState(keyboard: state.value.keyboard, modifiers: modifiers);
+  }
 
   @override
   Future<PasteResult> pasteClipboard() async => paste;

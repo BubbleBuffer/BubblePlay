@@ -24,10 +24,12 @@ class ApprovalView extends StatelessWidget {
         const Gap(Space.lg),
         switch (approval.outcome) {
           Denied() => _ended(
+            context,
             kind: NoticeKind.danger,
             message: 'Denied at the PC.',
           ),
           TimedOut() => _ended(
+            context,
             kind: NoticeKind.attention,
             message: 'Nobody at the PC answered.',
           ),
@@ -49,7 +51,7 @@ class ApprovalView extends StatelessWidget {
             const Gap(Space.md),
             Expanded(
               child: Text(
-                'Waiting for the PC to allow this',
+                'Allow this device on the PC to continue.',
                 style: ts(context.type.ui, c.textPrimary),
               ),
             ),
@@ -59,13 +61,19 @@ class ApprovalView extends StatelessWidget {
             ),
           ],
         ),
-        const Gap(Space.xl),
-        const Button.secondary(label: 'Cancel', intent: ActIntent(CancelFlow())),
+        if (!context.sizeClass.isCompact) ...[
+          const Gap(Space.xl),
+          const Button.secondary(
+            label: 'Cancel',
+            intent: ActIntent(CancelFlow()),
+          ),
+        ],
       ],
     );
   }
 
-  Widget _ended({
+  Widget _ended(
+    BuildContext context, {
     required NoticeKind kind,
     required String message,
   }) => Column(
@@ -79,12 +87,14 @@ class ApprovalView extends StatelessWidget {
         expand: true,
         intent: ActIntent(Retry()),
       ),
-      const Gap(Space.sm),
-      const Button.secondary(
-        label: 'Back',
-        semanticLabel: 'Back to PCs',
-        intent: ActIntent(CancelFlow()),
-      ),
+      if (!context.sizeClass.isCompact) ...[
+        const Gap(Space.sm),
+        const Button.secondary(
+          label: 'Back',
+          semanticLabel: 'Back to PCs',
+          intent: ActIntent(CancelFlow()),
+        ),
+      ],
     ],
   );
 }

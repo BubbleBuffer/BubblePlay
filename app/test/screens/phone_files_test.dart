@@ -27,15 +27,16 @@ void main() {
     expect(app.actions, [
       {'Files': 'Download'},
     ]);
-    expect(find.text('Choose'), findsOneWidget);
+    expect(find.text('Downloading\u2026'), findsOneWidget);
+    expect(find.text('Send files'), findsNothing, reason: 'the offer starts the download in place');
   });
 
   testWidgets('the panel picks with the phone, and opens and shares a finished download', (tester) async {
     final (app, files) = await open(tester, offer: false);
     await openFilesPanel(tester);
-    expect(find.text('1.0 MB of 4.0 MB · sending to PC · +3'), findsOneWidget);
+    expect(find.text('1.0 MB of 4.0 MB · sending to PC · 3 more waiting'), findsOneWidget);
     expect(find.text('This phone could not read the file.'), findsOneWidget);
-    await tester.tap(find.text('Choose'));
+    await tester.tap(find.text('Send files'));
     await tester.tap(find.text('Open'));
     await tester.tap(find.text('Share'));
     await tester.pump();

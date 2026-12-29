@@ -58,14 +58,22 @@ Object? sessionWith(String resolution) => contractState('session', (state) {
 void main() {
   testWidgets('waits for the picture, then shows the texture', (tester) async {
     final stream = RecordingStream();
-    await pumpApp(tester, sessionWith('1920x1080'), stream: stream);
-    expect(find.text('Waiting for video.'), findsOneWidget);
+    final live = contractState('session', (state) {
+      final session = (state['session'] as Map).cast<String, Object?>();
+      final stats = (session['stats'] as Map).cast<String, Object?>();
+      stats['resolution'] = '1920x1080';
+      session
+        ..['crop'] = null
+        ..['link'] = 'Live';
+    });
+    await pumpApp(tester, live, stream: stream);
+    expect(find.text('Starting video\u2026'), findsOneWidget);
     expect(find.byType(Texture), findsNothing);
 
     stream.texture = 7;
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump();
-    expect(find.text('Waiting for video.'), findsNothing);
+    expect(find.text('Starting video\u2026'), findsNothing);
     final texture = tester.widget<Texture>(find.byType(Texture));
     expect(texture.textureId, 7);
   });

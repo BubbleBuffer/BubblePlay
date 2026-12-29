@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bb_ui/bb_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' hide Action, Flow;
@@ -12,6 +14,7 @@ import 'home_pcs.dart';
 import 'pairing/approval_view.dart';
 import 'pairing/pair_confirm_view.dart';
 import 'pairing/pair_enter_form.dart';
+import 'pc_actions.dart';
 
 /// The pairing flow (enter code, compare number) over the PC list, and the fallback for flows
 /// that need a streaming session.
@@ -45,8 +48,12 @@ class _FlowLayerState extends State<FlowLayer> {
     Failed(:final error) => switch (error) {
       PcOffline() => 'PC not reachable',
       PcKeyChanged() => 'PC key changed',
+      RelayUnreachable() ||
+      NoFirstFrame() ||
+      KeyLocked() ||
+      NoHardwareDecoder() => 'Could not connect',
       OtherConnError() => 'Could not connect',
-      _ => 'Session unavailable',
+      EndedConnError() => 'Disconnected',
     },
     Refused() => 'Not admitted',
     _ => 'Not available yet',
@@ -86,8 +93,15 @@ class _FlowLayerState extends State<FlowLayer> {
             approval.outcome is Denied ||
             approval.outcome is TimedOut =>
       ApprovalView(approval: approval, pcName: _pcName(approval.pcId)),
-    final Failed failed => _FailedStep(error: failed.error),
-    final Refused refused => _RefusedStep(pcId: refused.pcId),
+    final Failed failed => _FailedStep(
+      error: failed.error,
+      pcId: failed.pcId,
+      pcName: _pcName(failed.pcId),
+    ),
+    final Refused refused => _RefusedStep(
+      pcId: refused.pcId,
+      pcName: _pcName(refused.pcId),
+    ),
     _ => const _UnavailableStep(),
   };
 
@@ -201,11 +215,14 @@ class _PhonePane extends StatelessWidget {
                   ),
                   const Gap(Space.xxs),
                   Expanded(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: ts(context.type.h3, c.textPrimary),
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: ts(context.type.h3, c.textPrimary),
+                      ),
                     ),
                   ),
                   const Gap(Space.lg),
@@ -224,11 +241,7 @@ class _PhonePane extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SectionHeader(title, large: false),
-                    const Gap(Space.md),
-                    child,
-                  ],
+                  children: [child],
                 ),
               ),
             ),
@@ -246,6 +259,7 @@ class _UnavailableStep extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final compact = context.sizeClass.isCompact;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -255,64 +269,104 @@ class _UnavailableStep extends StatelessWidget {
           message:
               'This step needs streaming, which this version does not have.',
         ),
-        const Gap(Space.xl),
-        const Button.secondary(label: 'Close', intent: ActIntent(CancelFlow())),
+        if (!compact) ...[
+          const Gap(Space.xl),
+          const Button.secondary(
+            label: 'Close',
+            intent: ActIntent(CancelFlow()),
+          ),
+        ],
       ],
     );
   }
 }
 
-/// The PC no longer accepts this device (unpaired or removed there). Like the web viewer: the
-/// relay's refusal, naming the PC, and a way back to the list. The viewer offers no pairing
-/// from here, so neither does this panel.
+/// Asks to forget the PC and then opens the pairing form.
+class _ForgetAndPairAgainIntent extends Intent {
+  const _ForgetAndPairAgainIntent();
+}
+
+/// The PC no longer accepts this device (unpaired or removed there): the relay's refusal, naming
+/// the PC, a way to pair again and a retry.
 class _RefusedStep extends StatelessWidget {
-  const _RefusedStep({required this.pcId});
+  const _RefusedStep({required this.pcId, required this.pcName});
 
   final String pcId;
+  final String pcName;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        NoticeBanner(
-          kind: NoticeKind.attention,
-          message:
-              'The relay did not let this device through to $pcId. If it was '
-              'unpaired on the PC, pair again.',
+    final compact = context.sizeClass.isCompact;
+    return Actions(
+      actions: {
+        _ForgetAndPairAgainIntent: IntentAction<_ForgetAndPairAgainIntent>(
+          (intent, context) => unawaited(
+            forgetAndPairAgain(context, pcId: pcId, pcName: pcName),
+          ),
         ),
-        const Gap(Space.xl),
-        const Button.secondary(
-          label: 'Back',
-          semanticLabel: 'Back to PCs',
-          intent: ActIntent(CancelFlow()),
-        ),
-      ],
+      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          NoticeBanner(
+            kind: NoticeKind.attention,
+            message:
+                '$pcName no longer accepts this device. If it was removed on '
+                'the PC, pair again.',
+          ),
+          const Gap(Space.xl),
+          const Button.primary(
+            label: 'Pair again',
+            expand: true,
+            intent: _ForgetAndPairAgainIntent(),
+          ),
+          const Gap(Space.sm),
+          Button.secondary(
+            label: 'Retry',
+            intent: ActIntent(Connect(pcId: pcId)),
+          ),
+          if (!compact) ...[
+            const Gap(Space.sm),
+            const Button.secondary(
+              label: 'Back',
+              semanticLabel: 'Back to PCs',
+              intent: ActIntent(CancelFlow()),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
 
 /// A session that ended: what happened, with Retry where another connect can help.
 class _FailedStep extends StatelessWidget {
-  const _FailedStep({required this.error});
+  const _FailedStep({
+    required this.error,
+    required this.pcId,
+    required this.pcName,
+  });
 
   final ConnError error;
+  final String pcId;
+  final String pcName;
 
   /// What happened, said for the person; each outcome has its own, none says "not reachable"
   /// for another cause.
   String get _message => switch (error) {
-    NoFirstFrame() => 'The PC accepted this device but sent no video.',
+    NoFirstFrame() => 'The PC let this device in but sent no video.',
     RelayUnreachable() =>
       'The relay could not be reached. Check the relay address and the network.',
     PcOffline() =>
-      'This PC is not reachable. Its BubblePlay host is not running or not connected to the relay.',
+      'The PC did not answer. Check that it is on and that BubblePlay is running there.',
     KeyLocked() => "This device's key is locked, so it cannot connect. Unlock it first.",
     NoHardwareDecoder(:final codec) =>
       "No hardware decoder for $codec. This computer's graphics adapter cannot decode the stream.",
     PcKeyChanged() =>
-      'This PC answered with a different key than the one this device paired with. The session was closed before anything was sent. If the PC was reinstalled, forget it and pair again.',
+      '$pcName answered with a different key than before, so nothing was sent. If the PC was reinstalled, pair again.',
     OtherConnError(:final message) => message,
+    EndedConnError(:final message) => message,
   };
 
   /// Another connect can help unless the PC's key changed, this PC cannot decode the stream or
@@ -324,22 +378,41 @@ class _FailedStep extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        NoticeBanner(kind: NoticeKind.attention, message: _message),
-        const Gap(Space.xl),
-        if (_retryable) ...[
-          const Button.primary(label: 'Retry', intent: ActIntent(Retry())),
-          const Gap(Space.sm),
-        ],
-        const Button.secondary(
-          label: 'Back',
-          semanticLabel: 'Back to PCs',
-          intent: ActIntent(CancelFlow()),
+    final compact = context.sizeClass.isCompact;
+    final keyChanged = error is PcKeyChanged;
+    return Actions(
+      actions: {
+        _ForgetAndPairAgainIntent: IntentAction<_ForgetAndPairAgainIntent>(
+          (intent, context) => unawaited(
+            forgetAndPairAgain(context, pcId: pcId, pcName: pcName),
+          ),
         ),
-      ],
+      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          NoticeBanner(kind: NoticeKind.attention, message: _message),
+          const Gap(Space.xl),
+          if (keyChanged) ...[
+            const Button.primary(
+              label: 'Pair again',
+              expand: true,
+              intent: _ForgetAndPairAgainIntent(),
+            ),
+            if (!compact) const Gap(Space.sm),
+          ] else if (_retryable) ...[
+            const Button.primary(label: 'Retry', intent: ActIntent(Retry())),
+            if (!compact) const Gap(Space.sm),
+          ],
+          if (!compact)
+            const Button.secondary(
+              label: 'Back',
+              semanticLabel: 'Back to PCs',
+              intent: ActIntent(CancelFlow()),
+            ),
+        ],
+      ),
     );
   }
 }

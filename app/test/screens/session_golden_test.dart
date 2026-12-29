@@ -23,9 +23,10 @@ Future<void> openShortcutsMenu(WidgetTester tester) => tapControl(tester, 'short
 /// Shows the stream metrics through Settings, Diagnostics.
 Future<void> openStats(WidgetTester tester) async {
   await openSettings(tester);
-  await tester.ensureVisible(find.text('Show'));
+  final toggle = find.byKey(const ValueKey('session-diagnostics-toggle'));
+  await tester.ensureVisible(toggle);
   await tester.pumpAndSettle();
-  await tester.tap(find.text('Show'));
+  await tester.tap(toggle);
   await tester.pumpAndSettle();
   Navigator.of(tester.element(find.text('Stream metrics'))).pop();
   await tester.pumpAndSettle();

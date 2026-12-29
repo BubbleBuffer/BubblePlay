@@ -357,9 +357,9 @@ class _PairEnterFormState extends State<PairEnterForm> {
           enabled: (intent) => _ready,
         ),
       },
-      child: const Row(
+      child: Row(
         children: [
-          Expanded(
+          const Expanded(
             child: Button.primary(
               key: ValueKey('pair.submit'),
               label: 'Pair',
@@ -367,12 +367,14 @@ class _PairEnterFormState extends State<PairEnterForm> {
               expand: true,
             ),
           ),
-          Gap(Space.sm),
-          Button.secondary(
-            key: ValueKey('pair.cancel'),
-            label: 'Cancel',
-            intent: ActIntent(CancelFlow()),
-          ),
+          if (!context.sizeClass.isCompact) ...[
+            const Gap(Space.sm),
+            const Button.secondary(
+              key: ValueKey('pair.cancel'),
+              label: 'Cancel',
+              intent: ActIntent(CancelFlow()),
+            ),
+          ],
         ],
       ),
     ),

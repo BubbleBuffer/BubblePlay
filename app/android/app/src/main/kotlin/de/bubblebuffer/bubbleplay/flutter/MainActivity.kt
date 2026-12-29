@@ -108,8 +108,8 @@ open class MainActivity : FlutterActivity() {
         )
         val coversChannel = MethodChannel(messenger, "bubbleplay/covers")
         val covers = object : CoverListener {
-            override fun onFrozen(jpeg: ByteArray?, waiting: Boolean) =
-                coversChannel.invokeMethod("frozen", mapOf("jpeg" to jpeg, "waiting" to waiting))
+            override fun onFrozen(jpeg: ByteArray?) =
+                coversChannel.invokeMethod("frozen", mapOf("jpeg" to jpeg))
 
             override fun onPreview(jpeg: ByteArray?) = coversChannel.invokeMethod("preview", mapOf("jpeg" to jpeg))
         }

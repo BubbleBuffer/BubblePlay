@@ -35,9 +35,10 @@ Future<void> _openSettings(WidgetTester tester) => tapControl(tester, 'settings'
 /// Shows the stream metrics through Settings, then closes the panel.
 Future<void> _openStats(WidgetTester tester) async {
   await _openSettings(tester);
-  await tester.ensureVisible(find.text('Show'));
+  final toggle = find.byKey(const ValueKey('session-diagnostics-toggle'));
+  await tester.ensureVisible(toggle);
   await tester.pumpAndSettle();
-  await tester.tap(find.text('Show'));
+  await tester.tap(toggle);
   await tester.pumpAndSettle();
   Navigator.of(tester.element(find.text('Stream metrics'))).pop();
   await tester.pumpAndSettle();

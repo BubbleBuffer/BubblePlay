@@ -4,6 +4,7 @@ import 'package:bb_ui/bb_ui.dart';
 import 'package:flutter/widgets.dart' hide Action, Flow;
 
 import '../app_tokens.dart';
+import 'echo.dart';
 import 'pointer_controls.dart';
 import 'session_intents.dart';
 import 'session_keys.dart';
@@ -51,8 +52,9 @@ class OverKeyBar extends StatelessWidget {
 /// The bar at the bottom of a session on a phone, with every control of the session in reach of a
 /// thumb: the phone's keyboard, the PC's monitors, the touch mode, the shortcuts, the keys the
 /// keyboard does not have, the arrows, the phone's clipboard and files, and a menu with the rest.
-/// While the keyboard is open the modifiers have a row of their own right above it. The bar and its
-/// pads do not take the focus, so the keyboard stays open.
+/// The modifiers have a row right above the keyboard while it is open, and under the bar while one
+/// is held and the Keys pad is closed. The bar and its pads do not take the focus, so the keyboard
+/// stays open.
 class KeyBar extends StatefulWidget {
   const KeyBar({
     super.key,
@@ -145,14 +147,13 @@ class _KeyBarState extends State<KeyBar> {
   }
 
   Future<void> _paste(BuildContext context) async {
+    final echo = EchoScope.of(context);
     final result = await widget.keys.pasteClipboard().catchError((_) => PasteResult.failed);
-    if (!context.mounted || result == PasteResult.sent) return;
-    showToast(
-      context,
-      builder: (context, progress) => ToastCard(
-        title: result == PasteResult.empty ? 'The phone clipboard is empty' : 'Paste did not go through',
-      ),
-    );
+    echo?.say(switch (result) {
+      PasteResult.sent => 'Paste sent',
+      PasteResult.empty => 'The phone clipboard is empty',
+      PasteResult.failed => 'Paste did not go through',
+    });
   }
 
   Future<void> _phase(String code, KeyPhase phase) => widget.keys.key(code, phase).catchError((_) {});
@@ -201,35 +202,38 @@ class _KeyBarState extends State<KeyBar> {
         ),
       );
 
-  Widget _keysPad() => SizedBox(
-        width: AppSizes.keysPad,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: Space.xxs,
-          children: [
-            _modifiers(),
-            KeyPad(
-              rows: [
-                [
-                  _key('Escape', 'Esc', spoken: 'Escape'),
-                  _key('Tab', 'Tab'),
-                  _key('Home', 'Home'),
-                  _key('End', 'End'),
-                  _key('PageUp', 'PgUp', spoken: 'Page up', repeats: true),
-                  _key('PageDown', 'PgDn', spoken: 'Page down', repeats: true),
+  Widget _keysPad() => ValueListenableBuilder(
+        valueListenable: widget.keys.state,
+        builder: (context, state, _) => SizedBox(
+          width: AppSizes.keysPad,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: Space.xxs,
+            children: [
+              if (!state.keyboard) _modifiers(),
+              KeyPad(
+                rows: [
+                  [
+                    _key('Escape', 'Esc', spoken: 'Escape'),
+                    _key('Tab', 'Tab'),
+                    _key('Home', 'Home'),
+                    _key('End', 'End'),
+                    _key('PageUp', 'PgUp', spoken: 'Page up', repeats: true),
+                    _key('PageDown', 'PgDn', spoken: 'Page down', repeats: true),
+                  ],
+                  [
+                    _key('Delete', 'Del', spoken: 'Delete', repeats: true),
+                    _key('ArrowLeft', 'Left', icon: Ico.arrowLeft, repeats: true),
+                    _key('ArrowUp', 'Up', icon: Ico.arrowUp, repeats: true),
+                    _key('ArrowDown', 'Down', icon: Ico.arrowDown, repeats: true),
+                    _key('ArrowRight', 'Right', icon: Ico.arrowRight, repeats: true),
+                  ],
+                  for (final start in const [1, 7]) [for (var i = start; i < start + 6; i++) _key('F$i', 'F$i')],
                 ],
-                [
-                  _key('Delete', 'Del', spoken: 'Delete', repeats: true),
-                  _key('ArrowLeft', 'Left', icon: Ico.arrowLeft, repeats: true),
-                  _key('ArrowUp', 'Up', icon: Ico.arrowUp, repeats: true),
-                  _key('ArrowDown', 'Down', icon: Ico.arrowDown, repeats: true),
-                  _key('ArrowRight', 'Right', icon: Ico.arrowRight, repeats: true),
-                ],
-                for (final start in const [1, 7]) [for (var i = start; i < start + 6; i++) _key('F$i', 'F$i')],
-              ],
-            ),
-          ],
+              ),
+            ],
+          ),
         ),
       );
 
@@ -274,9 +278,6 @@ class _KeyBarState extends State<KeyBar> {
               (intent, context) =>
                   unawaited(widget.keys.setModifier(intent.modifier, intent.latch).catchError((_) {})),
               enabled: (intent) => widget.live,
-            ),
-            ReleaseModifiersIntent: IntentAction<ReleaseModifiersIntent>(
-              (intent, context) => unawaited(widget.keys.releaseModifiers().catchError((_) {})),
             ),
             PastePhoneClipboardIntent: IntentAction<PastePhoneClipboardIntent>(
               (intent, context) => unawaited(_paste(context)),
@@ -333,17 +334,8 @@ class _KeyBarState extends State<KeyBar> {
                   intent: Run(() => _show(anchor, _Pad.more, _menu, width: Widths.menu), id: _Pad.more),
                 ),
               ),
-              if (state.held.isNotEmpty)
-                EdgeStripButton(
-                  key: const ValueKey('session-release-modifiers'),
-                  icon: Ico.close,
-                  label: state.held,
-                  semanticLabel: 'Release ${state.held}',
-                  signal: true,
-                  intent: const ReleaseModifiersIntent(),
-                ),
             ],
-            below: state.keyboard ? _modifiers() : null,
+            below: state.keyboard || (state.held.isNotEmpty && _open != _Pad.keys) ? _modifiers() : null,
           ),
         ),
       );

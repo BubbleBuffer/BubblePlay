@@ -147,16 +147,26 @@ void main() {
   });
 
   group('settings on a phone', () {
-    testWidgets('the page shows the same facts', (tester) async {
+    testWidgets('the page shows the device ID and version', (tester) async {
       await pumpApp(tester, contractState('home'), screen: Screen.phone, windows: false);
       await _openSettings(tester);
-      expect(find.text('This device'), findsOneWidget);
       expect(find.text('Device ID'), findsOneWidget);
       expect(find.text(_deviceId), findsOneWidget);
-      expect(find.text('Key file'), findsOneWidget);
-      expect(find.text(_keyPath()), findsOneWidget);
       await tester.scrollUntilVisible(find.text('Version'), 200, scrollable: find.byType(Scrollable).last);
       expect(find.text('0.1.0'), findsOneWidget);
+    });
+
+    testWidgets('Session comes before This device and there is no key file path', (tester) async {
+      await pumpApp(tester, contractState('home'), screen: Screen.phone, windows: false);
+      await _openSettings(tester);
+      expect(find.text('Session'), findsOneWidget);
+      expect(find.text('This device'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Session')).dy,
+        lessThan(tester.getTopLeft(find.text('This device')).dy),
+      );
+      expect(find.text('Key file'), findsNothing);
+      expect(find.text(_keyPath()), findsNothing);
     });
 
     testWidgets('the back arrow closes the page', (tester) async {

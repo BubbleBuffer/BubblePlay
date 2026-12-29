@@ -11,9 +11,11 @@ export 'common.dart';
 export 'conn_error.dart';
 export 'files.dart';
 export 'files_drop.dart';
-export 'flow.dart';
+// Flow's Connecting variant shares its name with Link's; the link one is exported.
+export 'flow.dart' hide Connecting;
 export 'host.dart';
 export 'json_util.dart';
+export 'link.dart';
 export 'pair_error_kind.dart';
 export 'secure.dart';
 export 'session.dart';

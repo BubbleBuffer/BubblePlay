@@ -27,7 +27,17 @@ class ThisPcPane extends StatelessWidget {
   Widget build(BuildContext context) {
     final devices = this.devices;
     if (devices == null) {
-      return const _Title(pill: StatusPill('Not connected'));
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const _Title(pill: StatusPill('Not connected')),
+          const Gap(Space.sm),
+          Text(
+            'The BubblePlay host is not running on this PC, so other devices cannot connect to it.',
+            style: ts(context.type.ui, context.colors.textSecondary),
+          ),
+        ],
+      );
     }
     return _Live(devices: devices);
   }
@@ -246,7 +256,7 @@ class _Body extends StatelessWidget {
             const RelayOfflineNotice(),
             const Gap(Space.md),
           ],
-          const Button.primary(
+          const Button.secondary(
             key: ValueKey('this-pc.let-connect'),
             label: 'Pair',
             semanticLabel: 'Pair a device',

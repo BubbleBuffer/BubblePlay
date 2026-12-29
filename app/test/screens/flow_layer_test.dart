@@ -268,7 +268,10 @@ void main() {
       expect(find.text('Studio'), findsWidgets);
       expect(find.text('77VH-7M56-8GJK-Y12J'), findsWidgets);
       expect(find.text('482  913'), findsOneWidget);
-      expect(find.text('Waiting for the PC to confirm'), findsOneWidget);
+      expect(
+        find.text('If the PC shows the same number, approve it there.'),
+        findsOneWidget,
+      );
       expect(find.text('42 s'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pump();
@@ -286,7 +289,10 @@ void main() {
       );
       expect(find.text('Connecting…'), findsOneWidget);
       expect(find.text('000  000'), findsNothing);
-      expect(find.text('Waiting for the PC to confirm'), findsNothing);
+      expect(
+        find.text('If the PC shows the same number, approve it there.'),
+        findsNothing,
+      );
       expect(find.text('Compare the number'), findsNothing);
       expect(find.text('Connecting'), findsOneWidget);
     });
@@ -319,42 +325,42 @@ void main() {
       expect(app.actions.single, 'CancelFlow');
     });
 
-    testWidgets('pair_denied says who denied it', (tester) async {
-      final app = await pumpApp(tester, contractState('pair_denied'));
-      expect(find.text('Pairing denied'), findsOneWidget);
-      expect(find.text('Denied at the PC.'), findsOneWidget);
-      await tester.tap(find.text('Close'));
-      await tester.pump();
-      expect(app.actions.single, 'CancelFlow');
-    });
-
-    testWidgets('pair_timed_out explains why nobody answered', (tester) async {
-      final app = await pumpApp(tester, contractState('pair_timed_out'));
-      expect(find.text('Pairing timed out'), findsOneWidget);
-      expect(find.text('Nobody answered.'), findsOneWidget);
-      await tester.tap(find.text('Close'));
-      await tester.pump();
-      expect(app.actions.single, 'CancelFlow');
-    });
-
-    testWidgets('pair_cancelled says the window on the PC was closed', (tester) async {
-      final app = await pumpApp(tester, contractState('pair_cancelled'));
-      expect(find.text('Pairing closed'), findsOneWidget);
-      expect(find.text('The pairing window on the PC was closed.'), findsOneWidget);
-      await tester.tap(find.text('Close'));
-      await tester.pump();
-      expect(app.actions.single, 'CancelFlow');
-    });
+    for (final (fixture, title, message) in [
+      ('pair_denied', 'Pairing denied', 'Denied at the PC.'),
+      ('pair_timed_out', 'Pairing timed out', 'Nobody answered.'),
+      (
+        'pair_cancelled',
+        'Pairing closed',
+        'The pairing window on the PC was closed.',
+      ),
+    ]) {
+      testWidgets('$fixture offers Pair again', (tester) async {
+        final app = await pumpApp(tester, contractState(fixture));
+        expect(find.text(title), findsOneWidget);
+        expect(find.text(message), findsOneWidget);
+        expect(find.text('482  913'), findsNothing);
+        expect(find.text('Close'), findsOneWidget);
+        await tester.tap(find.text('Pair again'));
+        await tester.pump();
+        expect(app.actions.single, 'StartPairing');
+      });
+    }
 
     // Every outcome has its own title and words; only the causes another connect can cure offer Retry.
     for (final (fixture, title, message, retry) in [
-      ('failed_offline', 'PC not reachable', 'Its BubblePlay host is not running', true),
-      ('failed_relay', 'Session unavailable', 'The relay could not be reached', true),
-      ('failed_decoder', 'Session unavailable', 'No hardware decoder for hevc', false),
-      ('failed_key_locked', 'Session unavailable', "This device's key is locked", false),
-      ('failed_key_changed', 'PC key changed', 'answered with a different key', false),
-      ('failed_no_first_frame', 'Session unavailable', 'sent no video', true),
+      ('failed_offline', 'PC not reachable', 'The PC did not answer', true),
+      ('failed_relay', 'Could not connect', 'The relay could not be reached', true),
+      ('failed_decoder', 'Could not connect', 'No hardware decoder for hevc', false),
+      ('failed_key_locked', 'Could not connect', "This device's key is locked", false),
+      (
+        'failed_key_changed',
+        'PC key changed',
+        'Studio answered with a different key',
+        false,
+      ),
+      ('failed_no_first_frame', 'Could not connect', 'sent no video', true),
       ('failed_other', 'Could not connect', 'relay refused the session (HTTP 403)', true),
+      ('failed_ended', 'Disconnected', 'The PC removed this device.', true),
     ]) {
       testWidgets('a failed connect, $fixture, says its own cause', (tester) async {
         final app = await pumpApp(tester, contractState(fixture));
@@ -368,21 +374,72 @@ void main() {
       });
     }
 
-    testWidgets('a refused connect says so and goes back to the list', (
+    testWidgets('a refused connect says so, offers Retry and pairing again', (
       tester,
     ) async {
       final app = await pumpApp(tester, contractState('refused'));
       expect(find.text('Not admitted'), findsOneWidget);
-      expect(find.textContaining('did not let this device through'), findsOneWidget);
+      expect(
+        find.text(
+          'Studio no longer accepts this device. If it was removed on the PC, pair again.',
+        ),
+        findsOneWidget,
+      );
       expect(find.textContaining('streaming'), findsNothing);
-      await tester.tap(find.text('Back'));
+      expect(find.text('Pair again'), findsOneWidget);
+      await tester.tap(find.text('Retry'));
       await tester.pump();
-      expect(app.actions.single, 'CancelFlow');
+      expect(app.actions.single, {
+        'Connect': {'pc_id': '77VH-7M56-8GJK-Y12J'},
+      });
+    });
+
+    testWidgets('Pair again forgets the PC, then starts pairing', (
+      tester,
+    ) async {
+      for (final fixture in ['refused', 'failed_key_changed']) {
+        final app = await pumpApp(tester, contractState(fixture));
+        await tester.tap(find.text('Pair again'));
+        await tester.pumpAndSettle();
+        expect(find.text('Pair Studio again?'), findsOneWidget, reason: fixture);
+        expect(
+          find.text('This device forgets it first. Pairing needs a new code from the PC.'),
+          findsOneWidget,
+          reason: fixture,
+        );
+        await tester.tap(find.byKey(const ValueKey('confirm-ok')));
+        await tester.pumpAndSettle();
+        expect(
+          app.actions,
+          [
+            {
+              'Forget': {'pc_id': '77VH-7M56-8GJK-Y12J'},
+            },
+            'StartPairing',
+          ],
+          reason: fixture,
+        );
+      }
+    });
+
+    testWidgets('Pair again sends nothing when the dialog is cancelled', (
+      tester,
+    ) async {
+      final app = await pumpApp(tester, contractState('refused'));
+      await tester.tap(find.text('Pair again'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pair Studio again?'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('confirm-cancel')));
+      await tester.pumpAndSettle();
+      expect(app.actions, isEmpty);
     });
 
     testWidgets('an ask-first connect waits, and Cancel stops it', (tester) async {
       final app = await pumpApp(tester, contractState('approval'));
-      expect(find.text('Waiting for the PC to allow this'), findsOneWidget);
+      expect(
+        find.text('Allow this device on the PC to continue.'),
+        findsOneWidget,
+      );
       expect(
         find.descendant(of: find.byType(FlowLayer), matching: find.text('Studio')),
         findsOneWidget,
@@ -403,7 +460,10 @@ void main() {
       ) async {
         final app = await pumpApp(tester, contractState(fixture));
         expect(find.text(title), findsOneWidget);
-        expect(find.text('Waiting for the PC to allow this'), findsNothing);
+        expect(
+          find.text('Allow this device on the PC to continue.'),
+          findsNothing,
+        );
         await tester.tap(find.text('Retry'));
         await tester.pump();
         expect(app.actions.single, 'Retry');
@@ -419,8 +479,9 @@ void main() {
         screen: Screen.phone,
         windows: false,
       );
-      expect(find.text('Add a PC'), findsWidgets);
+      expect(find.text('Add a PC'), findsOneWidget);
       expect(find.text('One-time code'), findsOneWidget);
+      expect(find.text('Cancel'), findsNothing);
       await tester.enterText(find.byType(CodeField).first, '77vh7m568gjky12j');
       await tester.enterText(find.byType(CodeField).at(1), '70q1k9mxr1');
       await tester.pump();
@@ -445,8 +506,9 @@ void main() {
         screen: Screen.phone,
         windows: false,
       );
-      expect(find.text('Compare the number'), findsWidgets);
+      expect(find.text('Compare the number'), findsOneWidget);
       expect(find.text('482  913'), findsOneWidget);
+      expect(find.text('Cancel'), findsNothing);
       await tester.tap(
         find.descendant(
           of: find.byType(FlowLayer),
@@ -468,6 +530,16 @@ void main() {
       await tester.tap(find.text('Done'));
       await tester.pump();
       expect(app.actions.single, 'CancelFlow');
+    });
+
+    testWidgets('the phone shows the title once', (tester) async {
+      await pumpApp(
+        tester,
+        contractState('pair_waiting'),
+        screen: Screen.phone,
+        windows: false,
+      );
+      expect(find.text('Compare the number'), findsOneWidget);
     });
   });
 }

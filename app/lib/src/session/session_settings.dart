@@ -12,8 +12,8 @@ import 'phone_settings_section.dart';
 import 'pointer_controls.dart';
 import 'session_intents.dart';
 
-/// The session's settings, in the web viewer's order: quality, input, the default monitor, the
-/// stream metrics. A panel over the video; its intents are answered by the session screen's Actions.
+/// The session's settings. A panel over the video; its intents are answered by the session
+/// screen's Actions.
 Future<void> openSessionSettings(
   BuildContext context,
   ValueListenable<bool> diagnostics,
@@ -43,68 +43,37 @@ class _SessionSettings extends StatelessWidget {
         final state = env.controller.state;
         final settings = state?.settings ?? const ViewerSettings();
         final session = state?.session;
-        return SingleChildScrollView(
-          padding: const EdgeInsets.all(Space.xl),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Settings',
-                      style: ts(context.type.h3, context.colors.textPrimary),
-                    ),
-                  ),
-                  const Button.icon(
-                    key: ValueKey('session-settings-close'),
-                    Ico.close,
-                    semanticLabel: 'Close settings',
-                    intent: DismissIntent(),
-                  ),
+        return DialogFrame(
+          title: 'Settings',
+          body: [
+            if (env.pointer case final pointer?) PointerSettingsSection(pointer: pointer),
+            if (phone != null)
+              PhoneSettingsSection(
+                settings: phone,
+                monitors: session?.monitors ?? const [],
+                defaultMonitor: settings.defaultMonitor,
+                extra: [
+                  _keyboardLock(settings, 'Capture keyboard shortcuts'),
+                  _autoCopy(settings),
                 ],
               ),
-              if (phone != null) PhoneSettingsSection.connection(settings: phone),
-              if (env.pointer case final pointer?) PointerSettingsSection(pointer: pointer),
-              if (env.isWindows) ..._stream(settings, session),
-              if (env.isWindows) ..._input(settings),
-              if (!env.isWindows) ...[
-                const SettingsHeading('Keyboard', top: Space.lg),
-                _keyboardLock(settings, 'Capture keyboard shortcuts'),
-              ],
-              if (phone != null) ...[
-                PhoneSettingsSection.display(
-                  settings: phone,
-                  monitors: session?.monitors ?? const [],
-                  defaultMonitor: settings.defaultMonitor,
-                ),
-                PhoneSettingsSection.video(settings: phone),
-              ],
-              if (!env.isWindows) ...[
-                const SettingsHeading('Clipboard', top: Space.lg),
-                _autoCopy(settings),
-              ],
-              if (env.isWindows) ...[
-                const SettingsHeading('Display', top: Space.lg),
-                DefaultMonitorRow(saved: settings.defaultMonitor, monitors: session?.monitors ?? const []),
-              ],
-              const SettingsHeading('Diagnostics', top: Space.lg),
-              SettingsRow(
-                label: 'Stream metrics',
-                trailing: Button.secondary(
-                  key: const ValueKey('session-diagnostics-toggle'),
-                  label: diagnostics.value ? 'Hide' : 'Show',
-                  semanticLabel: '${diagnostics.value ? 'Hide' : 'Show'} stream metrics',
-                  intent: const ToggleDiagnosticsIntent(),
-                ),
+            if (env.isWindows) ..._stream(settings, session),
+            if (env.isWindows) ..._input(settings),
+            const SettingsHeading('Diagnostics', top: Space.lg),
+            SettingsRow(
+              label: 'Stream metrics',
+              trailing: Toggle(
+                key: const ValueKey('session-diagnostics-toggle'),
+                value: diagnostics.value,
+                semanticLabel: 'Stream metrics',
+                intent: (_) => const ToggleDiagnosticsIntent(),
               ),
-              SettingsRow(
-                label: 'Report',
-                trailing: CopyReportButton(report: report),
-              ),
-            ],
-          ),
+            ),
+            SettingsRow(
+              label: 'Report',
+              trailing: CopyReportButton(report: report),
+            ),
+          ],
         );
       },
     );
@@ -123,6 +92,7 @@ class _SessionSettings extends StatelessWidget {
             intent: (quality) => ActIntent(SetQuality(quality)),
           ),
         ),
+        DefaultMonitorRow(saved: settings.defaultMonitor, monitors: session?.monitors ?? const []),
       ];
 
   Widget _autoCopy(ViewerSettings settings) => SettingsRow(

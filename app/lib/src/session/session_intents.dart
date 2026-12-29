@@ -65,9 +65,14 @@ class ShareSavedIntent extends Intent {
   const ShareSavedIntent();
 }
 
-/// Downloads what the PC offers and shows the Files panel, where its progress is.
+/// Downloads what the PC offers; the session echoes that it started.
 class TakeOfferIntent extends Intent {
   const TakeOfferIntent();
+}
+
+/// Copies the PC's pending clipboard here; the session echoes once it lands.
+class CopyClipboardIntent extends Intent {
+  const CopyClipboardIntent();
 }
 
 /// Asks for files in the system file dialog and sends them to the PC.
@@ -144,11 +149,6 @@ class SetTapToClickIntent extends ValueIntent {
 
   @override
   List<Object?> get props => [on];
-}
-
-/// Lets go of every modifier of the key bar.
-class ReleaseModifiersIntent extends Intent {
-  const ReleaseModifiersIntent();
 }
 
 /// Pastes the text on the phone's clipboard on the PC.

@@ -80,8 +80,8 @@ class SessionSettingsTest {
     fun theLastFrameShowsFromTheLostSurfaceToTheNextLiveFrameAndNeverInTheNextSession() {
         val shown = ArrayList<String>()
         val covers = StreamCovers(object : CoverListener {
-            override fun onFrozen(jpeg: ByteArray?, waiting: Boolean) {
-                shown += if (jpeg == null) "none" else "frame waiting=$waiting"
+            override fun onFrozen(jpeg: ByteArray?) {
+                shown += if (jpeg == null) "none" else "frame"
             }
 
             override fun onPreview(jpeg: ByteArray?) = Unit
@@ -90,9 +90,8 @@ class SessionSettingsTest {
         covers.leaving { copied = it }
         covers.surfaceLost()
         copied(ByteArray(1))
-        covers.status(error = true)
         covers.liveFrame()
-        assertEquals(listOf("frame waiting=true", "frame waiting=false", "none"), shown)
+        assertEquals(listOf("frame", "none"), shown)
         shown.clear()
         covers.leaving { copied = it }
         covers.clear()
