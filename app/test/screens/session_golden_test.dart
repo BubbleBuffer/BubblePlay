@@ -17,8 +17,11 @@ import 'stream_video_test.dart' show RecordingStream;
 /// Opens the session's Settings.
 Future<void> openSettings(WidgetTester tester) => tapControl(tester, 'settings');
 
-/// Opens the Shortcuts menu.
-Future<void> openShortcutsMenu(WidgetTester tester) => tapControl(tester, 'shortcuts');
+/// Opens the Shortcuts menu from the Keys panel.
+Future<void> openShortcutsMenu(WidgetTester tester) async {
+  await tapControl(tester, 'keys');
+  await tapControl(tester, 'shortcuts');
+}
 
 /// Shows the stream metrics through Settings, Diagnostics.
 Future<void> openStats(WidgetTester tester) async {
@@ -40,12 +43,18 @@ Future<void> openKeyboard(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-/// The pad of keys, with Shift locked.
+/// The Keys panel, with Shift locked.
 Future<void> openKeysPad(WidgetTester tester) async {
   await tester.tap(find.byKey(const ValueKey('session-keys')));
   await tester.pumpAndSettle();
   await tester.longPress(find.text('Shift'));
   await tester.pumpAndSettle();
+}
+
+/// The Keys panel on its F1 to F12 page.
+Future<void> openFunctionKeys(WidgetTester tester) async {
+  await tapControl(tester, 'keys');
+  await tapControl(tester, 'fkeys');
 }
 
 /// The session with a PC that takes input.
@@ -173,6 +182,7 @@ void main() {
     'settings': Scene(contractState('session'), setUp: openSettings),
     'typing': Scene(contractState('session', _connected), setUp: openKeyboard, sizes: const [Screen.phone]),
     'keys': Scene(contractState('session', _connected), setUp: openKeysPad, sizes: const [Screen.phone]),
+    'fkeys': Scene(contractState('session', _connected), setUp: openFunctionKeys, sizes: const [Screen.phone]),
     'trackpad': _pointing(const PointerView(shown: true, cursor: Offset(.6, .4))),
     'zoomed': _pointing(const PointerView(shown: true, zoom: 2.5, offset: Offset(-292.5, -535))),
     'offer': _files(offer: true),

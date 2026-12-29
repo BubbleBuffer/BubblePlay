@@ -58,9 +58,12 @@ function Save-WebState([string]$Name) {
     [IO.File]::WriteAllText((Join-Path $LogDir "web-report-$Name.txt"), [string](Web-Eval 'document.getElementById("diagnostics-output")?.innerText ?? ""'))
   } catch { Write-Host "(no web state: $_)" }
 }
+function Wait-WebStrip {
+  Web-Wait 'document.getElementById("strip-files") !== null && !document.getElementById("strip-files").hidden' 60 'the viewer shows its strip (it is connecting to the PC)'
+}
 function Open-WebViewer([string]$Query = 'transport=wss&diag=1') {
   Web-Navigate "$($Relay.Origin)/?pc=$($script:WebPc)&$Query"
-  Web-Wait 'document.getElementById("strip-files") !== null && !document.getElementById("strip-files").hidden' 60 'the viewer shows its strip (it is connecting to the PC)'
+  Wait-WebStrip
   $null = Web-Eval $script:WebRowRecorder
 }
 function Get-WebSnapshot { Web-Eval 'JSON.stringify(window.__bubbleplayDiagnostics.snapshot())' | ConvertFrom-Json }
@@ -112,6 +115,8 @@ function Pair-WebViewer {
   Assert-True ($Pipe.WaitFor('pairDone', $mark, 30000)) 'the host reports the pairing done'
   Web-Wait '!!document.querySelector("input[name=pc-name]")' 30 'the browser offers to save the PC'
   $null = Web-Eval 'document.querySelector("input[name=pc-name]").form.requestSubmit(); true'
+  # "Save and connect" opens the session itself. Leaving the page while it still loads can leave the next page stuck.
+  Wait-WebStrip
   $script:WebPc = $w.pcId
 }
 

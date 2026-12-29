@@ -70,6 +70,7 @@ class TouchModeButton extends StatelessWidget {
               return EdgeStripButton(
                 key: const ValueKey('session-touch-mode'),
                 icon: direct ? Ico.hand : Ico.pointerClick,
+                label: direct ? 'Touch' : 'Trackpad',
                 semanticLabel: 'Touch mode, ${settings.mode.label}',
                 intent: SetTouchModeIntent(direct ? TouchMode.trackpad : TouchMode.direct),
               );

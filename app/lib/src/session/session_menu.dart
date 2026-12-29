@@ -11,14 +11,6 @@ List<Widget> sessionMenu(Session session, ConnectionStatus status, {required boo
   final game = session.mode == StreamMode.game;
   return [
     MenuHeader('${session.pcName} \u00b7 ${status.label}'),
-    if (session.files.capable)
-      const MenuItem(
-        key: ValueKey('session-files'),
-        icon: Ico.folder,
-        label: 'Files',
-        closesMenu: true,
-        intent: OpenFilesIntent(),
-      ),
     if (session.clipboardPending)
       const MenuItem(
         key: ValueKey('session-copy-clipboard'),

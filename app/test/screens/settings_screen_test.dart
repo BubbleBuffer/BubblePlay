@@ -14,7 +14,7 @@ String _keyPath() =>
 
 /// Taps the Settings button on the PC list and waits for the panel or page.
 Future<void> _openSettings(WidgetTester tester) async {
-  await tester.tap(find.text('Settings'));
+  await tester.tap(find.byKey(const ValueKey('home.settings')));
   await tester.pumpAndSettle();
 }
 

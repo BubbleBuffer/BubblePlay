@@ -8,7 +8,7 @@ import '../support/harness.dart';
 
 /// Opens Settings from the PC list.
 Future<void> openSettings(WidgetTester tester) async {
-  await tester.tap(find.text('Settings'));
+  await tester.tap(find.byKey(const ValueKey('home.settings')));
   await tester.pumpAndSettle();
 }
 

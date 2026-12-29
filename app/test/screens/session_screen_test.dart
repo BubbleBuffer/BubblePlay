@@ -64,7 +64,7 @@ Object? _plainSession([void Function(Map<String, Object?> session)? edit]) =>
     });
 
 void main() {
-  testWidgets('Back closes the menu of the key bar, then asks before it leaves', (tester) async {
+  testWidgets('Back closes the menu of the key bar and the Keys panel, then asks before it leaves', (tester) async {
     final app = await pumpApp(tester, contractState('session', _noSecureNotice), screen: Screen.phone, windows: false);
     await openControls(tester);
     expect(find.text('Leave'), findsOneWidget);
@@ -75,6 +75,10 @@ void main() {
 
     await back();
     expect(find.text('Leave'), findsNothing);
+    await tapControl(tester, 'keys');
+    await back();
+    expect(find.byKey(const ValueKey('session-paste')), findsNothing);
+    expect(find.text('Cancel'), findsNothing, reason: 'the panel closes first');
     await back();
     await tester.tap(find.text('Cancel').last);
     await tester.pumpAndSettle();
@@ -648,11 +652,13 @@ void main() {
 
     testWidgets('a phone sends from the platform list, in reach on the smallest screen', (tester) async {
       final keys = FakeSessionKeys();
-      final app = await pumpApp(tester, contractState('session'), size: const Size(360, 480), windows: false, keys: keys);
+      final app = await pumpApp(tester, _plainSession(), size: const Size(360, 480), windows: false, keys: keys);
+      await tapControl(tester, 'keys');
       await tapControl(tester, 'shortcuts');
-      await tester.ensureVisible(find.text('Enter').first);
+      // The sheet is over the Keys panel, which has an Enter of its own.
+      await tester.ensureVisible(find.text('Enter').last);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Enter').first);
+      await tester.tap(find.text('Enter').last);
       await tester.pumpAndSettle();
       expect(keys.calls, ['shortcut 18']);
       expect(app.actions, isEmpty);

@@ -1,13 +1,13 @@
 # bb_ui API cheat sheet
 
-The app is on bb_ui 0.51.1 (git tag `v0.51.1`, pinned in `app/pubspec.yaml` and for the `bb_lints`
+The app is on bb_ui 0.52.1 (git tag `v0.52.0`, pinned in `app/pubspec.yaml` and for the `bb_lints`
 plugin in `app/analysis_options.yaml`). The root setup, tokens and "Intents and Actions" below are
 current. The component sections from
 `buttons.dart` on were checked against 0.15.2, buttons and text fields against 0.39.0: in 0.8 every size there is a token (`ControlSize`,
 `IconSize`, `Space`, a `context.type` role) instead of a number, `mobile` parameters are gone
-([migration guide](https://github.com/BubbleBuffer/bb-ui/blob/v0.51.1/docs/migration-0.8.md)),
+([migration guide](https://github.com/BubbleBuffer/bb-ui/blob/v0.52.1/docs/migration-0.8.md)),
 and since 0.12 controls take an `intent:` instead of `onTap`, `onChanged`, `onSelect` or
-`onDismiss` ([guide](https://github.com/BubbleBuffer/bb-ui/blob/v0.51.1/docs/migration-0.12.md)).
+`onDismiss` ([guide](https://github.com/BubbleBuffer/bb-ui/blob/v0.52.1/docs/migration-0.12.md)).
 When a signature here disagrees with the source, the source wins.
 
 ## Intents and Actions
@@ -115,13 +115,13 @@ lint accepts raw values.
 ## sheet.dart
 
 - `Future<T?> showSheet<T>(BuildContext context, WidgetBuilder builder)`: bottom sheet.
-- `SheetSurface({required List<Widget> children, Widget? footer})`: rounded top, grab handle, drag down to close; the footer stays in view.
+- `SheetSurface({required List<Widget> children, String? title, Widget? footer})`: rounded top, grab handle, drag down to close; the title with its close button and the footer stay in view.
 - `SheetHeader(String text)`: grey group label.
 - `SheetItem({required String label, required Intent intent, Ico? icon, Widget? leading, bool selected = false, bool danger = false})`: 48 px row.
 
 ## picker_sheet.dart
 
-- `Future<T?> showPickerSheet<T>(BuildContext context, WidgetBuilder builder, {double desktopWidth = Widths.sheet, double desktopHeight = Heights.dialog, bool shrink = true, bool desktopScroll = false, double? sheetHeightFactor})`: phone gets a bottom sheet, desktop a modal panel.
+- `Future<T?> showPickerSheet<T>(BuildContext context, WidgetBuilder builder, {double desktopWidth = Widths.sheet, double desktopHeight = Heights.dialog, bool shrink = true, bool desktopScroll = false, double? sheetHeightFactor, String? title})`: phone gets a bottom sheet, desktop a modal panel. With a `title` the builder returns only the content.
 - `PickerSearch({required TextEditingController controller, required FocusNode focusNode, required ValueChanged<String> onChanged, String? placeholder, Key? fieldKey})`: plain class, not a widget.
 - `PickerGroup({required String label, required List<Widget> children})`: grouped rows under a grey label.
 - `PickerSheet({required Widget list, Widget? header, Widget? above, PickerSearch? search, double? listHeight = Heights.list, EdgeInsetsGeometry listPadding = const EdgeInsets.fromLTRB(Space.sm, 0, Space.sm, Space.md), Key? listKey, Widget? footer})`: the picker layout.
@@ -201,7 +201,7 @@ lint accepts raw values.
 ## devices/
 
 - `enum StatusKind { online, offline, active, attention, danger, neutral }`; `StatusPill(String label, {StatusKind kind = StatusKind.neutral, Ico? icon})`: status pill.
-- `DeviceRow({required Ico icon, required String title, Widget? status, String? id, List<String> meta = const [], Widget? trailing, bool selected = false, Intent? intent})`: device list row.
+- `DeviceRow({required Ico icon, required String title, Widget? status, String? id, List<String> meta = const [], Widget? trailing, bool selected = false, bool framed = false, bool accent = false, String? semanticLabel, Intent? intent})`: device list row, or a bordered block when `framed`.
 - `KeyValueRow(String label, String value, {bool mono = false, double labelWidth = Sizes.labelColumn})`: label and value pair.
 - `DetailPanel({required String title, String? eyebrow, String? id, List<Widget> rows = const [], List<Widget> actions = const []})`: facts about the selected item.
 
@@ -239,6 +239,7 @@ lint accepts raw values.
 
 - `EdgeTab({required String label, String? value, Color? mark, bool opened = false, required Intent intent})`: resting tab on the top edge.
 - `EdgeStrip({required List<Widget> groups})`: open strip with seams between groups.
+- `EdgeStrip.docked({required List<Widget> items, bool pinLast = false, Widget? above, Widget? below, bool labelled = false})`: the bar along the bottom edge; `labelled` puts each name under its icon in equal widths.
 - `EdgeStripButton({required Ico icon, String? label, String? semanticLabel, bool selected = false, bool signal = false, bool menu = false, required Intent intent})`: strip control.
 - `Metric(String label, String value)` (const); `Sparkline(List<double> values, {double height = Sizes.sparkline, Color? color})`.
 - `MetricsPanel({required String title, required List<Metric> metrics, String? hint, List<double> trend = const [], String? trendCaption, String? trendValue, double width = Widths.panel})`: evidence panel with sparkline.

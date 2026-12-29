@@ -27,8 +27,12 @@ abstract final class AppSizes {
   /// The display picker panel's largest height on a wider window.
   static const double displayPicker = 420;
 
-  /// The pad of keys a phone's keyboard does not have, over the key bar.
-  static const double keysPad = 312;
+  /// The share of a phone's height below the status bar the Keys panel takes at most.
+  static const double keysPanelShare = .55;
+
+  /// The narrowest single row of Paste, Copy, Alt Tab and Shortcuts in the Keys panel with every
+  /// label on one line, at text scale 1.
+  static const double keysActionsRow = 344;
 
   /// Notices over the session video.
   static const double sessionNotice = 620;

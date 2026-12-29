@@ -39,7 +39,7 @@ Map<String, Object?> _row(int id, String direction, String name, String state,
       'error': error,
     };
 
-/// Opens the Files panel from the menu of the key bar.
+/// Opens Files with its button on the key bar.
 Future<void> openFilesPanel(WidgetTester tester) => tapControl(tester, 'files');
 
 /// Opens the session's Settings from the menu of the key bar.

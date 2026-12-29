@@ -29,13 +29,15 @@ RemotePc? lastUsedPc(List<RemotePc> pcs, {String? connectedId}) {
   return pcs.first;
 }
 
-/// Your PCs, each with Connect and a more menu, and Add a PC. This is the only pane Android has.
+/// Your PCs, each with a way to connect and a more menu, and Add a PC. This is the only pane
+/// Android has.
 class ConnectPane extends StatelessWidget {
   const ConnectPane({
     super.key,
     required this.pcs,
     required this.lastUsed,
     required this.compact,
+    this.settings,
   });
 
   final List<RemotePc> pcs;
@@ -44,12 +46,16 @@ class ConnectPane extends StatelessWidget {
   final RemotePc? lastUsed;
   final bool compact;
 
+  /// The phone's way into Settings, in the title row; null where the screen has a footer.
+  final Widget? settings;
+
   @override
   Widget build(BuildContext context) {
     // Beside the title; at large text it goes under it.
     final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
     final last = lastUsed;
     final accentId = last == null || pcNeedsPairing(last) ? null : last.id;
+    final settings = this.settings;
     final addPc = IntrinsicWidth(
       child: Button.secondary(
         key: const ValueKey('home.add-pc'),
@@ -59,10 +65,22 @@ class ConnectPane extends StatelessWidget {
         intent: const ActIntent(StartPairing()),
       ),
     );
+    final besideTitle = largeText || pcs.isEmpty ? null : addPc;
     return Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      SectionHeader('Your PCs', trailing: largeText || pcs.isEmpty ? null : addPc),
+      SectionHeader(
+        'Your PCs',
+        trailing: settings == null
+            ? besideTitle
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  settings,
+                  if (besideTitle != null) ...[const Gap(Space.sm), besideTitle],
+                ],
+              ),
+      ),
       if (largeText && pcs.isNotEmpty) ...[const Gap(Space.sm), addPc],
       const Gap(Space.md),
       if (pcs.isEmpty)
@@ -79,13 +97,15 @@ class ConnectPane extends StatelessWidget {
           ),
         )
       else
-        for (final pc in pcs)
+        for (final (index, pc) in pcs.indexed) ...[
+          if (compact && index > 0) const Gap(Space.sm),
           PcRow(
             key: ValueKey(pc.id),
             pc: pc,
             accent: pc.id == accentId,
             compact: compact,
           ),
+        ],
     ],
   );
   }
@@ -93,8 +113,8 @@ class ConnectPane extends StatelessWidget {
 
 /// One of Your PCs. Wide: a Connect button (accent on the last used PC; Pair again when that is
 /// the next step) and the more menu.
-/// Narrow: the Connect button sits under the row, full width, and the more menu is the row's
-/// only button.
+/// Narrow: the row itself connects, or pairs again when that is the next step, and the last used
+/// PC's row is accented; the more menu is its only button.
 class PcRow extends StatelessWidget {
   const PcRow({
     super.key,
@@ -118,53 +138,53 @@ class PcRow extends StatelessWidget {
       intent: ShowPcActionsIntent(pc.id),
     );
     final connectKey = ValueKey('home.pc.connect.${pc.id}');
-    final connectButton = pcNeedsPairing(pc)
+    final pairKey = ValueKey('home.pc.pair.${pc.id}');
+    final pairing = pcNeedsPairing(pc);
+    final kindIcon = pc.kind == PcKind.laptop ? Ico.laptop : Ico.monitor;
+    if (compact) {
+      return DeviceRow(
+        key: pairing ? pairKey : connectKey,
+        framed: true,
+        accent: accent,
+        icon: accent ? Ico.monitorPlay : kindIcon,
+        title: pc.name,
+        status: pcStatusPill(pc),
+        meta: [pcMetaText(pc)],
+        semanticLabel: pairing ? 'Pair ${pc.name} again' : 'Connect to ${pc.name}',
+        intent: pairing ? PairPcAgainIntent(pc.id) : connect,
+        trailing: more,
+      );
+    }
+    final connectButton = pairing
         ? Button.secondary(
-            key: ValueKey('home.pc.pair.${pc.id}'),
+            key: pairKey,
             label: 'Pair again',
-            size: compact ? null : ControlSize.md,
-            expand: compact,
+            size: ControlSize.md,
             intent: PairPcAgainIntent(pc.id),
           )
         : accent
         ? Button.primary(
             key: connectKey,
             label: 'Connect',
-            size: compact ? null : ControlSize.md,
+            size: ControlSize.md,
             icon: Ico.monitorPlay,
-            expand: compact,
             intent: connect,
           )
         : Button.secondary(
             key: connectKey,
             label: 'Connect',
-            size: compact ? null : ControlSize.md,
-            expand: compact,
+            size: ControlSize.md,
             intent: connect,
           );
-    final row = DeviceRow(
-      icon: pc.kind == PcKind.laptop ? Ico.laptop : Ico.monitor,
+    return DeviceRow(
+      icon: kindIcon,
       title: pc.name,
       status: pcStatusPill(pc),
       meta: [pcMetaText(pc)],
-      trailing: compact
-          ? more
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [connectButton, const Gap(Space.xs), more],
-            ),
-    );
-    if (!compact) return row;
-    // Narrow: Connect is a labelled button under the row, as wide as the row.
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        row,
-        Padding(
-          padding: const EdgeInsets.only(bottom: Space.md),
-          child: connectButton,
-        ),
-      ],
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [connectButton, const Gap(Space.xs), more],
+      ),
     );
   }
 }

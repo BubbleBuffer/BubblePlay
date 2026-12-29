@@ -26,7 +26,8 @@ class ApplyUpdateIntent extends Intent {
 
 /// The main screen, two roles side by side: connect out to another PC (left) and let a device in
 /// to this one (right, Windows only). A window narrower than [SizeClass.expanded] stacks the two
-/// in one column; Android has only the first.
+/// in one column; Android has only the first, with Settings in its title row where Windows has a
+/// footer.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.state});
 
@@ -80,6 +81,9 @@ class _HomeScreenState extends State<HomeScreen> {
     // The panes side by side need an expanded window; a narrower one stacks them.
     final compact = !context.sizeClass.atLeast(SizeClass.expanded);
     final pad = compact ? Layout.gutter : Space.xxl;
+    // Android has no footer: the list ends at the screen's edge, clear of the system bar.
+    final phone = !env.isWindows;
+    final bottom = Space.lg + (phone ? MediaQuery.paddingOf(context).bottom : 0);
     final connect = ConnectPane(
       pcs: widget.state.pcs,
       lastUsed: lastUsedPc(
@@ -87,6 +91,14 @@ class _HomeScreenState extends State<HomeScreen> {
         connectedId: env.controller.lastConnectedPcId,
       ),
       compact: compact,
+      settings: phone
+          ? const Button.icon(
+              Ico.settings,
+              key: ValueKey('home.settings'),
+              semanticLabel: 'Settings',
+              intent: OpenSettingsIntent(),
+            )
+          : null,
     );
     final thisPc = env.isWindows
         ? Padding(
@@ -99,7 +111,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final Widget body;
     if (compact) {
       body = ListView(
-        padding: EdgeInsets.fromLTRB(pad, Space.lg, pad, Space.lg),
+        padding: EdgeInsets.fromLTRB(pad, Space.lg, pad, bottom),
         children: [
           connect,
           if (thisPc != null) ...[
@@ -114,7 +126,7 @@ class _HomeScreenState extends State<HomeScreen> {
         children: [
           Expanded(
             child: ListView(
-              padding: EdgeInsets.fromLTRB(pad, Space.xl, pad, Space.lg),
+              padding: EdgeInsets.fromLTRB(pad, Space.xl, pad, bottom),
               children: [
                 Align(
                   alignment: Alignment.topLeft,
@@ -189,8 +201,7 @@ class _HomeScreenState extends State<HomeScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(child: SafeArea(bottom: false, child: body)),
-          const HLine(),
-          const _Footer(),
+          if (!phone) ...[const HLine(), const _Footer()],
         ],
       ),
     );

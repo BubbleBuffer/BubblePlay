@@ -12,16 +12,17 @@ import 'phone_settings_section.dart';
 import 'pointer_controls.dart';
 import 'session_intents.dart';
 
-/// The session's settings. A panel over the video; its intents are answered by the session
-/// screen's Actions.
+/// The session's settings. A sheet or panel over the video; its intents are answered by the
+/// session screen's Actions.
 Future<void> openSessionSettings(
   BuildContext context,
   ValueListenable<bool> diagnostics,
   String Function() report,
-) => showModalPanel<void>(
+) => showPickerSheet<void>(
   context,
-  (panel) => _SessionSettings(diagnostics: diagnostics, report: report),
-  width: AppSizes.settingsWidth,
+  (sheet) => _SessionSettings(diagnostics: diagnostics, report: report),
+  title: 'Settings',
+  desktopWidth: AppSizes.settingsWidth,
   shrink: true,
 );
 
@@ -43,9 +44,10 @@ class _SessionSettings extends StatelessWidget {
         final state = env.controller.state;
         final settings = state?.settings ?? const ViewerSettings();
         final session = state?.session;
-        return DialogFrame(
-          title: 'Settings',
-          body: [
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
             if (env.pointer case final pointer?) PointerSettingsSection(pointer: pointer),
             if (phone != null)
               PhoneSettingsSection(

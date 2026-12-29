@@ -1,5 +1,6 @@
-import 'package:bb_ui/bb_ui.dart' show Button, Toggle;
+import 'package:bb_ui/bb_ui.dart' show Button, SheetSurface, Toggle;
 import 'package:bubbleplay_app/src/session/session_files.dart';
+import 'package:flutter/widgets.dart' show ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/harness.dart';
@@ -31,17 +32,25 @@ void main() {
     expect(find.text('Send files'), findsNothing, reason: 'the offer starts the download in place');
   });
 
-  testWidgets('the panel picks with the phone, and opens and shares a finished download', (tester) async {
+  testWidgets('the sheet spans the phone, picks with it, cancels, and opens and shares a download', (tester) async {
     final (app, files) = await open(tester, offer: false);
     await openFilesPanel(tester);
+    expect(tester.getSize(find.byType(SheetSurface)).width, Screen.phone.width);
     expect(find.text('1.0 MB of 4.0 MB · sending to PC · 3 more waiting'), findsOneWidget);
     expect(find.text('This phone could not read the file.'), findsOneWidget);
-    await tester.tap(find.text('Send files'));
+    await tester.tap(find.byKey(const ValueKey('files-send')));
     await tester.tap(find.text('Open'));
     await tester.tap(find.text('Share'));
+    await tester.tap(find.text('Cancel'));
     await tester.pump();
     expect(files.calls, ['pick', 'open 3', 'share 3']);
-    expect(app.actions, isEmpty);
+    expect(app.actions, [
+      {
+        'Files': {
+          'Cancel': {'id': 1},
+        },
+      },
+    ]);
   });
 
   testWidgets('a notice shows for a moment, the newest alone, and a download can be opened from it', (tester) async {

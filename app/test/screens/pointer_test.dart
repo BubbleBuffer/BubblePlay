@@ -41,6 +41,7 @@ Future<Echo> _mountBar(WidgetTester tester, FakeSessionPointer pointer) async {
                     keys: FakeSessionKeys(),
                     pointer: pointer,
                     live: true,
+                    panel: ValueNotifier(false),
                     more: () => const <Widget>[],
                   ),
                 ],

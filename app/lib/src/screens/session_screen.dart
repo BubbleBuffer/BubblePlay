@@ -63,6 +63,9 @@ class _SessionScreenState extends State<SessionScreen> {
   /// The stream metrics are shown (Settings, Diagnostics).
   final ValueNotifier<bool> _diagnostics = ValueNotifier(false);
 
+  /// The phone's Keys panel is open.
+  final ValueNotifier<bool> _panel = ValueNotifier(false);
+
   /// Says what the person just did when the picture does not show it.
   final Echo _echo = Echo();
 
@@ -140,8 +143,12 @@ class _SessionScreenState extends State<SessionScreen> {
     }
   }
 
-  /// Back asks, so a stray swipe does not end the session.
+  /// Back closes the Keys panel; else it asks, so a stray swipe does not end the session.
   Future<void> _back() async {
+    if (_panel.value) {
+      _panel.value = false;
+      return;
+    }
     final leave = await showConfirm(context, title: 'Leave ${_session.pcName}?', confirmLabel: 'Leave');
     if (leave && mounted) _act(const Disconnect());
   }
@@ -160,6 +167,7 @@ class _SessionScreenState extends State<SessionScreen> {
     if (_fullscreen) unawaited(_stream?.setFullscreen(false).catchError((_) {}));
     _keys.dispose();
     _diagnostics.dispose();
+    _panel.dispose();
     _echo.dispose();
     super.dispose();
   }
@@ -289,7 +297,9 @@ class _SessionScreenState extends State<SessionScreen> {
           pointer: AppScope.of(context).pointer,
           live: status.live,
           files: _session.files.capable,
-          attention: _session.files.attention || _session.clipboardPending,
+          filesAttention: _session.files.attention,
+          attention: _session.clipboardPending,
+          panel: _panel,
           more: () => sessionMenu(_session, status, fullscreen: _fullscreen),
           child: ColoredBox(
           color: videoBackdrop,

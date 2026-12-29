@@ -2,7 +2,7 @@ import 'package:bb_ui/bb_ui.dart' show StatusKind;
 import 'package:bubbleplay_app/src/model/model.dart';
 import 'package:bubbleplay_app/src/screens/home_pcs.dart';
 import 'package:bubbleplay_app/src/screens/pc_actions.dart';
-import 'package:flutter/widgets.dart' show EditableText, TextSelection, ValueKey;
+import 'package:flutter/widgets.dart' show EditableText, SizedBox, TextSelection, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/harness.dart';
@@ -229,16 +229,19 @@ void main() {
   });
 
   group('home on a phone', () {
+    Future<TestApp> pumpPhone(WidgetTester tester, [String state = 'home']) =>
+        pumpApp(tester, contractState(state), screen: Screen.phone, windows: false);
+
     testWidgets('has no This PC section on Android', (tester) async {
-      await pumpApp(tester, contractState('home'), screen: Screen.phone, windows: false);
+      await pumpPhone(tester);
       expect(find.text('This PC'), findsNothing);
       expect(find.text('Your PCs'), findsOneWidget);
       expect(find.text('Add'), findsOneWidget);
     });
 
-    testWidgets('each row has a labelled Connect button', (tester) async {
-      final app = await pumpApp(tester, contractState('home'), screen: Screen.phone, windows: false);
-      expect(find.text('Connect'), findsOneWidget);
+    testWidgets('tapping a PC row connects to it', (tester) async {
+      final app = await pumpPhone(tester);
+      expect(find.text('Connect'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('home.pc.connect.$_studio')));
       await tester.pump();
       expect(app.actions.single, {
@@ -246,13 +249,39 @@ void main() {
       });
     });
 
-    testWidgets('the actions button opens Rename and Forget', (tester) async {
-      await pumpApp(tester, contractState('home'), screen: Screen.phone, windows: false);
+    testWidgets('the actions button opens the menu without connecting', (tester) async {
+      final app = await pumpPhone(tester);
       await tester.tap(find.bySemanticsLabel('Actions for Studio'));
       await tester.pumpAndSettle();
-      expect(find.text('Connect'), findsOneWidget);
       expect(find.text('Rename'), findsOneWidget);
       expect(find.text('Forget'), findsOneWidget);
+      expect(app.actions, isEmpty);
+    });
+
+    testWidgets('a PC that needs pairing pairs from its row', (tester) async {
+      const laptop = '55EE-66FF-77GG-88HH';
+      final app = await pumpPhone(tester, 'home_problems');
+      await tester.tap(find.byKey(const ValueKey('home.pc.pair.$laptop')));
+      await tester.pumpAndSettle();
+      expect(app.actions, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('confirm-ok')));
+      await tester.pumpAndSettle();
+      expect(app.actions, [
+        {
+          'Forget': {'pc_id': laptop},
+        },
+        'StartPairing',
+      ]);
+    });
+
+    testWidgets('the gear opens Settings, with PCs and without', (tester) async {
+      for (final state in ['home', 'home_empty']) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await pumpPhone(tester, state);
+        await tester.tap(find.byKey(const ValueKey('home.settings')));
+        await tester.pumpAndSettle();
+        expect(find.text('Settings'), findsOneWidget, reason: state);
+      }
     });
 
     testWidgets('a narrow Windows window stacks This PC under the list', (tester) async {

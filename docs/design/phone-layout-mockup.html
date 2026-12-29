@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BubblePlay on the phone: today and new</title>
+<style>
+/* The kit's fonts when they are installed, else the system's. */
+:root{--bg:#30333a;--bg2:#2a2d33;--desk:#222428;--ink:#f3efe7;--ink2:#c6baac;--ink3:#999da6;--off:#575b64;--line:#41444c;--thread:#575b64;--strong:#6d717b;
+--accent:#f0a064;--onaccent:#282a2f;--ok:#93bd9b;--attn:#f0d29c;--danger:#e5b1aa;--focus:#7ab7ff;
+--sans:"Atkinson Hyperlegible Next","Segoe UI",system-ui,sans-serif;--mono:"Fragment Mono",Consolas,monospace;--disp:"Bricolage Grotesque","Atkinson Hyperlegible Next","Segoe UI",sans-serif;
+--ease:cubic-bezier(.2,.8,.2,1)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0}
+body{background:#17181b;color:var(--ink);font:450 15px/1.45 var(--sans);min-height:100vh}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:left}
+button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+svg.i{display:block;flex:none;overflow:visible}
+/* page */
+.page{max-width:960px;margin:0 auto;padding:16px 12px 24px}
+.page h1{font:720 22px/1.2 var(--disp);margin:0 0 12px}
+.scenes{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.scenes button,.which button{min-height:44px;padding:0 14px;border-radius:7px;font-weight:720;font-size:14px;color:var(--ink2);background:var(--desk);border:1px solid var(--line);text-align:center}
+.scenes button[aria-pressed=true],.which button[aria-pressed=true]{background:var(--ink);color:var(--onaccent);border-color:var(--ink)}
+.note{min-height:66px;margin:0 0 12px;max-width:74ch;color:var(--ink2)}
+.which{display:none;gap:6px;margin-bottom:12px}.which button{flex:1}
+.stage{display:flex;gap:48px;justify-content:center}
+.col{flex:none}
+.col h2{font:720 16px/1.2 var(--sans);margin:0 0 8px;text-align:center}
+.fit{width:calc(390px*var(--s,1));height:calc(780px*var(--s,1))}
+.phone{width:390px;height:780px;transform:scale(var(--s,1));transform-origin:0 0;position:relative;overflow:hidden;background:#000;border-radius:26px;box-shadow:0 0 0 7px #0c0d0f,0 0 0 8px #3a3d44;user-select:none;-webkit-user-select:none;font-size:15px;line-height:20px}
+@media(max-width:900px){.which{display:flex}.stage{gap:0}.col{display:none}.col.on{display:block}.col h2{display:none}.page{display:flex;flex-direction:column;padding:8px 8px 20px}.page h1{display:none}.scenes{flex-wrap:nowrap;gap:4px;margin-bottom:6px}.scenes button{padding:0 2px;flex:1 1 auto;font-size:13px}.which{gap:4px;margin-bottom:14px}.note{order:9;margin:18px 6px 0;min-height:0}}
+/* the kit's cut corners */
+.cut{position:relative;isolation:isolate;--c:9px;--b:2px;--ln:var(--thread);--fl:var(--bg)}
+.cut::before,.cut::after{content:"";position:absolute;inset:0;z-index:-1;background:var(--ln);clip-path:polygon(var(--c) 0,calc(100% - var(--c)) 0,100% var(--c),100% calc(100% - var(--c)),calc(100% - var(--c)) 100%,var(--c) 100%,0 calc(100% - var(--c)),0 var(--c))}
+.cut::after{inset:var(--b);background:var(--fl)}
+.led::after{background:linear-gradient(to top,var(--fl) 0 2px,var(--ln) 2px 4px,var(--fl) 4px)}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:0 16px 3px;font-weight:720;font-size:15px;white-space:nowrap}
+.btn.pri{--fl:var(--accent);--ln:#6d717b;color:var(--onaccent)}
+.btn:active,.key:active{transform:translateY(1px)}
+/* start */
+.home{position:absolute;inset:0;background:var(--bg);display:flex;flex-direction:column}
+.homehd{display:flex;align-items:center;gap:8px;padding:16px;min-height:78px}
+.homehd h3{font:720 22px/1.2 var(--disp);margin:0;flex:1}
+.pcs{padding:0 16px;flex:1}
+.pc{display:flex;align-items:center;gap:12px;padding:12px 0 12px 16px}
+.tile{width:40px;height:40px;display:grid;place-items:center;--c:5px;--b:0px;--ln:#3b3e45;--fl:#3b3e45;color:var(--ink2);flex:none}
+.tx{flex:1;min-width:0;display:block}.nm{display:flex;align-items:center;gap:8px;font-weight:720;font-size:16px}
+.mt{display:block;color:var(--ink3);font-size:13.5px;font-weight:600}
+.pill{font-size:13px;font-weight:720;line-height:18px;padding:1px 9px;--c:5px;--b:1px;--ln:#6d717b;--fl:#454a50;color:var(--ink2);display:inline-flex;align-items:center;gap:6px}
+.pill i{width:8px;height:8px;border-radius:50%;background:var(--ok)}.pill.at{--fl:#54503f;color:var(--attn)}.pill.at i{background:var(--accent)}
+.ib{width:46px;height:46px;display:grid;place-items:center;flex:none;color:var(--ink2)}
+.foot{border-top:1px solid var(--line);height:52px;display:flex;align-items:center;gap:8px;padding:0 24px;font-weight:720}
+.row2{display:flex;align-items:stretch;margin-bottom:10px;--c:10px;--b:1px;--ln:var(--line);--fl:#363940}
+.row2 .go{flex:1;display:flex;align-items:center;gap:12px;padding:14px 4px 14px 14px;min-width:0}
+.row2 .go:active{background:#ffffff0f}
+.row2.last{--ln:var(--accent)}.row2.last .tile{--ln:var(--accent);--fl:var(--accent);color:var(--onaccent)}
+.row2 .ib{height:auto;align-self:stretch}
+.full{margin-bottom:14px}.full .btn{width:100%}
+/* session */
+.sess{position:absolute;inset:0;display:flex;flex-direction:column;background:#000}
+.view{flex:1;position:relative;overflow:hidden;min-height:0}
+.pic{position:absolute;left:0;width:390px;height:219.4px;transform-origin:0 0;transition:transform .26s var(--ease)}
+.pic svg{display:block;width:390px;height:219.4px}
+.wait{position:absolute;inset:0;display:grid;place-items:center;color:var(--ink2);font-weight:720}
+.echo{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);padding:8px 14px;font-weight:720;font-size:14px;--ln:var(--thread);--b:1px;--c:7px;white-space:nowrap;z-index:6;pointer-events:none}
+.bar{flex:none;background:var(--bg);border-top:1px solid var(--thread);display:flex;position:relative;z-index:4}
+.bar.old{height:49px}.bar.new{height:60px}
+.bar button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--ink2);min-width:0}
+.bar.new button{font-size:12px;font-weight:720;line-height:15px}
+.bar button.on{background:#ffffff17;color:var(--ink)}
+.mods{flex:none;display:flex;gap:4px;padding:4px 6px;background:var(--bg);z-index:4}
+.key{display:grid;place-items:center;height:48px;flex:1;min-width:0;padding-bottom:3px;font:400 13.5px/1 var(--mono);text-align:center;--c:7px}
+.key.on{--fl:var(--ink);--ln:var(--ink);color:var(--onaccent)}
+.kb{flex:none;height:238px;background:#1b1c1f;padding:8px 4px;display:flex;flex-direction:column;gap:7px;z-index:4}
+.kb div{display:flex;gap:5px;flex:1;justify-content:center}
+.kb button{flex:1;max-width:34px;border-radius:6px;background:#3a3c41;text-align:center;font-size:18px}
+.kb button.w{max-width:52px;flex:1.5;font-size:14px;background:#2a2c30}.kb button.sp{max-width:none;flex:6}
+.panel{flex:none;background:var(--bg);border-bottom:0;padding:10px 8px 8px;z-index:4;border-top:1px solid var(--thread)}
+.panel .r{display:flex;gap:4px;margin-bottom:4px}
+.chips{display:flex;gap:6px;margin-bottom:8px}
+.chip{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;font-weight:720;font-size:14px;--c:7px;--b:1px;--ln:var(--thread);--fl:#3b3e45;white-space:nowrap}
+.two{display:flex;gap:12px}.two>div{flex:1;min-width:0}
+/* over the picture */
+.scrim{position:absolute;inset:0;z-index:7}.scrim.dim{background:#00000099}
+.pop{position:absolute;z-index:8;--c:12px;padding:10px}
+.menu{width:260px}
+.mi{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;padding:0 10px;font-weight:600}
+.mi:active{background:#ffffff0f}.mi.bad{color:var(--danger)}.mi .k{margin-left:auto}
+.mh{padding:6px 10px 8px;color:var(--ink2);font-size:13px;font-weight:720}
+.sep{height:1px;background:var(--line);margin:6px 0}
+.dlg{position:absolute;z-index:8;left:48px;width:294px;--c:16px;padding:24px 26px 28px}
+.dlg .sc{overflow:auto;scrollbar-width:none}
+.ear{position:absolute;top:-23px;z-index:9}
+.sheet{position:absolute;z-index:8;left:0;right:0;bottom:0;--c:14px;padding:24px 18px 14px;max-height:716px;display:flex;flex-direction:column;animation:up .25s var(--ease)}
+.sheet::before{bottom:-16px}.sheet::after{bottom:-16px}
+@keyframes up{from{transform:translateY(60px);opacity:0}}
+.grab{position:absolute;top:10px;left:177px;width:36px;height:4px;background:var(--thread);border-radius:2px}
+.hd{display:flex;align-items:center;justify-content:space-between;font:720 19px/1.2 var(--sans);min-height:46px}
+.sheet .sc{overflow:auto;scrollbar-width:none}
+.set{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:46px;font-weight:600}
+.sh{font-weight:720;padding:16px 0 8px;border-bottom:1px solid var(--line);margin-bottom:6px}
+.tg{width:32px;height:20px;--c:5px;--b:1.5px;--ln:#8a8d95;--fl:#454a50;flex:none}.tg i{position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:5px;background:#fff;transition:left .14s}
+.tg.on{--fl:var(--accent)}.tg.on i{left:15px}
+.sel{white-space:nowrap;min-height:32px;padding:0 10px 2px;display:flex;align-items:center;gap:6px;color:var(--ink2);--c:7px;font-weight:600}
+.seg{display:flex;--c:9px;--b:1px;padding:4px;margin:8px 0 4px;--fl:var(--bg2)}.seg button{flex:1;text-align:center;min-height:38px;font-weight:720;font-size:14px;color:var(--ink2);--c:7px}
+.seg button.on{color:var(--ink)}
+.slide{height:30px;position:relative}.slide:before{content:"";position:absolute;left:0;right:0;top:12px;height:6px;background:linear-gradient(to right,var(--accent) 50%,#1f2125 50%);border:1px solid #8a8d95;border-radius:3px}.slide:after{content:"";position:absolute;left:calc(50% - 9px);top:6px;width:18px;height:18px;border-radius:6px;background:#fff}
+.f{padding:8px 0}.f .a{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:720;font-size:14px}.f .a button{font-weight:720;font-size:15px;min-height:40px;padding:0 8px}
+.f .s{color:var(--ink2);font-size:13px;font-weight:600}.f .s.bad{color:var(--danger)}
+.pg{height:6px;background:#41444c;border-radius:3px;margin:2px 0 6px}.pg i{display:block;width:26%;height:6px;background:var(--accent);border-radius:3px}
+.new .f{border-top:1px solid var(--line);padding:10px 0}
+.kc{font:400 12.5px/1 var(--mono);display:inline-grid;place-items:center;min-height:22px;padding:0 6px;background:#1d1f23;border:1px solid var(--thread);border-bottom-width:2px;border-radius:4px;margin-left:4px}
+.map{display:flex;gap:6px;align-items:flex-end;justify-content:center;padding:14px;--c:9px;--b:1px;--fl:#2f3239;margin:4px 0 8px}
+.mon{width:128px;height:72px;display:grid;place-items:center;text-align:center;font-weight:720;--c:7px;--b:1.5px;--ln:var(--line);--fl:var(--bg2)}
+.mon.big{width:168px;height:94px}.mon.on{--ln:var(--accent);--fl:#54463f}.mon small{display:block;color:var(--accent);font-size:11px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style></head><body>
+<div class="page">
+<h1>BubblePlay on the phone: today and new</h1>
+<div class="scenes" id="scenes"></div>
+<p class="note" id="note"></p>
+<div class="which" id="which"></div>
+<div class="stage" id="stage">
+<div class="col" id="col-old"><h2>Today</h2><div class="fit"><div class="phone old" id="old"></div></div></div>
+<div class="col on" id="col-new"><h2>New</h2><div class="fit"><div class="phone new" id="new"></div></div></div>
+</div></div>
+<script>
+const ICONS={"keyboard":[[[0,"M5.7 9.36L6.46 8.6L7.54 8.6L8.3 9.36L8.3 10.44L7.54 11.2L6.46 11.2L5.7 10.44Z",1],[0,"M10.7 9.36L11.46 8.6L12.54 8.6L13.3 9.36L13.3 10.44L12.54 11.2L11.46 11.2L10.7 10.44Z",1],[0,"M15.7 9.36L16.46 8.6L17.54 8.6L18.3 9.36L18.3 10.44L17.54 11.2L16.46 11.2L15.7 10.44Z",1],[2.6,"M9 14.4L15 14.4",1],[2.4,"M18.35 4.62L20.51 5.89L21.78 8.05L21.78 15.95L20.51 18.11L18.35 19.38L5.65 19.38L3.49 18.11L2.22 15.95L2.22 8.05L3.49 5.89L5.65 4.62Z"]],[[0,"M5.95 9.47L6.68 8.74L7.72 8.74L8.45 9.47L8.45 10.5L7.72 11.23L6.68 11.23L5.95 10.5Z",1],[0,"M10.75 9.47L11.48 8.74L12.52 8.74L13.25 9.47L13.25 10.5L12.52 11.23L11.48 11.23L10.75 10.5Z",1],[0,"M15.55 9.47L16.28 8.74L17.32 8.74L18.05 9.47L18.05 10.5L17.32 11.23L16.28 11.23L15.55 10.5Z",1],[2.6,"M9.12 14.3L14.88 14.3",1],[3,"M18.8 4.92L21.39 7.58L21.38 16.49L18.72 19.08L5.2 19.08L2.61 16.42L2.61 7.58L5.2 4.92Z"]]],"keyboardHide":[[[0,"M5.8 7.92L6.62 7.1L7.78 7.1L8.6 7.92L8.6 9.08L7.78 9.9L6.62 9.9L5.8 9.08Z",1],[0,"M10.6 7.92L11.42 7.1L12.58 7.1L13.4 7.92L13.4 9.08L12.58 9.9L11.42 9.9L10.6 9.08Z",1],[0,"M15.4 7.92L16.22 7.1L17.38 7.1L18.2 7.92L18.2 9.08L17.38 9.9L16.22 9.9L15.4 9.08Z",1],[2.4,"M18.88 2.62L20.71 3.69L21.78 5.52L21.78 11.48L20.71 13.31L18.88 14.38L5.12 14.38L3.29 13.31L2.22 11.48L2.22 5.52L3.29 3.69L5.12 2.62Z"],[2.6,"M8.4 18.2L12 21.4L15.6 18.2"]],[[0,"M6.05 8.08L6.84 7.3L7.95 7.3L8.74 8.08L8.74 9.2L7.95 9.98L6.84 9.98L6.05 9.2Z",1],[0,"M10.66 8.08L11.44 7.3L12.56 7.3L13.34 8.08L13.34 9.2L12.56 9.98L11.44 9.98L10.66 9.2Z",1],[0,"M15.26 8.08L16.05 7.3L17.16 7.3L17.95 8.08L17.95 9.2L17.16 9.98L16.05 9.98L15.26 9.2Z",1],[3,"M19.2 3L21.39 5.25L21.39 12.1L19.13 14.28L4.8 14.28L2.61 12.03L2.61 5.25L4.8 3Z"],[3.2,"M8.54 17.95L12 21.02L15.46 17.95"]]],"monitor":[[[2.4,"M10.08 2.8L18.38 2.82L20.46 4.04L21.68 6.12L21.68 13.28L20.46 15.36L18.38 16.58L5.62 16.58L3.54 15.36L2.32 13.28L2.32 5.68L4.37 3.25L6.09 2.91"],[2.4,"M12 16.6L12 20.6"],[2.4,"M8.2 21L15.8 21"]],[[3,"M5.7 2.7L18.3 2.7L21.3 5.7L21.3 12.3L18.3 15.3L5.7 15.3L2.7 12.3L2.7 5.7Z"],[3,"M12 15.5L12 20.5"],[3,"M7.8 21.3L16.2 21.3"]]],"monitorPlay":[[[0,"M10.38 6.23L9.7 6.63L9.7 12.77L10.38 13.17L15.84 10.1L15.84 9.3Z",1],[2.4,"M18.38 2.82L20.46 4.04L21.68 6.12L21.68 13.28L20.46 15.36L18.38 16.58L5.62 16.58L3.54 15.36L2.32 13.28L2.32 6.12L3.54 4.04L5.62 2.82Z"],[2.4,"M12 16.6L12 20.6"],[2.4,"M8.2 21L15.8 21"]],[[0,"M10.44 6.46L9.79 6.84L9.79 12.74L10.44 13.12L15.69 10.18L15.69 9.41Z",1],[3,"M18.73 3.19L21.29 5.67L21.29 13.91L18.73 16.4L5.19 16.4L2.71 13.83L2.71 5.75L5.19 3.19Z"],[3,"M12 16.42L12 20.26"],[3,"M8.35 20.64L15.65 20.64"]]],"laptop":[[[0,"M10.2 8.75L11.25 7.7L12.75 7.7L13.8 8.75L13.8 10.25L12.75 11.3L11.25 11.3L10.2 10.25Z",1],[2.4,"M17.08 3.42L18.91 4.49L19.98 6.32L19.98 12.68L18.91 14.51L17.08 15.58L6.92 15.58L5.09 14.51L4.02 12.68L4.02 6.32L5.09 4.49L6.92 3.42Z"],[2.8,"M2.6 20L21.4 20"]],[[0,"M10.27 8.88L11.28 7.87L12.72 7.87L13.73 8.88L13.73 10.32L12.72 11.33L11.28 11.33L10.27 10.32Z",1],[3,"M17.47 3.76L19.66 6.02L19.66 13.25L17.4 15.44L6.53 15.44L4.34 13.18L4.34 6.02L6.53 3.76Z"],[3.4,"M2.98 19.68L21.02 19.68"]]],"cursor":[[[2.4,"M2.8 3.79L3.11 3.11L3.79 2.8L20.86 9.09L21.19 9.8L20.86 10.51L14.08 13.02L13.03 14.06L10.51 20.86L9.8 21.19L9.09 20.86Z"]],[[3,"M3.17 4.12L4.12 3.17L20.51 9.21L20.82 9.89L20.51 10.57L13.26 13.26L10.57 20.51L9.89 20.82L9.21 20.51Z"]]],"cursorClick":[[[0,"M9.24 1.2L10 1.96L10 4.34L9.24 5.1L8.16 5.1L7.4 4.34L7.4 1.96L8.16 1.2Z",1],[0,"M1.2 8.16L1.96 7.4L4.34 7.4L5.1 8.16L5.1 9.24L4.34 10L1.96 10L1.2 9.24Z",1],[0,"M3.46 2.7L4.54 2.7L6.3 4.46L6.3 5.54L5.54 6.3L4.46 6.3L2.7 4.54L2.7 3.46Z",1],[2.4,"M7.71 8.56L7.98 7.98L8.56 7.71L21.6 12.52L21.88 13.11L21.61 13.7L15.91 15.91L13.7 21.61L13.11 21.88L12.52 21.6Z"]],[[0,"M9.35 1.63L10.08 2.36L10.08 4.65L9.35 5.38L8.31 5.38L7.58 4.65L7.58 2.36L8.31 1.63Z",1],[0,"M1.63 8.31L2.36 7.58L4.65 7.58L5.38 8.31L5.38 9.35L4.65 10.08L2.36 10.08L1.63 9.35Z",1],[0,"M3.8 3.07L4.84 3.07L6.53 4.76L6.53 5.8L5.8 6.53L4.76 6.53L3.07 4.84L3.07 3.8Z",1],[3,"M7.88 8.7L8.7 7.88L21.22 12.5L21.23 13.63L15.75 15.75L13.63 21.23L12.5 21.22Z"]]],"hand":[[[0,"M11.2 15.34L12.14 14.4L15.06 14.4L16 15.34L16 16.66L15.06 17.6L12.14 17.6L11.2 16.66Z",1],[2.4,"M7.5 13.4L7.5 5.55L8.7 4.35L10.4 4.35L11.6 5.55L11.6 10.4"],[2.4,"M11.6 10.4L11.6 3.75L12.8 2.55L14.5 2.55L15.7 3.75L15.7 10.4"],[2.4,"M15.7 10.4L15.7 6.35L16.9 5.15L18.6 5.15L19.8 6.35L19.78 17L18.03 19.9L15.28 21.48L10.35 21.49L7.6 20.05L2.72 13.2L2.72 11.64L3.83 10.53L5.4 10.53L6.24 11.37L7.5 13.4"]],[[0,"M11.23 15.21L12.13 14.3L14.94 14.3L15.84 15.21L15.84 16.47L14.94 17.38L12.13 17.38L11.23 16.47Z",1],[3,"M7.68 13.34L7.68 5.81L8.83 4.66L10.46 4.66L11.62 5.81L11.62 10.46"],[3,"M11.62 10.46L11.62 4.08L12.77 2.93L14.4 2.93L15.55 4.08L15.55 10.46"],[3,"M15.55 10.46L15.55 6.58L16.7 5.42L18.34 5.42L19.49 6.58L19.46 17.65L16.06 21.09L8.75 21.1L3.09 13.15L3.09 11.65L4.16 10.59L5.66 10.59L7.68 13.34"]]],"list":[[[0,"M2.5 4.81L3.61 3.7L5.19 3.7L6.3 4.81L6.3 6.39L5.19 7.5L3.61 7.5L2.5 6.39Z",1],[0,"M2.5 11.21L3.61 10.1L5.19 10.1L6.3 11.21L6.3 12.79L5.19 13.9L3.61 13.9L2.5 12.79Z",1],[0,"M2.5 17.61L3.61 16.5L5.19 16.5L6.3 17.61L6.3 19.19L5.19 20.3L3.61 20.3L2.5 19.19Z",1],[2.8,"M10 5.6L20.3 5.6"],[2.8,"M10 12L20.3 12"],[2.8,"M10 18.4L20.3 18.4"]],[[0,"M2.88 5.1L3.95 4.03L5.46 4.03L6.53 5.1L6.53 6.61L5.46 7.68L3.95 7.68L2.88 6.61Z",1],[0,"M2.88 11.24L3.95 10.18L5.46 10.18L6.53 11.24L6.53 12.76L5.46 13.82L3.95 13.82L2.88 12.76Z",1],[0,"M2.88 17.39L3.95 16.32L5.46 16.32L6.53 17.39L6.53 18.9L5.46 19.97L3.95 19.97L2.88 18.9Z",1],[3.4,"M10.08 5.86L19.97 5.86"],[3.4,"M10.08 12L19.97 12"],[3.4,"M10.08 18.14L19.97 18.14"]]],"grid":[[[0,"M13.1 14.42L14.42 13.1L21.08 13.1L22.4 14.42L22.4 21.08L21.08 22.4L14.42 22.4L13.1 21.08Z",1],[2.4,"M8.11 2.61L9.23 3.27L9.89 4.39L9.89 8.11L9.23 9.23L8.11 9.89L4.39 9.89L3.27 9.23L2.61 8.11L2.61 4.39L3.27 3.27L4.39 2.61Z"],[2.4,"M19.61 2.61L20.73 3.27L21.39 4.39L21.39 8.11L20.73 9.23L19.61 9.89L15.89 9.89L14.77 9.23L14.11 8.11L14.11 4.39L14.77 3.27L15.89 2.61Z"],[2.4,"M8.11 14.11L9.23 14.77L9.89 15.89L9.89 19.61L9.23 20.73L8.11 21.39L4.39 21.39L3.27 20.73L2.61 19.61L2.61 15.89L3.27 14.77L4.39 14.11Z"]],[[0,"M13.06 14.32L14.32 13.06L20.72 13.06L21.98 14.32L21.98 20.72L20.72 21.98L14.32 21.98L13.06 20.72Z",1],[3,"M8.59 2.99L9.97 4.33L9.97 8.63L8.59 9.97L4.33 9.97L2.99 8.59L2.99 4.37L4.33 2.99Z"],[3,"M19.67 2.99L21.01 4.37L21.01 8.63L19.63 9.97L15.41 9.97L14.03 8.63L14.03 4.37L15.37 2.99Z"],[3,"M8.59 14.03L9.97 15.37L9.97 19.67L8.59 21.01L4.33 21.01L2.99 19.63L2.99 15.41L4.33 14.03Z"]]],"swap":[[[2.6,"M4 7.6L19.6 7.6"],[2.6,"M15.8 3.6L19.8 7.6L15.8 11.6"],[2.6,"M20 16.4L4.4 16.4"],[2.6,"M8.2 20.4L4.2 16.4L8.2 12.4"]],[[3.2,"M4.32 7.78L19.3 7.78"],[3.2,"M15.65 3.94L19.49 7.78L15.65 11.62"],[3.2,"M19.68 16.22L4.7 16.22"],[3.2,"M8.35 20.06L4.51 16.22L8.35 12.38"]]],"paste":[[[2.5,"M12 10.9L12 16.5",1],[2.5,"M9.5 14.2L12 16.7L14.5 14.2",1],[2.4,"M7.8 4.3L6.01 4.61L4.02 6.97L4.02 17.97L5.34 20.16L7.53 21.48L16.47 21.48L18.66 20.16L19.98 17.97L19.98 6.97L17.99 4.61L16.2 4.3"],[2.4,"M14.14 2.21L15.05 2.75L15.59 3.66L15.59 5.34L15.05 6.25L14.14 6.79L9.86 6.79L8.95 6.25L8.41 5.34L8.41 3.66L8.95 2.75L9.86 2.21Z"]],[[2.4,"M12 11L12 16.2",1],[2.4,"M9.5 14.2L12 16.7L14.5 14.2",1],[3,"M7.5 4.5L5.7 4.5L3.9 6.3L3.9 19.5L5.7 21.3L18.3 21.3L20.1 19.5L20.1 6.3L18.3 4.5L16.5 4.5"],[2.6,"M9.6 2.3L14.4 2.3L15.6 3.5L15.6 5.5L14.4 6.7L9.6 6.7L8.4 5.5L8.4 3.5Z"]]],"attach":[[[2.4,"M20.5 11.3L11.92 20.12L9.59 21.46L6.91 21.46L4.58 20.12L3.24 17.79L3.24 15.11L4.58 12.78L13.02 4.4L14.63 3.47L16.49 3.47L18.1 4.4L19.03 6.01L19.03 7.87L18.1 9.48L9.65 17.75L8.36 17.75L7.45 16.84L7.45 15.55L15 8"]],[[2.6,"M19.12 11.92L10.88 20.16L7.2 20.16L3.84 16.8L3.84 13.12L13.84 3.12L16.08 3.12L17.36 4.4L17.36 6.64L9.12 14.88"]]],"more":[[[0,"M2.8 11.17L3.97 10L5.63 10L6.8 11.17L6.8 12.83L5.63 14L3.97 14L2.8 12.83Z"],[0,"M10 11.17L11.17 10L12.83 10L14 11.17L14 12.83L12.83 14L11.17 14L10 12.83Z"],[0,"M17.2 11.17L18.37 10L20.03 10L21.2 11.17L21.2 12.83L20.03 14L18.37 14L17.2 12.83Z"]],[[0,"M3.17 11.2L4.29 10.08L5.88 10.08L7.01 11.2L7.01 12.8L5.88 13.92L4.29 13.92L3.17 12.8Z"],[0,"M10.08 11.2L11.2 10.08L12.8 10.08L13.92 11.2L13.92 12.8L12.8 13.92L11.2 13.92L10.08 12.8Z"],[0,"M16.99 11.2L18.12 10.08L19.71 10.08L20.83 11.2L20.83 12.8L19.71 13.92L18.12 13.92L16.99 12.8Z"]]],"folder":[[[0,"M9.55 14.82L10.52 13.85L13.48 13.85L14.45 14.82L14.45 16.18L13.48 17.15L10.52 17.15L9.55 16.18Z",1],[0,"M7.8 12.59L8.39 12L9.21 12L9.8 12.59L9.8 13.41L9.21 14L8.39 14L7.8 13.41Z",1],[0,"M11 11.09L11.59 10.5L12.41 10.5L13 11.09L13 11.91L12.41 12.5L11.59 12.5L11 11.91Z",1],[0,"M14.2 12.59L14.79 12L15.61 12L16.2 12.59L16.2 13.41L15.61 14L14.79 14L14.2 13.41Z",1],[2.4,"M8.53 3.21L9.87 3.89L11.64 6.19L18.54 6.22L20.55 7.35L21.68 9.36L21.68 17.54L20.46 19.62L18.34 20.88L5.66 20.88L3.54 19.62L2.32 17.54L2.32 6.54L3.48 4.49L5.67 3.22Z"]],[[0,"M9.3 14.84L10.24 13.9L13.76 13.9L14.7 14.84L14.7 16.16L13.76 17.1L10.24 17.1L9.3 16.16Z",1],[0,"M7.05 11.52L7.72 10.85L8.68 10.85L9.35 11.52L9.35 12.48L8.68 13.15L7.72 13.15L7.05 12.48Z",1],[0,"M10.85 10.22L11.52 9.55L12.48 9.55L13.15 10.22L13.15 11.18L12.48 11.85L11.52 11.85L10.85 11.18Z",1],[0,"M14.65 11.52L15.32 10.85L16.28 10.85L16.95 11.52L16.95 12.48L16.28 13.15L15.32 13.15L14.65 12.48Z",1],[3,"M5.7 3.9L9 3.9L12 6.9L18.3 6.9L21.3 9.9L21.3 17.1L18.3 20.1L5.7 20.1L2.7 17.1L2.7 6.9Z"]]],"filter":[[[0,"M12.5 5.84L14.14 4.2L16.46 4.2L18.1 5.84L18.1 8.16L16.46 9.8L14.14 9.8L12.5 8.16Z",1],[0,"M5.9 15.84L7.54 14.2L9.86 14.2L11.5 15.84L11.5 18.16L9.86 19.8L7.54 19.8L5.9 18.16Z",1],[2.8,"M3.2 7L10.4 7"],[0,"M18.8 6.42L19.62 5.6L21.38 5.6L22.2 6.42L22.2 7.58L21.38 8.4L19.62 8.4L18.8 7.58Z"],[0,"M1.8 16.42L2.62 15.6L4.38 15.6L5.2 16.42L5.2 17.58L4.38 18.4L2.62 18.4L1.8 17.58Z"],[2.8,"M13.6 17L20.8 17"]],[[0,"M12.48 6.09L14.05 4.51L16.28 4.51L17.86 6.09L17.86 8.31L16.28 9.89L14.05 9.89L12.48 8.31Z",1],[0,"M6.14 15.69L7.72 14.11L9.95 14.11L11.52 15.69L11.52 17.91L9.95 19.49L7.72 19.49L6.14 17.91Z",1],[3.4,"M3.55 7.2L10.46 7.2"],[0,"M18.24 6.53L19.2 5.57L21.12 5.57L22.08 6.53L22.08 7.87L21.12 8.83L19.2 8.83L18.24 7.87Z"],[0,"M1.92 16.13L2.88 15.17L4.8 15.17L5.76 16.13L5.76 17.47L4.8 18.43L2.88 18.43L1.92 17.47Z"],[3.4,"M13.54 16.8L20.45 16.8"]]],"logOut":[[[2.4,"M10.6 2.9L6.03 2.92L3.84 4.24L2.52 6.43L2.52 17.57L3.84 19.76L6.03 21.08L10.6 21.1"],[2.7,"M9.6 12L20 12"],[2.7,"M16.2 7.4L20.8 12L16.2 16.6"]],[[3,"M10.66 3.26L5.64 3.28L2.9 5.93L2.9 18.07L5.64 20.72L10.66 20.74"],[3.3,"M9.7 12L19.68 12"],[3.3,"M16.03 7.58L20.45 12L16.03 16.42"]]],"volume":[[[2.6,"M16.5 9.2L17.49 10.45L17.46 13.59L16.5 14.8",1],[2.4,"M12.6 19.6L11.64 20.57L10.27 20.57L5.75 16.7L3.98 16.69L2.86 16.04L2.21 14.92L2.21 9.08L2.86 7.96L3.98 7.31L5.75 7.3L10.27 3.43L11.64 3.43L12.6 4.4Z"],[2.4,"M19.5 5.5L21 7.24L22.12 12L21 16.76L19.5 18.5"]],[[2.6,"M16.3 9.3L17.4 10.4L17.4 13.6L16.3 14.7",1],[3,"M12 3.9L12 20.1L7.2 16.5L2.7 16.5L2.7 7.5L7.2 7.5Z"],[3,"M19.2 4.8L21.6 8.4L21.6 15.6L19.2 19.2"]]],"gamepad":[[[0,"M6.5 10.9L7.5 9.9L8.9 9.9L9.9 10.9L9.9 12.3L8.9 13.3L7.5 13.3L6.5 12.3Z",1],[0,"M14.1 10.9L15.1 9.9L16.5 9.9L17.5 10.9L17.5 12.3L16.5 13.3L15.1 13.3L14.1 12.3Z",1],[2.4,"M4.2 8.6L4.2 5.08L4.84 4.44L5.74 4.44L8.3 6.3L15.7 6.3L18.26 4.44L19.16 4.44L19.8 5.08L19.8 8.6L21.88 12.2L21.91 17.58L20.96 19.24L19.3 20.19L17.39 20.19L15.73 19.24L13.88 16.51L10.12 16.51L8.27 19.24L6.61 20.19L4.7 20.19L3.04 19.24L2.09 17.58L2.12 12.2Z"]],[[0,"M6.72 10.94L7.68 9.98L9.02 9.98L9.98 10.94L9.98 12.29L9.02 13.25L7.68 13.25L6.72 12.29Z",1],[0,"M14.02 10.94L14.98 9.98L16.32 9.98L17.28 10.94L17.28 12.29L16.32 13.25L14.98 13.25L14.02 12.29Z",1],[3,"M4.51 8.74L4.51 5.36L5.13 4.74L5.99 4.74L8.45 6.53L15.55 6.53L18.01 4.74L18.87 4.74L19.49 5.36L19.49 8.74L21.48 12.19L21.51 17.86L19.51 19.86L16.68 19.86L13.8 16.33L10.2 16.33L7.32 19.86L4.49 19.86L2.49 17.86L2.52 12.19Z"]]],"maximize":[[[2.7,"M14.6 3.5L20.5 3.5L20.5 9.4"],[2.7,"M9.4 20.5L3.5 20.5L3.5 14.6"],[2.7,"M20 4L14.2 9.8"],[2.7,"M4 20L9.8 14.2"]],[[3.3,"M14.5 3.84L20.16 3.84L20.16 9.5"],[3.3,"M9.5 20.16L3.84 20.16L3.84 14.5"],[3.3,"M19.68 4.32L14.11 9.89"],[3.3,"M4.32 19.68L9.89 14.11"]]],"upload":[[[2.4,"M5.9 12.3L4.36 11.16L3.5 11.16L2.9 11.77L2.92 17.95L4.09 19.97L6.16 21.18L17.84 21.18L19.91 19.97L21.08 17.95L21.1 11.77L20.5 11.16L19.64 11.16L18.1 12.3"],[2.7,"M12 14L12 3.5"],[2.7,"M8 7.2L12 3.2L16 7.2"]],[[3,"M5.1 12.6L2.7 11.1L2.7 18.3L5.7 21.3L18.3 21.3L21.3 18.3L21.3 11.1L18.9 12.6"],[3,"M12 14.4L12 3.3"],[3,"M8.1 6.6L12 2.7L15.9 6.6"]]],"close":[[[3,"M6.7 6.7L17.3 17.3"],[3,"M17.3 6.7L6.7 17.3"]],[[3.4,"M6.91 6.91L17.09 17.09"],[3.4,"M17.09 6.91L6.91 17.09"]]],"back":[[[3,"M19 12L5.5 12"],[3,"M11.2 5.8L5 12L11.2 18.2"]],[[3.4,"M18.72 12L5.76 12"],[3.4,"M11.23 6.05L5.28 12L11.23 17.95"]]],"forward":[[[3,"M5 12L18.5 12"],[3,"M12.8 5.8L19 12L12.8 18.2"]],[[3.4,"M5.28 12L18.24 12"],[3.4,"M12.77 6.05L18.72 12L12.77 17.95"]]],"arrowUp":[[[3,"M12 19L12 5.5"],[3,"M5.8 11.2L12 5L18.2 11.2"]],[[3.4,"M12 18.72L12 5.76"],[3.4,"M6.05 11.23L12 5.28L17.95 11.23"]]],"arrowDown":[[[3,"M12 5L12 18.5"],[3,"M5.8 12.8L12 19L18.2 12.8"]],[[3.4,"M12 5.28L12 18.24"],[3.4,"M6.05 12.77L12 18.72L17.95 12.77"]]],"settings":[[[0,"M9.5 10.96L10.96 9.5L13.04 9.5L14.5 10.96L14.5 13.04L13.04 14.5L10.96 14.5L9.5 13.04Z",1],[2.4,"M19.84 17.33L19.09 17.95L18.42 18.01L16.78 17.74L14.97 18.67L14.38 19.36L14.38 20.15L12.99 21.55L11.01 21.55L9.62 20.15L9.62 19.36L9.03 18.67L7.22 17.74L6.78 17.96L4.81 17.96L3.41 16.57L3.41 14.6L4.64 13.27L4.64 10.73L3.41 9.4L3.41 7.43L4.81 6.04L6.78 6.04L7.22 6.26L9.03 5.33L9.62 4.64L9.62 3.85L11.01 2.45L12.99 2.45L14.38 3.85L14.38 4.64L14.97 5.33L16.78 6.26L17.22 6.04L19.19 6.04L20.59 7.43L20.59 9.4L19.36 10.73L19.36 13.27L20.42 14.55L20.7 15.17L20.53 16.13Z"]],[[0,"M9.5 10.96L10.96 9.5L13.04 9.5L14.5 10.96L14.5 13.04L13.04 14.5L10.96 14.5L9.5 13.04Z",1],[3,"M12 2.7L15.2 6.46L20.05 7.35L18.4 12L20.05 16.65L15.2 17.54L12 21.3L8.8 17.54L3.95 16.65L5.6 12L3.95 7.35L8.8 6.46Z"]]],"add":[[[3,"M12 5L12 19"],[3,"M5 12L19 12"]],[[3.4,"M12 5.28L12 18.72"],[3.4,"M5.28 12L18.72 12"]]],"check":[[[3,"M4.8 12.8L9.5 17.5L19.2 6.9"]],[[3.4,"M5.09 12.77L9.6 17.28L18.91 7.1"]]],"chevronDown":[[[3,"M5.8 9.2L12 15.4L18.2 9.2"]],[[3.4,"M6.05 9.31L12 15.26L17.95 9.31"]]]};
+const ico=(n,s=22,plain)=>{const d=ICONS[n][s>=24?0:1];return `<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true">`+d.map(([w,p,b])=>{const c=b&&!plain?'var(--accent)':'currentColor';return w?`<path d="${p}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`:`<path d="${p}" fill="${c}"/>`}).join('')+'</svg>'};
+const esc=t=>t.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+
+const SCENES={
+ start:['Start','Today every PC has a row and its own Connect button. New: tap the PC itself to connect, and Settings moves up beside Add. The orange one is the PC you used last.',{screen:'home'}],
+ session:['Session','Nine icons without names become six with names. Monitors stays one tap away. The third button says how your finger works right now, and a tap switches it.',{screen:'session'}],
+ keys:['Keys','Shortcuts, keys, arrows and paste are four buttons today. New: one panel that stays open under the picture. Arrows and paste cost one more tap the first time, then they stay there.',{screen:'session',open:'keys'}],
+ files:['Files','Files opens over the full width. Sending files takes two taps instead of one, because Send files now sits in here.',{screen:'session',open:'files'}],
+ settings:['Settings','The same settings over the full width, so labels no longer break over three lines and more fits on the screen.',{screen:'session',open:'settings'}],
+ typing:['Typing','Today the whole PC screen stays in view, so what you type is tiny. New: the picture zooms in and follows the text cursor while the keyboard is open. Type something on either phone.',{screen:'session',kb:true,typed:'the blue '}],
+};
+
+/* the PC's own screen */
+function pcPicture(st){
+ const typed=st.typed.slice(-30),cx=479+typed.length*15.6;
+ if(st.mon===2) return `<svg viewBox="0 0 1600 900"><rect width="1600" height="900" fill="#1f3a40"/><rect x="180" y="90" width="1240" height="680" rx="10" fill="#f6f7f8"/><rect x="180" y="90" width="1240" height="54" rx="10" fill="#d9dde1"/><rect x="330" y="102" width="640" height="30" rx="15" fill="#fff"/><rect x="240" y="190" width="720" height="405" fill="#26323a"/><path d="M560 340l110 55-110 55z" fill="#fff"/><rect x="240" y="620" width="520" height="24" fill="#5b6670"/><rect x="240" y="660" width="340" height="16" fill="#aab3bb"/>${[0,1,2,3].map(k=>`<rect x="1000" y="${190+k*130}" width="180" height="104" fill="#8fa3ad"/><rect x="1195" y="${196+k*130}" width="180" height="16" fill="#5b6670"/>`).join('')}<rect y="852" width="1600" height="48" fill="#101a1d"/></svg>`;
+ return `<svg viewBox="0 0 1600 900" font-family="Fragment Mono,Consolas,monospace"><rect width="1600" height="900" fill="#2c4a6b"/><circle cx="1330" cy="180" r="420" fill="#355a80"/>
+ <g fill="#e9eef3" font-family="Segoe UI,sans-serif" font-size="19" text-anchor="middle"><rect x="50" y="40" width="58" height="52" rx="6" fill="#e2b04a"/><text x="79" y="118">Projects</text><rect x="50" y="160" width="58" height="58" rx="6" fill="#b9c4cf"/><text x="79" y="244">Trash</text></g>
+ <rect x="210" y="70" width="1180" height="720" rx="10" fill="#fbfbfa"/><rect x="210" y="70" width="1180" height="48" rx="10" fill="#e4e4e2"/><rect x="210" y="100" width="1180" height="18" fill="#e4e4e2"/>
+ <text x="236" y="102" font-family="Segoe UI,sans-serif" font-size="21" fill="#333">Trip list</text><text x="1350" y="102" font-size="24" fill="#333">×</text>
+ <g font-size="26" fill="#2b2b2b"><text x="260" y="190" font-size="38" font-weight="700">Trip list</text>
+ <text x="260" y="262">- book the train</text><text x="260" y="312">- pack the charger</text><text x="260" y="362">- water the plants</text>
+ <text x="260" y="462">Don't forget:</text><text x="479" y="462">${esc(typed).replace(/ /g,'\u00a0')}</text><text x="260" y="562" fill="#8a8a8a">- check the weather</text></g>
+ <rect x="${cx+2}" y="438" width="3" height="32" fill="#1769d2"/>
+ <rect y="852" width="1600" height="48" fill="#16283b"/><g fill="#8fb0d0">${[0,1,2,3].map(k=>`<rect x="${700+k*52}" y="862" width="28" height="28" rx="5"/>`).join('')}</g></svg>`;
+}
+const caret=st=>({x:(479+Math.min(30,st.typed.length)*15.6)/1600,y:454/900});
+
+const PCS=[['Studio','monitor','<span class="pill cut"><i></i>Online</span>','Last used today 09:12'],['Laptop','laptop','','Last used yesterday 18:40'],['Office','monitor','<span class="pill at cut"><i></i>Not reachable</span>','Did not answer the last time.']];
+const CHORDS=[['Copy','Ctrl C'],['Paste','Ctrl V'],['Cut','Ctrl X'],['Undo','Ctrl Z'],['Redo','Ctrl Y'],['Select all','Ctrl A'],['Save','Ctrl S'],['Find','Ctrl F'],['Close tab','Ctrl W'],['New tab','Ctrl T'],['Switch window','Alt Tab'],['Close window','Alt F4']];
+
+class Phone{
+ constructor(id){this.el=document.getElementById(id);this.isNew=id.startsWith('new');this.base={screen:'home',open:null,kb:false,mon:1,direct:false,mods:{},fn:false,typed:'',game:false,mute:false,set:{tap:true,screen:true,full:false,stay:true,keys:false,copy:true,stats:false},wait:null,echo:null,pc:'Studio'};this.st=structuredClone(this.base);
+  this.el.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b){const[a,v]=b.dataset.a.split(':');this.act(a,v)}});this.render()}
+ go(p){clearTimeout(this.t);const keep={direct:this.st.direct,set:this.st.set,typed:''};this.st={...structuredClone(this.base),...keep,...p};this.render()}
+ say(t){this.st.echo=t;clearTimeout(this.et);this.et=setTimeout(()=>{this.st.echo=null;this.render()},1500)}
+ act(a,v){const s=this.st;
+  if(a==='connect'){s.screen='session';s.open=null;s.pc=v;s.wait='Connecting…';clearTimeout(this.t);this.t=setTimeout(()=>{s.wait='Starting video…';this.render();this.t=setTimeout(()=>{s.wait=null;this.render()},600)},800)}
+  else if(a==='open'){s.open=s.open===v?null:v;if(this.isNew&&v==='keys'&&s.open)s.kb=false}
+  else if(a==='close')s.open=null;
+  else if(a==='kb'){s.kb=!s.kb;if(this.isNew)s.open=null}
+  else if(a==='touch'){s.direct=!s.direct;this.say(s.direct?'Direct touch: tap where you want to click':'Trackpad: drag anywhere to move the pointer')}
+  else if(a==='direct')s.direct=v==='1';
+  else if(a==='mon'){s.mon=+v;s.open=null}
+  else if(a==='mod')s.mods[v]=!s.mods[v];
+  else if(a==='fn')s.fn=!s.fn;
+  else if(a==='key'){s.typed=v==='Del'?s.typed.slice(0,-1):s.typed;s.mods={};this.say(v+' sent')}
+  else if(a==='chord'){if(!(this.isNew&&s.open==='keys'))s.open=null;this.say(v+' sent')}
+  else if(a==='paste')this.say('Paste sent');
+  else if(a==='pick')this.say("Your phone's file picker opens here");
+  else if(a==='type'){s.typed=v==='back'?s.typed.slice(0,-1):(s.typed+(v==='space'?' ':v)).slice(0,30);s.mods={}}
+  else if(a==='tog')s.set[v]=!s.set[v];
+  else if(a==='game'){s.game=!s.game;s.open=null;this.say(s.game?'Game mode':'Work mode')}
+  else if(a==='mute'){s.mute=!s.mute;s.open=null;this.say(s.mute?'Sound off':'Sound on')}
+  else if(a==='leave'){s.screen='home';s.open=null;s.kb=false}
+  else if(a==='note'){s.open=null;this.say('Not part of this mockup')}
+  this.render()}
+ btn(a,label,icon,cls='',act){return `<button class="btn cut led ${cls}" data-a="${act||a}">${icon?ico(icon,20,cls.includes('pri')):''}${label}</button>`}
+ key(k,l){return `<button class="key cut led" data-a="key:${k}" aria-label="${k}">${l||k}</button>`}
+ mod(){return ['Ctrl','Alt','Shift','Win'].map(m=>`<button class="key cut led ${this.st.mods[m]?'on':''}" data-a="mod:${m}" aria-pressed="${!!this.st.mods[m]}">${m}</button>`).join('')}
+ home(){const n=this.isNew;return `<div class="home"><div class="homehd"><h3>Your PCs</h3>${n?`<button class="ib" data-a="open:settings" aria-label="Settings">${ico('settings',24)}</button>`:''}${this.btn('note','Add','add')}</div><div class="pcs">`+
+  PCS.map(([nm,ic,pill,mt],k)=>{const inner=`<span class="tile cut">${ico(n&&k===0?'monitorPlay':ic,24,n&&k===0)}</span><span class="tx"><span class="nm">${nm}${pill}</span><span class="mt">${mt}</span></span>`;
+   const more=`<button class="ib" data-a="open:pc" aria-label="Actions for ${nm}">${ico('more',22,1)}</button>`;
+   return n?`<div class="row2 cut ${k===0?'last':''}"><button class="go" data-a="connect:${nm}" aria-label="Connect to ${nm}">${inner}</button>${more}</div>`
+    :`<div class="pc">${inner}${more}</div><div class="full">${this.btn('','Connect',k===0?'monitorPlay':'',k===0?'pri':'','connect:'+nm)}</div>`}).join('')+
+  `</div>${n?'':`<button class="foot" data-a="open:settings">${ico('settings',20)}Settings</button>`}</div>`}
+ bar(){const s=this.st,b=(a,i,l,on)=>`<button data-a="${a}" class="${on?'on':''}" aria-label="${l}">${ico(i,this.isNew?23:21)}${this.isNew?`<span>${l}</span>`:''}</button>`;
+  if(this.isNew)return `<div class="bar new">${b('kb',s.kb?'keyboardHide':'keyboard','Keyboard',s.kb)}${b('open:monitors','monitor','Monitors',s.open==='monitors')}${b('touch',s.direct?'hand':'cursorClick',s.direct?'Touch':'Trackpad')}${b('open:keys','grid','Keys',s.open==='keys')}${b('open:files','folder','Files',s.open==='files')}${b('open:more','more','More',s.open==='more')}</div>`;
+  return `<div class="bar old">${b('kb',s.kb?'keyboardHide':'keyboard','Keyboard',s.kb)}${b('open:monitors','monitor','Monitors')}${b('touch',s.direct?'hand':'cursorClick','Touch mode')}${b('open:shortcuts','list','Shortcuts')}${b('open:keys','grid','Keys',s.open==='keys')}${b('open:arrows','swap','Arrow keys',s.open==='arrows')}${b('paste','paste','Paste')}${b('pick','attach','Send files')}${b('open:more','more','More',s.open==='more')}</div>`}
+ kbd(){return `<div class="kb">`+['qwertyuiop','asdfghjkl','zxcvbnm'].map((r,k)=>`<div>${[...r].map(c=>`<button data-a="type:${c}">${c}</button>`).join('')}${k===2?`<button class="w" data-a="type:back" aria-label="Backspace">⌫</button>`:''}</div>`).join('')+`<div><button class="w" data-a="type:,">,</button><button class="sp" data-a="type:space" aria-label="Space"></button><button class="w" data-a="type:.">.</button></div></div>`}
+ keysNew(){const a=(k,i)=>this.key(k,ico(i,20)),r=x=>`<div class="r">${x}</div>`;
+  return `<div class="panel"><div class="chips"><button class="chip cut" data-a="paste">${ico('paste',18)}Paste</button><button class="chip cut" data-a="chord:Ctrl+C">Copy</button><button class="chip cut" data-a="chord:Alt+Tab">Alt Tab</button><button class="chip cut" data-a="open:shortcuts">Shortcuts</button></div>${r(this.mod())}
+  ${this.st.fn?r([1,2,3,4,5,6].map(n=>this.key('F'+n)).join(''))+r([7,8,9,10,11,12].map(n=>this.key('F'+n)).join('')):
+   `<div class="two"><div>${r(this.key('Esc')+this.key('Tab')+this.key('Del'))}${r(this.key('Home')+this.key('End')+this.key('Enter'))}</div><div>${r(this.key('PgUp')+a('Up','arrowUp')+this.key('PgDn'))}${r(a('Left','back')+a('Down','arrowDown')+a('Right','forward'))}</div></div>`}
+  <div class="r" style="margin:0"><button class="chip cut" data-a="fn">${this.st.fn?'Arrows and Esc':'F1 to F12'}</button></div></div>`}
+ keysOld(){const a=(k,i)=>this.key(k,ico(i,20)),r=x=>`<div style="display:flex;gap:4px;margin-bottom:4px">${x}</div>`;return `<div class="pop cut led" style="left:30px;width:332px;bottom:52px">${r(this.mod())}${r(['Esc','Tab','Home','End','PgUp','PgDn'].map(k=>this.key(k)).join(''))}${r(this.key('Del')+a('Left','back')+a('Up','arrowUp')+a('Down','arrowDown')+a('Right','forward'))}${r([1,2,3,4,5,6].map(n=>this.key('F'+n)).join(''))}${r([7,8,9,10,11,12].map(n=>this.key('F'+n)).join(''))}</div>`}
+ arrows(){const a=(k,i)=>this.key(k,ico(i,20)),r=x=>`<div style="display:flex;gap:4px;margin-bottom:4px">${x}</div>`;return `<div class="pop cut led" style="left:130px;width:206px;bottom:52px">${r(this.key('Home')+a('Up','arrowUp')+this.key('PgUp'))}${r(a('Left','back')+this.key('Enter')+a('Right','forward'))}${r(this.key('End')+a('Down','arrowDown')+this.key('PgDn'))}</div>`}
+ more(){const s=this.st,m=(a,i,l,c='')=>`<button class="mi ${c}" data-a="${a}">${ico(i,20)}${l}</button>`;return `<div class="pop menu cut led" style="right:6px;bottom:${this.isNew?64:52}px"><div class="mh">${s.pc} · Connected</div>${this.isNew?'':m('open:files','folder','Files')}${m('game',s.game?'cursor':'gamepad','Switch to '+(s.game?'Work':'Game'))}${m('mute','volume',s.mute?'Unmute':'Mute')}${m('note','maximize','Fullscreen')}${m('open:settings','filter','Settings')}<div class="sep"></div>${m('leave','logOut','Leave','bad')}</div>`}
+ filesBody(){const f=(n,b,a,x)=>`<div class="f"><div class="a">${n}<button data-a="note">${a}</button></div>${x}</div>`;
+  return (this.isNew?`<div style="margin:4px 0 14px">${this.btn('','Send files','upload','pri','pick')}</div>`:`<button class="mi" data-a="pick">${ico('upload',22)}Send files</button>`)+f('holiday.mp4','','Cancel','<div class="pg"><i></i></div><div class="s">1.0 MB of 4.0 MB · sending to PC · 3 more waiting</div>')+f('plan.pdf','','Dismiss','<div class="s">Downloaded</div><div class="a" style="justify-content:flex-start"><button data-a="note">Open</button><button data-a="note">Share</button></div>')+f('notes.txt','','Dismiss','<div class="s bad">This phone could not read the file.</div>')}
+ settingsBody(){const s=this.st,t=(k,l)=>`<div class="set">${l}<button class="tg cut ${s.set[k]?'on':''}" data-a="tog:${k}" role="switch" aria-checked="${s.set[k]}" aria-label="${l}"><i></i></button></div>`,sel=(l,v)=>`<div class="set">${l}<button class="sel cut led" data-a="note">${v}${ico('chevronDown',16)}</button></div>`;
+  return `<div class="sh">Touch</div><div class="seg cut"><button class="${s.direct?'':'on cut'}" data-a="direct:0">Trackpad</button><button class="${s.direct?'on cut':''}" data-a="direct:1">Direct touch</button></div><div class="set">Pointer speed<span style="color:var(--ink2);font-weight:720">5 / 9</span></div><div class="slide"></div>${t('tap','Tap to click')}<div class="sh">Session</div>${sel('Default monitor for new sessions',"Host's choice")}${sel('Codec','Auto')}${t('screen','Keep screen on')}${t('full','Start in full screen')}${t('stay','Stay connected in the background')}${t('keys','Capture keyboard shortcuts')}${t('copy','Copy from the PC automatically')}<div class="sh">Diagnostics</div>${t('stats','Stream metrics')}`}
+ sheet(title,body,close=true){return `<div class="sheet cut" role="dialog" aria-label="${title}"><div class="grab"></div><div class="hd">${title}${close?`<button class="ib" data-a="close" aria-label="Close" style="margin-right:-12px">${ico('close',20)}</button>`:''}</div><div class="sc">${body}</div></div>`}
+ dialog(title,body,top,h){const ear=(x,c,f)=>`<svg class="ear" style="${x}" width="36" height="26" viewBox="0 0 36 26"><path d="M1 26L14 3L20 3L35 26Z" fill="${c}" stroke="#6d717b" stroke-width="2"/><path d="M12 26L17 12L25 26Z" fill="${f}"/></svg>`;
+  return `<div class="dlg cut led" role="dialog" aria-label="${title}" style="top:${top}px">${ear('left:16px','#3b3e45','#5a4a4a')}${ear('right:20px','#f0a064','#30333a')}<div class="hd">${title}<button class="ib" data-a="close" aria-label="Close" style="margin-right:-12px">${ico('close',20)}</button></div><div class="sc" style="max-height:${h}px">${body}</div></div>`}
+ over(){const s=this.st,n=this.isNew,dim=c=>`<div class="scrim dim" data-a="close"></div>`+c,clear=c=>`<div class="scrim" data-a="close" style="bottom:${n?60:49}px"></div>`+c;
+  switch(s.open){
+   case 'more':return clear(this.more());
+   case 'keys':return n?'':clear(this.keysOld());
+   case 'arrows':return clear(this.arrows());
+   case 'files':return dim(n?this.sheet('Files',this.filesBody()):this.dialog('Files',this.filesBody(),190,380));
+   case 'settings':return dim(n?this.sheet('Settings',this.settingsBody()):this.dialog('Settings',this.settingsBody(),72,560));
+   case 'pc':return dim(this.sheet('Actions',['Details','Rename','Forget'].map(l=>`<button class="mi ${l==='Forget'?'bad':''}" data-a="note">${l}</button>`).join('')));
+   case 'shortcuts':return dim(this.sheet('Shortcuts',CHORDS.map(([l,c])=>`<button class="mi" data-a="chord:${c.replace(' ','+')}">${l}<span class="k">${c.split(' ').map(k=>`<span class="kc">${k}</span>`).join('')}</span></button>`).join('')));
+   case 'monitors':return dim(this.sheet('Monitors',`<div class="map cut">${[[2,''],[1,'big']].map(([k,c])=>`<button class="mon cut ${c} ${s.mon===k?'on':''}" data-a="mon:${k}">${k}${s.mon===k?'<small>Showing</small>':''}</button>`).join('')}</div>`+[1,2].map(k=>`<button class="mi" data-a="mon:${k}"><span style="width:22px">${s.mon===k?ico('check',18):''}</span>Display ${k}<span class="k" style="color:var(--ink3);font:400 12.5px var(--mono)">${k===1?144:60} Hz</span></button>`).join('')))}
+  return ''}
+ place(){const p=this.el.querySelector('.pic');if(!p)return;const v=this.el.querySelector('.view'),H=v.clientHeight,W=390,PH=219.4,top=(H-PH)/2;p.style.top='0';
+  let z=1,x=0,y=top;if(this.isNew&&this.st.kb&&this.st.mon===1){z=2.6;const c=caret(this.st);x=Math.min(0,Math.max(W-W*z,W*.62-c.x*W*z));y=PH*z<H?(H-PH*z)/2:Math.min(0,Math.max(H-PH*z,H*.55-c.y*PH*z))}
+  p.style.transform=`translate(${x}px,${y}px) scale(${z})`}
+ render(){const s=this.st;const had=this.el.querySelector('.pic'),old=had&&had.style.transform,sc=this.el.querySelector('.sc'),top=sc&&this.last===s.open?sc.scrollTop:0,same=this.last===s.open;
+  this.el.innerHTML=(s.screen==='home'?this.home():`<div class="sess"><div class="view">${s.wait?`<div class="wait">${s.wait}</div>`:`<div class="pic" style="${old?`top:0;transform:${old}`:'transition:none'}">${pcPicture(s)}</div>`}${s.echo?`<div class="echo cut">${s.echo}</div>`:''}</div>${this.isNew&&s.open==='keys'?this.keysNew():''}${this.bar()}${s.kb?`<div class="mods">${this.mod()}</div>${this.kbd()}`:''}</div>`)+this.over();
+  const sheet=this.el.querySelector('.sheet');if(sheet&&same)sheet.style.animation='none';const n=this.el.querySelector('.sc');if(n)n.scrollTop=top;this.last=s.open;
+  if(old)this.el.querySelector('.pic')?.getBoundingClientRect();this.place()}
+}
+const phones=[new Phone('old'),new Phone('new')];
+const sEl=document.getElementById('scenes'),wEl=document.getElementById('which'),note=document.getElementById('note');
+sEl.innerHTML=Object.entries(SCENES).map(([k,v])=>`<button data-s="${k}">${v[0]}</button>`).join('');
+wEl.innerHTML='<button data-w="old">Today</button><button data-w="new">New</button>';
+function scene(k){for(const b of sEl.children)b.setAttribute('aria-pressed',b.dataset.s===k);note.textContent=SCENES[k][1];phones.forEach(p=>p.go(SCENES[k][2]));history.replaceState(null,'','#'+k)}
+function which(w){for(const b of wEl.children)b.setAttribute('aria-pressed',b.dataset.w===w);for(const x of['old','new'])document.getElementById('col-'+x).classList.toggle('on',x===w);phones.forEach(p=>p.place())}
+sEl.onclick=e=>e.target.dataset.s&&scene(e.target.dataset.s);wEl.onclick=e=>e.target.dataset.w&&which(e.target.dataset.w);
+function fit(){const narrow=innerWidth<=900,w=narrow?(innerWidth-40)/390:1,h=(innerHeight-(narrow?134:210))/780;document.documentElement.style.setProperty('--s',Math.max(.6,Math.min(1,w,Math.max(h,narrow?.6:.8))).toFixed(3))}
+addEventListener('resize',fit);fit();which('new');scene(SCENES[location.hash.slice(1)]?location.hash.slice(1):'start');
+</script></body></html>

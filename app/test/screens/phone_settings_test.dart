@@ -81,7 +81,7 @@ void main() {
     testWidgets('takes the old one, two equal new ones, and keeps what is typed when the phone turns', (tester) async {
       final passphrase = FakeKeyPassphrase('old');
       await pumpApp(tester, contractState('home'), size: _small, windows: false, passphrase: passphrase);
-      await tester.tap(find.text('Settings'));
+      await tester.tap(find.byKey(const ValueKey('home.settings')));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('key-passphrase')),
@@ -121,7 +121,7 @@ void main() {
     testWidgets('is only removed with the old one, and a key that has one leaves under it', (tester) async {
       final passphrase = FakeKeyPassphrase('old');
       final app = await pumpApp(tester, contractState('home'), screen: Screen.phone, windows: false, passphrase: passphrase);
-      await tester.tap(find.text('Settings'));
+      await tester.tap(find.byKey(const ValueKey('home.settings')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Export'));
       await tester.pumpAndSettle();

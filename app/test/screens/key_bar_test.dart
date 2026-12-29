@@ -44,7 +44,7 @@ Future<Echo> _mountBar(WidgetTester tester, FakeSessionKeys keys) async {
                 children: [
                   EchoLine(echo),
                   const Spacer(),
-                  KeyBar(keys: keys, live: true, more: () => const <Widget>[]),
+                  KeyBar(keys: keys, live: true, panel: ValueNotifier(false), more: () => const <Widget>[]),
                 ],
               ),
             ),
@@ -57,13 +57,14 @@ Future<Echo> _mountBar(WidgetTester tester, FakeSessionKeys keys) async {
 }
 
 void main() {
-  testWidgets('the monitors and sending files are one tap away, the rest is in More', (tester) async {
-    final files = FakeSessionFiles();
-    final app = await pumpApp(tester, phoneFilesState(), screen: Screen.phone, windows: false, phoneFiles: files);
-    await tester.tap(_button('attach'));
-    await tester.pumpAndSettle();
-    expect(files.calls, ['pick']);
-
+  testWidgets('six named buttons, the monitors one tap away, the rest in More', (tester) async {
+    final app = await pumpApp(tester, phoneFilesState(), screen: Screen.phone, windows: false);
+    expect(
+      tester.widgetList<EdgeStripButton>(find.byType(EdgeStripButton)).map((button) => button.key),
+      [
+        for (final name in ['keyboard', 'monitors', 'touch-mode', 'keys', 'files', 'more']) ValueKey('session-$name'),
+      ],
+    );
     await tester.tap(_button('monitors'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Display 2'));
@@ -74,7 +75,7 @@ void main() {
 
     await tester.tap(_button('more'));
     await tester.pumpAndSettle();
-    for (final name in ['files', 'mode', 'sound', 'fullscreen', 'settings']) {
+    for (final name in ['mode', 'sound', 'fullscreen', 'settings']) {
       expect(_button(name), findsOneWidget, reason: name);
     }
     await tester.tap(_button('leave'));
@@ -105,14 +106,15 @@ void main() {
     expect(keys.state.value.keyboard, isTrue, reason: 'letting go does not close the keyboard');
   });
 
-  testWidgets('a held modifier shows once under the bar, with More last', (tester) async {
+  testWidgets('a held modifier shows once: under the bar, or in the open panel', (tester) async {
     final keys = FakeSessionKeys(
       const SessionKeysState(modifiers: {Modifier.ctrl: KeyLatch.locked}),
     );
     await pumpApp(tester, _live(), screen: Screen.phone, windows: false, keys: keys);
     expect(find.byType(LatchKey), findsNWidgets(Modifier.values.length));
-    final buttons = find.descendant(of: find.byType(EdgeStrip), matching: find.byType(EdgeStripButton));
-    expect(tester.widgetList<EdgeStripButton>(buttons).last.key, const ValueKey('session-more'));
+    await tester.tap(_button('keys'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LatchKey), findsNWidgets(Modifier.values.length));
   });
 
   testWidgets('a held key goes down once, repeats and comes up; hardware keys go on meanwhile',
@@ -122,9 +124,15 @@ void main() {
     await pumpApp(tester, _live(), screen: Screen.phone, windows: false, keys: keys, stream: stream);
     await tester.tap(_button('keys'));
     await tester.pumpAndSettle();
+    final panel = tester.getRect(find.byType(EdgeStrip));
+    await tester.tap(_button('fkeys'));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.byType(EdgeStrip)), panel, reason: 'F1 to F12 take the same room');
     await tester.tap(_key('F5'));
     expect(keys.calls, ['F5 down', 'F5 up']);
     keys.calls.clear();
+    await tester.tap(_button('fkeys'));
+    await tester.pumpAndSettle();
     final finger = await tester.startGesture(tester.getCenter(_key('ArrowUp')));
     await tester.pump(const Duration(milliseconds: 350));
     await tester.pump(const Duration(milliseconds: 40));
@@ -137,25 +145,79 @@ void main() {
     expect(stream.keys, isNotEmpty);
   });
 
-  testWidgets('losing the PC lets go of a held key and closes the pad', (tester) async {
+  testWidgets('losing the PC lets go of a held key and closes the panel', (tester) async {
     final keys = FakeSessionKeys();
     final app = await pumpApp(tester, _live(), screen: Screen.phone, windows: false, keys: keys);
-    await tester.tap(_button('arrows'));
+    await tester.tap(_button('keys'));
     await tester.pumpAndSettle();
-    final finger = await tester.startGesture(tester.getCenter(find.bySemanticsLabel('Down')));
+    final finger = await tester.startGesture(tester.getCenter(_key('ArrowDown')));
     app.channel.push(contractState('session')); // reconnecting
     await tester.pumpAndSettle();
     expect(keys.calls, ['ArrowDown down', 'ArrowDown up']);
-    expect(find.byType(ArrowPad), findsNothing);
+    expect(_button('paste'), findsNothing);
     await finger.up();
-    await tester.tap(_button('arrows'));
+    await tester.tap(_button('keys'));
     await tester.pumpAndSettle();
-    expect(find.byType(ArrowPad), findsNothing);
+    expect(_button('paste'), findsNothing);
+  });
+
+  testWidgets('the keyboard and the Keys panel take turns', (tester) async {
+    final keys = FakeSessionKeys();
+    await pumpApp(tester, _live(), screen: Screen.phone, windows: false, keys: keys);
+    await tester.tap(_button('keyboard'));
+    await tester.pumpAndSettle();
+    await tester.tap(_button('keys'));
+    await tester.pumpAndSettle();
+    expect(keys.state.value.keyboard, isFalse);
+    expect(_button('paste'), findsOneWidget);
+    await tester.tap(_button('keyboard'));
+    await tester.pumpAndSettle();
+    expect(keys.state.value.keyboard, isTrue);
+    expect(_button('paste'), findsNothing);
+  });
+
+  testWidgets('Copy and Alt Tab send their shortcut; their row becomes two where it is too narrow', (tester) async {
+    final keys = FakeSessionKeys();
+    await pumpApp(tester, _live(), screen: Screen.phone, windows: false, keys: keys);
+    await tester.tap(_button('keys'));
+    await tester.pumpAndSettle();
+    for (final (name, call, said) in const [
+      ('copy', 'shortcut 0', 'Ctrl+C sent'),
+      ('alt-tab', 'shortcut 11', 'Alt+Tab sent'),
+    ]) {
+      keys.calls.clear();
+      await tester.tap(_button(name));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(keys.calls, [call]);
+      expect(find.text(said), findsOneWidget);
+    }
+    expect(_button('paste'), findsOneWidget);
+    await tester.pump(Motion.confirm);
+
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    for (final (width, scale, rows) in const [(360.0, 1.0, 1), (320.0, 1.0, 2), (360.0, 2.0, 2)]) {
+      tester.view.physicalSize = Size(width, 780);
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      await tester.pumpAndSettle();
+      final buttons = [
+        for (final name in ['paste', 'copy', 'alt-tab', 'shortcuts']) tester.getRect(_button(name)),
+      ];
+      expect({for (final button in buttons) button.top}, hasLength(rows), reason: '$width px, text x$scale');
+      expect(buttons.map((button) => button.height), everyElement(greaterThanOrEqualTo(44)));
+      if (rows == 1) {
+        for (final label in ['Paste', 'Copy', 'Alt Tab', 'Shortcuts']) {
+          expect(tester.getSize(find.text(label)).height, lessThan(30), reason: '$label on one line');
+        }
+      }
+    }
   });
 
   testWidgets('an empty clipboard says so', (tester) async {
     final keys = FakeSessionKeys()..paste = PasteResult.empty;
     await _mountBar(tester, keys);
+    await tester.tap(_button('keys'));
+    await tester.pumpAndSettle();
     await tester.tap(_button('paste'));
     await tester.pump();
     await tester.pump();

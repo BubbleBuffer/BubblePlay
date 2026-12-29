@@ -10,13 +10,14 @@ import '../model/model.dart';
 import 'session_files.dart';
 import 'session_intents.dart';
 
-/// The Files panel, in the web viewer's places and words: the offer chip, one row per transfer
-/// with its progress, and "Choose". Its state is the session's, so it follows the
+/// The Files sheet (a panel on a wide window), in the web viewer's words: "Send files", the offer
+/// chip and one row per transfer with its progress. Its state is the session's, so it follows the
 /// transfers while it is open.
-Future<void> openFiles(BuildContext context) => showModalPanel<void>(
+Future<void> openFiles(BuildContext context) => showPickerSheet<void>(
       context,
-      (panel) => const _FilesPanel(),
-      width: AppSizes.settingsWidth,
+      (sheet) => const _FilesPanel(),
+      title: 'Files',
+      desktopWidth: AppSizes.settingsWidth,
       shrink: true,
     );
 
@@ -51,44 +52,36 @@ class _FilesPanel extends StatelessWidget {
       builder: (context, _) {
         final files = env.controller.state?.session?.files ?? const FilesState();
         final offer = files.offer;
-        return SingleChildScrollView(
-          padding: const EdgeInsets.all(Space.xl),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Files',
-                      style: ts(context.type.h3, context.colors.textPrimary),
-                    ),
-                  ),
-                  const Button.icon(
-                    Ico.close,
-                    semanticLabel: 'Close files',
-                    intent: DismissIntent(),
-                  ),
-                ],
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (files.status case final status?) ...[
+              Text(
+                status,
+                style: ts(context.type.uiSmall, context.colors.textPrimary),
               ),
-              const Gap(Space.md),
-              if (files.status case final status?)
-                Text(
-                  status,
-                  style: ts(context.type.uiSmall, context.colors.textPrimary),
-                ),
-              if (files.available) ...[
-                const MenuItem(
+              const Gap(Space.sm),
+            ],
+            if (files.available) ...[
+              const Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Button.primary(
+                  key: ValueKey('files-send'),
                   label: 'Send files',
                   icon: Ico.upload,
                   intent: ChooseFilesIntent(),
                 ),
-                if (offer != null) _OfferChip(offer: offer),
-                for (final row in files.rows) _FileRowView(row: row),
+              ),
+              if (offer != null) ...[const Gap(Space.sm), _OfferChip(offer: offer)],
+              for (final row in files.rows) ...[
+                const Gap(Space.md),
+                const HLine(),
+                const Gap(Space.md),
+                _FileRowView(row: row),
               ],
             ],
-          ),
+          ],
         );
       },
     );
@@ -173,44 +166,41 @@ class _FileRowView extends StatelessWidget {
     final c = context.colors;
     final phone = AppScope.of(context).phoneFiles;
     final failed = row.state == FileState.failed;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: Space.xs),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  row.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: ts(context.type.uiSmall, c.textPrimary),
-                ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                row.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: ts(context.type.uiSmall, c.textPrimary),
               ),
-              if (row.state.finished)
-                Button.quiet(label: 'Dismiss', intent: ActIntent(Files(DismissFile(row.id))))
-              else
-                Button.quiet(label: 'Cancel', intent: ActIntent(Files(CancelFile(row.id)))),
-            ],
+            ),
+            if (row.state.finished)
+              Button.quiet(label: 'Dismiss', intent: ActIntent(Files(DismissFile(row.id))))
+            else
+              Button.quiet(label: 'Cancel', intent: ActIntent(Files(CancelFile(row.id)))),
+          ],
+        ),
+        const Gap(Space.xxs),
+        if (!row.state.finished) ...[
+          ProgressBar(
+            value: _fraction,
+            semanticLabel: '${row.name} progress',
+            color: failed ? c.palette.dangerInk : null,
           ),
           const Gap(Space.xxs),
-          if (!row.state.finished) ...[
-            ProgressBar(
-              value: _fraction,
-              semanticLabel: '${row.name} progress',
-              color: failed ? c.palette.dangerInk : null,
-            ),
-            const Gap(Space.xxs),
-          ],
-          Text(
-            _status,
-            style: ts(context.type.uiSmall, failed ? c.palette.dangerInk : c.textSecondary),
-          ),
-          if (phone != null && row.direction == FileDirection.down && row.state == FileState.done)
-            SavedFileActions(files: phone, id: row.id),
         ],
-      ),
+        Text(
+          _status,
+          style: ts(context.type.uiSmall, failed ? c.palette.dangerInk : c.textSecondary),
+        ),
+        if (phone != null && row.direction == FileDirection.down && row.state == FileState.done)
+          SavedFileActions(files: phone, id: row.id),
+      ],
     );
   }
 }

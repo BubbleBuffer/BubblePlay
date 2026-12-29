@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart' hide Action, Flow;
 
 import '../app_tokens.dart';
 import 'echo.dart';
+import 'keys_panel.dart';
 import 'pointer_controls.dart';
 import 'session_intents.dart';
 import 'session_keys.dart';
@@ -19,7 +20,9 @@ class OverKeyBar extends StatelessWidget {
     this.pointer,
     required this.live,
     this.files = false,
+    this.filesAttention = false,
     this.attention = false,
+    required this.panel,
     required this.more,
     required this.child,
   });
@@ -28,7 +31,9 @@ class OverKeyBar extends StatelessWidget {
   final SessionPointer? pointer;
   final bool live;
   final bool files;
+  final bool filesAttention;
   final bool attention;
+  final ValueNotifier<bool> panel;
   final List<Widget> Function() more;
   final Widget child;
 
@@ -38,23 +43,34 @@ class OverKeyBar extends StatelessWidget {
     if (keys == null) return child;
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(child: child),
-          KeyBar(keys: keys, pointer: pointer, live: live, files: files, attention: attention, more: more),
-        ],
+      child: LayoutBuilder(
+        builder: (context, box) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: child),
+            KeyBar(
+              keys: keys,
+              pointer: pointer,
+              live: live,
+              files: files,
+              filesAttention: filesAttention,
+              attention: attention,
+              panel: panel,
+              panelHeight: (box.maxHeight - MediaQuery.paddingOf(context).top) * AppSizes.keysPanelShare,
+              more: more,
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-/// The bar at the bottom of a session on a phone, with every control of the session in reach of a
-/// thumb: the phone's keyboard, the PC's monitors, the touch mode, the shortcuts, the keys the
-/// keyboard does not have, the arrows, the phone's clipboard and files, and a menu with the rest.
-/// The modifiers have a row right above the keyboard while it is open, and under the bar while one
-/// is held and the Keys pad is closed. The bar and its pads do not take the focus, so the keyboard
-/// stays open.
+/// The bar at the bottom of a session on a phone, six named buttons in reach of a thumb: the
+/// phone's keyboard, the PC's monitors, the touch mode, the Keys panel ([KeysPanel]), the files and
+/// a menu with the rest. The panel and the phone's keyboard take turns. The modifiers have a row
+/// right above the keyboard while it is open, and under the bar while one is held and the panel is
+/// closed. The bar and the panel do not take the focus.
 class KeyBar extends StatefulWidget {
   const KeyBar({
     super.key,
@@ -62,7 +78,10 @@ class KeyBar extends StatefulWidget {
     this.pointer,
     required this.live,
     this.files = false,
+    this.filesAttention = false,
     this.attention = false,
+    required this.panel,
+    this.panelHeight = double.infinity,
     required this.more,
   });
 
@@ -71,14 +90,23 @@ class KeyBar extends StatefulWidget {
   /// How a finger points; without it the bar has no switch for it.
   final SessionPointer? pointer;
 
-  /// The PC takes input. Without it nothing here presses a key, and an open pad closes.
+  /// The PC takes input. Without it nothing here presses a key, and the panel closes.
   final bool live;
 
   /// The PC takes files.
   final bool files;
 
+  /// A files matter waits for the person.
+  final bool filesAttention;
+
   /// Something in the menu waits for the person.
   final bool attention;
+
+  /// The Keys panel is open. The screen owns it: Back closes the panel.
+  final ValueNotifier<bool> panel;
+
+  /// The panel's largest height; a taller one scrolls.
+  final double panelHeight;
 
   /// The rows of the menu at the end of the bar.
   final List<Widget> Function() more;
@@ -87,44 +115,71 @@ class KeyBar extends StatefulWidget {
   State<KeyBar> createState() => _KeyBarState();
 }
 
-enum _Pad { keys, arrows, more }
-
 class _KeyBarState extends State<KeyBar> {
-  _Pad? _open;
+  bool _menuOpen = false;
 
-  /// The key that is held: a second press of it is its repeat.
-  String? _down;
+  /// Inside the open menu, to close it from here.
+  BuildContext? _popover;
 
-  /// Inside the open pad, to close it from here.
-  BuildContext? _pad;
+  /// The keyboard as last seen: the panel closes when it opens.
+  late bool _keyboard;
   late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
-    _lifecycle = AppLifecycleListener(onInactive: _close);
+    _keyboard = widget.keys.state.value.keyboard;
+    widget.keys.state.addListener(_keyboardChanged);
+    _lifecycle = AppLifecycleListener(onInactive: _away);
   }
 
   @override
   void didUpdateWidget(KeyBar old) {
     super.didUpdateWidget(old);
+    if (old.keys != widget.keys) {
+      old.keys.state.removeListener(_keyboardChanged);
+      widget.keys.state.addListener(_keyboardChanged);
+      _keyboardChanged();
+    }
     // The menu stays: leaving and the settings need no PC.
-    if (!widget.live && _open != _Pad.more) WidgetsBinding.instance.addPostFrameCallback((_) => _close());
+    if (!widget.live && widget.panel.value) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.panel.value = false;
+      });
+    }
   }
 
   @override
   void dispose() {
+    widget.keys.state.removeListener(_keyboardChanged);
     _lifecycle.dispose();
     super.dispose();
   }
 
-  void _close() {
-    final pad = _pad;
-    if (pad != null && pad.mounted && (ModalRoute.isCurrentOf(pad) ?? false)) Navigator.of(pad).pop();
+  void _keyboardChanged() {
+    final open = widget.keys.state.value.keyboard;
+    if (open && !_keyboard) widget.panel.value = false;
+    _keyboard = open;
   }
 
-  void _show(BuildContext anchor, _Pad pad, Widget Function() content, {double? width}) {
-    setState(() => _open = pad);
+  void _away() {
+    widget.panel.value = false;
+    final popover = _popover;
+    if (popover != null && popover.mounted && (ModalRoute.isCurrentOf(popover) ?? false)) {
+      Navigator.of(popover).pop();
+    }
+  }
+
+  void _togglePanel() {
+    final open = !widget.panel.value;
+    if (open && widget.keys.state.value.keyboard) _showKeyboard(false);
+    widget.panel.value = open;
+  }
+
+  void _showKeyboard(bool show) => unawaited(widget.keys.showKeyboard(show).catchError((_) {}));
+
+  void _showMenu(BuildContext anchor) {
+    setState(() => _menuOpen = true);
     unawaited(
       showPopover<void>(
         anchor,
@@ -132,16 +187,22 @@ class _KeyBarState extends State<KeyBar> {
         above: true,
         keepFocus: true,
         (context) {
-          _pad = context;
+          _popover = context;
           return MenuSurface(
-            width: width,
+            width: Widths.menu,
             padding: const EdgeInsets.all(Space.sm),
-            child: SingleChildScrollView(child: content()),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: widget.more(),
+              ),
+            ),
           );
         },
       ).whenComplete(() {
-        _pad = null;
-        if (mounted) setState(() => _open = null);
+        _popover = null;
+        if (mounted) setState(() => _menuOpen = false);
       }),
     );
   }
@@ -156,194 +217,86 @@ class _KeyBarState extends State<KeyBar> {
     });
   }
 
-  Future<void> _phase(String code, KeyPhase phase) => widget.keys.key(code, phase).catchError((_) {});
-
-  /// A key of a pad. One that [repeats] does so while it is held.
-  KeyButton _key(String code, String label, {String? spoken, Ico? icon, bool repeats = false}) => KeyButton(
-        key: ValueKey('key-$code'),
-        label: icon == null ? label : null,
-        icon: icon,
-        semanticLabel: spoken ?? (icon == null ? null : label),
-        repeats: repeats,
-        intent: _press(code),
-        release: _release(code),
-      );
-
-  Intent _press(String code) => Run(
-        widget.live
-            ? () {
-                unawaited(_phase(code, _down == code ? KeyPhase.repeat : KeyPhase.down));
-                _down = code;
-              }
-            : null,
-        id: ('press', code),
-      );
-
-  Intent _release(String code) => Run(() {
-        unawaited(_phase(code, KeyPhase.up));
-        _down = null;
-      }, id: ('release', code));
-
-  Widget _modifiers() => ValueListenableBuilder(
-        valueListenable: widget.keys.state,
-        builder: (context, state, _) => KeyPad(
-          rows: [
-            [
-              for (final modifier in Modifier.values)
-                LatchKey(
-                  key: ValueKey('modifier-${modifier.name}'),
-                  label: modifier.label,
-                  semanticLabel: modifier.spoken,
-                  value: state.latch(modifier),
-                  intent: (latch) => SetModifierIntent(modifier, latch),
-                ),
-            ],
-          ],
-        ),
-      );
-
-  Widget _keysPad() => ValueListenableBuilder(
-        valueListenable: widget.keys.state,
-        builder: (context, state, _) => SizedBox(
-          width: AppSizes.keysPad,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: Space.xxs,
-            children: [
-              if (!state.keyboard) _modifiers(),
-              KeyPad(
-                rows: [
-                  [
-                    _key('Escape', 'Esc', spoken: 'Escape'),
-                    _key('Tab', 'Tab'),
-                    _key('Home', 'Home'),
-                    _key('End', 'End'),
-                    _key('PageUp', 'PgUp', spoken: 'Page up', repeats: true),
-                    _key('PageDown', 'PgDn', spoken: 'Page down', repeats: true),
-                  ],
-                  [
-                    _key('Delete', 'Del', spoken: 'Delete', repeats: true),
-                    _key('ArrowLeft', 'Left', icon: Ico.arrowLeft, repeats: true),
-                    _key('ArrowUp', 'Up', icon: Ico.arrowUp, repeats: true),
-                    _key('ArrowDown', 'Down', icon: Ico.arrowDown, repeats: true),
-                    _key('ArrowRight', 'Right', icon: Ico.arrowRight, repeats: true),
-                  ],
-                  for (final start in const [1, 7]) [for (var i = start; i < start + 6; i++) _key('F$i', 'F$i')],
-                ],
-              ),
-            ],
-          ),
-        ),
-      );
-
-  Widget _arrowsPad() => ArrowPad(
-        intent: (arrow) => _press(_arrowCode(arrow)),
-        release: (arrow) => _release(_arrowCode(arrow)),
-        center: _key('Enter', 'Enter'),
-        topLeft: _key('Home', 'Home'),
-        topRight: _key('PageUp', 'PgUp', spoken: 'Page up', repeats: true),
-        bottomLeft: _key('End', 'End'),
-        bottomRight: _key('PageDown', 'PgDn', spoken: 'Page down', repeats: true),
-      );
-
-  Widget _padButton(_Pad pad, Ico icon, String name, Widget Function() content) => Builder(
-        builder: (anchor) => EdgeStripButton(
-          key: ValueKey('session-${pad.name}'),
-          icon: icon,
-          semanticLabel: name,
-          menu: true,
-          selected: _open == pad,
-          intent: Run(widget.live ? () => _show(anchor, pad, content) : null, id: pad),
-        ),
-      );
-
-  Widget _menu() => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: widget.more(),
-      );
-
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-        valueListenable: widget.keys.state,
-        builder: (context, state, _) => Actions(
-          actions: {
-            ShowKeyboardIntent: IntentAction<ShowKeyboardIntent>(
-              (intent, context) => unawaited(widget.keys.showKeyboard(intent.show).catchError((_) {})),
-              // It can be put away at any time.
-              enabled: (intent) => widget.live || !intent.show,
-            ),
-            SetModifierIntent: IntentAction<SetModifierIntent>(
-              (intent, context) =>
-                  unawaited(widget.keys.setModifier(intent.modifier, intent.latch).catchError((_) {})),
-              enabled: (intent) => widget.live,
-            ),
-            PastePhoneClipboardIntent: IntentAction<PastePhoneClipboardIntent>(
-              (intent, context) => unawaited(_paste(context)),
-              enabled: (intent) => widget.live,
-            ),
-          },
-          child: EdgeStrip.docked(
-            // The menu, or what is held, stays in view when the bar scrolls.
-            pinLast: true,
-            items: [
-              EdgeStripButton(
-                key: const ValueKey('session-keyboard'),
-                icon: state.keyboard ? Ico.keyboardHide : Ico.keyboard,
-                semanticLabel: state.keyboard ? 'Hide keyboard' : 'Show keyboard',
-                selected: state.keyboard,
-                intent: ShowKeyboardIntent(!state.keyboard),
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Listenable.merge([widget.keys.state, widget.panel]),
+        builder: (context, _) {
+          final state = widget.keys.state.value;
+          final panel = widget.panel.value;
+          return Actions(
+            actions: {
+              ShowKeyboardIntent: IntentAction<ShowKeyboardIntent>(
+                (intent, context) => _showKeyboard(intent.show),
+                // It can be put away at any time.
+                enabled: (intent) => widget.live || !intent.show,
               ),
-              const EdgeStripButton(
-                key: ValueKey('session-monitors'),
-                icon: Ico.monitor,
-                semanticLabel: 'Monitors',
-                intent: PickDisplayIntent(),
+              SetModifierIntent: IntentAction<SetModifierIntent>(
+                (intent, context) =>
+                    unawaited(widget.keys.setModifier(intent.modifier, intent.latch).catchError((_) {})),
+                enabled: (intent) => widget.live,
               ),
-              if (widget.pointer case final pointer?) TouchModeButton(pointer: pointer),
-              const EdgeStripButton(
-                key: ValueKey('session-shortcuts'),
-                icon: Ico.bullets,
-                semanticLabel: 'Shortcuts',
-                intent: OpenShortcutsIntent(),
+              PastePhoneClipboardIntent: IntentAction<PastePhoneClipboardIntent>(
+                (intent, context) => unawaited(_paste(context)),
+                enabled: (intent) => widget.live,
               ),
-              _padButton(_Pad.keys, Ico.layoutGrid, 'Keys', _keysPad),
-              _padButton(_Pad.arrows, Ico.arrowLeftRight, 'Arrow keys', _arrowsPad),
-              const EdgeStripButton(
-                key: ValueKey('session-paste'),
-                icon: Ico.clipboardPaste,
-                semanticLabel: 'Paste phone clipboard',
-                intent: PastePhoneClipboardIntent(),
-              ),
-              if (widget.files)
+            },
+            child: EdgeStrip.docked(
+              labelled: true,
+              items: [
+                EdgeStripButton(
+                  key: const ValueKey('session-keyboard'),
+                  icon: state.keyboard ? Ico.keyboardHide : Ico.keyboard,
+                  label: 'Keyboard',
+                  semanticLabel: state.keyboard ? 'Hide keyboard' : 'Show keyboard',
+                  selected: state.keyboard,
+                  intent: ShowKeyboardIntent(!state.keyboard),
+                ),
                 const EdgeStripButton(
-                  key: ValueKey('session-attach'),
-                  icon: Ico.attach,
-                  semanticLabel: 'Send files to the PC',
-                  intent: ChooseFilesIntent(),
+                  key: ValueKey('session-monitors'),
+                  icon: Ico.monitor,
+                  label: 'Monitors',
+                  intent: PickDisplayIntent(),
                 ),
-              Builder(
-                builder: (anchor) => EdgeStripButton(
-                  key: const ValueKey('session-more'),
-                  icon: Ico.more,
-                  semanticLabel: 'More',
+                if (widget.pointer case final pointer?) TouchModeButton(pointer: pointer),
+                EdgeStripButton(
+                  key: const ValueKey('session-keys'),
+                  icon: Ico.layoutGrid,
+                  label: 'Keys',
                   menu: true,
-                  selected: _open == _Pad.more,
-                  signal: widget.attention,
-                  intent: Run(() => _show(anchor, _Pad.more, _menu, width: Widths.menu), id: _Pad.more),
+                  selected: panel,
+                  intent: Run(widget.live ? _togglePanel : null, id: 'keys'),
                 ),
-              ),
-            ],
-            below: state.keyboard || (state.held.isNotEmpty && _open != _Pad.keys) ? _modifiers() : null,
-          ),
-        ),
+                if (widget.files)
+                  EdgeStripButton(
+                    key: const ValueKey('session-files'),
+                    icon: Ico.folder,
+                    label: 'Files',
+                    signal: widget.filesAttention,
+                    intent: const OpenFilesIntent(),
+                  ),
+                Builder(
+                  builder: (anchor) => EdgeStripButton(
+                    key: const ValueKey('session-more'),
+                    icon: Ico.more,
+                    label: 'More',
+                    menu: true,
+                    selected: _menuOpen,
+                    signal: widget.attention,
+                    intent: Run(() => _showMenu(anchor), id: 'more'),
+                  ),
+                ),
+              ],
+              above: panel
+                  ? ConstrainedBox(
+                      constraints: BoxConstraints(maxHeight: widget.panelHeight),
+                      child: SingleChildScrollView(
+                        child: KeysPanel(keys: widget.keys, state: state, live: widget.live),
+                      ),
+                    )
+                  : null,
+              below: !panel && (state.keyboard || state.held.isNotEmpty) ? ModifierKeys(state: state) : null,
+            ),
+          );
+        },
       );
 }
-
-String _arrowCode(AxisDirection arrow) => switch (arrow) {
-      AxisDirection.up => 'ArrowUp',
-      AxisDirection.right => 'ArrowRight',
-      AxisDirection.down => 'ArrowDown',
-      AxisDirection.left => 'ArrowLeft',
-    };

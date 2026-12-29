@@ -79,7 +79,7 @@ AppBackend  --StreamHost-->  StreamController  --StreamPort-->  Session (net/Ses
   the session drops it. "Copy from the PC automatically" is the `ui/Prefs` value; without it the key bar's More
   menu shows "Copy remote clipboard". Of the phone's clipboard only the time of the last change is read, except to paste.
 - **Session controls** (`session/key_bar.dart`): the bar along the bottom has the keyboard, the monitors, the touch mode,
-  the shortcuts, the keys, the arrows, paste and sending files, each one tap away. Its More menu has the Files panel,
+  the Keys panel (`session/keys_panel.dart`: paste, shortcuts, modifiers, keys and arrows), Files and a More menu with
   Copy, Work/Game, sound, fullscreen, Settings and Leave. There is no tab at the top; a notice there says when the
   connection is gone.
 - **Files** (`flutter/SessionFiles.kt`, `SessionShare.kt`, `PhoneShare.kt`, `MethodChannel` `bubbleplay/files`): the
@@ -90,7 +90,7 @@ AppBackend  --StreamHost-->  StreamController  --StreamPort-->  Session (net/Ses
   are dropped with the session. The share sheet (`ShareActivity.kt`) ends an open session and keeps the files until
   the person picks a PC. The running upload and download are one row each in `session.files`, with `queued` for the
   files behind them. What happened to a file is a toast (`session/session_files.dart`); a finished download has Open
-  and Share there and in the Files panel. The notification permission is asked for on the first download.
+  and Share there and in the Files sheet. The notification permission is asked for on the first download.
 - **Shortcuts**: the menu shows the Kotlin list (`input/Shortcuts.kt`), sent to Dart over `bubbleplay/keys`;
   Dart sends back the place of the picked one. Esc of a hardware keyboard goes to the PC.
 - **Mouse in Game mode** (`flutter/MouseCapture.kt`, `PointerGrab.kt`): a click on the picture captures the mouse and

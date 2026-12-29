@@ -24,11 +24,12 @@ Future<void> openShortcuts(BuildContext context) async {
   if (!context.mounted) return;
   await showPickerSheet<void>(
     context,
+    title: 'Shortcuts',
     (panel) => Actions(
       actions: {
         SendChordIntent: IntentAction<SendChordIntent>((intent, context) {
           Navigator.of(context).pop();
-          if (keys != null) unawaited(_send(keys, intent.index, chords[intent.index].keys.join('+'), echo));
+          if (keys != null) unawaited(sendShortcut(keys, intent.index, chords[intent.index].keys.join('+'), echo));
         }),
       },
       child: _ShortcutsMenu(
@@ -38,11 +39,11 @@ Future<void> openShortcuts(BuildContext context) async {
       ),
     ),
     desktopWidth: AppSizes.settingsWidth,
-    desktopScroll: true,
   );
 }
 
-Future<void> _send(SessionKeys keys, int index, String chord, Echo? echo) async {
+/// Sends one of a phone's shortcuts and says so with its keys.
+Future<void> sendShortcut(SessionKeys keys, int index, String chord, Echo? echo) async {
   try {
     await keys.shortcut(index);
     echo?.say('$chord sent');
@@ -58,29 +59,10 @@ class _ShortcutsMenu extends StatelessWidget {
   final Intent Function(int index) intent;
 
   @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(Space.xl),
-      child: Column(
+  Widget build(BuildContext context) => Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Shortcuts',
-                  style: ts(context.type.h3, context.colors.textPrimary),
-                ),
-              ),
-              const Button.icon(
-                Ico.close,
-                semanticLabel: 'Close shortcuts',
-                intent: DismissIntent(),
-              ),
-            ],
-          ),
-          const Gap(Space.md),
           for (final (index, chord) in chords.indexed)
             MenuItem(
               key: ValueKey('shortcut-$index'),
@@ -89,7 +71,5 @@ class _ShortcutsMenu extends StatelessWidget {
               intent: intent(index),
             ),
         ],
-      ),
-    );
-  }
+      );
 }
