@@ -134,17 +134,20 @@ function Get-ViewerDownloadsDir {
 }
 function Get-PcReceivedFiles { @(Get-ChildItem (Join-Path $RunDir 'host-downloads') -Recurse -File -ErrorAction SilentlyContinue) }
 
+# The Files panel's send button. The old app of the compat suite (alpha.4) calls it "Choose".
+function Get-SendFilesLabel { 'Send files', 'Choose' | Where-Object { Test-BbContains $_ } | Select-Object -First 1 }
+
 function Open-FilesPanel {
   Use-App 'viewer'
   Ensure-Strip
   Tap-Label 'Files'
-  Wait-BbContains 'Choose' 15
+  $null = Wait-Until { Get-SendFilesLabel } 15 'the Files panel shows its send button'
 }
 
-# "Choose" opens the system dialog: the path goes in through the clipboard, as a person pastes it, and Enter.
+# The send button opens the system dialog: the path goes in through the clipboard, as a person pastes it, and Enter.
 function Send-FileThroughDialog([string]$Path) {
   $appPid = Get-ViewerPid
-  Tap-Label 'Choose'
+  Tap-Label (Get-SendFilesLabel)
   $null = Wait-Until { [E2eDialog]::Find([uint32]$appPid) -ne [IntPtr]::Zero } 20 'the system file dialog opens'
   Set-Clipboard -Value $Path
   $null = Wait-Until { $script:dlgFront = $false; Invoke-Input { $script:dlgFront = [E2eDialog]::Front([uint32]$appPid) }; $script:dlgFront } 15 'the file dialog is in front'

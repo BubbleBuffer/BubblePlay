@@ -258,8 +258,8 @@ function Invoke-Suite-pairing {
     Assert-True $connect 'the PC row has a Connect button'
     Tap-Id $connect.Ident
     Wait-BbContains 'Not accepted' 45
-    # The refused connect opens the "Not admitted" panel over the list; its button is the way back.
-    Wait-BbContains 'did not let this device through' 15
+    # The row behind says "no longer accepts" too, so wait for the panel's own words. The refused connect opens the "Not admitted" panel over the list; its button is the way back.
+    Wait-BbContains 'If it was removed on the PC' 15
     Tap-Label 'Back to PCs'
     Forget-OnViewer
   }
@@ -292,35 +292,35 @@ function Invoke-Suite-pairing {
     $connect = Get-BbNodes | Where-Object { $_.Ident -like 'home.pc.connect.*' } | Select-Object -First 1
     Assert-True $connect 'the PC row has a Connect button'
     Tap-Id $connect.Ident
-    Wait-BbContains 'Waiting for the PC to allow this' 30
+    Wait-BbContains 'Allow this device on the PC to continue' 30
     Assert-True ($Pipe.WaitFor('accessRequest', $mark, 20000)) 'the host asks its owner'
     $Pipe.Send(@{ type = 'accessDeny'; id = $dev.id })
     Wait-BbContains 'Denied at the PC' 30
-    Assert-True (-not (Test-BbContains 'Waiting for the PC to allow this')) 'the waiting panel is gone after the Deny'
+    Assert-True (-not (Test-BbContains 'Allow this device on the PC to continue')) 'the waiting panel is gone after the Deny'
     # The host answers a repeat attempt with the same outcome for 15 s: wait that out, then ask again.
     Start-Sleep -Seconds 17
     $mark = $Pipe.Mark()
     Tap-Label 'Retry'
-    Wait-BbContains 'Waiting for the PC to allow this' 30
+    Wait-BbContains 'Allow this device on the PC to continue' 30
     Assert-True ($Pipe.WaitFor('accessRequest', $mark, 20000)) 'the host asks its owner again'
     $Pipe.Send(@{ type = 'accessAllow'; id = $dev.id })
-    $null = Wait-Until { -not (Test-BbContains 'Waiting for the PC to allow this') } 30 'the viewer is past the gate after the Allow'
+    $null = Wait-Until { -not (Test-BbContains 'Allow this device on the PC to continue') } 30 'the viewer is past the gate after the Allow'
     Assert-True (-not (Test-BbContains 'Denied at the PC')) 'an allowed connect does not show the denied outcome'
   }
 
   # Last: it stops the host. The app asks the relay every 30 s who is online.
-  Invoke-Test 'the PC shows Online while the host runs and Offline shortly after it stops' {
+  Invoke-Test 'the PC shows Online while the host runs and no longer shortly after it stops' {
     Reset-State
     $null = Pair-ByHand
     Use-App 'viewer'
     Wait-BbContains 'Online' 60
     Stop-Tracked 'host'
-    Wait-BbContains 'Offline' 90
+    $null = Wait-Until { -not (Test-BbContains 'Online') } 90 'the PC row no longer says Online'
     # Connecting to the stopped host says the PC is not reachable (the relay took the viewer, nobody answered), not a relay or decoder trouble.
     $connect = Get-BbNodes | Where-Object { $_.Ident -like 'home.pc.connect.*' } | Select-Object -First 1
     Assert-True $connect 'the PC row has a Connect button'
     Tap-Id $connect.Ident
-    Wait-BbContains 'Its BubblePlay host is not running' 40
+    Wait-BbContains 'The PC did not answer' 40
     Assert-True (-not (Test-BbContains 'decoder')) 'the panel does not blame the decoder'
     Tap-Label 'Back to PCs'
   }

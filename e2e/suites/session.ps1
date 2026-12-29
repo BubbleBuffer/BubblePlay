@@ -139,7 +139,8 @@ function Connect-Session {
   $connect = Get-BbNodes | Where-Object { $_.Ident -like 'home.pc.connect.*' } | Select-Object -First 1
   Assert-True $connect 'the PC row has a Connect button'
   Tap-Id $connect.Ident
-  $null = Wait-Until { -not (Test-BbContains 'Waiting for video') -and (Test-BbContains 'Connected') } 60 'the session shows "Connected" and the picture is not "Waiting for video"'
+  # The old app of the compat suite (alpha.4) says "Waiting for video" instead of "Starting video".
+  $null = Wait-Until { -not (Test-BbContains 'Starting video') -and -not (Test-BbContains 'Waiting for video') -and (Test-BbContains 'Connected') } 60 'the session shows "Connected" and no longer waits for video'
   Save-Screen (Join-Path $Out 'state\session-connected.png')
 }
 function Leave-Session {
