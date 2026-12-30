@@ -42,6 +42,8 @@ internal class SessionFiles<U>(
     transfers: (SessionFiles<U>) -> Transfers<U>,
     private val changed: () -> Unit,
     private val notice: (FileNotice) -> Unit,
+    /** Whether a transfer of the open session runs or waits. */
+    private val busy: (Boolean) -> Unit = {},
 ) {
     /** A finished download, for Open and Share. */
     class Saved<U>(val uri: U, val mime: String)
@@ -60,6 +62,8 @@ internal class SessionFiles<U>(
 
     /** From the share sheet, until the person picks a PC. */
     private var held = emptyList<U>()
+    /** A batch is being read before it has a row. */
+    private var preparing = false
     private var up: FileTransfers.Row? = null
     private var down: FileTransfers.Row? = null
     private val finished = LinkedHashMap<Int, JSONObject>()
@@ -85,6 +89,7 @@ internal class SessionFiles<U>(
         val shared = held
         held = emptyList()
         send(shared, FileWire.PURPOSE_SAVE)
+        track()
     }
 
     /** Transfers belong to the session: its end cancels them and drops what waited. */
@@ -103,6 +108,8 @@ internal class SessionFiles<U>(
         downloads.clear()
         up = null
         down = null
+        preparing = false
+        track()
         changed()
     }
 
@@ -113,6 +120,7 @@ internal class SessionFiles<U>(
             false -> notice(FileNotice("unsupported"))
             null -> {
                 waiting += uris to purpose
+                track()
                 notice(FileNotice("waiting"))
             }
         }
@@ -131,6 +139,8 @@ internal class SessionFiles<U>(
             waiting.clear()
             if (enabled) asked.forEach { (uris, purpose) -> transfers.upload(uris, purpose) }
             else if (asked.isNotEmpty()) notice(FileNotice("unsupported"))
+            // Uploads just handed over stay counted until the transfers report them.
+            if (!enabled || asked.isEmpty()) track()
         }
         changed()
     }
@@ -181,11 +191,19 @@ internal class SessionFiles<U>(
         changed()
     }
 
+    private fun track() = busy(open && (preparing || waiting.isNotEmpty() || up != null || down != null))
+
     // ---- from the transfers ----------------------------------------------------------------
+
+    fun preparing(value: Boolean) {
+        preparing = value
+        track()
+    }
 
     fun progress(up: FileTransfers.Row?, down: FileTransfers.Row?) {
         this.up = up
         this.down = down
+        track()
         changed()
     }
 
@@ -205,6 +223,7 @@ internal class SessionFiles<U>(
     }
 
     fun failed(direction: Direction, name: String, error: String) {
+        track() // a batch refused outright gets no row
         if (!open || error == FileTransfers.ERR_CANCELLED) return
         val id = nextId++
         finished[id] = row(id, direction, name, "Failed", error = error)

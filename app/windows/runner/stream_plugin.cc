@@ -26,6 +26,7 @@ using SetChromeFn = void (*)(const float*, size_t);
 using SetCursorCallbackFn = void (*)(void (*)());
 using FollowCursorFn = void (*)(bool);
 using CursorFn = bool (*)(float*, float*);
+using SetPausedFn = void (*)(bool);
 
 double Number(const flutter::EncodableMap& map, const char* key) {
   auto it = map.find(flutter::EncodableValue(key));
@@ -52,11 +53,12 @@ struct StreamPlugin::Core {
   SetCursorCallbackFn set_cursor_callback = nullptr;
   FollowCursorFn follow_cursor = nullptr;
   CursorFn cursor = nullptr;
+  SetPausedFn set_paused = nullptr;
 
   bool ok() const {
     return module && active && set_frame_callback && front && set_rect &&
            message && tick && attach && detach && set_chrome &&
-           set_cursor_callback && follow_cursor && cursor;
+           set_cursor_callback && follow_cursor && cursor && set_paused;
   }
 };
 
@@ -89,6 +91,8 @@ StreamPlugin::StreamPlugin(flutter::FlutterEngine* engine, HWND window)
     core_->follow_cursor =
         reinterpret_cast<FollowCursorFn>(get("bp_stream_follow_cursor"));
     core_->cursor = reinterpret_cast<CursorFn>(get("bp_stream_cursor"));
+    core_->set_paused =
+        reinterpret_cast<SetPausedFn>(get("bp_stream_set_paused"));
   }
 
   auto* registrar =
@@ -276,6 +280,9 @@ void StreamPlugin::AttachChild(HWND child) {
 bool StreamPlugin::OnMessage(HWND hwnd, UINT message, WPARAM wparam,
                              LPARAM lparam, LRESULT* result) {
   if (!core_ || !core_->ok()) return false;
+  // Minimized: nobody sees the stream. A covered or unfocused window keeps
+  // running, and the message goes on as before.
+  if (message == WM_SIZE) core_->set_paused(wparam == SIZE_MINIMIZED);
   if (message == kCursorMessage) {
     SendCursor();
     return true;

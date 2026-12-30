@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The phone app's background policy: media stops at once, a grace period, then a full disconnect. */
+/** The phone app's background policy: media stops at once; a kept session stays, another gets a grace period. */
 class BackgroundGraceTest {
     private val grace = 300_000L
     private var now = 1_000L
@@ -40,7 +40,7 @@ class BackgroundGraceTest {
     }
 
     @Test fun backgroundStopsMediaAtOnceAndArmsOneTimer() {
-        policy.background()
+        policy.background(kept = false)
         assertEquals(0, sockets)
         assertEquals(listOf("stop"), events)
         assertEquals(1, timers.size)
@@ -48,7 +48,7 @@ class BackgroundGraceTest {
     }
 
     @Test fun returnWithinGraceResumesMediaAndDropsTheTimer() {
-        policy.background()
+        policy.background(kept = false)
         advance(60_000)
         assertTrue(policy.foreground())
         assertEquals(listOf("stop", "resume 60000"), events)
@@ -59,7 +59,7 @@ class BackgroundGraceTest {
     }
 
     @Test fun expiryDisconnectsOnceAndNothingResumesAfterwards() {
-        policy.background()
+        policy.background(kept = false)
         advance(grace)
         assertEquals(listOf("stop", "expired $grace"), events)
         assertFalse(policy.inBackground)
@@ -69,7 +69,7 @@ class BackgroundGraceTest {
     }
 
     @Test fun returnAfterTheGraceWithoutAFiredTimerStillDisconnects() {
-        policy.background()
+        policy.background(kept = false)
         now += grace + 5 // deep sleep: the uptime timer has not fired
         assertFalse(policy.foreground())
         assertEquals(listOf("stop", "expired ${grace + 5}"), events)
@@ -79,8 +79,8 @@ class BackgroundGraceTest {
 
     @Test fun repeatedQuickSwitchesLeakNeitherSocketsNorTimers() {
         repeat(50) {
-            policy.background()
-            policy.background() // a second stop signal is ignored
+            policy.background(kept = false)
+            policy.background(kept = false) // a second stop signal is ignored
             advance(200)
             policy.foreground()
             policy.foreground()
@@ -91,8 +91,27 @@ class BackgroundGraceTest {
         assertEquals(100, events.size)
     }
 
+    @Test fun aKeptSessionStopsMediaAndNeverExpires() {
+        policy.background(kept = true)
+        assertEquals(0, sockets)
+        assertTrue(timers.isEmpty())
+        advance(grace * 100)
+        assertTrue(policy.foreground())
+        assertEquals(listOf("stop", "resume ${grace * 100}"), events)
+    }
+
+    @Test fun theGraceCountsFromTheMomentTheSessionStopsBeingKept() {
+        policy.background(kept = true)
+        advance(grace * 10)
+        policy.background(kept = false)
+        advance(grace - 1)
+        assertEquals(listOf("stop"), events)
+        advance(1)
+        assertEquals(listOf("stop", "expired ${grace * 11}"), events)
+    }
+
     @Test fun disconnectDuringTheGraceCancelsTheTimer() {
-        policy.background()
+        policy.background(kept = false)
         policy.cancel()
         assertTrue(timers.isEmpty())
         advance(grace * 2)

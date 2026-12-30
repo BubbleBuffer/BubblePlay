@@ -225,7 +225,7 @@ async fn read_text(ws: &mut ServerSocket, path: &str, log: &Sender<Logged>) -> O
                     path: path.to_owned(),
                 });
             }
-            Ok(Message::Close(_)) | Err(_) => return None,
+            end @ (Ok(Message::Close(_)) | Err(_)) => return Logged::end(end.is_ok(), path, log),
             Ok(_) => {}
         }
     }
@@ -250,7 +250,7 @@ async fn read_signal(
                 });
                 continue;
             }
-            Ok(Message::Close(_)) | Err(_) => return None,
+            end @ (Ok(Message::Close(_)) | Err(_)) => return Logged::end(end.is_ok(), path, log),
             Ok(_) => continue,
         };
         let kind = message_type(&text).unwrap_or_default();

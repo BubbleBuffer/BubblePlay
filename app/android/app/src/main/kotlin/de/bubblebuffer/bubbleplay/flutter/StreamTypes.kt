@@ -3,6 +3,7 @@ package de.bubblebuffer.bubbleplay.flutter
 import android.view.Surface
 import de.bubblebuffer.bubbleplay.keys.DeviceKey
 import de.bubblebuffer.bubbleplay.log.CtlPassThrough
+import de.bubblebuffer.bubbleplay.net.AppPlace
 import de.bubblebuffer.bubbleplay.net.ApprovalState
 import de.bubblebuffer.bubbleplay.net.SecureDesktop
 import de.bubblebuffer.bubbleplay.net.Session
@@ -98,7 +99,7 @@ internal interface StreamPort {
 
     /** Asks the PC to cancel its open prompt; it never approves one. */
     fun denySecurePrompt()
-    fun setForeground(value: Boolean)
+    fun setForeground(place: AppPlace)
     fun stats(): StreamStats
     fun attachSurface(surface: Surface)
     fun detachSurfaceBlocking()

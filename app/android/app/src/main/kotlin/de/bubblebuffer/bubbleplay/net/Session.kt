@@ -46,7 +46,7 @@ class Session(
     private val client: ViewerApp,
     val preferredCodec: String,
     private val listener: Listener,
-    /** Phone app: media stops when the app goes to the background and the session ends after this long (null: no such policy). */
+    /** Phone app: media stops while the app is in the background; a session nothing keeps ends after this long (null: no such policy). */
     backgroundGraceMs: Long? = null,
     /** Whether this viewer lists `media-aead-v1` and `file-aead-v1`. The app uses the constants (on); tests choose them. */
     private val announceMediaAead: Boolean = SessionWire.ANNOUNCE_MEDIA_AEAD,
@@ -312,11 +312,7 @@ class Session(
     }
 
     // Diagnostics: one logcat line every 5 s while frames flow.
-    private var statsAt = 0L
-    private var statsReceived = 0L
-    private var statsDecoded = 0L
-    private var statsPresented = 0L
-    private var statsSkipped = 0L
+    private val rates = StreamRates()
 
     // Diagnostics: presented fps and media bitrate over ~1 s windows; relay round trip from ping/pong.
     @Volatile var diagnostics = Diagnostics(null, null, 0, 0, null, null, null)
@@ -347,21 +343,8 @@ class Session(
     }
 
     private fun logStats() {
-        val now = now()
-        if (statsAt == 0L) { statsAt = now; return }
-        val elapsed = now - statsAt
-        if (elapsed < 5_000) return
-        val received = framesReceived
-        val decoded = decoder.decodedFrames
-        val presented = decoder.presentedFrames
-        val skipped = decoder.skippedFrames
-        if (received != statsReceived) {
-            fun fps(n: Long) = "%.1f".format(java.util.Locale.US, n * 1000.0 / elapsed)
-            Log.i(TAG, "stats ${streamLabel()} recv=${fps(received - statsReceived)}fps " +
-                "decoded=${fps(decoded - statsDecoded)}fps presented=${fps(presented - statsPresented)}fps " +
-                "skipped=${skipped - statsSkipped} pendingInput=${queuedBytes()}B")
-        }
-        statsAt = now; statsReceived = received; statsDecoded = decoded; statsPresented = presented; statsSkipped = skipped
+        rates.line(now(), framesReceived, decoder.decodedFrames, decoder.presentedFrames, decoder.skippedFrames)
+            ?.let { Log.i(TAG, "stats ${streamLabel()} $it pendingInput=${queuedBytes()}B") }
     }
 
     fun start() = handler.post {
@@ -546,20 +529,32 @@ class Session(
     }
 
     /**
-     * The app entered (true) or left (false) the foreground. In the background no
-     * reconnect is attempted; on return the backoff resets and a held or pending
-     * retry runs immediately.
+     * Where the app is now. Behind, media is closed. A session that is not kept also holds its
+     * reconnects; in front or kept, a held or pending retry runs at once with the backoff reset.
      */
-    fun setForeground(value: Boolean) = handler.post {
-        if (!value) {
+    internal fun setForeground(place: AppPlace) = handler.post {
+        if (place == AppPlace.UNKEPT) {
             sigRetry.background(); mediaRetry.background()
-            if (running) grace?.background()
+            if (running) grace?.background(kept = false)
             return@post
         }
-        if (grace?.foreground() == false) return@post
+        var returned = false
+        if (place == AppPlace.KEPT) {
+            if (running) grace?.background(kept = true)
+            if (sigRetry.foreground) return@post // nothing was held
+        } else {
+            returned = grace?.inBackground == true
+            if (grace?.foreground() == false) return@post
+        }
         val sigOwed = sigRetry.foreground()
         val mediaOwed = mediaRetry.foreground()
         if (!running) return@post
+        if (returned) {
+            // The phone may have slept and the socket died unnoticed: ping now rather than at the next tick.
+            liveness.probe()
+            handler.removeCallbacks(tick)
+            handler.post(tick)
+        }
         if (sigOwed) {
             cancelSigRetryTimer()
             Log.i(TAG, "foreground: signaling reconnect now")
@@ -899,7 +894,8 @@ class Session(
 
     // ---- first-frame handshake -------------------------------------------------
     private fun startFirstFrame(reason: String, forceNew: Boolean) {
-        if (!sigOpen || mediaEpoch == null || !surfaceRecovery.canRestartMedia()) return
+        // In the background there is no media to present a frame; reopening media asks again.
+        if (mediaPaused || !sigOpen || mediaEpoch == null || !surfaceRecovery.canRestartMedia()) return
         // No surface (backgrounded): nothing can present, so no request until one attaches.
         if (!surfaceRecovery.attached) { ffDeferred = true; return }
         ffDeferred = false
@@ -1263,7 +1259,7 @@ class Session(
             reportLiveFrame = true
             if (attached && running) {
                 Log.i(TAG, "surface attached generation=$generation")
-                if (!mediaPaused) armSurfaceWatchdog(generation)
+                armSurfaceWatchdog(generation)
                 if (registered && media == null) startMedia()
                 else if (mediaOpen && (ffDeferred || ffFailed) && !ffPresented) startFirstFrame("surface", true)
             }
@@ -1281,9 +1277,9 @@ class Session(
     }
 
     private fun armSurfaceWatchdog(generation: Long) {
+        if (mediaPaused) return // no frame can come; the return arms it
         val watchdog = Runnable {
             if (!running) return@Runnable
-            if (mediaPaused) { surfaceWatchdog = null; return@Runnable }
             when (surfaceRecovery.missed(generation, signalingUp = sigOpen && registered && hostAllowed)) {
                 SurfaceRecovery.Action.WAIT -> armSurfaceWatchdog(generation)
                 SurfaceRecovery.Action.KEYFRAME -> {

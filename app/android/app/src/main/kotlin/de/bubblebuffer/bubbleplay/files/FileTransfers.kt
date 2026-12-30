@@ -63,6 +63,8 @@ class FileTransfers internal constructor(
 
     interface Listener {
         fun onProgress(up: Row?, down: Row?)
+        /** Uploads are being read and hashed; they have no row yet. */
+        fun onPreparing(active: Boolean) = Unit
         /** A whole upload batch finished; [saved] files reached the PC. */
         fun onUploadBatchDone(purpose: String, saved: Int, failed: Int)
         fun onDownloaded(name: String, uri: Uri, mime: String)
@@ -78,6 +80,8 @@ class FileTransfers internal constructor(
     private val prep: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "bp-file-prep").apply { isDaemon = true } }
     /** Bumped when uploads are cancelled: batches still being prepared are then dropped. */
     private var uploadGeneration = 0
+    /** Batches on [prep] that have not been queued yet. */
+    private var preparing = 0
     private val main = Handler(Looper.getMainLooper())
     private val random = SecureRandom()
     private val http = OkHttpClient.Builder()
@@ -170,6 +174,7 @@ class FileTransfers internal constructor(
             return@post
         }
         val generation = uploadGeneration
+        if (preparing++ == 0) main.post { listener.onPreparing(true) }
         prep.execute { prepareBatch(uris, purpose, generation) }
     }
 
@@ -191,7 +196,11 @@ class FileTransfers internal constructor(
             }
             if (job != null) jobs += job
         }
-        handler.post { enqueue(batch, jobs, generation) }
+        handler.post {
+            enqueue(batch, jobs, generation)
+            // After the rows of the queued files, so there is no moment with neither.
+            if (--preparing == 0) main.post { listener.onPreparing(false) }
+        }
     }
 
     private fun enqueue(batch: Batch, jobs: List<Upload>, generation: Int) {
@@ -297,26 +306,10 @@ class FileTransfers internal constructor(
         }
         if (size > FileWire.MAX_FILE) { staged?.delete(); throw TooLarge(display) }
         val mime = FileNames.mime(display, resolver.getType(uri)) { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it) }
-        val sha256 = try { sha256Of(uri, staged, size) } catch (e: Exception) { staged?.delete(); throw e }
+        val sha256 = try {
+            sha256Of(staged?.inputStream() ?: resolver.openInputStream(uri) ?: throw IOException("no stream"), size)
+        } catch (e: Exception) { staged?.delete(); throw e }
         return Upload(uri, staged, display, size, mime, mtime, purpose, batch, index, sha256)
-    }
-
-    /** SHA-256 of the file, announced to the PC before the upload; fails when the bytes read differ from [size]. */
-    private fun sha256Of(uri: Uri, staged: File?, size: Long): ByteArray {
-        val digest = MessageDigest.getInstance("SHA-256")
-        val input = staged?.inputStream() ?: resolver.openInputStream(uri) ?: throw IOException("no stream")
-        var total = 0L
-        input.use { stream ->
-            val buf = ByteArray(FileWire.MAX_CHUNK)
-            while (true) {
-                val n = stream.read(buf)
-                if (n < 0) break
-                total += n
-                digest.update(buf, 0, n)
-            }
-        }
-        if (total != size) throw IOException("size changed while reading")
-        return digest.digest()
     }
 
     // ---- scheduling --------------------------------------------------------------------------
@@ -591,17 +584,6 @@ class FileTransfers internal constructor(
         active.seq++
         active.window.onSent(payload.size)
         return true
-    }
-
-    /** Reads until [buffer] is full or the stream ends; -1 only at the end with nothing read. */
-    private fun readUpTo(stream: InputStream, buffer: ByteArray): Int {
-        var filled = 0
-        while (filled < buffer.size) {
-            val n = stream.read(buffer, filled, buffer.size - filled)
-            if (n < 0) break
-            filled += n
-        }
-        return if (filled == 0) -1 else filled
     }
 
     /** The PC's sealed `file-result` (any thread): it ends the active upload it names, after its DONE went out. */

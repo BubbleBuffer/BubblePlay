@@ -312,6 +312,7 @@ fn stream_session_against_fake_host() {
         on_view: None,
         log_hook: None,
         previews: None,
+        paused: Default::default(),
     };
     let session = StreamSession::start(params).expect("start the stream session");
 

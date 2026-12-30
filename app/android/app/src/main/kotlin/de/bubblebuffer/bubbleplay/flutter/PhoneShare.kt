@@ -1,6 +1,7 @@
 package de.bubblebuffer.bubbleplay.flutter
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -11,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import de.bubblebuffer.bubbleplay.files.DownloadNotifier
 import de.bubblebuffer.bubbleplay.files.FileTransfers
 import de.bubblebuffer.bubbleplay.protocol.FileWire
@@ -37,11 +39,22 @@ internal class PhoneShare(
     private lateinit var transfers: FileTransfers
     private var askedNotifications = false
     private var resumed = false
+    private val awake = TransferAwake(object : TransferAwake.Lock {
+        private val wake = activity.getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bubbleplay:transfer")
+            .apply { setReferenceCounted(false) }
+
+        // No timeout: a transfer takes as long as it takes, and every end of it releases.
+        @SuppressLint("WakelockTimeout")
+        override fun acquire() = wake.acquire()
+
+        override fun release() = wake.release()
+    })
 
     val session = SessionShare(
         { task -> main.post(task) }, notify, ::askNotifications,
         clipboard = { changed -> SessionClipboard(prefs, phone, changed) },
-        files = { changed -> SessionFiles({ files -> connect(files, link) }, changed, notice) },
+        files = { changed -> SessionFiles({ files -> connect(files, link) }, changed, notice, awake::busy) },
     )
     private val clipboardChanged = ClipboardManager.OnPrimaryClipChangedListener { session.clipboard.phoneChanged() }
 
@@ -52,6 +65,7 @@ internal class PhoneShare(
     private fun connect(files: SessionFiles<Uri>, link: () -> FileLink?): Transfers<Uri> {
         val listener = object : FileTransfers.Listener {
             override fun onProgress(up: FileTransfers.Row?, down: FileTransfers.Row?) = files.progress(up, down)
+            override fun onPreparing(active: Boolean) = files.preparing(active)
             override fun onUploadBatchDone(purpose: String, saved: Int, failed: Int) = files.uploaded(purpose, saved, failed)
             override fun onFailed(direction: FileTransfers.Direction, name: String, error: String) =
                 files.failed(direction, name, error)
@@ -152,6 +166,9 @@ internal class PhoneShare(
     }
 
     // ---- lifecycle -------------------------------------------------------------------------
+
+    /** The app left the screen (true) or is on it again; transfers keep the phone awake meanwhile. */
+    fun behind(value: Boolean) = awake.behind(value)
 
     /** The clipboard is only touched while the app is resumed and has the window's focus. */
     fun resumed(value: Boolean) {

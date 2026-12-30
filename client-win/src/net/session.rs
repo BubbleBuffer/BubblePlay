@@ -56,8 +56,10 @@ mod approval;
 mod drain;
 mod inbound;
 mod media;
+mod pause;
 use drain::logs_may_drain;
 use inbound::{classify, relay_error};
+use pause::Paused;
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 type Sink = SplitSink<Socket, Message>;
@@ -116,6 +118,8 @@ enum Halt {
     Stop,
     Fatal(NetError),
     Transient(NetError),
+    /// Restored from minimized on the WebRTC route: a new epoch at once, not a failure.
+    Resume,
 }
 
 impl From<NetError> for Halt {
@@ -257,6 +261,8 @@ struct Link {
     pending_bind: Option<String>,
     /// The relay end-to-end state of this handshake: the media mode and the media opener.
     e2e: MediaE2e,
+    /// Set while minimized: no media lane, and no peer unless it only anchors a WSS fallback.
+    paused: Option<Paused>,
 }
 
 impl Link {
@@ -507,6 +513,7 @@ impl Session {
             }
             match attempt {
                 Err(Halt::Stop) => break,
+                Err(Halt::Resume) => {}
                 Err(Halt::Fatal(error)) => {
                     self.stats.record_error(error.to_string());
                     self.stats.set_state(NetState::Stopped);
@@ -677,9 +684,10 @@ impl Session {
             binder: None,
             pending_bind: None,
             e2e,
+            paused: self.paused_route(rtc_selected),
         };
         let mut media_rx = None;
-        if rtc_selected {
+        if link.paused.is_none() && rtc_selected {
             let loopback = url::Url::parse(endpoint.origin())
                 .is_ok_and(|u| matches!(u.host_str(), Some("127.0.0.1" | "localhost" | "[::1]")));
             let mut peer = Peer::new(
@@ -708,7 +716,7 @@ impl Session {
                 Some(self.config.ice_checking_timeout.as_millis() as u64);
             stats.selected_transport = Some("webrtc".into());
             stats.state(self.local_epoch, "new", Instant::now(), self.started);
-        } else {
+        } else if link.paused.is_none() {
             self.start_wss(endpoint, &mut link, &mut media_rx).await?;
         }
         count(&self.stats.established);
@@ -813,6 +821,7 @@ impl Session {
         let result=async {
             loop {
                 if self.stop_requested(){return Err(Halt::Stop);}
+                self.follow_pause(endpoint,link,&mut media_rx).await?;
                 // A terminal peer must stop receiving UDP even while its
                 // bookkeeping survives WSS takeover. In particular, Windows
                 // UDP connection-reset errors from the old endpoint must not
@@ -862,16 +871,7 @@ impl Session {
                 self.tick(link).await?;
             }
         }.await;
-        if let Some(input) = self.config.input.clone() {
-            input.set_ready(false);
-            if self
-                .send_input_packet(link, vec![6])
-                .await
-                .is_ok_and(|sent| sent)
-            {
-                input.sent(true);
-            }
-        }
+        self.release_input(link).await;
         if matches!(result, Err(Halt::Stop)) {
             self.say_bye(&mut link.signal).await;
             if let Some(rx) = media_rx.as_mut() {
@@ -1304,7 +1304,7 @@ impl Session {
                             peer.rtc.disconnect();
                             return Ok(Some(reason));
                         }
-                        if link.media.is_none() {
+                        if link.media.is_none() && link.paused.is_none() {
                             return Err(Halt::from(NetError::Socket("RTC disconnected".into())));
                         }
                         peer.rtc.disconnect();
@@ -1341,7 +1341,7 @@ impl Session {
                     if peer.motion == Some(id) {
                         peer.motion = None;
                     }
-                    if link.media.is_some() {
+                    if link.media.is_some() || link.paused.is_some() {
                         peer.rtc.disconnect();
                     } else {
                         return Err(Halt::from(NetError::Socket("RTC input lane closed".into())));
@@ -1406,7 +1406,7 @@ impl Session {
                         peer.rtc.disconnect();
                         return Ok(Some(reason));
                     }
-                    if link.media.is_none() {
+                    if link.media.is_none() && link.paused.is_none() {
                         return Err(Halt::from(NetError::Socket("RTC closed".into())));
                     }
                     peer.rtc.disconnect();
@@ -1419,7 +1419,7 @@ impl Session {
 
     fn on_rtp(&mut self, link: &mut Link, packet: str0m::rtp::RtpPacket) -> Result<(), Halt> {
         // RTC media waits for both auth-bind signatures (decision 10).
-        if link.media.is_none() && !link.rtc_bound() {
+        if link.paused.is_some() || (link.media.is_none() && !link.rtc_bound()) {
             count(&self.stats.rejected_packets);
             return Ok(());
         }
@@ -1598,7 +1598,7 @@ impl Session {
                 self.admit_rtc_unit(link, link.epoch.codec, unit)?;
             }
         }
-        if std::mem::take(&mut link.epoch.first_frame_pending) {
+        if std::mem::take(&mut link.epoch.first_frame_pending) && link.paused.is_none() {
             let request = if link.media.is_some() {
                 first_frame_request(&link.epoch.request_id, &link.epoch.wire)
             } else {
@@ -1682,7 +1682,7 @@ impl Session {
         link: &mut Link,
         feedback: DecoderFeedback,
     ) -> Result<(), Halt> {
-        if feedback.local_epoch() != self.local_epoch {
+        if feedback.local_epoch() != self.local_epoch || link.paused.is_some() {
             count(&self.stats.stale_feedback);
             return Ok(());
         }
@@ -1750,7 +1750,7 @@ impl Session {
         if self.pending_keyframe.is_none() || !self.throttle.allow(Instant::now()) {
             return Ok(());
         }
-        if let Some(reason) = self.pending_keyframe.take() {
+        if let Some(reason) = self.pending_keyframe.take().filter(|_| link.paused.is_none()) {
             if let Some(media) = &mut link.media {
                 media.send(keyframe_message(&reason)).await?;
             } else {
@@ -2105,7 +2105,7 @@ async fn pair_session(
     let step = |what: &str| NetError::Handshake(format!("{what} timed out"));
     let halt = |halt: Halt| match halt {
         Halt::Fatal(error) | Halt::Transient(error) => error,
-        Halt::Stop => NetError::Socket("stopped".into()),
+        Halt::Stop | Halt::Resume => NetError::Socket("stopped".into()),
     };
     let query = format!("pc={pc}");
     let socket = timeout(timing.handshake, open_socket(endpoint, "/ws", Some(&query)))

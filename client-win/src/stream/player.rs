@@ -67,12 +67,11 @@ pub struct StreamParams {
     pub on_change: Arc<dyn Fn() + Send + Sync>,
     /// Runs when the frame on screen is of another generation (its crop changes), not delayed; None: `on_change`.
     pub on_view: Option<Arc<dyn Fn() + Send + Sync>>,
-    /// Log and feedback upload over the ctl channel; `Some` makes the session advertise
-    /// `client-logs-v1`.
+    /// Log and feedback upload over ctl; `Some` makes the session advertise `client-logs-v1`.
     pub log_hook: Option<net::CtlLogHook>,
-    /// Holds the host's monitor snapshots; `Some` makes the session advertise
-    /// `monitor-previews-v1`.
+    /// The host's monitor snapshots; `Some` makes the session advertise `monitor-previews-v1`.
     pub previews: Option<net::MonitorPreviews>,
+    pub paused: Arc<AtomicBool>, // set while the window is minimized: no picture or sound
 }
 
 /// The picture to show now: the shared handle and its size.
@@ -173,6 +172,7 @@ impl StreamSession {
         config.input = Some(input_link.clone());
         config.log_hook = params.log_hook;
         config.previews = params.previews;
+        config.paused = params.paused;
         config.stream_mode = Some(live_input::input_mode(params.mode).stream_mode().into());
         let controls = config.controls.clone();
         controls.initialize_mode(params.mode);

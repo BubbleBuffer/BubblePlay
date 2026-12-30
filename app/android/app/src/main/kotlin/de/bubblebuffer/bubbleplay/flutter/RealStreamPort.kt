@@ -4,6 +4,7 @@ import android.view.Surface
 import de.bubblebuffer.bubbleplay.input.RemoteInput
 import de.bubblebuffer.bubbleplay.keys.DeviceKey
 import de.bubblebuffer.bubbleplay.log.BpLog
+import de.bubblebuffer.bubbleplay.net.AppPlace
 import de.bubblebuffer.bubbleplay.net.ApprovalState
 import de.bubblebuffer.bubbleplay.net.BackgroundGrace
 import de.bubblebuffer.bubbleplay.net.MonitorPreviews
@@ -154,9 +155,9 @@ internal class RealStreamPort(
         session.denySecurePrompt()
     }
 
-    override fun setForeground(value: Boolean) {
-        session.setForeground(value)
-        session.setSoundForeground(value)
+    override fun setForeground(place: AppPlace) {
+        session.setForeground(place)
+        session.setSoundForeground(place == AppPlace.FRONT)
     }
 
     override fun stats(): StreamStats {

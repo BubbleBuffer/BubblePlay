@@ -1,5 +1,6 @@
 //! Session configuration and relay endpoint rules.
 
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use bp_device_key::{DeviceId, DeviceIdentity};
@@ -159,6 +160,9 @@ pub struct NetConfig {
     /// Lists `file-aead-v1`: file chunks are sealed end to end when the host lists it too.
     /// Defaults to [`super::media_e2e::ANNOUNCE_FILE_AEAD`].
     pub file_aead: bool,
+    /// Set while nobody can see the stream (the window is minimized): picture and sound stop,
+    /// the connection stays. Read every tick, so it may be flipped from any thread.
+    pub paused: Arc<AtomicBool>,
 }
 
 impl NetConfig {
@@ -179,6 +183,7 @@ impl NetConfig {
             headless_decoded_ready: false,
             media_aead: super::media_e2e::ANNOUNCE_MEDIA_AEAD,
             file_aead: super::media_e2e::ANNOUNCE_FILE_AEAD,
+            paused: Arc::default(),
         }
     }
 }

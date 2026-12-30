@@ -12,6 +12,7 @@ import android.view.WindowManager
 import de.bubblebuffer.bubbleplay.keys.DeviceKeyStore
 import de.bubblebuffer.bubbleplay.keys.UnlockedKey
 import de.bubblebuffer.bubbleplay.log.BpLog
+import de.bubblebuffer.bubbleplay.net.AppPlace
 import de.bubblebuffer.bubbleplay.net.ServerConfig
 import de.bubblebuffer.bubbleplay.pcs.PcStore
 import de.bubblebuffer.bubbleplay.ui.KeepAlive
@@ -135,7 +136,11 @@ open class MainActivity : FlutterActivity() {
 
             override fun stop() = SessionService.stop(this@MainActivity)
         }
-        background = BackgroundSession({ prefs.stayConnected }, session, controller::setForeground) { ask(DISCONNECT) }
+        val place: (AppPlace) -> Unit = {
+            controller.setForeground(it)
+            phone.behind(it != AppPlace.FRONT)
+        }
+        background = BackgroundSession({ prefs.stayConnected }, session, place) { ask(DISCONNECT) }
             .also { KeepAlive.owner = it }
         val settingsChannel = MethodChannel(messenger, "bubbleplay/settings")
         settings = PhoneSettings(
@@ -285,9 +290,9 @@ open class MainActivity : FlutterActivity() {
         stream?.letGo()
     }
 
-    // In the background the session runs on as long as its notification is there (BackgroundSession). Without
-    // it the session closes media at once, keeps signaling for 5 minutes (BackgroundGrace) and then
-    // disconnects. The stats timer stops in both cases.
+    // In the background picture and sound stop (BackgroundGrace). The session stays connected as long as its
+    // notification is there (BackgroundSession); without it, for 5 minutes, and then it disconnects. The
+    // stats timer stops in both cases.
     override fun onStart() {
         super.onStart()
         background?.shown()

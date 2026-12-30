@@ -1,8 +1,8 @@
 {
-  "app/android/app/src/main/kotlin/de/bubblebuffer/bubbleplay/files/FileTransfers.kt": 906,
+  "app/android/app/src/main/kotlin/de/bubblebuffer/bubbleplay/files/FileTransfers.kt": 888,
   "app/android/app/src/main/kotlin/de/bubblebuffer/bubbleplay/flutter/AppBackend.kt": 624,
   "app/android/app/src/main/kotlin/de/bubblebuffer/bubbleplay/log/BpLog.kt": 519,
-  "app/android/app/src/main/kotlin/de/bubblebuffer/bubbleplay/net/Session.kt": 1420,
+  "app/android/app/src/main/kotlin/de/bubblebuffer/bubbleplay/net/Session.kt": 1416,
   "app/android/app/src/test/kotlin/de/bubblebuffer/bubbleplay/log/LogUploaderTest.kt": 520,
   "app/lib/src/logging/upload/client_log_uploader.dart": 690,
   "app/lib/src/model/flow.dart": 501,

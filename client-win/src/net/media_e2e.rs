@@ -140,7 +140,6 @@ impl MediaE2e {
     }
 
     /// A new media socket in the same session (the same salts stay refused).
-    #[cfg(test)]
     pub fn new_socket(&mut self) {
         self.opener = None;
         self.pre_open = None;

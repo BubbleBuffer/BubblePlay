@@ -88,12 +88,13 @@ class InputLink<S : Any> {
  * with a pong, so an outstanding ping that stays unanswered means the socket
  * is dead even though TCP writes still succeed. While the user is sending
  * input, a quiet socket is probed early instead of waiting for the regular
- * heartbeat.
+ * heartbeat. After a return from the background [probe] asks at once.
  */
 class SignalLiveness(
     private val heartbeatMs: Long,
     private val probeAfterMs: Long = 4_000,
     private val pongTimeoutMs: Long = 6_000,
+    private val probeTimeoutMs: Long = 2_000,
 ) {
     enum class Action { NONE, PING, DEAD }
 
@@ -101,12 +102,21 @@ class SignalLiveness(
     private var lastSend = 0L
     private var pingSentAt: Long? = null
     private var inputSince: Long? = null
+    /** [probe] was asked for and nothing has come in since. */
+    private var probing = false
 
     @Synchronized
-    fun opened(now: Long) { lastInbound = now; lastSend = now; pingSentAt = null; inputSince = null }
+    fun opened(now: Long) { lastInbound = now; lastSend = now; pingSentAt = null; inputSince = null; probing = false }
 
     @Synchronized
-    fun inbound(now: Long) { lastInbound = now; pingSentAt = null }
+    fun inbound(now: Long) { lastInbound = now; pingSentAt = null; probing = false }
+
+    /**
+     * The next check pings, and that ping has only a short time to be answered. It replaces one that
+     * is already out, which may date from before the phone slept.
+     */
+    @Synchronized
+    fun probe() { pingSentAt = null; probing = true }
 
     @Synchronized
     fun sent(now: Long) { lastSend = now }
@@ -119,11 +129,11 @@ class SignalLiveness(
     fun check(now: Long): Action {
         val outstanding = pingSentAt
         if (outstanding != null) {
-            return if (now - outstanding > pongTimeoutMs) Action.DEAD else Action.NONE
+            return if (now - outstanding > (if (probing) probeTimeoutMs else pongTimeoutMs)) Action.DEAD else Action.NONE
         }
         val probe = inputSince?.let { now - lastInbound >= probeAfterMs } ?: false
         inputSince = null
-        if (probe || now - lastSend >= heartbeatMs) {
+        if (probing || probe || now - lastSend >= heartbeatMs) {
             pingSentAt = now
             lastSend = now
             return Action.PING

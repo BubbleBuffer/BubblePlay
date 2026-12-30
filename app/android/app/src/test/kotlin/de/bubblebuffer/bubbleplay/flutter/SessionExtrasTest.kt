@@ -54,7 +54,7 @@ class SessionExtrasTest {
             KeepAlive.stopped()
         }
     }
-    private val background = BackgroundSession({ wanted }, notice, { calls += "front $it" }, { calls += "disconnect" })
+    private val background = BackgroundSession({ wanted }, notice, { calls += "app $it" }, { calls += "disconnect" })
         .also { KeepAlive.owner = it }
 
     @After
@@ -64,14 +64,14 @@ class SessionExtrasTest {
     }
 
     @Test
-    fun theNotificationKeepsTheSessionInFullUntilAndroidEndsIt() {
+    fun theNotificationKeepsTheSessionUntilAndroidEndsIt() {
         background.opened("relay.example")
         background.hidden()
-        assertEquals("the session does not learn that the app is behind", listOf("start relay.example"), calls)
+        assertEquals(listOf("start relay.example", "app KEPT"), calls)
         KeepAlive.ended()
-        assertEquals("front false", calls.last())
+        assertEquals("app UNKEPT", calls.last())
         background.shown()
-        assertEquals("front true", calls.last())
+        assertEquals("app FRONT", calls.last())
         background.closed()
         assertFalse("already gone", "stop" in calls)
     }
@@ -86,7 +86,7 @@ class SessionExtrasTest {
         wanted = false
         background.opened("r")
         background.hidden()
-        assertEquals(listOf("front false"), calls)
+        assertEquals(listOf("app UNKEPT"), calls)
     }
 
     @Test

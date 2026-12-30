@@ -24,8 +24,9 @@ import de.bubblebuffer.bubbleplay.R
  * (Android refuses foreground services started from the background), and
  * stopped with it. When Android refuses to start it, or ends it (the dataSync
  * time limit on Android 15+), the app falls back to the background grace:
- * media stops at once, signaling stays for 5 minutes and then the session ends
- * ([KeepAlive.Owner.onKeepAliveEnded]).
+ * signaling stays for 5 minutes and then the session ends
+ * ([KeepAlive.Owner.onKeepAliveEnded]). Picture and sound pause in the
+ * background with or without the service.
  */
 class SessionService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null

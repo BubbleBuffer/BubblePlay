@@ -100,11 +100,11 @@ AppBackend  --StreamHost-->  StreamController  --StreamPort-->  Session (net/Ses
   Ctrl+Alt+Shift+M switches Work and Game and is never sent. The mode is kept per PC.
 - **Secure screen** (`flutter/SecurePrompt.kt`): `session.secure` as on Windows. Deny is sent once per answer and only
   while the PC offers it; the app can never approve a prompt.
-- **In the background** (`flutter/BackgroundSession.kt`): the foreground service `ui/SessionService` keeps the session, with a
-  notification that has Disconnect. It follows the setting "Stay connected in the background" (on), also when that is
-  switched during a session. Without it, or once
-  Android ends it, the session stops media at once and disconnects after 5 minutes; see "Background" in
-  [reconnect](../architecture/reconnect.md).
+- **In the background** (`flutter/BackgroundSession.kt`): picture and sound stop and come back with the app; file
+  transfers carry on, under a partial wake lock while one runs or waits. The foreground service `ui/SessionService` keeps
+  the session connected for as long as it takes, with a notification that has Disconnect. It follows the setting "Stay
+  connected in the background" (on), also when that is switched during a session. Without it, or once Android ends it,
+  the session disconnects after 5 minutes; see "Android: background" in [reconnect](../architecture/reconnect.md).
 - **Pairing links** (`flutter/PairLinkActivity.kt`, `LinkInbox.kt`, `pairing/incoming_link.dart`): `bubbleplay://pair`
   links from other apps are read by Kotlin `auth/PairLink` and only fill in Add a PC; the person presses Pair. The link
   stays in memory and is not logged. It waits for the key to be unlocked, and is refused with a message while a session

@@ -8,6 +8,7 @@ import android.view.Choreographer
 import android.view.Surface
 import de.bubblebuffer.bubbleplay.keys.DeviceKey
 import de.bubblebuffer.bubbleplay.log.CtlPassThrough
+import de.bubblebuffer.bubbleplay.net.AppPlace
 import de.bubblebuffer.bubbleplay.net.SecureDesktop
 import de.bubblebuffer.bubbleplay.net.Session
 import de.bubblebuffer.bubbleplay.pcs.PcEntry
@@ -142,9 +143,9 @@ internal class StreamController(
 
     override fun stats(): StreamStats? = port?.stats()
 
-    /** The app went to the background (false) or came back (true). */
-    fun setForeground(value: Boolean) {
-        main.post { port?.setForeground(value) }
+    /** The app went to the background or came back. */
+    fun setForeground(place: AppPlace) {
+        main.post { port?.setForeground(place) }
     }
 
     /** The codec setting changed. A session keeps its codec, so one that runs with another is opened again; true then. */

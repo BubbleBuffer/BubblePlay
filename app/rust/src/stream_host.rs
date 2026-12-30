@@ -102,6 +102,9 @@ mod imp {
     static CURSOR: Mutex<Option<extern "C" fn()>> = Mutex::new(None);
     /// The shell wants cursor wakes (zoomed and following); a session that starts later gets it.
     static FOLLOW: AtomicBool = AtomicBool::new(false);
+    /// The window is minimized. Every session reads this one flag, so one that starts meanwhile
+    /// begins without picture and sound.
+    static PAUSED: OnceLock<Arc<AtomicBool>> = OnceLock::new();
 
     /// The subclass on the Flutter view window. It belongs to the platform thread, like the
     /// session, and is only touched there.
@@ -117,6 +120,10 @@ mod imp {
     static CHROME: Mutex<Vec<Rect>> = Mutex::new(Vec::new());
     /// The capture state last written to the log.
     static LOGGED: Mutex<Option<String>> = Mutex::new(None);
+
+    fn paused_flag() -> &'static Arc<AtomicBool> {
+        PAUSED.get_or_init(Arc::default)
+    }
 
     fn frame_cb() -> &'static Mutex<Option<extern "C" fn()>> {
         FRAME.get_or_init(|| Mutex::new(None))
@@ -142,6 +149,7 @@ mod imp {
             on_change: throttled(params.on_change),
             log_hook: Some(crate::ctl_log::hook()),
             previews: Some(super::previews().clone()),
+            paused: paused_flag().clone(),
         })?;
         let mut slot = Slot(session);
         slot.0.set_chrome(&lock(&CHROME));
@@ -248,6 +256,12 @@ mod imp {
         if let Some(slot) = lock(&SESSION).as_ref() {
             bubbleplay_client::stream::cursor_feed(&slot.0).want(on);
         }
+    }
+
+    /// Whether the window is minimized. Called from the window procedure, so it takes no lock.
+    #[no_mangle]
+    pub extern "C" fn bp_stream_set_paused(paused: bool) {
+        paused_flag().store(paused, Ordering::Release);
     }
 
     /// The newest cursor position as fractions of the desktop; false when the PC shows no

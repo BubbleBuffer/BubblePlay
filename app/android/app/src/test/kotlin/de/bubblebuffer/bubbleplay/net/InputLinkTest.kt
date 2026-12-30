@@ -101,6 +101,28 @@ class SignalLivenessTest {
     }
 
     @Test
+    fun aProbePingsAtOnceAndDropsASocketSilentForTwoSeconds() {
+        live.opened(0)
+        assertEquals(Action.PING, live.check(15_000))
+        // The phone slept: the old ping is long overdue, but the probe replaces it.
+        live.probe()
+        assertEquals(Action.PING, live.check(100_000))
+        assertEquals(Action.NONE, live.check(102_000))
+        assertEquals(Action.DEAD, live.check(102_001))
+    }
+
+    @Test
+    fun anAnsweredProbeGivesTheNextPingTheNormalTime() {
+        live.opened(0)
+        live.probe()
+        assertEquals(Action.PING, live.check(1_000))
+        live.inbound(1_100)
+        assertEquals(Action.PING, live.check(16_000))
+        assertEquals(Action.NONE, live.check(22_000))
+        assertEquals(Action.DEAD, live.check(22_001))
+    }
+
+    @Test
     fun unansweredPingMeansDead() {
         live.opened(0)
         assertEquals(Action.PING, live.check(15_000))

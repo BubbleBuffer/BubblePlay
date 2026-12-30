@@ -1,5 +1,6 @@
 //! What one fake-relay connection does: the script a test hands to [`super::FakeRelay`].
 
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -95,4 +96,17 @@ pub(crate) enum Logged {
     Auth { path: String, text: String },
     /// A binary message from the client (never expected).
     Binary { path: String },
+    /// The client sent a close frame on `path`.
+    Closed { path: String },
+}
+
+impl Logged {
+    /// A socket ended: a close frame is logged, a broken link is not. Always `None`.
+    pub(super) fn end<T>(closed: bool, path: &str, log: &Sender<Logged>) -> Option<T> {
+        if closed {
+            let path = path.to_owned();
+            log.send(Logged::Closed { path }).ok();
+        }
+        None
+    }
 }

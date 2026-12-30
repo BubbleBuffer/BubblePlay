@@ -59,10 +59,14 @@ class SessionShareTest {
     private val prefs = Prefs(Store())
     private val log = ArrayList<String>()
     private val notices = ArrayList<FileNotice>()
+    private val awake = TransferAwake(object : TransferAwake.Lock {
+        override fun acquire() { log += "awake" }
+        override fun release() { log += "asleep" }
+    })
     private val share = SessionShare(
         main = { it() }, notify = {}, askNotifications = { log += "ask" },
         clipboard = { changed -> SessionClipboard(prefs, phone, changed) },
-        files = { changed -> SessionFiles<String>({ FakeTransfers(log) }, changed, notices::add) },
+        files = { changed -> SessionFiles<String>({ FakeTransfers(log) }, changed, notices::add, awake::busy) },
     )
     private val clipboard = share.clipboard
     private val files = share.files
@@ -121,6 +125,23 @@ class SessionShareTest {
     }
 
     // ---- sending ---------------------------------------------------------------------------
+
+    @Test
+    fun thePhoneIsKeptAwakeOnlyWhileAwayWithATransferToDo() {
+        share.opened()
+        share.onFileCapability(true)
+        val row = FileTransfers.Row(Direction.UP, "a", 0, 10, FileTransfers.Phase.ACTIVE, 0)
+        files.progress(row, null)
+        assertFalse("in front", "awake" in log)
+        awake.behind(true)
+        files.progress(null, row) // another one, still held
+        files.progress(null, null)
+        files.progress(row, null)
+        awake.behind(false)
+        awake.behind(true)
+        share.closed()
+        assertEquals(listOf("awake", "asleep", "awake", "asleep", "awake", "asleep"), log.filter { it == "awake" || it == "asleep" })
+    }
 
     @Test
     fun sharedFilesGoToThePcPickedNextOnceItTakesFiles() {

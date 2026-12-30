@@ -57,16 +57,28 @@ When the first frame is shown again each client logs one info line with the tota
 
 ## Android: background
 
-The Flutter app has no wake lock or Wi-Fi lock. While "Stay connected in the background" is on, the foreground service `ui/SessionService` keeps the session as it is and what follows does not apply; it applies with the setting off, or once Android ends the service.
+Once the app is behind another one, or the screen is off, picture and sound stop; the connection and file transfers carry on. The return brings the stream back by itself, with no new sign-in or approval.
 
-`BackgroundGrace` ([`net/BackgroundGrace.kt`](../../app/android/app/src/main/kotlin/de/bubblebuffer/bubbleplay/net/BackgroundGrace.kt)) is the state machine; `Session` owns it when constructed with `backgroundGraceMs` (the Android app passes 5 minutes). `MainActivity.onStop` and `onStart` drive it through `BackgroundSession`, `StreamController.setForeground` and `Session.setForeground`.
+`BackgroundGrace` ([`net/BackgroundGrace.kt`](../../app/android/app/src/main/kotlin/de/bubblebuffer/bubbleplay/net/BackgroundGrace.kt)) is the state machine; `Session` owns it when constructed with `backgroundGraceMs` (the Android app passes 5 minutes). `MainActivity.onStop` and `onStart` drive it through `BackgroundSession`, `StreamController.setForeground` and `Session.setForeground`, which say where the app is (`AppPlace`): in front, behind and kept, or behind and not kept. The session is kept while the foreground service `ui/SessionService` runs, which it does while "Stay connected in the background" is on and Android allows it.
 
-- **Backgrounded** (the activity stops; screen off counts): media is closed at once, as for an ordinary media loss (`closeMedia`: media socket, first-frame and retry timers, audio), and the decoder releases its codec (`VideoDecoder.idle`; the surface stays). Media stays closed until the app returns (`mediaPaused`), also when a surface is attached meanwhile, and the surface watchdog does not count misses. The host sees its media peer leave and stops capture and encoding; the signaling socket, its 15 s ping and the reconnect hold stay as they were. The session tick slows to 1 s; the app's stats timer stops.
-- **Back within 5 minutes:** media reopens through the media-only path above (same signaling epoch and grant, `media-control start`, first-frame request), with no new authentication or pairing prompt. If signaling dropped meanwhile, the held reconnect runs first.
-- **After 5 minutes:** the session reports `onBackgroundExpired` and `AppBackend` ends it exactly as Disconnect does (`stream.close`, no session, PC list). Nothing reconnects by itself: the phone app has no auto-connect, so the next open is the normal one (the user taps the PC). The clock is `elapsedRealtime`: the timer runs on uptime, which stops in deep sleep, so a return after the grace disconnects even if the timer never fired.
+- **Backgrounded** (the activity stops; screen off counts): media is closed at once, as for an ordinary media loss (`closeMedia`: media socket, first-frame and retry timers, audio), and the decoder releases its codec (`VideoDecoder.idle`; the surface stays). Media stays closed until the app returns (`mediaPaused`): no media socket, first-frame request, surface watchdog or audio, also after a new signaling epoch or when a surface attaches. The host sees its media peer leave and stops capture and encoding. The session tick slows to 1 s; the app's stats timer stops.
+- **Kept:** there is no time limit. Signaling keeps its 15 s ping and reconnects as it does in front; a new signaling epoch authenticates and waits for the return to open media.
+- **Not kept** (setting off, or Android refused or ended the service): no reconnect is attempted, and after 5 minutes the session reports `onBackgroundExpired` and `AppBackend` ends it exactly as Disconnect does (`stream.close`, no session, PC list). When a kept session stops being kept while behind, the 5 minutes count from that moment. Nothing reconnects by itself afterwards: the phone app has no auto-connect, so the next open is the normal one (the user taps the PC). The clock is `elapsedRealtime`: the timer runs on uptime, which stops in deep sleep, so a return after the grace disconnects even if the timer never fired.
+- **Return:** media reopens through the media-only path above (`media-control start`, first-frame request), and a held reconnect runs first. The phone may have slept and the signaling socket died unnoticed, so it is probed at once (`SignalLiveness.probe`): a ping goes out, and a socket silent for 2 s is dropped and reconnected, after which media opens again in the new epoch.
+- **File transfers:** while the app is behind and an upload or download runs or is queued, it holds a partial wake lock (`bubbleplay:transfer`, `flutter/TransferAwake.kt`), released when the last transfer ends, the app returns or the session closes. There is no other wake lock and no Wi-Fi lock.
 - A Disconnect or a terminal error during the grace cancels the timer.
-- Logs ([logging](../logging.md)): one info line each for backgrounded, resumed within grace (with `firstFrameMs`) and grace expired.
+- Logs ([logging](../logging.md)): one info line each for backgrounded, resumed within grace (with `firstFrameMs`; a kept session logs the same line) and grace expired.
 - Host side (checked in code, not on a device): a media-socket close with signaling up stops video capture and sends nothing as an error. Host audio capture and Opus encoding keep running until the viewer's signaling ends, and each resume costs one IDR; there is no restart limit.
+
+## Windows: minimized
+
+While the window is minimized, picture and sound stop and the connection stays: signaling, its heartbeat, clipboard, files and logs carry on. A window that is only covered or unfocused keeps streaming. The runner reports it (`bp_stream_set_paused`), and [`net/session/pause.rs`](../../client-win/src/net/session/pause.rs) acts on it.
+
+The app uses the relay route. It closes the media socket, which makes the host stop capture, and on restore opens it again in the same epoch and asks for a first frame. No new sign-in or approval is needed, and running file transfers are not touched.
+
+A connection that drops while minimized reconnects as usual and opens no media until the window is restored.
+
+The WebRTC route, which only the headless client can choose, drops the peer. The host accepts one offer per epoch, so restoring starts a new epoch at once, without backoff and without counting as a lost connection; a running file transfer ends with the old epoch. The host stops capture a few seconds later, once it sees the peer gone. After a fallback to the relay, the accepted offer keeps the host capturing.
 
 ## Not covered
 
