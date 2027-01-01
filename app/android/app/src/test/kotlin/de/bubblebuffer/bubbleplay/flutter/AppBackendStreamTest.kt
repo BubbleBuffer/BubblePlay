@@ -4,6 +4,7 @@ import de.bubblebuffer.bubbleplay.auth.PairLink
 import de.bubblebuffer.bubbleplay.keys.DeviceKey
 import de.bubblebuffer.bubbleplay.net.ApprovalState
 import de.bubblebuffer.bubbleplay.net.PairingListener
+import de.bubblebuffer.bubbleplay.net.SecureDesktop
 import de.bubblebuffer.bubbleplay.net.Session
 import de.bubblebuffer.bubbleplay.net.SessionProblem
 import de.bubblebuffer.bubbleplay.pcs.PcEntry
@@ -79,8 +80,9 @@ class AppBackendStreamTest {
     private val host = FakeHost()
     private var notified = 0
     private val pcId = "77VH-7M56-8GJK-Y12J"
+    private val secure = SecurePrompt({ it() }, {}, {})
     private val backend = AppBackend(
-        MemoryKeys(), pcs, noPairing, "Test phone", "App storage", { 1_000_000_000_000L }, ZoneId.of("UTC"), Holder(), host,
+        MemoryKeys(), pcs, noPairing, "Test phone", "App storage", { 1_000_000_000_000L }, ZoneId.of("UTC"), Holder(), host, secure,
     ).also { it.setNotifier { notified++ } }
 
     private fun connect(): StreamEvents {
@@ -118,6 +120,17 @@ class AppBackendStreamTest {
         backend.act("\"Disconnect\"")
         assertEquals("close", host.log.last())
         assertTrue(noSession())
+    }
+
+    @Test
+    fun theAdminPromptNoticeGoesWhenThePromptCloses() {
+        connect()
+        secure.show(SecureDesktop("uac", emptySet()))
+        assertEquals("Uac", session().getJSONObject("secure").getString("kind"))
+        assertEquals("SecureDesktop", session().getString("notice"))
+        secure.show(null)
+        assertTrue(session().isNull("secure"))
+        assertTrue(session().isNull("notice"))
     }
 
     @Test

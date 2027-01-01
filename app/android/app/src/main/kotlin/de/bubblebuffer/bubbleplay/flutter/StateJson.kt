@@ -16,6 +16,9 @@ internal object StateJson {
         return json
     }
 
+    /** A copy whose fields can be set without changing [json]: what fills a snapshot must not stay in the session. */
+    fun copy(json: JSONObject): JSONObject = JSONObject().also { for (key in json.keys()) it.put(key, json.get(key)) }
+
     private fun tagged(tag: String, payload: Any?): JSONObject = JSONObject().put(tag, payload ?: JSONObject.NULL)
 
     fun enroll(step: Any): JSONObject = tagged("Enroll", step)

@@ -386,7 +386,17 @@ class _SessionScreenState extends State<SessionScreen> {
                               constraints: const BoxConstraints(
                                 maxWidth: AppSizes.sessionNotice,
                               ),
-                              child: ChromeRegion(child: notice),
+                              child: ChromeRegion(
+                                // The fill of a notice is see-through in the dark theme; over the
+                                // picture it needs a ground of its own.
+                                child: DecoratedBox(
+                                  decoration: BlockDecoration(
+                                    color: context.colors.bgElevated,
+                                    borderRadius: context.shape.field,
+                                  ),
+                                  child: notice,
+                                ),
+                              ),
                             ),
                           ),
                         ),

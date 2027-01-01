@@ -99,7 +99,7 @@ internal class AppBackend(
             // The wait is counted at read time, as on Windows.
             if (started > 0) StateJson.counted(current, ((clock() - started) / 1000).toInt().coerceAtLeast(0)) else current
         }
-        return StateJson.state(deviceId, keyPathText, entries, shown, session).also(extras::fill).toString()
+        return StateJson.state(deviceId, keyPathText, entries, shown, session?.let(StateJson::copy)).also(extras::fill).toString()
     }
 
     /** The portable key text for the user to save. Never part of a snapshot. */
